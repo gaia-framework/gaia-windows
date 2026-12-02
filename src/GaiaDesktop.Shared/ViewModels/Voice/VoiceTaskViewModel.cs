@@ -1,0 +1,390 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using Gaia.Sdk.Contracts.Models.Chat;
+using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Services.Voice;
+using System.Text.Json;
+using System.Collections.ObjectModel;
+
+namespace GaiaDesktop.Shared.ViewModels.Voice;
+
+public sealed class VoiceTaskViewModel : ObservableObject
+{
+    private readonly IVoiceSessionDataService data;
+    private readonly IDispatcherService dispatcher;
+    private RunRecoveryResponseDto? snapshot;
+    private readonly string? conversationId;
+    private readonly object refreshGate = new();
+    private Task? refresh;
+    private int busy;
+    private string? displayName;
+    private string status = "queued";
+    private string result = "";
+    private string error = "";
+    private string? contentVersion;
+    private string? approvalVersion;
+    private readonly ToolInvocationReconciler toolInvocations = new();
+
+    public ObservableCollection<VoiceApprovalCallViewModel> ApprovalCalls { get; } = new();
+
+    public ObservableCollection<VoiceTaskContentViewModel> Content { get; } = new();
+
+    public string? ResultMessageId { get; private set; }
+
+    public event Action<ChatMessageDto>? MessageUpdated;
+
+    private string? resultVersion;
+
+    public string RunId { get; }
+    public VoiceSubagentActivityViewModel? Subagents { get; init; }
+    internal void NotifySubagentsChanged()
+    { OnPropertyChanged(nameof(NeedsAttention)); OnPropertyChanged(nameof(DisplayStatus)); }
+
+    public int ActivityNumber { get; }
+
+    public string ActivityTitle => ActivityNumber > 0 ? $"{ActivityNumber}. {Title}" : Title;
+
+    public string Status
+    {
+        get => status;
+        private set => SetProperty(ref status, value);
+    }
+
+    public string Result
+    {
+        get => result;
+        private set => SetProperty(ref result, value);
+    }
+
+    public string Error
+    {
+        get => error;
+        private set => SetProperty(ref error, value);
+    }
+
+    private string answerDraft = "";
+
+    public string AnswerDraft
+    {
+        get => answerDraft;
+
+        set
+        {
+            if (SetProperty(ref answerDraft, value))
+                AnswerCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string ClarificationQuestion => snapshot?.VoiceContext?.Question ?? "";
+
+    public bool NeedsClarification => Active && snapshot?.VoiceContext is { IsValid: true };
+
+    public bool AnswerPending => data.GetPendingClarification(RunId) != null;
+
+    public IAsyncRelayCommand AnswerCommand { get; }
+
+    public string ApprovalSummary => snapshot?.PendingApproval?.Summary ?? "";
+
+    public string ApprovalArguments => string.Join("\n", snapshot?.PendingApproval?.GatedToolCalls?.Where(tool => tool != null)
+        .Select(tool => $"{tool.ToolName}: {tool.DisplayArguments?.Value.ToString() ?? tool.RequestedPayloadPreview?.ToString() ?? tool.Summary}") ?? []);
+
+    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending" && data.GetPendingApprovalDecision(RunId) == null;
+
+    public bool CanSubmitApproval => PendingApproval && !NeedsClarification
+        && ToolApprovalEnvelopePolicy.Error(snapshot?.PendingApproval) == null && !ApprovalCalls.Any(call => call.ApprovalError != null);
+
+    public bool NeedsAttention => Subagents?.NeedsAttention == true || Active && (snapshot?.PendingApproval?.Status == "pending" || NeedsClarification || snapshot?.StatusDetail is "waiting_for_voice_context" or "waiting_for_budget" or "waiting_for_recovery");
+
+    public string Title => !string.IsNullOrWhiteSpace(displayName) ? displayName : !string.IsNullOrWhiteSpace(ApprovalSummary) ? ApprovalSummary : Content.FirstOrDefault(item => item.IsTool)?.Item.ToolDisplayName ?? "Task";
+
+    internal void SetDisplayName(string? value)
+    {
+        if (displayName == value)
+            return;
+
+        displayName = value;
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(ActivityTitle));
+    }
+
+    public string DisplayStatus => NeedsClarification ? (snapshot?.PendingApproval?.Status == "pending" ? "Needs clarification · Approval pending" : "Needs clarification") : Active && snapshot?.PendingApproval?.Status == "pending" ? (PendingApproval ? "Needs approval" : "Confirming decision") : Active && snapshot?.StatusDetail == "waiting_for_voice_context" ? "Needs clarification" : Active && snapshot?.StatusDetail == "waiting_for_budget" ? "Paused for budget" : Active && snapshot?.StatusDetail == "waiting_for_recovery" ? "Paused for recovery" : Status switch
+    {
+        "completed" => "Completed",
+        "cancelled" => "Cancelled",
+        "failed" => "Failed",
+        "queued" => "Queued",
+        "waiting_for_voice_context" => "Needs clarification",
+        _ => "Working",
+    };
+
+    public bool Active => Status is not ("completed" or "failed" or "cancelled");
+
+    public IAsyncRelayCommand ApproveCommand { get; }
+
+    public IAsyncRelayCommand RejectCommand { get; }
+
+    public IAsyncRelayCommand CancelCommand { get; }
+
+    public VoiceTaskViewModel(
+        string runId,
+        IVoiceSessionDataService data,
+        IDispatcherService dispatcher,
+        string? conversationId = null,
+        int activityNumber = 0)
+    {
+        ActivityNumber = activityNumber;
+        RunId = runId;
+        this.data = data;
+        this.dispatcher = dispatcher;
+        this.conversationId = conversationId;
+        AnswerCommand = new AsyncRelayCommand(AnswerAsync, () => busy == 0 && NeedsClarification && !AnswerPending && !string.IsNullOrWhiteSpace(AnswerDraft));
+        ApproveCommand = new AsyncRelayCommand(() => DecideAsync(true), () => busy == 0 && CanSubmitApproval);
+        RejectCommand = new AsyncRelayCommand(() => DecideAsync(false), () => busy == 0 && PendingApproval);
+        CancelCommand = new AsyncRelayCommand(async () => await ExecuteAsync(() => data.CancelTaskAsync(RunId)), () => busy == 0 && Active);
+    }
+
+    public Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        lock (refreshGate)
+        {
+            if (refresh is { IsCompleted: false })
+                return refresh.WaitAsync(cancellationToken);
+
+            return refresh = RefreshCoreAsync(cancellationToken);
+        }
+    }
+
+    private async Task RefreshCoreAsync(CancellationToken cancellationToken)
+    {
+        var next = await data.GetTaskAsync(RunId, cancellationToken);
+
+        if (next.RunId != RunId || (conversationId != null && next.ConversationId != conversationId) || (snapshot != null && next.ConversationId != snapshot.ConversationId))
+            throw new InvalidDataException("Task response does not belong to this conversation.");
+
+        if (snapshot != null && (next.LatestSequence < snapshot.LatestSequence || (!Active && next.Status is not ("completed" or "failed" or "cancelled"))))
+            return;
+
+        var completed = next.Status is "completed" or "failed" or "cancelled" ? await data.GetTaskResultAsync(RunId, cancellationToken) : null;
+
+        if (completed != null && completed.RunId != RunId)
+            throw new InvalidDataException("Task result does not belong to this Run.");
+
+        if (completed?.Message is { ConversationId.Length: > 0 } resultMessage && resultMessage.ConversationId != next.ConversationId)
+            throw new InvalidDataException("Result message does not belong to this conversation.");
+
+        await dispatcher.RunOnUIThreadAsync(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return;
+
+            snapshot = next;
+            Status = next.Status;
+
+            var answerMarker = data.GetPendingClarification(RunId);
+            var answerFailed = answerMarker != null && next.VoiceContext?.Identity == answerMarker && next.VoiceContext.AnswerFailure is { CommandId.Length: > 0 } failure && failure.CommandId == data.GetPendingClarificationCommandId(RunId);
+
+            if (answerMarker != null && (!NeedsClarification || next.VoiceContext?.Identity != answerMarker || answerFailed))
+                data.ClearClarification(RunId, answerMarker);
+
+            var marker = data.GetPendingApprovalDecision(RunId);
+
+            if (marker != null && (!Active || next.PendingApproval?.Status != "pending" || next.PendingApproval.ApprovalRequestId != marker))
+            {
+                data.ClearApprovalDecision(RunId, marker);
+                marker = null;
+            }
+
+            if (completed?.Message != null)
+            {
+                foreach (var tool in completed.Message.Content.Where(item => item.Type == "tool_invocation"))
+                    tool.TerminalTaskStatus = next.Status;
+
+                Result = ChatContentText.CombineText(completed.Message.Content);
+
+                var serialized = JsonSerializer.Serialize(completed.Message);
+
+                if (resultVersion != serialized)
+                {
+                    resultVersion = serialized;
+                    MessageUpdated?.Invoke(completed.Message);
+                }
+            }
+
+            ResultMessageId = completed?.Message?.Id;
+            OnPropertyChanged(nameof(ResultMessageId));
+
+            var items = (completed?.Message?.Content ?? next.PartialMessage?.ContentItems ?? []).Where(item => !(NeedsAttention && item.Type == "tool_invocation" && (item.Status == "requires_approval" || item.PendingApproval != null))).ToList();
+            var version = JsonSerializer.Serialize(items);
+
+            if (version != contentVersion)
+            {
+                contentVersion = version;
+                ReconcileContent(items);
+            }
+
+            foreach (var row in Content)
+                row.RefreshTaskStatus(Status);
+
+            var approval = JsonSerializer.Serialize(next.PendingApproval);
+
+            if (approval != approvalVersion)
+            {
+                approvalVersion = approval;
+                ApprovalCalls.Clear();
+
+                foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
+                    ApprovalCalls.Add(new(tool));
+            }
+
+            var envelopeError = next.PendingApproval is { Status: "pending" } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
+            Error = AnswerPending ? "Waiting for GAIA to confirm your answer. It will not be sent again." : marker != null ? "Waiting for GAIA to confirm the previous approval decision. It will not be sent again." : envelopeError ?? (next.VoiceContext?.AnswerFailure != null ? "GAIA could not interpret the previous answer. Review the question and send a new answer." : next.ErrorMessage ?? "");
+            RefreshCommands();
+        });
+    }
+
+    private void ReconcileContent(List<MessageContentItem> items)
+    {
+        var available = Content.ToList();
+
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var key = ContentKey(item);
+            var existing = available.FirstOrDefault(row => key != null ? ContentKey(row.Item) == key : JsonSerializer.Serialize(row.Item) == JsonSerializer.Serialize(item));
+
+            if (existing == null)
+                Content.Insert(index, new(item, data));
+            else
+            {
+                available.Remove(existing);
+
+                var oldIndex = Content.IndexOf(existing);
+
+                if (oldIndex != index)
+                    Content.Move(oldIndex, index);
+
+                if (item.Type == "tool_invocation")
+                    toolInvocations.Merge(existing.Item, item, RunId, null);
+                else
+                {
+                    existing.Item.Text = item.Text;
+                    existing.Item.Url = item.Url;
+                    existing.Item.UrlExpiresAt = item.UrlExpiresAt;
+                    existing.Item.FileName = item.FileName;
+                    existing.Item.MimeType = item.MimeType;
+                    existing.Item.FileSize = item.FileSize;
+                }
+            }
+        }
+
+        while (Content.Count > items.Count)
+            Content.RemoveAt(Content.Count - 1);
+        MessageContentSpacing.ApplyLive(Content.Select(row => row.Item));
+        foreach (var row in Content) row.RefreshSpacing();
+    }
+
+    private static string? ContentKey(MessageContentItem item) => item.ContentItemId is { Length: > 0 } contentId ? $"{item.Type}:content:{contentId}" : item.ToolInvocationId is { Length: > 0 } invocationId ? $"{item.Type}:tool:{invocationId}" : item.MediaId is { Length: > 0 } mediaId ? $"{item.Type}:media:{mediaId}" : null;
+
+    private Task AnswerAsync()
+    {
+        var viewed = snapshot?.VoiceContext;
+        var text = AnswerDraft.Trim();
+
+        if (viewed == null || !NeedsClarification || AnswerPending || text.Length == 0)
+            return Task.CompletedTask;
+
+        var fingerprint = JsonSerializer.Serialize(viewed);
+
+        return ExecuteAsync(async () =>
+        {
+            await RefreshAsync(CancellationToken.None);
+
+            if (!NeedsClarification || JsonSerializer.Serialize(snapshot?.VoiceContext) != fingerprint)
+                throw new InvalidOperationException("The question changed. Review its current details before answering.");
+
+            var commandId = Guid.NewGuid().ToString();
+
+            if (!data.TryMarkClarification(RunId, viewed.Identity, commandId))
+                throw new InvalidOperationException("Your previous answer is still awaiting confirmation.");
+
+            await dispatcher.RunOnUIThreadAsync(RefreshCommands);
+            await data.AnswerClarificationAsync(viewed, text, commandId);
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (AnswerDraft.Trim() == text)
+                    AnswerDraft = "";
+            });
+        });
+    }
+
+    private Task DecideAsync(bool approved)
+    {
+        var viewed = snapshot?.PendingApproval;
+
+        if (viewed == null || !PendingApproval || (approved && !CanSubmitApproval))
+            return Task.CompletedTask;
+
+        var fingerprint = JsonSerializer.Serialize(viewed);
+
+        return ExecuteAsync(async () =>
+        {
+            await RefreshAsync(CancellationToken.None);
+
+            if (approved && !CanSubmitApproval)
+                throw new InvalidOperationException("Answer the current task question before approving.");
+
+            if (!PendingApproval || JsonSerializer.Serialize(snapshot?.PendingApproval) != fingerprint)
+                throw new InvalidOperationException("The approval changed. Review its current arguments before deciding.");
+
+            if (!data.TryMarkApprovalDecision(RunId, viewed.ApprovalRequestId))
+                throw new InvalidOperationException("An earlier approval decision is still awaiting confirmation.");
+
+            await dispatcher.RunOnUIThreadAsync(RefreshCommands);
+            await data.DecideApprovalAsync(RunId, viewed.ApprovalRequestId, approved);
+        });
+    }
+
+    private async Task ExecuteAsync(Func<Task> operation)
+    {
+        if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
+            return;
+
+        try
+        {
+            await dispatcher.RunOnUIThreadAsync(RefreshCommands);
+            await operation();
+            await RefreshAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            await dispatcher.RunOnUIThreadAsync(() => Error = exception.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref busy, 0);
+            await dispatcher.RunOnUIThreadAsync(RefreshCommands);
+        }
+    }
+
+    private void RefreshCommands()
+    {
+        OnPropertyChanged(nameof(CanSubmitApproval));
+        OnPropertyChanged(nameof(PendingApproval));
+        OnPropertyChanged(nameof(ApprovalSummary));
+        OnPropertyChanged(nameof(ApprovalArguments));
+        OnPropertyChanged(nameof(Active));
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(ActivityTitle));
+        OnPropertyChanged(nameof(DisplayStatus));
+        OnPropertyChanged(nameof(NeedsAttention));
+        OnPropertyChanged(nameof(ClarificationQuestion));
+        OnPropertyChanged(nameof(NeedsClarification));
+        OnPropertyChanged(nameof(AnswerPending));
+        AnswerCommand.NotifyCanExecuteChanged();
+        ApproveCommand.NotifyCanExecuteChanged();
+        RejectCommand.NotifyCanExecuteChanged();
+        CancelCommand.NotifyCanExecuteChanged();
+    }
+}

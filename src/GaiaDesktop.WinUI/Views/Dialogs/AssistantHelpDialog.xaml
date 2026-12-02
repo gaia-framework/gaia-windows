@@ -1,0 +1,78 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.AssistantHelpDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:GaiaDesktop.WinUI.Views.Dialogs"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    layout:DialogViewportBehavior.ContentWidth="400"
+    layout:DialogViewportBehavior.ContentHeight="560"
+    Title="Using assistants"
+    Margin="12,12,12,12"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    mc:Ignorable="d">
+
+    <Grid MaxWidth="400" Margin="0,12,0,0">
+        <ScrollViewer>
+            <StackPanel Orientation="Vertical">
+                <TextBlock
+                    Margin="0,0,0,24"
+                    Text="Create an assistant with its own instructions, model and tools, then use it across multiple chats."
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,0,0,24"
+                    Text="Each conversation keeps its own history and chat instructions."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="0,0,0,12"
+                    FontWeight="Bold"
+                    Text="Creating Assistants:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Requires a name, model, and non-empty instructions."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Choose Start chat on an assistant card to begin a conversation."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Review tool approvals in the conversation. Use Stop to cancel a response."
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,12,0,12"
+                    FontWeight="Bold"
+                    Text="Deleting Assistants:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Deleting an assistant keeps its conversation history."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Chats linked to a deleted assistant keep their history, but cannot receive new replies."
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,12,0,12"
+                    FontWeight="Bold"
+                    Text="Editing Assistants:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    Text="• You can update the name, model, instructions, and supported tools."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Changes to instructions apply to future replies. They do not change responses already in progress."
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</ContentDialog>

@@ -1,0 +1,1385 @@
+using Gaia.Sdk.Runs;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using GaiaDesktop.Shared.Events;
+using Gaia.Sdk.Contracts.Models.Chat;
+using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Settings;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Services.Events;
+using GaiaDesktop.Shared.Services.Files;
+using GaiaDesktop.Shared.Services.Runs;
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+
+namespace GaiaDesktop.Services.Runs
+{
+    public partial class RunService : IRunService
+    {
+        public event EventHandler<ActiveRunRegisteredEventArgs>? ActiveRunRegistered;
+        public event EventHandler<RunMetadataUpdate>? RunMetadataChanged;
+
+        public Task<IReadOnlyList<RunDto>> ListConversationRunsAsync(string conversationId, CancellationToken cancellationToken = default) =>
+            _runsClient.ListRunsAsync(conversationId, 200, cancellationToken);
+
+        public Task<RunDto> GetRunMetadataAsync(string runId, CancellationToken cancellationToken = default) =>
+            _runsClient.GetRunAsync(runId, cancellationToken);
+
+        private readonly IImageFileService _imageFileService;
+        private readonly IUserSettingsService _userSettingsService;
+        private readonly IEventAggregator _eventAggregator;
+        private readonly IRunsClient _runsClient;
+        private readonly ILoggerService _loggerService;
+        private readonly ConcurrentDictionary<string, string> _activeRunsByConversation = new();
+        private readonly ConcurrentDictionary<string, byte> _pausedRunIds = new();
+        private readonly ConcurrentDictionary<(string RunId, string RequestId), RunApprovalSubmissionState> _approvalSubmissions = new();
+        private int _sessionVersion;
+
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        };
+        private static readonly int[] ResultLookupRetryDelaysMs = new[] { 200, 400, 800, 1200, 2000 };
+        private const int MaxSseRecoveryAttempts = 3;
+
+        public RunService(
+            IImageFileService imageFileService,
+            IUserSettingsService userSettingsService,
+            IEventAggregator eventAggregator,
+            IRunsClient runsClient,
+            ILoggerService loggerService)
+        {
+            _imageFileService = imageFileService;
+            _userSettingsService = userSettingsService;
+            _eventAggregator = eventAggregator;
+            _runsClient = runsClient;
+            _loggerService = loggerService;
+            _eventAggregator.LogoutRequested += (_, _) =>
+            {
+                Interlocked.Increment(ref _sessionVersion);
+                _activeRunsByConversation.Clear();
+                _pausedRunIds.Clear();
+                _approvalSubmissions.Clear();
+                ClearApprovalRecoveryContexts();
+            };
+        }
+
+        public async Task<ChatResponseDto> SendMessageAsync(DefaultChatRequest chatRequest, CancellationToken cancellationToken = default)
+        {
+            var sessionVersion = _sessionVersion;
+            try
+            {
+                await PrepareLatestMessageAsync(chatRequest);
+
+                var createdRun = await CreateRunAsync(chatRequest, providerStreamingEnabled: false, cancellationToken);
+                EnsureCurrentSession(sessionVersion);
+                RegisterActiveRun(chatRequest.ChatId, createdRun.RunId, createdRun.Status, createdRun.TriggerMessageId);
+                var run = await PollRunUntilTerminalAsync(createdRun.RunId, cancellationToken);
+
+                if (RunPauseDto.IsPaused(run.Status, run.StatusDetail))
+                    return new ChatResponseDto { RunId = run.Id, Pause = new() { RunId = run.Id, StatusDetail = run.StatusDetail! } };
+
+                if (IsWaitingForApproval(run))
+                {
+                    var recovery = await GetRunRecoveryAsync(createdRun.RunId, cancellationToken);
+                    if (recovery.PendingApproval != null)
+                    {
+                        return CreateApprovalResponse(createdRun.RunId, recovery.PendingApproval, recovery.LatestSequence);
+                    }
+
+                    return CreateFailureResponse(null, "approval_state_invalid", "Run approval state is unavailable.", false);
+                }
+
+                if (!string.Equals(run.Status, "completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CreateFailureResponse(run.Id, run.ErrorCode, run.ErrorMessage, run.ErrorRetryable);
+                }
+
+                var result = await GetRunResultAsync(createdRun.RunId, cancellationToken);
+                ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
+                return MapResultToChatResponse(result);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to send message through GAIA runs API.");
+                return CreateFailureResponse(null, ex);
+            }
+        }
+
+        public async Task<string> SendMessageStreamAsync(DefaultChatRequest chatRequest, CancellationToken cancellationToken = default)
+        {
+            var sessionVersion = _sessionVersion;
+            try
+            {
+                await PrepareLatestMessageAsync(chatRequest);
+
+                var createdRun = await CreateRunAsync(chatRequest, providerStreamingEnabled: true, cancellationToken);
+                EnsureCurrentSession(sessionVersion);
+                RegisterActiveRun(chatRequest.ChatId, createdRun.RunId, createdRun.Status, createdRun.TriggerMessageId);
+                var streamState = await StreamRunWithRecoveryAsync(createdRun.RunId, chatRequest.ChatId, cancellationToken);
+
+                if (string.Equals(streamState.TerminalEvent, "run.completed", StringComparison.Ordinal))
+                {
+                    var result = await GetRunResultWithRetryAsync(createdRun.RunId, cancellationToken);
+                    if (result?.Message?.Content != null)
+                    {
+                        PublishRecoveredContent(chatRequest.ChatId, streamState, result.Message.Content, result.Message.WebSources);
+                        ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
+                        return ExtractTextContent(result.Message.Content) ?? streamState.AssistantText;
+                    }
+
+                    ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
+                    return streamState.AssistantText;
+                }
+
+                if (streamState.Pause != null) return streamState.AssistantText;
+
+                if (streamState.PendingApproval != null)
+                {
+                    return streamState.AssistantText;
+                }
+
+                if (string.Equals(streamState.TerminalEvent, "run.cancelled", StringComparison.Ordinal))
+                {
+                    ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
+                    PublishRunFailure(chatRequest.ChatId, createdRun.RunId, "operation_cancelled", "The run was cancelled.", false);
+                    return streamState.AssistantText;
+                }
+
+                ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
+                PublishRunFailure(
+                    chatRequest.ChatId,
+                    createdRun.RunId,
+                    streamState.ErrorCode,
+                    streamState.ErrorMessage,
+                    streamState.ErrorRetryable);
+                return streamState.AssistantText;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to stream message through GAIA runs API.");
+                throw;
+            }
+        }
+
+        public Task ApproveRunApprovalAsync(string runId, string approvalRequestId, CancellationToken cancellationToken = default)
+        {
+            return SubmitApprovalAsync(runId, approvalRequestId, RunApprovalSubmissionState.Approved, cancellationToken);
+        }
+
+        public Task RejectRunApprovalAsync(string runId, string approvalRequestId, CancellationToken cancellationToken = default)
+        {
+            return SubmitApprovalAsync(runId, approvalRequestId, RunApprovalSubmissionState.Rejected, cancellationToken);
+        }
+
+        public RunApprovalSubmissionState GetApprovalSubmissionState(string runId, string approvalRequestId) =>
+            _approvalSubmissions.GetValueOrDefault((runId, approvalRequestId));
+
+        private async Task SubmitApprovalAsync(string runId, string requestId, RunApprovalSubmissionState decision, CancellationToken cancellationToken)
+        {
+            var sessionVersion = _sessionVersion;
+            var key = (runId, requestId);
+            if (!_approvalSubmissions.TryAdd(key, RunApprovalSubmissionState.Submitting))
+                throw new InvalidOperationException("Recover the existing approval decision before submitting again.");
+
+            try
+            {
+                if (decision == RunApprovalSubmissionState.Approved)
+                    await _runsClient.ApproveRunApprovalAsync(runId, requestId, cancellationToken);
+                else
+                    await _runsClient.RejectRunApprovalAsync(runId, requestId, cancellationToken);
+            }
+            catch
+            {
+                if (sessionVersion == _sessionVersion)
+                    _approvalSubmissions.TryUpdate(key, RunApprovalSubmissionState.Uncertain, RunApprovalSubmissionState.Submitting);
+                throw;
+            }
+
+            if (sessionVersion == _sessionVersion) _approvalSubmissions[key] = decision;
+        }
+
+        public async Task<RunRecoveryResponseDto> RecoverRunApprovalAsync(string runId, string chatId, string approvalRequestId,
+            int? latestSequence, CancellationToken cancellationToken = default)
+        {
+            var sessionVersion = _sessionVersion;
+            var submissionAtReadStart = GetApprovalSubmissionState(runId, approvalRequestId);
+            var recovery = await GetRunRecoveryAsync(runId, cancellationToken);
+            if (sessionVersion != _sessionVersion) throw new OperationCanceledException("The user session changed.");
+            ValidateRecovery(recovery, runId, chatId);
+            if (latestSequence.HasValue && recovery.LatestSequence < latestSequence.Value)
+                throw new InvalidOperationException("Run recovery is older than the approval request.");
+            if (recovery.Status == "running" && recovery.StatusDetail == "waiting_for_approval"
+                && recovery.PendingApproval is { Status: "pending" } pending && pending.ApprovalRequestId == approvalRequestId)
+            {
+                if (submissionAtReadStart == RunApprovalSubmissionState.Uncertain)
+                    _approvalSubmissions.TryRemove(new KeyValuePair<(string, string), RunApprovalSubmissionState>(
+                        (runId, pending.ApprovalRequestId), RunApprovalSubmissionState.Uncertain));
+            }
+            else if (recovery.PendingApproval is { Status: "approved" or "rejected" } decided
+                && decided.ApprovalRequestId == approvalRequestId)
+            {
+                var decision = decided.Status == "approved" ? RunApprovalSubmissionState.Approved : RunApprovalSubmissionState.Rejected;
+                _approvalSubmissions.AddOrUpdate((runId, approvalRequestId), decision,
+                    (_, current) => current is RunApprovalSubmissionState.Approved or RunApprovalSubmissionState.Rejected ? current : decision);
+            }
+            else if (IsTerminalRunStatus(recovery.Status)
+                || recovery.PendingApproval?.ApprovalRequestId != approvalRequestId
+                    && recovery.Status == "running" && recovery.StatusDetail != "waiting_for_approval"
+                || recovery.PendingApproval is { } next && next.ApprovalRequestId != approvalRequestId)
+            {
+                _approvalSubmissions.AddOrUpdate((runId, approvalRequestId), RunApprovalSubmissionState.Resolved,
+                    (_, current) => current is RunApprovalSubmissionState.Approved or RunApprovalSubmissionState.Rejected
+                        ? current : RunApprovalSubmissionState.Resolved);
+            }
+            return recovery;
+        }
+
+        private static void ValidateRecovery(RunRecoveryResponseDto recovery, string runId, string chatId)
+        {
+            if (recovery.RunId != runId || recovery.ConversationId != chatId)
+                throw new InvalidOperationException("Run recovery did not match the requested conversation and Run.");
+        }
+
+        public async Task<bool> CancelActiveRunAsync(string chatId, CancellationToken cancellationToken = default)
+        {
+            if (!_activeRunsByConversation.TryGetValue(chatId, out var runId))
+            {
+                return false;
+            }
+
+            await _runsClient.CancelRunAsync(runId, cancellationToken);
+            PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = "running", StatusDetail = "cancelling" });
+            return true;
+        }
+
+        public Task<string> ContinueRunStreamAsync(string runId, string chatId, CancellationToken cancellationToken = default) =>
+            ContinueRunStreamAsync(runId, chatId, _sessionVersion, cancellationToken);
+
+        private async Task<string> ContinueRunStreamAsync(string runId, string chatId, int sessionVersion, CancellationToken cancellationToken)
+        {
+            var recovery = await GetRunRecoveryAsync(runId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            EnsureCurrentSession(sessionVersion);
+            ValidateRecovery(recovery, runId, chatId);
+            if (!_activeRunsByConversation.TryAdd(chatId, runId)
+                && _activeRunsByConversation.GetValueOrDefault(chatId) != runId)
+                throw new OperationCanceledException("The active Run changed.");
+            ActiveRunRegistered?.Invoke(this, new(chatId, runId));
+            var initialState = new StreamRunState { RunId = runId, SessionVersion = sessionVersion };
+            ApplyRecoverySnapshot(chatId, initialState, recovery, runId);
+
+            if (initialState.Pause != null) return initialState.AssistantText;
+
+            if (recovery.PendingApproval is { Status: "pending" })
+            {
+                initialState.PendingApproval = recovery.PendingApproval;
+                return initialState.AssistantText;
+            }
+
+            if (IsTerminalRunStatus(recovery.Status))
+            {
+                if (string.Equals(recovery.Status, "completed", StringComparison.OrdinalIgnoreCase))
+                {
+                    var result = await GetRunResultWithRetryAsync(runId, cancellationToken);
+                    if (result?.Message?.Content != null)
+                    {
+                        PublishRecoveredContent(chatId, initialState, result.Message.Content, result.Message.WebSources);
+                    }
+                }
+
+                ClearActiveRun(chatId, runId);
+                PublishSettledRun(chatId, runId, recovery.Status, sessionVersion);
+                return initialState.AssistantText;
+            }
+
+            var streamState = await StreamRunWithRecoveryAsync(runId, chatId, cancellationToken, initialState);
+            if (string.Equals(streamState.TerminalEvent, "run.completed", StringComparison.Ordinal))
+            {
+                var result = await GetRunResultWithRetryAsync(runId, cancellationToken);
+                if (result?.Message?.Content != null)
+                {
+                    PublishRecoveredContent(chatId, streamState, result.Message.Content, result.Message.WebSources);
+                }
+
+                ClearActiveRun(chatId, runId);
+                PublishSettledRun(chatId, runId, "completed", sessionVersion);
+            }
+
+            if (string.Equals(streamState.TerminalEvent, "run.cancelled", StringComparison.Ordinal))
+            {
+                ClearActiveRun(chatId, runId);
+                PublishRunFailure(chatId, runId, "operation_cancelled", "The run was cancelled.", false);
+                PublishSettledRun(chatId, runId, "cancelled", sessionVersion);
+                return streamState.AssistantText;
+            }
+
+            if (string.Equals(streamState.TerminalEvent, "run.failed", StringComparison.Ordinal)
+                || string.Equals(streamState.TerminalEvent, "error", StringComparison.Ordinal))
+            {
+                ClearActiveRun(chatId, runId);
+                PublishRunFailure(chatId, runId, streamState.ErrorCode, streamState.ErrorMessage, streamState.ErrorRetryable);
+                PublishSettledRun(chatId, runId, "failed", sessionVersion);
+                return streamState.AssistantText;
+            }
+
+            return streamState.AssistantText;
+        }
+
+        public async Task<ChatResponseDto?> RecoverPendingRunForConversationAsync(string chatId, CancellationToken cancellationToken = default)
+        {
+            var sessionVersion = _sessionVersion;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_activeRunsByConversation.TryGetValue(chatId, out var runId))
+            {
+                var runs = await _runsClient.ListRunsAsync(chatId, limit: 10, activeOnly: true, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                EnsureCurrentSession(sessionVersion);
+                var active = runs.FirstOrDefault(run => run.Status is "queued" or "running");
+                if (active == null) return null;
+                if (active.ConversationId != chatId || string.IsNullOrWhiteSpace(active.Id))
+                    throw new InvalidOperationException("Run discovery did not match the requested conversation.");
+                runId = active.Id;
+            }
+
+            await ContinueRunStreamAsync(runId, chatId, sessionVersion, cancellationToken);
+            return null;
+        }
+
+        private async Task PrepareLatestMessageAsync(DefaultChatRequest chatRequest)
+        {
+            if (chatRequest.Messages.Last().Content == null)
+            {
+                return;
+            }
+
+            var imageTasks = chatRequest.Messages.Last().Content
+                .Where(item => item.Type == "image" && string.IsNullOrWhiteSpace(item.MediaId))
+                .Select(async item =>
+                {
+                    if (item.DeliveryUri is { } sourceUri)
+                    {
+                        item.Url = await _imageFileService.ConvertImageToDataUrl(sourceUri.ToString());
+                    }
+                });
+
+            await Task.WhenAll(imageTasks);
+        }
+
+        private async Task<CreateRunResponseDto> CreateRunAsync(DefaultChatRequest chatRequest, bool providerStreamingEnabled, CancellationToken cancellationToken)
+        {
+            var requestBody = BuildCreateRunRequest(chatRequest, providerStreamingEnabled);
+            var run = await _runsClient.CreateRunAsync(requestBody, cancellationToken);
+
+            if (run == null || string.IsNullOrWhiteSpace(run.RunId))
+            {
+                throw new InvalidOperationException("Run creation returned an invalid payload.");
+            }
+
+            chatRequest.RunAccepted = true;
+            return run;
+        }
+
+        private async Task<RunDto> PollRunUntilTerminalAsync(string runId, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                var run = await GetRunAsync(runId, cancellationToken);
+                PublishRunMetadata(run);
+
+                if (string.Equals(run.Status, "completed", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(run.Status, "failed", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(run.Status, "cancelled", StringComparison.OrdinalIgnoreCase)
+                    || IsWaitingForApproval(run)
+                    || RunPauseDto.IsPaused(run.Status, run.StatusDetail))
+                {
+                    return run;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+        }
+
+        private async Task<RunDto> GetRunAsync(string runId, CancellationToken cancellationToken)
+        {
+            return await _runsClient.GetRunAsync(runId, cancellationToken);
+        }
+
+        private async Task<RunResultResponseDto> GetRunResultAsync(string runId, CancellationToken cancellationToken)
+        {
+            return await _runsClient.GetRunResultAsync(runId, cancellationToken);
+        }
+
+        private async Task<RunRecoveryResponseDto> GetRunRecoveryAsync(string runId, CancellationToken cancellationToken)
+        {
+            var recovery = await _runsClient.GetRunRecoveryAsync(runId, cancellationToken);
+            if (recovery.PendingApproval is { } pending)
+            {
+                var submission = GetApprovalSubmissionState(runId, pending.ApprovalRequestId);
+                if (submission is RunApprovalSubmissionState.Approved or RunApprovalSubmissionState.Rejected)
+                    pending.Status = submission == RunApprovalSubmissionState.Approved ? "approved" : "rejected";
+            }
+            return recovery;
+        }
+
+        private async Task<RunResultResponseDto?> GetRunResultWithRetryAsync(string runId, CancellationToken cancellationToken)
+        {
+            for (var attempt = 0; attempt <= ResultLookupRetryDelaysMs.Length; attempt++)
+            {
+                try
+                {
+                    var result = await GetRunResultAsync(runId, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return result;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch when (attempt < ResultLookupRetryDelaysMs.Length)
+                {
+                    await Task.Delay(ResultLookupRetryDelaysMs[attempt], cancellationToken);
+                }
+            }
+
+            return null;
+        }
+
+        private async Task<RunRecoveryResponseDto?> TryGetRunRecoveryAsync(string runId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await GetRunRecoveryAsync(runId, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (IsTransientRunReadError(ex))
+            {
+                _loggerService.Warn($"Run recovery temporarily unavailable ({ex.GetType().Name}).");
+                return null;
+            }
+        }
+
+        private static bool IsTransientRunReadError(Exception error) => error switch
+        {
+            GaiaApiException api => api.Retryable != false && api.StatusCode is
+                HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or
+                HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or
+                HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout,
+            IOException or HttpRequestException or OperationCanceledException => true,
+            _ => false,
+        };
+
+        private async Task<StreamRunState> StreamRunWithRecoveryAsync(
+            string runId,
+            string chatId,
+            CancellationToken cancellationToken,
+            StreamRunState? initialState = null)
+        {
+            var state = initialState ?? new StreamRunState { RunId = runId, SessionVersion = _sessionVersion };
+
+            for (var attempt = 1; attempt <= MaxSseRecoveryAttempts; attempt++)
+            {
+                EnsureCurrentSession(state.SessionVersion);
+                try
+                {
+                    await StreamRunEventsAsync(runId, chatId, state, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (IsTransientRunReadError(ex))
+                {
+                    _loggerService.Warn($"Run event stream interrupted ({ex.GetType().Name}); recovering server state.");
+                }
+
+                EnsureCurrentRecoveryRun(chatId, runId, state.SessionVersion, cancellationToken);
+
+                if (state.Pause != null || !string.IsNullOrWhiteSpace(state.TerminalEvent))
+                {
+                    return state;
+                }
+
+                if (state.PendingApproval != null)
+                {
+                    return state;
+                }
+
+                state.IsReconnecting = true;
+                PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = "running" }, isReconnecting: true);
+
+                var recovery = await TryGetRunRecoveryAsync(runId, cancellationToken);
+                EnsureCurrentRecoveryRun(chatId, runId, state.SessionVersion, cancellationToken);
+                if (recovery != null && ApplyStreamRecoverySnapshot(chatId, state, recovery, runId))
+                    return state;
+
+                if (attempt < MaxSseRecoveryAttempts)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(750 * attempt), cancellationToken);
+                }
+            }
+
+            return await PollStreamRecoveryAsync(runId, chatId, state, cancellationToken);
+        }
+
+        private async Task<StreamRunState> PollStreamRecoveryAsync(string runId, string chatId, StreamRunState state, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                EnsureCurrentRecoveryRun(chatId, runId, state.SessionVersion, cancellationToken);
+                var recovery = await GetRunRecoveryAsync(runId, cancellationToken);
+                EnsureCurrentRecoveryRun(chatId, runId, state.SessionVersion, cancellationToken);
+                if (ApplyStreamRecoverySnapshot(chatId, state, recovery, runId)) return state;
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+        }
+
+        private bool ApplyStreamRecoverySnapshot(string chatId, StreamRunState state, RunRecoveryResponseDto recovery, string runId)
+        {
+            ValidateRecovery(recovery, runId, chatId);
+            if (recovery.LatestSequence < state.LastSequence) return false;
+            ApplyRecoverySnapshot(chatId, state, recovery, runId);
+            if (state.Pause != null || state.PendingApproval != null) return true;
+            if (!IsTerminalRunStatus(recovery.Status)) return false;
+            state.TerminalEvent = MapRunStatusToTerminalEvent(recovery.Status) ?? "error";
+            state.ErrorMessage = recovery.ErrorMessage ?? recovery.StatusDetail ?? state.ErrorMessage;
+            return true;
+        }
+
+        private void EnsureCurrentRecoveryRun(string chatId, string runId, int sessionVersion, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            EnsureCurrentSession(sessionVersion);
+            if (_activeRunsByConversation.TryGetValue(chatId, out var activeRunId) && activeRunId != runId)
+                throw new OperationCanceledException("The active Run changed.");
+        }
+
+        private async Task StreamRunEventsAsync(string runId, string chatId, StreamRunState streamState, CancellationToken cancellationToken)
+        {
+            await foreach (var rawEvent in _runsClient.StreamRunEventBlocksAsync(runId, streamState.LastSequence, cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var shouldStop = HandleStreamEvent(rawEvent, runId, chatId, streamState);
+                if (shouldStop)
+                {
+                    break;
+                }
+            }
+        }
+
+        private bool HandleStreamEvent(string rawEvent, string runId, string chatId, StreamRunState streamState)
+        {
+            EnsureCurrentSession(streamState.SessionVersion);
+            if (_activeRunsByConversation.TryGetValue(chatId, out var activeRunId) && activeRunId != runId) return true;
+            string? currentEvent = null;
+            int? currentSequence = null;
+            var dataLines = new List<string>();
+
+            foreach (var line in rawEvent.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (line.StartsWith("id:", StringComparison.Ordinal))
+                {
+                    var idValue = line["id:".Length..].Trim();
+                    if (int.TryParse(idValue, out var parsedSequence))
+                    {
+                        currentSequence = parsedSequence;
+                    }
+
+                    continue;
+                }
+
+                if (line.StartsWith("event:", StringComparison.Ordinal))
+                {
+                    currentEvent = line["event:".Length..].Trim();
+                    continue;
+                }
+
+                if (line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    dataLines.Add(line["data:".Length..].Trim());
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(currentEvent))
+            {
+                return false;
+            }
+
+            if (currentSequence.HasValue && streamState.LastSequence.HasValue && currentSequence <= streamState.LastSequence)
+            {
+                return false;
+            }
+
+            JsonDocument? document = null;
+            try
+            {
+                if (dataLines.Count > 0)
+                {
+                    document = JsonDocument.Parse(string.Join("\n", dataLines));
+                }
+
+                var root = document?.RootElement;
+                if (root.HasValue
+                    && ((TryGetStringProperty(root.Value, "runId", out var eventRunId) && eventRunId != runId)
+                        || (TryGetStringProperty(root.Value, "conversationId", out var eventChatId) && eventChatId != chatId)))
+                    return false;
+                if (currentSequence.HasValue) streamState.LastSequence = currentSequence.Value;
+                if (currentEvent.StartsWith("subagent.", StringComparison.Ordinal))
+                    _eventAggregator.PublishMessageReceived(new MessageReceivedEvent { ChatId = chatId, Message = new ChatResponseDto { RunId = runId, SubagentActivityChanged = true } });
+                if (streamState.IsReconnecting)
+                {
+                    streamState.IsReconnecting = false;
+                    PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = "running" }, isReconnecting: false);
+                }
+
+                if (currentEvent is "run.created" or "run.queued" or "run.started" or "run.running" or "run.status"
+                    or "run.cancel_requested" or "run.completed" or "run.failed" or "run.cancelled" or "approval.required" or "error")
+                {
+                    var status = currentEvent switch
+                    {
+                        "run.completed" => "completed",
+                        "run.failed" or "error" => "failed",
+                        "run.cancelled" => "cancelled",
+                        "run.created" or "run.queued" => "queued",
+                        _ => "running",
+                    };
+                    if ((currentEvent is "run.created" or "run.queued" or "run.started" or "run.running" or "run.status")
+                        && root.HasValue && TryGetStringProperty(root.Value, "status", out var persistedStatus)
+                        && persistedStatus is "queued" or "running" or "completed" or "failed" or "cancelled")
+                    {
+                        status = persistedStatus;
+                    }
+
+                    string? detail = currentEvent == "run.cancel_requested" ? "cancelling"
+                        : currentEvent == "approval.required" ? "waiting_for_approval" : null;
+                    if (root.HasValue && TryGetStringProperty(root.Value, "statusDetail", out var statusDetail))
+                    {
+                        detail = statusDetail;
+                    }
+
+                    PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = status, StatusDetail = detail });
+                }
+
+                if (string.Equals(currentEvent, "message.delta", StringComparison.Ordinal)
+                    && root.HasValue
+                    && root.Value.TryGetProperty("delta", out var textDeltaProperty))
+                {
+                    var delta = textDeltaProperty.GetString();
+                    if (!string.IsNullOrEmpty(delta))
+                    {
+                        TryGetStringProperty(root.Value, "contentItemId", out var contentItemId);
+                        streamState.AssistantText += delta;
+                        PublishDelta(chatId, "text", delta, contentItemId, runId: runId);
+                    }
+                }
+
+                if (string.Equals(currentEvent, "message.intermediate.delta", StringComparison.Ordinal)
+                    && root.HasValue
+                    && root.Value.TryGetProperty("delta", out var intermediateDeltaProperty))
+                {
+                    var delta = intermediateDeltaProperty.GetString();
+                    if (!string.IsNullOrEmpty(delta))
+                    {
+                        TryGetStringProperty(root.Value, "contentItemId", out var contentItemId);
+                        TryGetStringProperty(root.Value, "text", out var authoritativeIntermediateText);
+                        streamState.IntermediateText += delta;
+                        if (_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages)
+                            || new MessageContentItem { Type = "intermediate_text", ContentItemId = contentItemId }.IsSubagentProgressUpdate)
+                        {
+                            PublishDelta(chatId, "intermediate_text", authoritativeIntermediateText ?? delta, contentItemId, replace: !string.IsNullOrEmpty(contentItemId), runId: runId);
+                        }
+                    }
+
+                    return false;
+                }
+
+                if (string.Equals(currentEvent, "message.reasoning_text.delta", StringComparison.Ordinal)
+                    && root.HasValue
+                    && root.Value.TryGetProperty("delta", out var reasoningDeltaProperty))
+                {
+                    var delta = reasoningDeltaProperty.GetString();
+                    if (!string.IsNullOrEmpty(delta))
+                    {
+                        TryGetStringProperty(root.Value, "contentItemId", out var contentItemId);
+                        streamState.ReasoningText += delta;
+                        PublishDelta(chatId, "reasoning_text", delta, contentItemId, runId: runId);
+                    }
+                }
+
+                if (string.Equals(currentEvent, "message.reasoning_text.done", StringComparison.Ordinal))
+                {
+                    if (root.HasValue && TryGetStringProperty(root.Value, "text", out var reasoningText))
+                    {
+                        TryGetStringProperty(root.Value, "contentItemId", out var contentItemId);
+                        PublishContentItems(chatId, new List<MessageContentItem>
+                        {
+                            new MessageContentItem
+                            {
+                                Type = "reasoning_text",
+                                ContentItemId = contentItemId,
+                                Text = reasoningText,
+                            }
+                        }, runId, currentSequence);
+                    }
+
+                    return false;
+                }
+
+                if (string.Equals(currentEvent, "message.completed", StringComparison.Ordinal)
+                    && root.HasValue
+                    && root.Value.TryGetProperty("message", out var messageProperty)
+                    && TryGetStringProperty(messageProperty, "id", out var messageId))
+                {
+                    streamState.ResultMessageId = messageId;
+                    if (messageProperty.TryGetProperty("webSources", out var webSources) &&
+                        messageProperty.TryGetProperty("content", out var messageContent) &&
+                        messageContent.Deserialize<List<MessageContentItem>>(JsonOptions) is { } items)
+                        PublishRecoveredContent(chatId, streamState, items, webSources.Deserialize<MessageWebSourcesDto>(JsonOptions));
+                }
+
+                if (string.Equals(currentEvent, "message.intermediate.completed", StringComparison.Ordinal)
+                    && root.HasValue
+                    && root.Value.TryGetProperty("message", out var intermediateMessageProperty))
+                {
+                    var completedIntermediateText = ExtractIntermediateTextContent(intermediateMessageProperty);
+                    streamState.IntermediateText = MergeAuthoritativeText(streamState.IntermediateText, completedIntermediateText ?? string.Empty);
+
+                    PublishIntermediateMessageCompleted(chatId, intermediateMessageProperty, runId);
+
+                    return false;
+                }
+
+                if (string.Equals(currentEvent, "message.tool_invocation.updated", StringComparison.Ordinal)
+                    && root.HasValue
+                    && root.Value.TryGetProperty("toolInvocation", out var toolInvocationProperty))
+                {
+                    var toolInvocation = JsonSerializer.Deserialize<MessageContentItem>(toolInvocationProperty.GetRawText(), JsonOptions);
+                    if (toolInvocation != null)
+                    {
+                        PublishContentItems(chatId, new List<MessageContentItem> { toolInvocation }, runId, currentSequence);
+                    }
+
+                    return false;
+                }
+
+                if (string.Equals(currentEvent, "message.completed", StringComparison.Ordinal)
+                    || string.Equals(currentEvent, "tool_call", StringComparison.Ordinal)
+                    || string.Equals(currentEvent, "run.cancel_requested", StringComparison.Ordinal)
+                    || string.Equals(currentEvent, "run.created", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                if (string.Equals(currentEvent, "approval.required", StringComparison.Ordinal)
+                    && root.HasValue)
+                {
+                    var pendingApproval = JsonSerializer.Deserialize<PendingRunApprovalDto>(root.Value.GetRawText(), JsonOptions);
+                    if (pendingApproval != null)
+                    {
+                        streamState.PendingApproval = pendingApproval;
+                        PublishApprovalRequired(chatId, streamState, pendingApproval, runId);
+                        return true;
+                    }
+                }
+
+                if (currentEvent is "run.waiting_for_budget" or "run.recovery_required")
+                {
+                    PublishPause(chatId, streamState, new() { RunId = runId,
+                        StatusDetail = currentEvent == "run.waiting_for_budget" ? "waiting_for_budget" : "waiting_for_recovery" });
+                    return true;
+                }
+
+                if (string.Equals(currentEvent, "run.cancelled", StringComparison.Ordinal))
+                {
+                    streamState.TerminalEvent = currentEvent;
+                    streamState.ErrorMessage = ExtractRunErrorMessage(root);
+                    streamState.ErrorCode = "operation_cancelled";
+                    streamState.ErrorRetryable = false;
+                    return true;
+                }
+
+                if (string.Equals(currentEvent, "run.failed", StringComparison.Ordinal)
+                    || string.Equals(currentEvent, "error", StringComparison.Ordinal))
+                {
+                    streamState.TerminalEvent = currentEvent;
+                    streamState.ErrorMessage = ExtractRunErrorMessage(root) ?? "The run failed.";
+                    if (root.HasValue)
+                    {
+                        TryGetStringProperty(root.Value, "code", out var errorCode);
+                        streamState.ErrorCode = errorCode;
+                        streamState.ErrorRetryable = TryGetBooleanProperty(root.Value, "retryable");
+                    }
+                    return true;
+                }
+
+                if (string.Equals(currentEvent, "run.completed", StringComparison.Ordinal))
+                {
+                    streamState.TerminalEvent = currentEvent;
+                    if (root.HasValue && TryGetStringProperty(root.Value, "resultMessageId", out var resultMessageId))
+                    {
+                        streamState.ResultMessageId = resultMessageId;
+                    }
+
+                    return true;
+                }
+
+                return false;
+            }
+            finally
+            {
+                document?.Dispose();
+            }
+        }
+
+        private void ApplyRecoverySnapshot(string chatId, StreamRunState state, RunRecoveryResponseDto recovery, string runId)
+        {
+            EnsureCurrentSession(state.SessionVersion);
+            ValidateRecovery(recovery, runId, chatId);
+            PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = recovery.Status,
+                StatusDetail = recovery.StatusDetail, ResultMessageId = recovery.ResultMessageId }, state.IsReconnecting);
+            state.LastSequence = Math.Max(state.LastSequence ?? 0, recovery.LatestSequence);
+            state.ResultMessageId = recovery.ResultMessageId ?? state.ResultMessageId;
+
+            var orderedContentItems = recovery.PartialMessage?.ContentItems ?? new List<MessageContentItem>();
+            var recoveredText = ExtractTextContent(orderedContentItems) ?? string.Empty;
+            var recoveredIntermediateText = ExtractIntermediateTextContent(orderedContentItems) ?? string.Empty;
+            var recoveredReasoningText = ExtractReasoningTextContent(orderedContentItems) ?? string.Empty;
+            var visibleRecoveredDisplayItems = orderedContentItems
+                .Where(ShouldPublishRecoveredDisplayItem)
+                .ToList();
+
+            var sources = recovery.PartialMessage is { MessageId: { } messageId } partial &&
+                (recovery.ResultMessageId is null || messageId == recovery.ResultMessageId) ? partial.WebSources : null;
+            if (visibleRecoveredDisplayItems.Count > 0 || sources is not null)
+            {
+                PublishContentItems(chatId, visibleRecoveredDisplayItems, runId, recovery.LatestSequence, sources);
+            }
+
+            state.AssistantText = MergeAuthoritativeText(state.AssistantText, recoveredText);
+            state.IntermediateText = MergeAuthoritativeText(state.IntermediateText, recoveredIntermediateText);
+            state.ReasoningText = MergeAuthoritativeText(state.ReasoningText, recoveredReasoningText);
+            state.ErrorMessage = recovery.ErrorMessage ?? recovery.StatusDetail ?? state.ErrorMessage;
+            state.ErrorCode = recovery.ErrorCode ?? state.ErrorCode;
+            state.ErrorRetryable = recovery.ErrorRetryable ?? state.ErrorRetryable;
+
+            if (RunPauseDto.IsPaused(recovery.Status, recovery.StatusDetail))
+                PublishPause(chatId, state, new() { RunId = runId, StatusDetail = recovery.StatusDetail! });
+
+            if (recovery.PendingApproval is { Status: "pending" })
+            {
+                state.PendingApproval = recovery.PendingApproval;
+                PublishApprovalRequired(chatId, state, recovery.PendingApproval, runId);
+            }
+        }
+
+        private void PublishPause(string chatId, StreamRunState state, RunPauseDto pause)
+        {
+            if (state.Pause?.StatusDetail == pause.StatusDetail) return;
+            state.Pause = pause;
+            _pausedRunIds.TryAdd(pause.RunId, 0);
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent { ChatId = chatId,
+                Message = new ChatResponseDto { RunId = pause.RunId, LatestSequence = state.LastSequence, Pause = pause } });
+        }
+
+        private void PublishSettledRun(string chatId, string runId, string status, int sessionVersion)
+        {
+            EnsureCurrentSession(sessionVersion);
+            if (!_pausedRunIds.TryRemove(runId, out _)) return;
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent { ChatId = chatId,
+                Message = new ChatResponseDto { RunId = runId, SettledRunStatus = status } });
+        }
+
+        private bool ShouldPublishRecoveredDisplayItem(MessageContentItem item)
+        {
+            if (string.Equals(item.Type, "intermediate_text", StringComparison.Ordinal))
+            {
+                return _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages) || item.IsSubagentProgressUpdate;
+            }
+
+            return string.Equals(item.Type, "reasoning_text", StringComparison.Ordinal)
+                || string.Equals(item.Type, "text", StringComparison.Ordinal)
+                || string.Equals(item.Type, "tool_invocation", StringComparison.Ordinal);
+        }
+
+        private void PublishRecoveredContent(string chatId, StreamRunState state, IReadOnlyCollection<MessageContentItem> content, MessageWebSourcesDto? sources = null)
+        {
+            EnsureCurrentSession(state.SessionVersion);
+            var finalText = ExtractTextContent(content) ?? string.Empty;
+            var finalIntermediateText = ExtractIntermediateTextContent(content) ?? string.Empty;
+            var finalReasoningText = ExtractReasoningTextContent(content) ?? string.Empty;
+            var visibleContent = content.Where(item =>
+                !string.Equals(item.Type, "intermediate_text", StringComparison.Ordinal)
+                || _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages) || item.IsSubagentProgressUpdate).ToList();
+
+            if (visibleContent.Count > 0)
+            {
+                PublishAuthoritativeContent(chatId, visibleContent, state.RunId, state.LastSequence, sources);
+            }
+
+            state.AssistantText = MergeAuthoritativeText(state.AssistantText, finalText);
+            state.IntermediateText = MergeAuthoritativeText(state.IntermediateText, finalIntermediateText);
+            state.ReasoningText = MergeAuthoritativeText(state.ReasoningText, finalReasoningText);
+        }
+
+        private void PublishRecoveredDelta(string chatId, string contentType, string currentText, string authoritativeText)
+        {
+            var delta = GetMissingDelta(currentText, authoritativeText);
+            if (!string.IsNullOrEmpty(delta))
+            {
+                PublishDelta(chatId, contentType, delta);
+            }
+        }
+
+        private static string GetMissingDelta(string currentText, string authoritativeText)
+        {
+            if (string.IsNullOrEmpty(authoritativeText))
+            {
+                return string.Empty;
+            }
+
+            if (string.IsNullOrEmpty(currentText))
+            {
+                return authoritativeText;
+            }
+
+            return authoritativeText.StartsWith(currentText, StringComparison.Ordinal)
+                ? authoritativeText[currentText.Length..]
+                : authoritativeText;
+        }
+
+        private static string MergeAuthoritativeText(string currentText, string authoritativeText)
+        {
+            if (string.IsNullOrEmpty(authoritativeText))
+            {
+                return currentText;
+            }
+
+            if (string.IsNullOrEmpty(currentText))
+            {
+                return authoritativeText;
+            }
+
+            if (authoritativeText.StartsWith(currentText, StringComparison.Ordinal))
+            {
+                return authoritativeText;
+            }
+
+            if (currentText.StartsWith(authoritativeText, StringComparison.Ordinal))
+            {
+                return currentText;
+            }
+
+            return authoritativeText;
+        }
+
+        private static bool IsTerminalRunStatus(string status)
+        {
+            return string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsWaitingForApproval(RunDto run)
+        {
+            return string.Equals(run.Status, "running", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(run.StatusDetail, "waiting_for_approval", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string? MapRunStatusToTerminalEvent(string? status)
+        {
+            if (string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase))
+            {
+                return "run.completed";
+            }
+
+            if (string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                return "run.cancelled";
+            }
+
+            if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase))
+            {
+                return "run.failed";
+            }
+
+            return null;
+        }
+
+        private static string? ExtractTextContent(IEnumerable<MessageContentItem> content)
+        {
+            return string.Concat(content
+                .Where(item => string.Equals(item.Type, "text", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(item.Text))
+                .Select(item => item.Text));
+        }
+
+        private static string? ExtractIntermediateTextContent(IEnumerable<MessageContentItem> content)
+        {
+            return string.Concat(content
+                .Where(item => string.Equals(item.Type, "intermediate_text", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(item.Text))
+                .Select(item => item.Text));
+        }
+
+        private static string? ExtractIntermediateTextContent(JsonElement messageProperty)
+        {
+            if (!messageProperty.TryGetProperty("content", out var contentProperty))
+            {
+                return null;
+            }
+
+            var content = JsonSerializer.Deserialize<List<MessageContentItem>>(contentProperty.GetRawText(), JsonOptions);
+            return content == null ? null : ExtractIntermediateTextContent(content);
+        }
+
+        private static string? ExtractReasoningTextContent(IEnumerable<MessageContentItem> content)
+        {
+            return string.Concat(content
+                .Where(item => string.Equals(item.Type, "reasoning_text", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(item.Text))
+                .Select(item => item.Text));
+        }
+
+        private static string? ExtractRunErrorMessage(JsonElement? root)
+        {
+            if (!root.HasValue)
+            {
+                return null;
+            }
+
+            var element = root.Value;
+
+            if (TryGetStringProperty(element, "error", out var errorText))
+            {
+                return errorText;
+            }
+
+            if (TryGetStringProperty(element, "message", out var messageText))
+            {
+                return messageText;
+            }
+
+            if (TryGetStringProperty(element, "statusDetail", out var statusDetail))
+            {
+                return statusDetail;
+            }
+
+            if (element.TryGetProperty("run", out var runElement))
+            {
+                if (TryGetStringProperty(runElement, "errorMessage", out var runErrorMessage))
+                {
+                    return runErrorMessage;
+                }
+
+                if (TryGetStringProperty(runElement, "statusDetail", out var runStatusDetail))
+                {
+                    return runStatusDetail;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TryGetStringProperty(JsonElement element, string propertyName, out string? value)
+        {
+            value = null;
+
+            if (!element.TryGetProperty(propertyName, out var propertyValue))
+            {
+                return false;
+            }
+
+            value = propertyValue.ValueKind switch
+            {
+                JsonValueKind.String => propertyValue.GetString(),
+                JsonValueKind.Number => propertyValue.ToString(),
+                JsonValueKind.True => bool.TrueString,
+                JsonValueKind.False => bool.FalseString,
+                _ => propertyValue.ToString(),
+            };
+
+            return !string.IsNullOrWhiteSpace(value);
+        }
+
+        private static bool? TryGetBooleanProperty(JsonElement element, string propertyName)
+        {
+            if (!element.TryGetProperty(propertyName, out var value)
+                || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return null;
+            }
+
+            return value.GetBoolean();
+        }
+
+        private void PublishDelta(string chatId, string contentType, string delta, string? contentItemId = null, bool replace = false, string? runId = null)
+        {
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
+            {
+                ChatId = chatId,
+                Message = new ChatResponseDto
+                {
+                    Role = "assistant",
+                    Content = new List<MessageContentItem>
+                    {
+                        new MessageContentItem
+                        {
+                            Type = contentType,
+                            ContentItemId = contentItemId,
+                            Text = delta,
+                        }
+                    },
+                    IsIntermediateMessageComplete = replace,
+                    RunId = runId,
+                }
+            });
+        }
+
+        private void PublishContentItems(string chatId, List<MessageContentItem> content, string? runId = null, int? sequence = null, MessageWebSourcesDto? sources = null)
+        {
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
+            {
+                ChatId = chatId,
+                Message = new ChatResponseDto
+                {
+                    Role = "assistant",
+                    Content = content,
+                    RunId = runId,
+                    WebSources = sources,
+                    LatestSequence = sequence,
+                    IsIntermediateMessageComplete = true,
+                }
+            });
+        }
+
+        private void PublishAuthoritativeContent(string chatId, List<MessageContentItem> content, string? runId, int? sequence, MessageWebSourcesDto? sources = null)
+        {
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
+            {
+                ChatId = chatId,
+                Message = new ChatResponseDto
+                {
+                    Role = "assistant",
+                    Content = content,
+                    RunId = runId,
+                    LatestSequence = sequence,
+                    IsIntermediateMessageComplete = true,
+                    WebSources = sources,
+                    ReplaceContent = true,
+                }
+            });
+        }
+
+        private void PublishIntermediateMessageCompleted(string chatId, JsonElement messageProperty, string runId)
+        {
+            if (!messageProperty.TryGetProperty("content", out var contentProperty))
+            {
+                return;
+            }
+
+            var content = JsonSerializer.Deserialize<List<MessageContentItem>>(contentProperty.GetRawText(), JsonOptions);
+            content = content?.Where(item => _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages)
+                || item.IsSubagentProgressUpdate).ToList();
+            if (content == null || content.Count == 0)
+            {
+                return;
+            }
+
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
+            {
+                ChatId = chatId,
+                Message = new ChatResponseDto
+                {
+                    Role = "assistant",
+                    Content = content,
+                    IsIntermediateMessageComplete = true,
+                    RunId = runId,
+                }
+            });
+        }
+
+        private void PublishRunFailure(string chatId, string? runId, string? code, string? message, bool? retryable)
+        {
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
+            {
+                ChatId = chatId,
+                Message = CreateFailureResponse(runId, code, message, retryable),
+            });
+        }
+
+        private void PublishApprovalRequired(
+            string chatId,
+            StreamRunState streamState,
+            PendingRunApprovalDto pendingApproval,
+            string runId)
+        {
+            _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
+            {
+                ChatId = chatId,
+                Message = CreateApprovalResponse(runId, pendingApproval, streamState.LastSequence),
+            });
+        }
+
+        private CreateRunRequestDto BuildCreateRunRequest(DefaultChatRequest chatRequest, bool providerStreamingEnabled)
+        {
+            string[] selectedTools = _userSettingsService
+                .Get<string>(UserSettings.SelectedTools)
+                ?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                ?? [];
+            selectedTools = selectedTools.Where(name => name != "edit_image" || !chatRequest.SuppressImageEditing).Distinct(StringComparer.Ordinal).ToArray();
+
+            var toolsEnabled = _userSettingsService.Get<bool>(UserSettings.ToolsEnabled);
+
+            return new CreateRunRequestDto
+            {
+                ConversationId = chatRequest.ChatId,
+                Content = chatRequest.Messages.Last().Content.Select(item => new MessageContentInputDto
+                {
+                    Type = item.Type,
+                    ContentItemId = item.ContentItemId,
+                    Text = item.Text,
+                    Url = string.IsNullOrWhiteSpace(item.MediaId) ? item.Url : null,
+                    MediaId = item.MediaId,
+                }).ToList(),
+                Model = string.IsNullOrWhiteSpace(chatRequest.Model) ? null : chatRequest.Model,
+                Instructions = null,
+                Tools = !chatRequest.SuppressClientTools && toolsEnabled && selectedTools.Length > 0
+                    ? selectedTools.Select(name => new ToolReference { Name = name }).ToArray()
+                    : null,
+                Settings = chatRequest.Settings.HasOverrides ? chatRequest.Settings : null,
+                ProviderStreamingEnabled = providerStreamingEnabled,
+                ComputerId = chatRequest.ComputerId,
+                WorkspaceIds = chatRequest.WorkspaceIds,
+            };
+        }
+
+        private static ChatResponseDto MapResultToChatResponse(RunResultResponseDto result)
+        {
+            if (result.Message == null)
+            {
+                return CreateFailureResponse(result.RunId, result.ErrorCode, result.ErrorMessage, result.ErrorRetryable);
+            }
+
+            return new ChatResponseDto
+            {
+                Role = result.Message.Role,
+                RunId = result.RunId,
+                Content = result.Message.Content,
+                WebSources = result.Message.WebSources,
+            };
+        }
+
+        private static ChatResponseDto CreateFailureResponse(
+            string? runId,
+            string? code,
+            string? message,
+            bool? retryable)
+        {
+            return new ChatResponseDto
+            {
+                Role = "system",
+                Content = new List<MessageContentItem>(),
+                Failure = new RunFailureDto
+                {
+                    RunId = runId,
+                    Code = string.IsNullOrWhiteSpace(code) ? "ai_execution_failed" : code,
+                    Message = string.IsNullOrWhiteSpace(message) ? "The AI request could not be completed." : message,
+                    Retryable = retryable ?? false,
+                },
+            };
+        }
+
+        private static ChatResponseDto CreateFailureResponse(string? runId, Exception error)
+        {
+            if (error is GaiaApiException apiError)
+            {
+                return CreateFailureResponse(runId, apiError.Code, apiError.Message, apiError.Retryable);
+            }
+
+            return CreateFailureResponse(runId, "ai_execution_failed", "The AI request could not be completed.", false);
+        }
+
+        private static ChatResponseDto CreateApprovalResponse(string runId, PendingRunApprovalDto pendingApproval, int? latestSequence)
+        {
+            return new ChatResponseDto
+            {
+                Role = "assistant",
+                Content = new List<MessageContentItem>(),
+                RunId = runId,
+                PendingApproval = pendingApproval,
+                LatestSequence = latestSequence,
+            };
+        }
+
+        private void EnsureCurrentSession(int sessionVersion)
+        {
+            if (sessionVersion != _sessionVersion) throw new OperationCanceledException("The user session changed.");
+        }
+
+        private void RegisterActiveRun(string chatId, string runId, string status, string? triggerMessageId)
+        {
+            if (!string.IsNullOrWhiteSpace(chatId) && !string.IsNullOrWhiteSpace(runId))
+            {
+                _activeRunsByConversation[chatId] = runId;
+                PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = status, TriggerMessageId = triggerMessageId }, isReconnecting: false);
+            }
+        }
+
+        private void ClearActiveRun(string chatId, string runId)
+        {
+            if (_activeRunsByConversation.TryGetValue(chatId, out var currentRunId)
+                && string.Equals(currentRunId, runId, StringComparison.Ordinal))
+            {
+                _activeRunsByConversation.TryRemove(chatId, out _);
+            }
+        }
+
+        private void PublishRunMetadata(RunDto run, bool? isReconnecting = null)
+        {
+            try
+            {
+                RunMetadataChanged?.Invoke(this, new(run, isReconnecting));
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Warn($"Optional run status update unavailable ({ex.GetType().Name}).");
+            }
+        }
+
+        private sealed class StreamRunState
+        {
+            public bool IsReconnecting { get; set; }
+            public string? RunId { get; init; }
+            public int SessionVersion { get; init; }
+            public int? LastSequence { get; set; }
+
+            public string? ResultMessageId { get; set; }
+
+            public string AssistantText { get; set; } = string.Empty;
+
+            public string IntermediateText { get; set; } = string.Empty;
+
+            public string ReasoningText { get; set; } = string.Empty;
+
+            public string? TerminalEvent { get; set; }
+
+            public string? ErrorMessage { get; set; }
+
+            public string? ErrorCode { get; set; }
+
+            public bool? ErrorRetryable { get; set; }
+
+            public PendingRunApprovalDto? PendingApproval { get; set; }
+            public RunPauseDto? Pause { get; set; }
+
+        }
+    }
+}

@@ -1,0 +1,34 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.FillPromptVariablesDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:localControls="using:GaiaDesktop.WinUI.Views.Controls"
+    layout:DialogViewportBehavior.ContentWidth="480"
+    layout:DialogViewportBehavior.ContentHeight="560"
+    Title="Complete prompt"
+    CloseButtonText="Cancel"
+    CornerRadius="12"
+    DefaultButton="Primary"
+    PrimaryButtonText="Start chat"
+    Style="{StaticResource DefaultContentDialogStyle}">
+
+    <ScrollViewer
+        MaxHeight="560"
+        HorizontalScrollBarVisibility="Disabled"
+        HorizontalScrollMode="Disabled"
+        VerticalScrollBarVisibility="Auto"
+        VerticalScrollMode="Auto">
+        <StackPanel
+            MinWidth="0"
+            MaxWidth="480"
+            HorizontalAlignment="Stretch"
+            Spacing="14">
+            <TextBlock
+                x:Name="SubtitleText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap" />
+            <localControls:PromptVariableEditor x:Name="VariableEditor" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

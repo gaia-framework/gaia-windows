@@ -1,0 +1,3365 @@
+using System.Collections.ObjectModel;
+using System.Collections.Generic;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
+using GaiaDesktop.Shared.Services.Runs;
+using GaiaDesktop.Shared.Services.Chat;
+using Gaia.Sdk.Contracts.Dto;
+using GaiaDesktop.Shared.Dto;
+using GaiaDesktop.Shared.Services.Prompts;
+using GaiaDesktop.Shared.Services.Speech;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Services.Image;
+using GaiaDesktop.Shared.Services.Events;
+using Gaia.Sdk.Contracts.Dto.Conversations;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using GaiaDesktop.Shared.Models.Prompts;
+using GaiaDesktop.Shared.Models.Settings;
+using Gaia.Sdk.Contracts.Models.Chat;
+using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Services.Files;
+using GaiaDesktop.Shared.Factories.Interfaces;
+using GaiaDesktop.Shared.Mappers.Interfaces;
+using GaiaDesktop.Shared.Events;
+using Gaia.Sdk.Contracts.Resources;
+using GaiaDesktop.Shared.Services.Audio;
+using GaiaDesktop.Shared.Services.Conversations;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using Gaia.Sdk.Contracts.Models.Assistants;
+using GaiaDesktop.Shared.Models.Dialogs;
+using GaiaDesktop.Shared.Models.Notifications;
+using GaiaDesktop.Shared.Services.Session;
+using Gaia.Sdk.Contracts.Services.Voice;
+using GaiaDesktop.Shared.Services.Voice;
+using GaiaDesktop.Shared.Services.Media;
+using GaiaDesktop.Shared.Services.Models;
+using System.Text.Json;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Collections.Specialized;
+
+namespace GaiaDesktop.Shared.ViewModels.Pages
+{
+    public partial class ChatPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
+    {
+        private static readonly JsonSerializerOptions RealtimeJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+        };
+        private readonly IDispatcherService _dispatcherService;
+        private readonly IUserSettingsService _userSettingsService;
+        private readonly IDialogService _dialogService;
+        private readonly IWindowsClipboardService _windowsService;
+        private readonly IChatFileService _chatFileService;
+        private readonly IAudioRecorderService _audioService;
+        private readonly IMessageReadAloudService _messageReadAloudService;
+        private readonly IInAppNotificationService _inAppNotificationService;
+        private readonly IEventAggregator _eventAggregator;
+        private readonly IImageFileService _imageFileService;
+        private readonly IDefaultPromptResolver _defaultPromptResolver;
+        private readonly IChatMessageViewModelFactory _chatMessageViewModelFactory;
+        private readonly ISpeechService _speechService;
+        private readonly IChatMessageViewModelMapper _chatMessageViewModelMapper;
+        private readonly IChatRequestBuilderFactory _chatRequestBuilderFactory;
+        private readonly IChatSettingsFactory _chatSettingsFactory;
+        private readonly ILoggerService _loggerService;
+        private readonly VoiceFailureDiagnostics _voiceDiagnostics;
+        private readonly IAppNotificationService _appNotificationService;
+        private readonly IRunService _runService;
+        private readonly IConversationService _conversationService;
+        private readonly IUserSessionService _userSessionService;
+        private readonly IRealtimeVoiceSessionService _realtimeVoiceSessionService;
+        private readonly IAudioSessionService _realtimeAudioSession;
+        private readonly IMediaService _mediaService;
+        private readonly IModelManagerService _modelManagerService;
+        private readonly ConcurrentDictionary<string, Task<Gaia.Sdk.Contracts.Dto.Media.MediaDto?>> _mediaRefreshes = new();
+        private readonly ConditionalWeakTable<MessageContentItem, MediaDeliveryRetryState> _mediaDeliveryRetries = new();
+        private bool _isActiveViewModel;
+        private bool _isDisposed;
+        private string _userInput = string.Empty;
+        private bool _isTyping;
+        private int _composerOperationActive;
+        private bool _isRecording;
+        private int newMessageIndex;
+        private readonly string _currentUploadIcon = "\uEB9F";
+        private readonly Dictionary<string, long> _acknowledgedReadSequences = new();
+        private readonly Dictionary<string, long> _inflightReadSequences = new();
+        private ChatMessageViewModel? _activeRunAssistantMessage;
+        private ToolApprovalMessageViewModel? _activeApprovalMessage;
+        private IRealtimeVoiceSession? _realtimeVoiceSession;
+        private CancellationTokenSource? _realtimeVoiceCts;
+        private CancellationTokenSource? _realtimeDurationCts;
+        private readonly HashSet<string> _realtimeUserTranscriptItemIds = new();
+        private readonly HashSet<string> _acknowledgedRealtimeContinuationIds = new();
+        private DateTimeOffset? _realtimeCallStartedAt;
+        private string _realtimeCallStatus = "Disconnected";
+        private string _realtimeCallDurationText = "00:00";
+        private ObservableCollection<ChatMessageViewModel> _messages = [];
+        private ObservableCollection<string> _attachedImages = [];
+
+        private sealed class RealtimeTimelineMetadata
+        {
+            public string? SessionId { get; init; }
+
+            public string? TurnId { get; init; }
+
+            public string? EntryId { get; init; }
+
+            public string? EntryRole { get; init; }
+
+            public string? EntryStatus { get; init; }
+
+            public int? EntryIndex { get; init; }
+
+            public string? PreviousEntryId { get; init; }
+
+            public string? TimelineItemId { get; init; }
+
+            public string? PreviousItemId { get; init; }
+
+            public string? ContentItemId { get; init; }
+
+            public int? ReceivedSequence { get; init; }
+
+            public bool HasTimeline => !string.IsNullOrWhiteSpace(SessionId) && !string.IsNullOrWhiteSpace(TimelineItemId);
+
+            public bool HasPlacement => !string.IsNullOrWhiteSpace(SessionId) && !string.IsNullOrWhiteSpace(EntryId);
+        }
+
+        public event EventHandler? MessageAdded;
+
+        public ICommand SendMessageCommand { get; set; }
+
+        public ICommand DeleteMessagesCommand { get; set; }
+
+        public ICommand StopGeneratingResponseCommand { get; set; }
+
+        public ICommand RecordCommand { get; set; }
+
+        public ICommand AttachImageCommand { get; set; }
+
+        public ICommand AttachImageFromClipboardCommand { get; set; }
+
+        public ICommand EditChatCommand { get; set; }
+
+        public IAsyncRelayCommand StartRealtimeCallCommand { get; set; }
+
+        public IAsyncRelayCommand EndRealtimeCallCommand { get; set; }
+
+        public IAsyncRelayCommand<MessageContentItem> ApproveRealtimeToolApprovalCommand { get; set; }
+
+        public IAsyncRelayCommand<MessageContentItem> RejectRealtimeToolApprovalCommand { get; set; }
+
+        public ChatPageViewModel(
+            IDispatcherService dispatcherService,
+            IUserSettingsService userSettingsService,
+            IImageFileService imageFileService,
+            IDialogService dialogService,
+            IWindowsClipboardService windowsService,
+            IChatFileService chatFileService,
+            IAudioRecorderService audioService,
+            IMessageReadAloudService messageReadAloudService,
+            IInAppNotificationService inAppNotificationService,
+            IEventAggregator eventAggregator,
+            IDefaultPromptResolver defaultPromptResolver,
+            IChatMessageViewModelFactory chatMessageViewModelFactory,
+            ISpeechService SpeechService,
+            IChatMessageViewModelMapper chatMessageViewModelMapper,
+            IChatRequestBuilderFactory chatRequestBuilderFactory,
+            IChatSettingsFactory chatSettingsFactory,
+            ILoggerService loggerService,
+            IAppNotificationService appNotificationService,
+            IRunService runService,
+            IConversationService conversationService,
+            IUserSessionService userSessionService,
+            IRealtimeVoiceSessionService realtimeVoiceSessionService,
+            IAudioSessionService realtimeAudioSession,
+            IMediaService mediaService,
+            IModelManagerService modelManagerService,
+            ChatComposerDraftSession? composerDrafts = null,
+            IRealtimeProviderService? realtimeProviderService = null,
+            IVoiceSessionDataService? voiceSessionData = null,
+            IVoiceCallCoordinator? callCoordinator = null,
+            IVoiceRoomAudioFactory? roomAudioFactory = null,
+            GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null)
+        {
+            _dispatcherService = dispatcherService;
+            _subagentsService = subagentsService;
+            _userSettingsService = userSettingsService;
+            _dialogService = dialogService;
+            _windowsService = windowsService;
+            _chatFileService = chatFileService;
+            _audioService = audioService;
+            _messageReadAloudService = messageReadAloudService;
+            _inAppNotificationService = inAppNotificationService;
+            _eventAggregator = eventAggregator;
+            _imageFileService = imageFileService;
+            _defaultPromptResolver = defaultPromptResolver;
+            _chatMessageViewModelFactory = chatMessageViewModelFactory;
+            _speechService = SpeechService;
+            _chatMessageViewModelMapper = chatMessageViewModelMapper;
+            _chatRequestBuilderFactory = chatRequestBuilderFactory;
+            _chatSettingsFactory = chatSettingsFactory;
+            _loggerService = loggerService;
+            _voiceDiagnostics = new(loggerService);
+            _appNotificationService = appNotificationService;
+            _runService = runService;
+            _runService.ActiveRunRegistered += OnActiveRunRegistered;
+            _conversationService = conversationService;
+            _userSessionService = userSessionService;
+            _realtimeVoiceSessionService = realtimeVoiceSessionService;
+            _realtimeAudioSession = realtimeAudioSession;
+            _mediaService = mediaService;
+            _modelManagerService = modelManagerService;
+            _composerDrafts = composerDrafts;
+            voiceCatalog = realtimeProviderService;
+            voiceCallCoordinator = callCoordinator;
+            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory);
+            LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
+            CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
+            {
+                if (IsRealtimeCallActive || _isDisposed || conversationId != CurrentConversation?.Id)
+                    return;
+
+                await LiveCall.OpenHistoryAsync(sessionId, conversationId);
+                UpdateRealtimeCallBindings();
+            });
+            LiveCall.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName is nameof(LiveCall.Enabled) or nameof(LiveCall.History))
+                    UpdateRealtimeCallBindings();
+
+                if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !voiceEnding && LiveCall.Enabled)
+                    RealtimeCallStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
+            };
+            _eventAggregator.ChatMessageReceived += OnChatMessageReceived;
+            _runService.RunMetadataChanged += OnRunMetadataChanged;
+            _eventAggregator.ChatUpdated += OnChatUpdated;
+            _eventAggregator.ConversationDeleted += OnConversationDeleted;
+            _eventAggregator.LogoutRequested += OnApprovalLogoutRequested;
+            _userSettingsService.SettingChanged += OnUserSettingChanged;
+            _realtimeAudioSession.AudioChunkCaptured += OnRealtimeAudioChunkCaptured;
+            Messages = new ObservableCollection<ChatMessageViewModel>();
+            AttachedImages = new ObservableCollection<string>();
+            IsTyping = false;
+            IsRecording = false;
+            DeleteMessagesCommand = new AsyncRelayCommand(DeleteMessages, () => true);
+            StopGeneratingResponseCommand = new AsyncRelayCommand(StopGeneratingResponseAsync, CanStopGeneratingResponse);
+            SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable);
+            RecordCommand = new AsyncRelayCommand(RecordAudio, () => true);
+            AttachImageCommand = new AsyncRelayCommand(AttachImage, () => true);
+            AttachImageFromClipboardCommand = new AsyncRelayCommand(AttachImageFromClipboard, () => true);
+            EditChatCommand = new AsyncRelayCommand(EditChat, () => true);
+            StartRealtimeCallCommand = new AsyncRelayCommand(StartRealtimeCallAsync, () => CanStartRealtimeCall);
+            EndRealtimeCallCommand = new AsyncRelayCommand(EndRealtimeCallAsync, () => CanEndRealtimeCall);
+            ApproveRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "approve"));
+            RejectRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "reject"));
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            StopSubagentRecovery();
+            StopRunStatusClock();
+            _runMetadata?.Dispose();
+            PreserveComposerDraft();
+            SavedImageReferences.Clear();
+            _eventAggregator.ChatMessageReceived -= OnChatMessageReceived;
+            _runService.RunMetadataChanged -= OnRunMetadataChanged;
+            _userSettingsService.SettingChanged -= OnUserSettingChanged;
+            _eventAggregator.ChatUpdated -= OnChatUpdated;
+            _eventAggregator.ConversationDeleted -= OnConversationDeleted;
+            _eventAggregator.LogoutRequested -= OnApprovalLogoutRequested;
+            _runService.ActiveRunRegistered -= OnActiveRunRegistered;
+            _realtimeAudioSession.AudioChunkCaptured -= OnRealtimeAudioChunkCaptured;
+            IsActiveViewModel = false;
+            _userSessionService.SetActiveConversation(null);
+            _ = StopGeneratingResponseAsync();
+            _ = EndRealtimeCallAsync();
+            LiveCall.MessageUpdated -= ApplyLiveTimelineMessage;
+            LiveCall.Dispose();
+            CallHistory.Dispose();
+            _realtimeAudioSession.Dispose();
+            _messageReadAloudService.Stop();
+            _messages.CollectionChanged -= Messages_CollectionChanged;
+            DetachTimelineMessages();
+            GC.SuppressFinalize(this);
+        }
+
+        private string? _pausedRunId;
+        private string _runPauseMessage = "";
+        public string RunPauseMessage { get => _runPauseMessage; private set { SetProperty(ref _runPauseMessage, value); OnPropertyChanged(nameof(HasRunPauseNotice)); } }
+        public bool HasRunPauseNotice => _pausedRunId != null && !string.IsNullOrEmpty(RunPauseMessage);
+        private bool HasActiveRun => IsTyping || _pausedRunId != null;
+
+        public string SendActionLabel => HasActiveRun ? "Stop response" : "Send message";
+
+        public string RecordActionLabel => IsRecording ? "Stop recording" : "Record a message";
+
+        public string CurrentIcon
+        {
+            get
+            {
+                return HasActiveRun ? "\uE71A" : "\uE724";
+            }
+        }
+
+        public string CurrentRecordIcon
+        {
+            get
+            {
+                return IsRecording ? "\uF12E" : "\uE1D6";
+            }
+        }
+
+        public string CurrentUploadIcon
+        {
+            get
+            {
+                return _currentUploadIcon;
+            }
+        }
+
+        public ICommand CurrentCommand
+        {
+            get
+            {
+                return HasActiveRun ? StopGeneratingResponseCommand : SendMessageCommand;
+            }
+        }
+
+        public string SelectedModel
+        {
+            get => _userSettingsService.Get<string>(UserSettings.ChatModel) ?? ModelConstants.DefaultChatModel;
+            set => _userSettingsService.Set(UserSettings.ChatModel, value);
+        }
+
+        public bool IsAssistantChat { get => !string.IsNullOrWhiteSpace(CurrentConversation?.AssistantId); }
+
+        public bool CurrentModelSupportsVision
+        {
+            get
+            {
+                return _modelManagerService.SupportsInput(CurrentConversation?.Model ?? string.Empty, "image");
+            }
+        }
+
+        public bool IsActiveViewModel
+        {
+            get => _isActiveViewModel;
+
+            set
+            {
+                if (SetProperty(ref _isActiveViewModel, value))
+                {
+                    if (!value) InvalidateApprovalContext();
+                    UpdateRunStatusActivity();
+                }
+            }
+        }
+
+        private ConversationViewModel _currentConversation = new();
+
+        public ConversationViewModel CurrentConversation
+        {
+            get => _currentConversation;
+
+            set
+            {
+                if (ReferenceEquals(_currentConversation, value))
+                    return;
+
+                StopSubagentRecovery();
+                ResetVoiceContext();
+                InvalidateApprovalContext();
+                _currentRunId = null;
+                _pausedRunId = null;
+                RunPauseMessage = "";
+                _currentConversation = value;
+                UpdateRunStatusActivity();
+                OnPropertyChanged(nameof(ImageEditingGuidance));
+            }
+        }
+
+        public ObservableCollection<ChatMessageViewModel> Messages
+        {
+            get => _messages;
+
+            set
+            {
+                if (ReferenceEquals(_messages, value))
+                {
+                    return;
+                }
+
+                _messages.CollectionChanged -= Messages_CollectionChanged;
+
+                if (SetProperty(ref _messages, value))
+                {
+                    ConfigureMessageActions(_messages);
+                    _messages.CollectionChanged += Messages_CollectionChanged;
+                    SynchronizeTimelineMessages();
+                }
+            }
+        }
+
+        public string UserInput
+        {
+            get => _userInput;
+            set => SetProperty(ref _userInput, value);
+        }
+
+        public bool IsTyping
+        {
+            get => _isTyping;
+
+            set
+            {
+                if (!value && _activeRunAssistantMessage != null)
+                    _activeRunAssistantMessage.IsStreamingText = false;
+
+                SetProperty(ref _isTyping, value);
+                OnPropertyChanged(nameof(CurrentIcon));
+                OnPropertyChanged(nameof(CurrentCommand));
+                OnPropertyChanged(nameof(SendActionLabel));
+                (StopGeneratingResponseCommand as IRelayCommand)?.NotifyCanExecuteChanged();
+                _ = UpdateRealtimeCallBindingsAsync();
+            }
+        }
+
+        public bool IsStreamingEnabled
+        {
+            get => _userSettingsService.Get<bool>(UserSettings.StreamReply);
+            set => _userSettingsService.Set(UserSettings.StreamReply, value);
+        }
+
+        public bool IsSpeechToTextEnabled { get => _userSettingsService.Get<bool>(UserSettings.SpeechToTextEnabled); }
+
+        public bool IsRecording
+        {
+            get => _isRecording;
+
+            set
+            {
+                SetProperty(ref _isRecording, value);
+                OnPropertyChanged(nameof(CurrentRecordIcon));
+                OnPropertyChanged(nameof(RecordActionLabel));
+            }
+        }
+
+        public string RealtimeCallStatus
+        {
+            get => _realtimeCallStatus;
+
+            set
+            {
+                if (!SetProperty(ref _realtimeCallStatus, value))
+                {
+                    return;
+                }
+
+                OnPropertyChanged(nameof(IsRealtimeCallActive));
+                OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
+                OnPropertyChanged(nameof(CanStartRealtimeCall));
+                OnPropertyChanged(nameof(CanEndRealtimeCall));
+                OnPropertyChanged(nameof(RealtimeCallStatusSummary));
+                StartRealtimeCallCommand?.NotifyCanExecuteChanged();
+                EndRealtimeCallCommand?.NotifyCanExecuteChanged();
+            }
+        }
+
+        public string RealtimeCallDurationText
+        {
+            get => _realtimeCallDurationText;
+            set => SetProperty(ref _realtimeCallDurationText, value);
+        }
+
+        public bool IsRealtimeCallActive => RealtimeCallStatus != "Disconnected";
+
+        public bool IsRealtimeCallPanelVisible => IsRealtimeCallActive || LiveCall.Enabled;
+
+        private bool ComposerAvailable => Volatile.Read(ref _composerOperationActive) == 0;
+
+        private void NotifyComposerAvailability()
+        {
+            OnPropertyChanged(nameof(CanStartRealtimeCall));
+            StartRealtimeCallCommand.NotifyCanExecuteChanged();
+            (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();
+        }
+
+        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && ComposerAvailable && !IsRealtimeCallActive && !IsTyping;
+
+        public bool CanEndRealtimeCall => IsRealtimeCallActive;
+
+        public string RealtimeCallProviderLabel => (SelectedVoiceModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai").ToUpperInvariant();
+
+        public string RealtimeCallVoiceLabel => SelectedVoice?.Id ?? _userSettingsService.Get<string>(UserSettings.RealtimeVoice) ?? "marin";
+
+        public string RealtimeCallStatusSummary => IsRealtimeCallActive ? $"{RealtimeCallProviderLabel} · {RealtimeCallVoiceLabel} · {RealtimeCallStatus}" : LiveCall.Enabled ? "Call ended · recordings and task history available" : "Start a realtime voice call in this conversation.";
+
+        public ObservableCollection<string> AttachedImages
+        {
+            get => _attachedImages;
+            set => SetProperty(ref _attachedImages, value);
+        }
+
+        public async Task InitializeMediaCapture()
+        {
+            await LoadVoiceModelsAsync();
+
+            try
+            {
+                await _audioService.InitializeMediaCapture();
+            }
+            catch (Exception ex)
+            {
+                _inAppNotificationService.Display(ex.Message);
+            }
+        }
+
+        public async Task RefreshModelCapabilitiesAsync()
+        {
+            await _modelManagerService.RefreshDynamicModelsAsync();
+            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+        }
+
+        private async Task RecordAudio()
+        {
+            try
+            {
+                if (!IsSpeechToTextEnabled)
+                {
+                    return;
+                }
+
+                if (!IsRecording)
+                {
+                    await _audioService.RecordAudio();
+                    IsRecording = true;
+
+                    return;
+                }
+
+                IsRecording = false;
+
+                await using var stream = await _audioService.StopRecordingAudio();
+                var text = await _speechService.RecognizeSpeechAsync(stream);
+
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    _inAppNotificationService.Display("No speech was recognized.");
+
+                    return;
+                }
+
+                UserInput = string.IsNullOrWhiteSpace(UserInput) ? text : $"{UserInput.TrimEnd()} {text}";
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                _inAppNotificationService.Display(ex.Message);
+            }
+            finally
+            {
+                IsRecording = false;
+            }
+        }
+
+        private void CopyMessageToPrompt(ChatMessageViewModel? message)
+        {
+            if (message == null)
+            {
+                return;
+            }
+
+            if (message.Content != null)
+            {
+                UserInput = ChatContentText.CombineText(message.Content);
+            }
+        }
+
+        public void InitializeChat(ConversationDto conversation)
+        {
+            CurrentConversation = ConversationViewModel.FromDto(conversation);
+            RestoreComposerDraft(conversation.Id);
+            _userSessionService.SetActiveConversation(CurrentConversation.Id);
+            OnPropertyChanged(nameof(IsAssistantChat));
+            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+        }
+
+        public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
+        {
+            var instructions = (promptDto != null && !string.IsNullOrEmpty(promptDto.Content)) ? promptDto.Content : null;
+            var model = _userSettingsService.Get<string>(UserSettings.ChatModel) ?? ModelConstants.DefaultChatModel;
+            CurrentConversation = new ConversationViewModel
+            {
+                Title = "New Chat",
+                Model = model,
+                Id = null,
+                Instructions = instructions ?? string.Empty
+            };
+            _userSessionService.SetActiveConversation(null);
+            RestoreComposerDraft(isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+            OnPropertyChanged(nameof(IsAssistantChat));
+            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+
+            return Task.CompletedTask;
+        }
+
+        public void InitializeChat(Assistant assistant)
+        {
+            CurrentConversation = new ConversationViewModel
+            {
+                Title = "New Chat",
+                Model = assistant.Model,
+                AssistantId = assistant.Id,
+                AssistantName = assistant.Name,
+                CreatedAt = DateTime.UtcNow,
+                Id = null,
+            };
+            _userSessionService.SetActiveConversation(null);
+            RestoreComposerDraft($"new:assistant:{assistant.Id}");
+            OnPropertyChanged(nameof(IsAssistantChat));
+            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+        }
+
+        public async Task LoadMessages(bool recoverInBackground = false)
+        {
+            var contextVersion = _approvalContextVersion;
+
+            if (string.IsNullOrWhiteSpace(CurrentConversation.Id))
+            {
+                Messages = [];
+
+                return;
+            }
+
+            var includeIntermediate = _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages);
+            var messages = await _conversationService.GetMessagesByConversationIdAsync(CurrentConversation.Id, true);
+            var messageDtos = messages.Select(ChatMessageDto.FromChatMessage).ToList();
+            foreach (var dto in messageDtos)
+                dto.Content = dto.Content.Where(item => item.Type != "intermediate_text" || includeIntermediate || item.IsSubagentProgressUpdate).ToList();
+
+            foreach (var messageDto in messageDtos)
+            {
+                await RefreshExpiredMediaUrlsAsync(messageDto.Content);
+            }
+
+            List<ChatMessageViewModel> viewModelMessages = messageDtos.Select(dto => _chatMessageViewModelFactory.CreateViewModelFromDto(dto)).ToList();
+
+            if (contextVersion != _approvalContextVersion || _isDisposed)
+                return;
+
+            Messages = new ObservableCollection<ChatMessageViewModel>(viewModelMessages);
+            ReconcileLoadedToolInvocations();
+            SetActiveRunAssistantMessage(null);
+            _activeApprovalMessage = null;
+            _acknowledgedRealtimeContinuationIds.Clear();
+            RestoreApprovalRecoveryContexts();
+            UpdateRunStatusActivity();
+            await MarkConversationReadIfNeededAsync(CurrentConversation?.LatestMessageSequence);
+
+            if (contextVersion != _approvalContextVersion || _isDisposed)
+                return;
+
+            // History is usable before optional activity discovery or a long-lived parent stream completes.
+            if (recoverInBackground)
+            {
+                _ = StartSubagentRecoveryAsync();
+                _ = RecoverPendingApprovalForCurrentConversationAsync();
+            }
+            else
+            {
+                await StartSubagentRecoveryAsync();
+                if (contextVersion == _approvalContextVersion && !_isDisposed) await RecoverPendingApprovalForCurrentConversationAsync();
+            }
+        }
+
+        private CancellationTokenSource? _conversationRecoveryCts;
+        private bool _conversationRecoveryOwnsTyping;
+        private bool _conversationRecoveryRunRegistered;
+
+        private async Task RecoverPendingApprovalForCurrentConversationAsync()
+        {
+            var contextVersion = _approvalContextVersion;
+            var conversationId = CurrentConversation?.Id;
+
+            if (string.IsNullOrWhiteSpace(conversationId))
+            {
+                return;
+            }
+
+            _conversationRecoveryCts?.Cancel();
+
+            using var recoveryCts = CancellationTokenSource.CreateLinkedTokenSource(_approvalContextCts.Token);
+            _conversationRecoveryCts = recoveryCts;
+            _conversationRecoveryOwnsTyping = true;
+            _conversationRecoveryRunRegistered = false;
+            IsTyping = true;
+
+            try
+            {
+                var recovered = await _runService.RecoverPendingRunForConversationAsync(conversationId, recoveryCts.Token);
+
+                if (recoveryCts.IsCancellationRequested || contextVersion != _approvalContextVersion || _isDisposed)
+                    return;
+
+                if (recovered?.PendingApproval == null || string.IsNullOrWhiteSpace(recovered.RunId))
+                {
+                    return;
+                }
+
+                var approvalMessage = CreateToolApprovalMessage(recovered.RunId, recovered.PendingApproval, recovered.LatestSequence);
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (!recoveryCts.IsCancellationRequested && contextVersion == _approvalContextVersion && !_isDisposed)
+                        AddOrReplaceApprovalMessage(approvalMessage);
+                });
+            }
+            catch (OperationCanceledException) when (recoveryCts.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Warn($"Failed to recover pending run approval for conversation {conversationId}: {ex.Message}");
+            }
+            finally
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (!ReferenceEquals(_conversationRecoveryCts, recoveryCts)) return;
+                    _conversationRecoveryCts = null;
+                    if (contextVersion == _approvalContextVersion && !_isDisposed && _conversationRecoveryOwnsTyping)
+                    {
+                        _conversationRecoveryOwnsTyping = false;
+                        IsTyping = false;
+                    }
+                });
+            }
+        }
+
+        private async Task DeleteMessages()
+        {
+            if (Messages.Count > 0)
+            {
+                var result = await _dialogService.ShowDeleteDialogAsync(new DeleteConfirmationRequest("Clear displayed messages?", "Clear the messages currently displayed in this chat?", "Clear"));
+
+                if (result == true)
+                {
+                    Messages.Clear();
+                }
+            }
+        }
+
+        private bool CanStopGeneratingResponse() => HasActiveRun
+            && (!_conversationRecoveryOwnsTyping || _conversationRecoveryRunRegistered);
+
+        private async void OnActiveRunRegistered(object? sender, ActiveRunRegisteredEventArgs registration)
+        {
+            var contextVersion = _approvalContextVersion;
+            var recovery = _conversationRecoveryCts;
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (recovery == null || recovery.IsCancellationRequested || !ReferenceEquals(recovery, _conversationRecoveryCts)
+                    || !IsCurrentResponse(contextVersion, registration.ConversationId) || !_conversationRecoveryOwnsTyping)
+                    return;
+                _currentRunId = registration.RunId;
+                _conversationRecoveryRunRegistered = true;
+                (StopGeneratingResponseCommand as IRelayCommand)?.NotifyCanExecuteChanged();
+            });
+        }
+
+        private async Task StopGeneratingResponseAsync()
+        {
+            if (!CanStopGeneratingResponse())
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(CurrentConversation?.Id))
+            {
+                try
+                {
+                    if (!await _runService.CancelActiveRunAsync(CurrentConversation.Id))
+                        _inAppNotificationService.Display("No active response is available to stop. Refresh the chat to recover its current status.");
+                    else if (_pausedRunId is { } pausedRunId)
+                        await _runService.ContinueRunStreamAsync(pausedRunId, CurrentConversation.Id);
+                }
+                catch (Exception ex)
+                {
+                    _loggerService.Error(ex, "Failed to cancel the active Run.");
+                    _inAppNotificationService.Display("The active response could not be cancelled.");
+                }
+            }
+        }
+
+        private void OnUserSettingChanged(object? sender, string e)
+        {
+            if (e == UserSettings.ShowRunStatusAndDuration) UpdateRunStatusActivity();
+            OnPropertyChanged(nameof(ImageEditingGuidance));
+            OnPropertyChanged(nameof(ShowToolInvocations));
+
+            if (e == UserSettings.StreamReply)
+            {
+                OnPropertyChanged(nameof(IsStreamingEnabled));
+            }
+
+            if (e == UserSettings.RealtimeProvider || e == UserSettings.RealtimeVoice)
+            {
+                _ = UpdateRealtimeCallBindingsAsync();
+            }
+        }
+
+        private async void OnChatMessageReceived(object? sender, MessageReceivedEvent message)
+        {
+            var contextVersion = _approvalContextVersion;
+
+            // Due to event publishing, when we leave the page after sending a chat and come back
+            // before the response is received, the response will be received here and we need to
+            // handle it properly. In this case, we ignore the response. Eventually update VM
+            // to send a cancellation request to the chat service API when leaving the page
+            if (IsActiveViewModel == false || CurrentConversation.Id == null)
+                return;
+
+            // If the message is not for the current conversation, ignore it
+            if (message.ChatId != CurrentConversation.Id)
+                return;
+
+            List<MessageContentItem> newStreamingContentItems = new();
+
+            if (message.Message is ChatResponseDto chatResponseDto)
+            {
+                if (chatResponseDto.SubagentActivityChanged) { await RefreshSubagentsSafelyAsync(); return; }
+                if (!AcceptRunResponse(chatResponseDto))
+                    return;
+
+                if (chatResponseDto.SettledRunStatus is { } settledStatus)
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (!IsCurrentResponse(contextVersion, message.ChatId)) return;
+                        _pausedRunId = null;
+                        RunPauseMessage = "";
+                        if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
+                        if (_activeRunAssistantMessage != null)
+                        {
+                            _activeRunAssistantMessage.IsAwaitingResponse = false;
+                            _activeRunAssistantMessage.IsStreamingText = false;
+                            _activeRunAssistantMessage.IsIncomplete = settledStatus != "completed";
+                        }
+                        IsTyping = false;
+                    });
+                    return;
+                }
+
+                if (chatResponseDto.Pause != null)
+                {
+                    await PresentRunPauseAsync(chatResponseDto.Pause);
+                    return;
+                }
+                if (chatResponseDto.RunId is { } resumedId && _pausedRunId == resumedId)
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (!IsCurrentResponse(contextVersion, message.ChatId) || _pausedRunId != resumedId) return;
+                        _pausedRunId = null;
+                        RunPauseMessage = "";
+                        IsTyping = true;
+                    });
+                }
+
+                if (chatResponseDto.Failure != null)
+                {
+                    await PresentRunFailureAsync(chatResponseDto.Failure);
+
+                    return;
+                }
+
+                if (chatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(chatResponseDto.RunId))
+                {
+                    var approvalMessage = CreateToolApprovalMessage(chatResponseDto.RunId, chatResponseDto.PendingApproval, chatResponseDto.LatestSequence);
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (IsCurrentResponse(contextVersion, message.ChatId))
+                            AddOrReplaceApprovalMessage(approvalMessage);
+                    });
+
+                    return;
+                }
+
+                await RefreshExpiredMediaUrlsAsync(chatResponseDto.Content);
+                newStreamingContentItems = chatResponseDto.Content.Where(content => !string.IsNullOrEmpty(content.Text)).ToList();
+
+                if (chatResponseDto.IsIntermediateMessageComplete)
+                {
+                    var completedContent = chatResponseDto.Content.ToList();
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (!IsCurrentResponse(contextVersion, message.ChatId))
+                            return;
+
+                        if (chatResponseDto.ReplaceContent)
+                        {
+                            ReplaceAssistantContent(completedContent, chatResponseDto.RunId, chatResponseDto.LatestSequence);
+                            if (_activeRunAssistantMessage is { } answer && chatResponseDto.WebSources is { } sources)
+                                answer.WebSources = sources.Clone();
+
+                            return;
+                        }
+
+                        foreach (var contentItem in completedContent)
+                        {
+                            if (contentItem.Type == "reasoning_text" && !string.IsNullOrEmpty(contentItem.Text))
+                            {
+                                CompleteAssistantReasoningItem(contentItem.Text, contentItem.ContentItemId);
+                                continue;
+                            }
+
+                            if (contentItem.Type == "intermediate_text" && !string.IsNullOrEmpty(contentItem.Text))
+                            {
+                                SetAssistantContentText("intermediate_text", contentItem.Text, contentItem.ContentItemId);
+                                continue;
+                            }
+
+                            if (contentItem.Type == "text" && !string.IsNullOrEmpty(contentItem.Text))
+                            {
+                                SetAssistantContentText("text", contentItem.Text, contentItem.ContentItemId);
+                                continue;
+                            }
+
+                            if (contentItem.Type == "tool_invocation")
+                            {
+                                UpsertAssistantContentItem(contentItem, runId: chatResponseDto.RunId, sequence: chatResponseDto.LatestSequence);
+                                continue;
+                            }
+
+                            if (contentItem.Type is "image" or "audio" or "video" or "document" or "file")
+                            {
+                                UpsertAssistantContentItem(contentItem);
+                            }
+                        }
+                        if (_activeRunAssistantMessage is { } recovered && chatResponseDto.WebSources is { } recoveredSources &&
+                            recovered.SourceRunId == chatResponseDto.RunId)
+                            recovered.WebSources = recoveredSources.Clone();
+                    });
+
+                    return;
+                }
+            }
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (!IsCurrentResponse(contextVersion, message.ChatId))
+                    return;
+
+                foreach (var contentItem in newStreamingContentItems)
+                {
+                    if (contentItem.Type == "text")
+                    {
+                        ApplyAssistantContentDelta("text", contentItem.Text ?? string.Empty, contentItem.ContentItemId);
+                    }
+                    else if (contentItem.Type == "intermediate_text")
+                    {
+                        ApplyAssistantContentDelta("intermediate_text", contentItem.Text ?? string.Empty, contentItem.ContentItemId, replace: !string.IsNullOrEmpty(contentItem.ContentItemId));
+                    }
+                    else if (contentItem.Type == "reasoning_text")
+                    {
+                        ApplyAssistantContentDelta("reasoning_text", contentItem.Text ?? string.Empty, contentItem.ContentItemId);
+                    }
+                }
+            });
+        }
+
+        private void ChatViewModel_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        {
+            MessageAdded?.Invoke(this, EventArgs.Empty);
+        }
+
+        public async Task SendMessage()
+        {
+            if (_isDisposed || Interlocked.CompareExchange(ref _composerOperationActive, 1, 0) != 0)
+                return;
+
+            try
+            {
+                NotifyComposerAvailability();
+                await SendMessageCoreAsync();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _composerOperationActive, 0);
+                NotifyComposerAvailability();
+            }
+        }
+
+        private async Task SendMessageCoreAsync()
+        {
+            if (_realtimeVoiceSession is ILiveVoiceSession live)
+            {
+                var draft = UserInput;
+                var submittedConversation = CurrentConversation?.Id;
+                var paths = AttachedImages.ToArray();
+                var saved = SavedImageReferences.ToArray();
+
+                try
+                {
+                    await LiveCall.Input.SendAsync(draft.Trim(), paths, saved.Select(image => image.MediaId!).ToArray());
+
+                    if (ReferenceEquals(live, _realtimeVoiceSession))
+                    {
+                        if (UserInput == draft)
+                            UserInput = string.Empty;
+
+                        foreach (var path in paths)
+                            AttachedImages.Remove(path);
+
+                        foreach (var image in saved)
+                            SavedImageReferences.Remove(image);
+
+                        NotifySavedImagesChanged();
+
+                        if (!string.IsNullOrWhiteSpace(submittedConversation))
+                            await RefreshLiveInputHistoryAsync(live, submittedConversation);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    _inAppNotificationService.Display(exception.Message);
+                }
+
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(UserInput))
+                return;
+
+            if (SavedImageReferences.Count > SavedImageLimit)
+            {
+                _inAppNotificationService.Display($"Select at most {SavedImageLimit} saved images before sending.");
+
+                return;
+            }
+
+            _userSessionService.ReportInteraction();
+
+            var message = UserInput;
+            var attachedImageUris = AttachedImages.ToList();
+            var savedImages = SavedImageReferences.ToList();
+
+            if (!await PrepareConversationAsync(message))
+                return;
+
+            if (UserInput == message)
+                UserInput = string.Empty;
+
+            foreach (var path in attachedImageUris)
+                AttachedImages.Remove(path);
+
+            foreach (var image in savedImages)
+                SavedImageReferences.Remove(image);
+
+            OnPropertyChanged(nameof(AttachedImages));
+            NotifySavedImagesChanged();
+            await SendChatRequest(message, attachedImageUris, savedImages);
+        }
+
+        private async Task StartRealtimeCallAsync()
+        {
+            if (!CanStartRealtimeCall || Interlocked.CompareExchange(ref _composerOperationActive, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                _voiceDiagnostics.Reset();
+                NotifyComposerAvailability();
+                voiceEnding = false;
+
+                var lifetime = new CancellationTokenSource();
+                _realtimeVoiceCts = lifetime;
+
+                if (voiceCallCoordinator != null)
+                    await voiceCallCoordinator.AcquireAsync(this, () => CloseRealtimeVoiceSessionAsync("Another voice call started"), lifetime.Token);
+
+                await SetRealtimeCallStatusAsync("Connecting");
+                await UpdateRealtimeCallBindingsAsync();
+                if (!await PrepareConversationAsync("Voice Call") || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
+                {
+                    _inAppNotificationService.Display("Create or select a conversation before starting voice.");
+                    await CloseRealtimeVoiceSessionAsync("Conversation unavailable");
+
+                    return;
+                }
+
+                lifetime.Token.ThrowIfCancellationRequested();
+
+                var platform = SelectedVoiceModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
+                _acknowledgedRealtimeContinuationIds.Clear();
+                await SetRealtimeCallStatusAsync("Connecting");
+
+                var connected = SelectedVoiceModel != null ? await _realtimeVoiceSessionService.ConnectVoiceAsync(SelectedVoiceModel, CurrentConversation.Id, cancellationToken: lifetime.Token) : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, lifetime.Token);
+
+                if (lifetime.IsCancellationRequested || voiceEnding || _isDisposed)
+                {
+                    await connected.DisposeAsync();
+
+                    if (ReferenceEquals(lifetime, _realtimeVoiceCts))
+                        await CloseRealtimeVoiceSessionAsync("Startup cancelled");
+
+                    return;
+                }
+
+                _realtimeVoiceSession = connected;
+                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession));
+
+                if (_realtimeVoiceSession == null || !_realtimeVoiceSession.IsOpen)
+                {
+                    await SetRealtimeCallStatusAsync("Disconnected");
+                    _inAppNotificationService.Display("Unable to open realtime voice connection.");
+                    await CloseRealtimeVoiceSessionAsync("Connection unavailable");
+
+                    return;
+                }
+
+                await SetRealtimeCallStatusAsync("Configuring");
+                await _realtimeVoiceSession.ConfigureAsync(await BuildRealtimeVoiceConfigurePayloadAsync(), _realtimeVoiceCts.Token);
+                StartRealtimeCallTimer();
+                // Live socket/audio processing must not inherit the view's dispatcher context.
+                _ = connected is ILiveVoiceSession ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, lifetime.Token)) : ReceiveRealtimeVoiceLoopAsync(connected, lifetime.Token);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to start realtime voice call from chat page.");
+                _inAppNotificationService.Display($"Voice call failed: {ex.Message}");
+                await CloseRealtimeVoiceSessionAsync("Voice call failed");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _composerOperationActive, 0);
+                NotifyComposerAvailability();
+                await UpdateRealtimeCallBindingsAsync();
+            }
+        }
+
+        private async Task EndRealtimeCallAsync()
+        {
+            await CloseRealtimeVoiceSessionAsync("User ended voice call");
+        }
+
+        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync()
+        {
+            var instructions = CurrentConversation?.Instructions;
+
+            if (string.IsNullOrWhiteSpace(instructions))
+            {
+                instructions = await ResolveDefaultInstructionsWithFallbackAsync();
+            }
+
+            return new RealtimeVoiceConfigureOptions
+            {
+                UseAudio = true,
+                ClientTransports = LiveCall.ClientTransports,
+                SupportsSubagents = LiveCall.SupportsSubagents,
+                Instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim(),
+                Tools = BuildRealtimeSelectedTools(),
+                Voice = SelectedVoice?.Id ?? _userSettingsService.Get<string>(UserSettings.RealtimeVoice),
+                Model = SelectedVoiceModel?.ProviderModel,
+            };
+        }
+
+        private ToolReference[]? BuildRealtimeSelectedTools()
+        {
+            if (!_userSettingsService.Get<bool>(UserSettings.ToolsEnabled))
+            {
+                return null;
+            }
+
+            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            return selectedTools.Length == 0 ? Array.Empty<ToolReference>() : selectedTools.Select(name => new ToolReference { Name = name }).ToArray();
+        }
+
+        private async Task ReceiveRealtimeVoiceLoopAsync(IRealtimeVoiceSession session, CancellationToken cancellationToken)
+        {
+            try
+            {
+                while (session.IsOpen)
+                {
+                    var message = await session.ReceiveAsync(cancellationToken);
+
+                    if (!ReferenceEquals(session, _realtimeVoiceSession))
+                        return;
+
+                    if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
+                    {
+                        await CloseRealtimeVoiceSessionAsync("Server closed realtime voice call");
+
+                        return;
+                    }
+
+                    if (message.LiveEvent is { } liveEvent && LiveCall.Enabled)
+                    {
+                        await ApplyLiveEventAsync(liveEvent);
+                    }
+                    else if (message.Kind == RealtimeVoiceSessionMessageKind.Text && message.Text != null)
+                    {
+                        await HandleRealtimeVoiceTextMessageAsync(message.Text);
+                    }
+                    else if (message.Kind == RealtimeVoiceSessionMessageKind.Binary && message.Binary != null)
+                    {
+                        _loggerService.Debug($"Received realtime binary payload ({message.Binary.Length} bytes).");
+                    }
+                }
+
+                // A terminal Live event can end the logical session before a socket Close frame.
+                // Only the owning receive loop may release its audio, timer and call lease.
+                if (ReferenceEquals(session, _realtimeVoiceSession) && !cancellationToken.IsCancellationRequested)
+                    await CloseRealtimeVoiceSessionAsync("Server ended the voice session");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (!ReferenceEquals(session, _realtimeVoiceSession) || cancellationToken.IsCancellationRequested)
+                    return;
+
+                _loggerService.Error(ex, "Realtime voice receive loop failed.");
+
+                if (session is ILiveVoiceSession)
+                    await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.ReportFailure(ex.Message));
+
+                _inAppNotificationService.Display($"Voice call disconnected: {ex.Message}");
+                await CloseRealtimeVoiceSessionAsync("Realtime receive loop failed");
+            }
+        }
+
+        private async Task ApplyLiveEventAsync(JsonElement value)
+        {
+            if (voiceEnding && value.TryGetProperty("type", out var type) && type.GetString() == "voice.session.ready")
+                return;
+
+            var wasReady = LiveCall.Ready;
+            await LiveCall.ApplyAsync(value);
+
+            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !voiceEnding)
+                await _realtimeAudioSession.StartRecordingAsync();
+        }
+
+        private async Task HandleRealtimeVoiceTextMessageAsync(string data)
+        {
+            JsonElement jsonData;
+
+            try
+            {
+                jsonData = JsonSerializer.Deserialize<JsonElement>(data, RealtimeJsonOptions);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Warn($"Invalid realtime voice JSON received: {ex.Message}");
+
+                return;
+            }
+
+            if (!jsonData.TryGetProperty("type", out var typeProperty) || typeProperty.ValueKind != JsonValueKind.String)
+            {
+                return;
+            }
+
+            var type = typeProperty.GetString();
+
+            if (LiveCall.Enabled)
+            {
+                await ApplyLiveEventAsync(jsonData);
+
+                return;
+            }
+
+            switch (type)
+            {
+                case "realtime.configured":
+                    await SetRealtimeCallStatusAsync("Ready");
+                    await _realtimeAudioSession.StartRecordingAsync();
+                    break;
+                case "conversation.entry.delta":
+                    await ApplyRealtimeMessageDeltaAsync(jsonData);
+                    break;
+                case "conversation.entry.created":
+                    await ApplyRealtimeEntryCreatedAsync(jsonData);
+                    break;
+                case "conversation.entry.content_item.updated":
+                    await ApplyRealtimeContentItemUpdatedAsync(jsonData);
+                    break;
+                case "conversation.entry.completed":
+                    await ApplyRealtimeCompletedMessageAsync(jsonData);
+                    break;
+                case "conversation.message.persisted":
+                    await ApplyRealtimePersistedMessageAsync(jsonData);
+                    break;
+                case "response.output_audio.delta":
+                    if (jsonData.TryGetProperty("delta", out var audioDelta) && audioDelta.ValueKind == JsonValueKind.String)
+                    {
+                        var audioBase64 = audioDelta.GetString();
+
+                        if (!string.IsNullOrWhiteSpace(audioBase64))
+                        {
+                            await _realtimeAudioSession.PlayAudioFromBase64(audioBase64);
+                        }
+                    }
+
+                    break;
+                case "realtime.response.continuation.waiting_for_playback":
+                    await AcknowledgeRealtimePlaybackContinuationAsync(jsonData);
+                    break;
+                case "input_audio_buffer.speech_started":
+                    _realtimeAudioSession.ClearPlayer();
+                    break;
+                case "conversation.item.input_audio_transcription.completed":
+                    await ApplyRealtimeUserTranscriptCompletedAsync(jsonData);
+                    break;
+                case "error":
+                    _inAppNotificationService.Display(GetRealtimeErrorMessage(jsonData));
+                    break;
+            }
+        }
+
+        private async Task AcknowledgeRealtimePlaybackContinuationAsync(JsonElement jsonData)
+        {
+            var continuationId = TryGetStringProperty(jsonData, "continuationId");
+
+            if (string.IsNullOrWhiteSpace(continuationId) || !_acknowledgedRealtimeContinuationIds.Add(continuationId))
+            {
+                return;
+            }
+
+            var session = _realtimeVoiceSession;
+
+            if (session == null || !session.IsOpen)
+            {
+                return;
+            }
+
+            var cancellationToken = _realtimeVoiceCts?.Token ?? CancellationToken.None;
+            await _realtimeAudioSession.WaitForPlaybackCompletionAsync(cancellationToken);
+            await session.SendPlaybackCompletedAsync(continuationId, cancellationToken);
+        }
+
+        private async Task ApplyRealtimeUserTranscriptCompletedAsync(JsonElement jsonData)
+        {
+            var transcript = TryGetStringProperty(jsonData, "transcript")?.Trim();
+
+            if (string.IsNullOrWhiteSpace(transcript))
+            {
+                return;
+            }
+
+            var itemId = TryGetStringProperty(jsonData, "item_id");
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+
+            if (metadata.HasTimeline)
+            {
+                return;
+            }
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (!metadata.HasPlacement && !string.IsNullOrWhiteSpace(itemId) && !_realtimeUserTranscriptItemIds.Add(itemId))
+                {
+                    return;
+                }
+
+                var userMessage = UpsertRealtimeUserTranscript(transcript, metadata);
+                newMessageIndex = Messages.IndexOf(userMessage);
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private async Task ApplyRealtimeMessageDeltaAsync(JsonElement jsonData)
+        {
+            if (!jsonData.TryGetProperty("delta", out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
+            {
+                return;
+            }
+
+            var delta = deltaProperty.GetString() ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(delta))
+            {
+                return;
+            }
+
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+
+            if (!metadata.HasPlacement)
+            {
+                return;
+            }
+
+            var role = GetRealtimeEntryRole(jsonData, metadata);
+
+            if (string.Equals(role, "user", StringComparison.Ordinal))
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    var existingMessage = FindRealtimeMessage(metadata, "user");
+                    var existingText = existingMessage?.Content?.FirstOrDefault(item => item.Type == "text" && (string.IsNullOrEmpty(metadata.ContentItemId) || item.ContentItemId == metadata.ContentItemId))?.Text ?? string.Empty;
+                    UpsertRealtimeUserTranscript(existingText + delta, metadata);
+                    MessageAdded?.Invoke(this, EventArgs.Empty);
+                });
+
+                return;
+            }
+
+            if (!string.Equals(role, "assistant", StringComparison.Ordinal) || !IsStreamingEnabled)
+            {
+                return;
+            }
+
+            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), "intermediate_text", StringComparison.Ordinal) ? "intermediate_text" : "text";
+
+            if (string.Equals(contentType, "intermediate_text", StringComparison.Ordinal) && metadata.ContentItemId?.StartsWith("subagent_update_", StringComparison.Ordinal) != true && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            {
+                return;
+            }
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                ApplyAssistantContentDelta(contentType, delta, metadata.ContentItemId, metadata: metadata);
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private async Task ApplyRealtimeEntryCreatedAsync(JsonElement jsonData)
+        {
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+
+            if (!metadata.HasPlacement)
+            {
+                return;
+            }
+
+            var role = GetRealtimeEntryRole(jsonData, metadata);
+            var text = TryGetRealtimeEntryText(jsonData)?.Trim();
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                var existingMessage = FindRealtimeMessage(metadata, role);
+
+                if (existingMessage != null)
+                {
+                    ApplyRealtimeMetadata(existingMessage, metadata);
+
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return;
+                }
+
+                if (string.Equals(role, "user", StringComparison.Ordinal))
+                {
+                    UpsertRealtimeUserTranscript(text, metadata);
+                    MessageAdded?.Invoke(this, EventArgs.Empty);
+
+                    return;
+                }
+
+                if (string.Equals(role, "assistant", StringComparison.Ordinal))
+                {
+                    SetAssistantContentText("text", text, metadata.ContentItemId, metadata);
+                    MessageAdded?.Invoke(this, EventArgs.Empty);
+                }
+            });
+        }
+
+        private async Task ApplyRealtimeContentItemUpdatedAsync(JsonElement jsonData)
+        {
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+
+            if (!metadata.HasPlacement)
+            {
+                return;
+            }
+
+            var role = GetRealtimeEntryRole(jsonData, metadata);
+
+            if (string.Equals(role, "user", StringComparison.Ordinal))
+            {
+                var text = TryGetRealtimeContentItemText(jsonData)?.Trim();
+
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    return;
+                }
+
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    var userMessage = UpsertRealtimeUserTranscript(text, metadata);
+                    newMessageIndex = Messages.IndexOf(userMessage);
+                    MessageAdded?.Invoke(this, EventArgs.Empty);
+                });
+
+                return;
+            }
+
+            if (!string.Equals(role, "assistant", StringComparison.Ordinal) || !jsonData.TryGetProperty("contentItem", out var contentItemProperty) || contentItemProperty.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            var contentItem = JsonSerializer.Deserialize<MessageContentItem>(contentItemProperty.GetRawText(), RealtimeJsonOptions);
+
+            if (contentItem == null)
+            {
+                return;
+            }
+
+            if (IsHiddenRealtimeToolInvocation(contentItem))
+            {
+                return;
+            }
+
+            contentItem.ContentItemId ??= metadata.ContentItemId;
+
+            if (string.Equals(contentItem.Type, "intermediate_text", StringComparison.Ordinal) && !contentItem.IsSubagentProgressUpdate && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            {
+                return;
+            }
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (string.Equals(contentItem.Type, "text", StringComparison.Ordinal) || string.Equals(contentItem.Type, "intermediate_text", StringComparison.Ordinal) || string.Equals(contentItem.Type, "reasoning_text", StringComparison.Ordinal))
+                {
+                    SetAssistantContentText(contentItem.Type, contentItem.Text ?? string.Empty, contentItem.ContentItemId, metadata);
+                }
+                else
+                {
+                    UpsertAssistantContentItem(contentItem, metadata);
+                }
+
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private async Task ApplyRealtimeIntermediateCompletedAsync(JsonElement jsonData)
+        {
+            if ((!jsonData.TryGetProperty("content", out var contentProperty) || contentProperty.ValueKind != JsonValueKind.Array) && (!jsonData.TryGetProperty("message", out var messageProperty) || !messageProperty.TryGetProperty("content", out contentProperty) || contentProperty.ValueKind != JsonValueKind.Array))
+            {
+                return;
+            }
+
+            var contentItems = JsonSerializer.Deserialize<List<MessageContentItem>>(contentProperty.GetRawText(), RealtimeJsonOptions) ?? new List<MessageContentItem>();
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                foreach (var contentItem in contentItems.Where(item => item.Type == "intermediate_text" && !string.IsNullOrWhiteSpace(item.Text)))
+                {
+                    SetAssistantContentText("intermediate_text", contentItem.Text!, contentItem.ContentItemId, metadata);
+                }
+
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private async Task ApplyRealtimeToolInvocationAsync(JsonElement jsonData)
+        {
+            if (!jsonData.TryGetProperty("toolInvocation", out var toolInvocationProperty) || toolInvocationProperty.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            var contentItem = JsonSerializer.Deserialize<MessageContentItem>(toolInvocationProperty.GetRawText(), RealtimeJsonOptions);
+
+            if (contentItem == null)
+            {
+                return;
+            }
+
+            if (IsHiddenRealtimeToolInvocation(contentItem))
+            {
+                return;
+            }
+
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                UpsertAssistantContentItem(contentItem, metadata);
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private async Task ApplyRealtimeCompletedMessageAsync(JsonElement jsonData)
+        {
+            if (!jsonData.TryGetProperty("message", out var messageProperty) || messageProperty.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            var message = JsonSerializer.Deserialize<ChatMessageDto>(messageProperty.GetRawText(), RealtimeJsonOptions);
+
+            if (message?.Content == null)
+            {
+                return;
+            }
+
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                CompleteRealtimeMessage(message, metadata);
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private async Task ApplyRealtimePersistedMessageAsync(JsonElement jsonData)
+        {
+            if (!jsonData.TryGetProperty("message", out var messageProperty) || messageProperty.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            var message = JsonSerializer.Deserialize<ChatMessageDto>(messageProperty.GetRawText(), RealtimeJsonOptions);
+
+            if (message?.Content == null)
+            {
+                return;
+            }
+
+            var metadata = GetRealtimeTimelineMetadata(jsonData);
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                CompleteRealtimeMessage(message, metadata);
+                MessageAdded?.Invoke(this, EventArgs.Empty);
+            });
+        }
+
+        private void CompleteRealtimeMessage(ChatMessageDto message, RealtimeTimelineMetadata? metadata = null)
+        {
+            var existingMessage = !string.IsNullOrWhiteSpace(message.Id) ? Messages.FirstOrDefault(item => item.Id == message.Id) : null;
+            var realtimeMessage = metadata?.HasPlacement == true ? FindRealtimeMessage(metadata, message.Role) : null;
+            var targetMessage = existingMessage ?? realtimeMessage;
+
+            if (targetMessage == null && metadata?.HasPlacement != true && _activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
+            {
+                targetMessage = _activeRunAssistantMessage;
+            }
+
+            if (targetMessage == null)
+            {
+                targetMessage = _chatMessageViewModelFactory.CreateViewModelFromDto(message);
+
+                if (metadata?.HasPlacement == true)
+                {
+                    ApplyRealtimeMetadata(targetMessage, metadata);
+                    InsertRealtimeMessage(targetMessage, metadata);
+                }
+                else
+                {
+                    Messages.Add(targetMessage);
+                }
+            }
+            else
+            {
+                targetMessage.WebSources = message.WebSources?.Clone() ?? (targetMessage.Id == message.Id ? targetMessage.WebSources : null);
+                targetMessage.Id = message.Id ?? targetMessage.Id;
+                targetMessage.ConversationId = message.ConversationId ?? CurrentConversation.Id ?? string.Empty;
+                targetMessage.Role = message.Role;
+                targetMessage.Content = new ObservableCollection<MessageContentItem>(message.Content);
+            }
+
+            ApplyRealtimeMetadata(targetMessage, metadata);
+            targetMessage.IsTransientRunMessage = false;
+
+            if (string.Equals(targetMessage.Role, "assistant", StringComparison.Ordinal))
+            {
+                SetActiveRunAssistantMessage(null);
+            }
+
+            newMessageIndex = Messages.IndexOf(targetMessage);
+        }
+
+        private async void OnRealtimeAudioChunkCaptured(byte[] pcm16Array) => await SendCapturedRealtimeAudioAsync(pcm16Array);
+
+        private async Task SendCapturedRealtimeAudioAsync(byte[] pcm16Array)
+        {
+            var session = _realtimeVoiceSession;
+            var lifetime = _realtimeVoiceCts;
+
+            if (session == null || !session.IsOpen || RealtimeCallStatus != "Ready" || voiceEnding)
+            {
+                return;
+            }
+
+            try
+            {
+                await session.SendAudioAsync(pcm16Array, lifetime?.Token ?? CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                if (!ReferenceEquals(session, _realtimeVoiceSession) || !ReferenceEquals(lifetime, _realtimeVoiceCts) || voiceEnding || _isDisposed)
+                    return;
+
+                if (ex is OperationCanceledException && lifetime?.IsCancellationRequested == true)
+                    return;
+
+                var reported = false;
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    // End/new Start may complete while this dispatcher work is queued.
+                    if (!ReferenceEquals(session, _realtimeVoiceSession) || !ReferenceEquals(lifetime, _realtimeVoiceCts) || voiceEnding || _isDisposed)
+                        return;
+
+                    _voiceDiagnostics.Report(VoiceFailureComponent.CaptureSend, ex);
+
+                    if (session is ILiveVoiceSession)
+                        LiveCall.ReportFailure("The microphone connection failed. The call has ended.");
+                    else
+                        _loggerService.Warn($"Failed to send realtime audio chunk: {ex.Message}");
+
+                    reported = true;
+                });
+
+                if (reported && session is ILiveVoiceSession)
+                    await CloseRealtimeVoiceSessionAsync("capture_send_failed", session);
+            }
+        }
+
+        private async Task CloseRealtimeVoiceSessionAsync(string reason, IRealtimeVoiceSession? expectedSession = null)
+        {
+            var session = _realtimeVoiceSession;
+            var cts = _realtimeVoiceCts;
+
+            if (expectedSession != null && !ReferenceEquals(expectedSession, session))
+                return;
+
+            voiceEnding = true;
+            _realtimeAudioSession.SetMicrophoneMuted(true);
+            _realtimeAudioSession.StopRecording();
+            _realtimeAudioSession.ClearPlayer();
+            await voiceCloseGate.WaitAsync();
+
+            try
+            {
+                bool OwnsCapturedCall() => ReferenceEquals(session, _realtimeVoiceSession) && ReferenceEquals(cts, _realtimeVoiceCts);
+
+                if (!OwnsCapturedCall())
+                    return;
+
+                _acknowledgedRealtimeContinuationIds.Clear();
+                StopRealtimeCallTimer();
+
+                if (session == null)
+                    cts?.Cancel();
+
+                Exception? cleanupFailure = null;
+
+                try
+                {
+                    if (session != null)
+                    {
+                        try
+                        {
+                            if (session is ILiveVoiceSession)
+                            {
+                                using var reportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+
+                                try
+                                {
+                                    // Snapshot/enqueue progress before stopping RTC tracks; stop locally
+                                    // before waiting for any remote write or final-report deadline.
+                                    var report = LiveCall.ReportFinalPlaybackAsync(reportTimeout.Token);
+                                    LiveCall.StopAudio();
+                                    await report.WaitAsync(reportTimeout.Token);
+                                }
+                                catch (Exception exception)
+                                {
+                                    if (OwnsCapturedCall())
+                                    {
+                                        LiveCall.StopAudio();
+                                        _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
+                                    }
+                                }
+                            }
+
+                            // A failed best-effort report must not spend the End/Close budget.
+                            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                            await session.CloseAsync(reason, timeout.Token);
+                        }
+                        catch
+                        { /* Local stop and disposal must finish even if remote close is uncertain. */
+                        }
+                        finally
+                        {
+                            cts?.Cancel();
+
+                            try
+                            {
+                                await session.DisposeAsync();
+                            }
+                            catch (Exception exception)
+                            {
+                                cleanupFailure = exception;
+
+                                if (OwnsCapturedCall())
+                                    _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    cts?.Dispose();
+
+                    if (OwnsCapturedCall())
+                    {
+                        _realtimeVoiceSession = null;
+                        _realtimeVoiceCts = null;
+                        await _dispatcherService.RunOnUIThreadAsync(() =>
+                        {
+                            // A new call may be installed while this terminal update waits for the UI.
+                            if (_realtimeVoiceSession != null || _realtimeVoiceCts != null)
+                                return;
+
+                            if (cleanupFailure != null && session is ILiveVoiceSession)
+                                LiveCall.ReportFailure("The call ended, but local cleanup could not complete.");
+                            else if (LiveCall.Enabled)
+                                LiveCall.StopAudio();
+
+                            RealtimeCallStatus = "Disconnected";
+                            RealtimeCallDurationText = "00:00";
+                            voiceEnding = false;
+                            voiceCallCoordinator?.Release(this);
+                            UpdateRealtimeCallBindings();
+                        });
+                    }
+                }
+            }
+            finally
+            {
+                voiceCloseGate.Release();
+            }
+        }
+
+        private void StartRealtimeCallTimer()
+        {
+            _realtimeCallStartedAt = DateTimeOffset.UtcNow;
+            _realtimeDurationCts?.Cancel();
+            _realtimeDurationCts?.Dispose();
+            _realtimeDurationCts = new CancellationTokenSource();
+            _ = Task.Run(() => RunRealtimeCallTimerAsync(_realtimeDurationCts.Token));
+        }
+
+        private async Task RunRealtimeCallTimerAsync(CancellationToken cancellationToken)
+        {
+            while (!cancellationToken.IsCancellationRequested && _realtimeCallStartedAt.HasValue)
+            {
+                var elapsed = DateTimeOffset.UtcNow - _realtimeCallStartedAt.Value;
+                var formatted = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+                await SetRealtimeCallDurationTextAsync(formatted);
+
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+
+        private void StopRealtimeCallTimer()
+        {
+            _realtimeCallStartedAt = null;
+            _realtimeDurationCts?.Cancel();
+            _realtimeDurationCts?.Dispose();
+            _realtimeDurationCts = null;
+        }
+
+        private Task SetRealtimeCallStatusAsync(string status)
+        {
+            return _dispatcherService.RunOnUIThreadAsync(() => RealtimeCallStatus = status);
+        }
+
+        private Task SetRealtimeCallDurationTextAsync(string durationText)
+        {
+            return _dispatcherService.RunOnUIThreadAsync(() => RealtimeCallDurationText = durationText);
+        }
+
+        private Task UpdateRealtimeCallBindingsAsync()
+        {
+            return _dispatcherService.RunOnUIThreadAsync(UpdateRealtimeCallBindings);
+        }
+
+        private void UpdateRealtimeCallBindings()
+        {
+            OnPropertyChanged(nameof(CanStartRealtimeCall));
+            OnPropertyChanged(nameof(CanEndRealtimeCall));
+            OnPropertyChanged(nameof(IsRealtimeCallActive));
+            OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
+            OnPropertyChanged(nameof(RealtimeCallProviderLabel));
+            OnPropertyChanged(nameof(RealtimeCallVoiceLabel));
+            OnPropertyChanged(nameof(RealtimeCallStatusSummary));
+            StartRealtimeCallCommand?.NotifyCanExecuteChanged();
+            EndRealtimeCallCommand?.NotifyCanExecuteChanged();
+        }
+
+        private static string? TryGetStringProperty(JsonElement element, string propertyName)
+        {
+            return element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+        }
+
+        private static int? TryGetIntProperty(JsonElement element, string propertyName)
+        {
+            return element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.Number && property.TryGetInt32(out var value) ? value : null;
+        }
+
+        private static string GetRealtimeErrorMessage(JsonElement jsonData)
+        {
+            if (jsonData.TryGetProperty("data", out var dataProperty) && dataProperty.ValueKind == JsonValueKind.String)
+            {
+                return dataProperty.GetString() ?? "Realtime voice error.";
+            }
+
+            return "Realtime voice error.";
+        }
+
+        private async Task<bool> PrepareConversationAsync(string message)
+        {
+            var conversation = CurrentConversation;
+
+            if (conversation == null)
+            {
+                _inAppNotificationService.Display("No conversation set");
+
+                return false;
+            }
+
+            var title = string.IsNullOrWhiteSpace(message) ? "New Chat" : message[..Math.Min(message.Length, 30)];
+            if (conversation.Id != null)
+            {
+                if (conversation.ProjectId != null && conversation.Title == "New chat"
+                    && conversation.LatestMessageSequence.GetValueOrDefault() == 0 && Messages.Count == 0)
+                {
+                    var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = conversation.Id, Title = title });
+                    if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                        return false;
+
+                    if (updated)
+                        conversation.Title = title;
+                    else
+                        _inAppNotificationService.Display("The chat title could not be updated.");
+                }
+                return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(conversation.Instructions))
+            {
+                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync() ?? string.Empty;
+            }
+
+            if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                return false;
+
+            var newConversation = await _conversationService.CreateConversationAsync(new CreateConversationParams { Title = title, Model = conversation.Model, Instructions = conversation.Instructions, AssistantId = conversation.AssistantId, Delegation = conversation.Delegation, });
+
+            if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                return false;
+
+            if (newConversation == null)
+                throw new InvalidOperationException("GAIA did not return the newly created conversation.");
+
+            conversation.Id = newConversation.Id;
+            _ = StartSubagentRecoveryAsync();
+            conversation.Title = newConversation.Title;
+            return true;
+        }
+
+        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync()
+        {
+            var resolution = await _defaultPromptResolver.ResolveAsync();
+
+            switch (resolution.Status)
+            {
+                case DefaultPromptResolutionStatus.Resolved:
+                    return string.IsNullOrWhiteSpace(resolution.Instructions) ? null : resolution.Instructions.Trim();
+                case DefaultPromptResolutionStatus.MissingVariables:
+                    _inAppNotificationService.Display("Default instructions need variable values. Update them in Settings; this operation will continue without the template.");
+                    break;
+                case DefaultPromptResolutionStatus.Deleted:
+                    _inAppNotificationService.Display("The default prompt is no longer available and was cleared.");
+                    break;
+                case DefaultPromptResolutionStatus.Unavailable:
+                    _inAppNotificationService.Display("Default instructions could not be loaded. Check your connection; this operation will continue without the template.");
+                    break;
+            }
+
+            return null;
+        }
+
+        private sealed class MediaDeliveryRetryState
+        {
+            public string? AttemptedUrl;
+        }
+
+        private async Task RefreshExpiredMediaUrlsAsync(IEnumerable<MessageContentItem> content)
+        {
+            foreach (var item in content.Where(item => !string.IsNullOrWhiteSpace(item.MediaId) && (string.IsNullOrWhiteSpace(item.Url) || !item.UrlExpiresAt.HasValue || item.UrlExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(30))))
+            {
+                await RefreshMediaItemAsync(item);
+            }
+        }
+
+        public async Task<bool> RefreshMediaAfterDeliveryFailureAsync(MessageContentItem item)
+        {
+            if (string.IsNullOrWhiteSpace(item.MediaId))
+                return false;
+
+            var retryState = _mediaDeliveryRetries.GetOrCreateValue(item);
+            lock (retryState)
+            {
+                if (string.Equals(retryState.AttemptedUrl, item.Url, StringComparison.Ordinal))
+                    return false;
+
+                retryState.AttemptedUrl = item.Url;
+            }
+
+            return await RefreshMediaItemAsync(item);
+        }
+
+        public void MarkMediaDeliverySucceeded(MessageContentItem item)
+        {
+            if (!_mediaDeliveryRetries.TryGetValue(item, out var retryState))
+                return;
+
+            lock (retryState)
+            {
+                retryState.AttemptedUrl = null;
+            }
+        }
+
+        public async Task<Uri?> GetFreshMediaUriAsync(MessageContentItem item)
+        {
+            if (!string.IsNullOrWhiteSpace(item.MediaId) && (item.DeliveryUri == null || !item.UrlExpiresAt.HasValue || item.UrlExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(30)))
+            {
+                await RefreshMediaItemAsync(item);
+            }
+
+            return item.DeliveryUri;
+        }
+
+        private async Task<bool> RefreshMediaItemAsync(MessageContentItem item)
+        {
+            if (string.IsNullOrWhiteSpace(item.MediaId))
+                return false;
+
+            try
+            {
+                var mediaId = item.MediaId;
+                var refresh = _mediaRefreshes.GetOrAdd(mediaId, LoadMediaForRefreshAsync);
+                Gaia.Sdk.Contracts.Dto.Media.MediaDto? media;
+
+                try
+                {
+                    media = await refresh;
+                }
+                finally
+                {
+                    if (_mediaRefreshes.TryGetValue(mediaId, out var current) && ReferenceEquals(current, refresh))
+                    {
+                        _mediaRefreshes.TryRemove(mediaId, out _);
+                    }
+                }
+
+                if (media == null)
+                    return false;
+
+                item.Url = media.SignedUrl;
+                item.UrlExpiresAt = media.SignedUrlExpiresAt;
+
+                return true;
+            }
+            catch (Exception error)
+            {
+                _loggerService.Warn($"Failed to refresh media {item.MediaId}: {error.Message}");
+
+                return false;
+            }
+        }
+
+        private async Task<Gaia.Sdk.Contracts.Dto.Media.MediaDto?> LoadMediaForRefreshAsync(string mediaId)
+        {
+            return await _mediaService.GetAsync(mediaId);
+        }
+
+        private async Task SendChatRequest(string message, List<string>? imageUris = null, List<MessageContentItem>? savedImages = null)
+        {
+            var conversationId = CurrentConversation.Id;
+
+            if (string.IsNullOrWhiteSpace(conversationId))
+            {
+                _inAppNotificationService.Display("The conversation could not be created. Please try again.");
+
+                return;
+            }
+
+            IsTyping = true;
+
+            var userMessageViewModel = CreateNewUserMessage(message, imageUris);
+
+            foreach (var image in savedImages ?? [])
+                userMessageViewModel.Content.Add(image);
+
+            _currentRunId = null;
+            Messages.Add(userMessageViewModel);
+
+            var model = CurrentConversation.Model ?? SelectedModel;
+            var assistantMessageViewModel = CreateTemporaryAssistantMessage();
+            Messages.Add(assistantMessageViewModel);
+            SetActiveRunAssistantMessage(assistantMessageViewModel);
+            newMessageIndex = Messages.IndexOf(assistantMessageViewModel);
+
+            var isWaitingForApproval = false;
+            var completedWithAssistantMessage = false;
+            DefaultChatRequest? placementRequest = null;
+            ComputerChatTarget? placementTarget = null;
+
+            try
+            {
+                var modelInstructions = CurrentConversation.Instructions ?? "";
+                var apiMessages = await MapMessagesToApiMessagesAsync();
+                var chatSettings = _chatSettingsFactory.CreateChatSettings();
+                var chatRequestBuilder = _chatRequestBuilderFactory.GetBuilder();
+                var chatRequest = chatRequestBuilder.BuildChatRequest(model, modelInstructions, apiMessages, chatSettings, conversationId);
+
+                if (chatRequest is DefaultChatRequest nativeRequest)
+                {
+                    if (_computerTarget is { } target && (target.ConversationId is null || target.ConversationId == conversationId))
+                    {
+                        nativeRequest.ComputerId = target.ComputerId;
+                        nativeRequest.WorkspaceIds = target.WorkspaceId is { } workspace ? [workspace] : null;
+                        placementRequest = nativeRequest;
+                        placementTarget = _computerTarget = target with { ConversationId = conversationId };
+                    }
+                    nativeRequest.SuppressClientTools = IsAssistantChat || _modelManagerService.FindModel(model)?.SupportsConversationalImageEditing == true;
+                    nativeRequest.SuppressImageEditing = _modelManagerService.FindModel(model)?.SupportsTools != true || _editingCapabilities?.Enabled != true || _imageDiscoveryFailed;
+                }
+
+                if (IsStreamingEnabled)
+                {
+                    // Streaming: the UI will be updated via OnChatMessageReceived event
+                    await GenerateChatResponseStreamAsync((DefaultChatRequest)chatRequest);
+                    isWaitingForApproval = _activeApprovalMessage != null;
+                    completedWithAssistantMessage = !isWaitingForApproval && _pausedRunId == null;
+                }
+                else
+                {
+                    ChatResponseDto botChatResponseDto = await GenerateChatResponseAsync((DefaultChatRequest)chatRequest);
+
+                    if (botChatResponseDto.Pause != null)
+                    {
+                        await PresentRunPauseAsync(botChatResponseDto.Pause);
+                        return;
+                    }
+
+                    if (botChatResponseDto.Failure != null)
+                    {
+                        await PresentRunFailureAsync(botChatResponseDto.Failure);
+
+                        return;
+                    }
+
+                    if (botChatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(botChatResponseDto.RunId))
+                    {
+                        var approvalMessage = CreateToolApprovalMessage(botChatResponseDto.RunId, botChatResponseDto.PendingApproval, botChatResponseDto.LatestSequence);
+                        AddOrReplaceApprovalMessage(approvalMessage);
+                        isWaitingForApproval = true;
+
+                        return;
+                    }
+
+                    if (botChatResponseDto.Content != null)
+                    {
+                        var userMessageDto = _chatMessageViewModelMapper.MapToDto(userMessageViewModel);
+                        var botChatMessageDto = new ChatMessageDto
+                        {
+                            RunId = botChatResponseDto.RunId ?? _currentRunId,
+                            Role = botChatResponseDto.Role,
+                            Content = botChatResponseDto.Content,
+                            ConversationId = CurrentConversation.Id ?? string.Empty
+                        };
+                        var textContent = ChatContentText.CombineText(botChatMessageDto.Content);
+                        _appNotificationService.ShowNotification("New Message", string.IsNullOrWhiteSpace(textContent) ? "No message received" : textContent, string.IsNullOrWhiteSpace(CurrentConversation.Id) ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(CurrentConversation.Id));
+
+                        // Replace the streamed placeholder with the canonical server DTO so the
+                        // final message ID and content representation stay authoritative.
+                        var botMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(botChatMessageDto);
+                        botMessageViewModel.SourceRunId = botChatResponseDto.RunId;
+                        Messages[newMessageIndex] = botMessageViewModel;
+                        SetActiveRunAssistantMessage(botMessageViewModel);
+                        completedWithAssistantMessage = true;
+                    }
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                await UpdateErrorMessageAsync("Operation timed out / cancelled. Please try again.", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                await UpdateErrorMessageAsync("Sorry, an error occurred.", ex.Message);
+            }
+            finally
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    IsTyping = false;
+
+                    if (placementRequest?.RunAccepted == true && placementTarget is not null && ReferenceEquals(_computerTarget, placementTarget))
+                        _computerTarget = placementTarget with { WorkspaceId = null };
+
+                    if (completedWithAssistantMessage)
+                    {
+                        MarkActiveRunAssistantMessageComplete();
+                    }
+                });
+            }
+        }
+
+        private ComputerChatTarget? _computerTarget;
+
+        public ComputerChatTarget? ComputerTarget => _computerTarget;
+
+        public void SetComputerTarget(ComputerChatTarget? target) => _computerTarget = target;
+
+        private async Task<ChatResponseDto> GenerateChatResponseAsync(DefaultChatRequest chatRequest)
+        {
+            return await Task.Run(async () => await _runService.SendMessageAsync(chatRequest));
+        }
+
+        private async Task<string> GenerateChatResponseStreamAsync(DefaultChatRequest chatRequest)
+        {
+            return await Task.Run(async () => await _runService.SendMessageStreamAsync(chatRequest));
+        }
+
+        private ToolApprovalMessageViewModel CreateToolApprovalMessage(string runId, PendingRunApprovalDto pendingApproval, int? latestSequence)
+        {
+            var approvalMessage = new ToolApprovalMessageViewModel(runId, pendingApproval, latestSequence);
+            approvalMessage.ConversationId = CurrentConversation.Id ?? string.Empty;
+            approvalMessage.ConfigureActions(ProcessToolApprovalDecisionAsync, json => _windowsService.CopyToClipboard(json), RecoverApprovalDecisionAsync);
+
+            return approvalMessage;
+        }
+
+        private void AddOrReplaceApprovalMessage(ToolApprovalMessageViewModel approvalMessage)
+        {
+            if (!AcceptApprovalRevision(approvalMessage))
+                return;
+
+            if (!RememberApprovalContext(approvalMessage))
+                return;
+
+            ApplyKnownApprovalSubmission(approvalMessage);
+
+            var existing = Messages.OfType<ToolApprovalMessageViewModel>().FirstOrDefault(item => item.RunId == approvalMessage.RunId && item.ConversationId == approvalMessage.ConversationId && item.Approval.ApprovalRequestId == approvalMessage.Approval.ApprovalRequestId);
+
+            if (existing != null)
+            {
+                ApplyKnownApprovalSubmission(existing);
+
+                if (!approvalMessage.IsPending)
+                    existing.MarkDecisionRecorded(approvalMessage.Approval.Status);
+
+                _activeApprovalMessage = existing.IsPending ? existing : null;
+                _ = ObservePendingApprovalAsync(existing);
+
+                return;
+            }
+
+            foreach (var previous in Messages.OfType<ToolApprovalMessageViewModel>().Where(item => item.RunId == approvalMessage.RunId && item.ConversationId == approvalMessage.ConversationId && item.Approval.ApprovalRequestId != approvalMessage.Approval.ApprovalRequestId))
+            {
+                previous.MarkDecisionResolved();
+                _runService.CompleteApprovalRecovery(previous.RunId, previous.Approval.ApprovalRequestId);
+            }
+
+            if (newMessageIndex >= 0 && newMessageIndex < Messages.Count && IsEmptyAssistantMessage(Messages[newMessageIndex]))
+            {
+                Messages[newMessageIndex] = approvalMessage;
+                SetActiveRunAssistantMessage(null);
+                _activeApprovalMessage = approvalMessage.IsPending ? approvalMessage : null;
+                newMessageIndex = Messages.IndexOf(approvalMessage);
+                _ = ObservePendingApprovalAsync(approvalMessage);
+
+                return;
+            }
+
+            Messages.Add(approvalMessage);
+            _activeApprovalMessage = approvalMessage.IsPending ? approvalMessage : null;
+            SetActiveRunAssistantMessage(null);
+            _ = ObservePendingApprovalAsync(approvalMessage);
+        }
+
+        private static bool IsEmptyAssistantMessage(ChatMessageViewModel message)
+        {
+            return !message.IsUser && message is not ToolApprovalMessageViewModel && message.Content.Count == 0 && message.IsAwaitingResponse;
+        }
+
+        private async Task ProcessToolApprovalDecisionAsync(ToolApprovalMessageViewModel approvalMessage, string decision)
+        {
+            var contextVersion = _approvalContextVersion;
+            var cancellationToken = _approvalContextCts.Token;
+
+            if (!IsCurrentApproval(approvalMessage, contextVersion))
+                return;
+
+            try
+            {
+                if (string.Equals(decision, "approve", StringComparison.Ordinal))
+                {
+                    await _runService.ApproveRunApprovalAsync(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId, cancellationToken);
+                }
+                else
+                {
+                    await _runService.RejectRunApprovalAsync(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId, cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Run approval submission was not acknowledged.");
+
+                if (IsCurrentApproval(approvalMessage, contextVersion))
+                    await RecoverApprovalDecisionAsync(approvalMessage);
+
+                return;
+            }
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (IsCurrentApproval(approvalMessage, contextVersion))
+                {
+                    approvalMessage.MarkDecisionRecorded(decision == "approve" ? "approved" : "rejected");
+                    ApplyAcknowledgedToolStatus(approvalMessage);
+                }
+            });
+
+            if (IsCurrentApproval(approvalMessage, contextVersion))
+                await ContinueAcknowledgedApprovalAsync(approvalMessage, contextVersion, cancellationToken);
+        }
+
+        private async Task ProcessInlineRealtimeToolApprovalDecisionAsync(MessageContentItem? contentItem, string decision)
+        {
+            var contextVersion = _approvalContextVersion;
+            var session = _realtimeVoiceSession;
+            var approvalRequestId = contentItem?.PendingApproval?.ApprovalRequestId;
+
+            if (string.IsNullOrWhiteSpace(approvalRequestId) || _isDisposed || !IsActiveViewModel || contentItem?.HasPendingApprovalPending != true || !Messages.Any(message => message.Content.Contains(contentItem)))
+            {
+                return;
+            }
+
+            try
+            {
+                if (session == null || !session.IsOpen)
+                {
+                    throw new InvalidOperationException("Realtime voice session is not connected.");
+                }
+
+                await session.SendToolApprovalDecisionAsync(approvalRequestId, decision, _realtimeVoiceCts?.Token ?? CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to process realtime tool approval decision.");
+
+                if (contextVersion != _approvalContextVersion || !ReferenceEquals(session, _realtimeVoiceSession))
+                    return;
+
+                _inAppNotificationService.Display($"Failed to {decision} tool approval: {ex.Message}");
+            }
+        }
+
+        public async Task<List<ChatMessageDto>> MapMessagesToApiMessagesAsync()
+        {
+            IEnumerable<Task<ChatMessageDto>> tasks = Messages.Where(message => message is not ToolApprovalMessageViewModel && !message.IsTransientRunMessage).Select(async message =>
+            {
+                var messageDto = _chatMessageViewModelMapper.MapToDto(message);
+
+                return messageDto;
+            });
+            // In the case of GAIA, backend will determine whether or not to exclude images from the
+            // passed messages, so we can pass all messages to the backend
+            var apiMessages = await Task.WhenAll(tasks);
+
+            return apiMessages.ToList();
+        }
+
+        private async Task UpdateErrorMessageAsync(string message, string errorMessage)
+        {
+            _loggerService.Error(errorMessage);
+            await PresentRunFailureAsync(new RunFailureDto { Message = message, Code = "ai_execution_failed", Retryable = false, });
+        }
+
+        private Task PresentRunPauseAsync(RunPauseDto pause)
+        {
+            var contextVersion = _approvalContextVersion;
+            var conversationId = CurrentConversation.Id;
+            return _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (!IsCurrentResponse(contextVersion, conversationId)) return;
+                _pausedRunId = pause.RunId;
+                _currentRunId = pause.RunId;
+                RunPauseMessage = $"{pause.Title}. {pause.Message}";
+                if (_activeRunAssistantMessage != null)
+                {
+                    _activeRunAssistantMessage.IsAwaitingResponse = false;
+                    _activeRunAssistantMessage.IsStreamingText = false;
+                    if (IsEmptyAssistantMessage(_activeRunAssistantMessage)) Messages.Remove(_activeRunAssistantMessage);
+                    else _activeRunAssistantMessage.IsIncomplete = true;
+                }
+                IsTyping = false;
+            });
+        }
+
+        private async Task PresentRunFailureAsync(RunFailureDto failure)
+        {
+            var contextVersion = _approvalContextVersion;
+            var conversationId = CurrentConversation.Id;
+            _loggerService.Error($"GAIA run failed with code '{failure.Code}'.");
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (!IsCurrentResponse(contextVersion, conversationId))
+                    return;
+
+                if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
+                {
+                    if (IsEmptyAssistantMessage(_activeRunAssistantMessage))
+                    {
+                        Messages.Remove(_activeRunAssistantMessage);
+                    }
+                    else
+                    {
+                        _activeRunAssistantMessage.IsIncomplete = true;
+                    }
+                }
+
+                var errorDto = new ChatErrorMessageDto
+                {
+                    Role = "system",
+                    Content = new List<MessageContentItem>(),
+                    ErrorMessage = failure.Message,
+                    ErrorCode = failure.Code,
+                    ErrorRetryable = failure.Retryable,
+                    RunId = failure.RunId,
+                    ConversationId = CurrentConversation.Id ?? string.Empty,
+                };
+                var errorMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(errorDto);
+                Messages.Add(errorMessageViewModel);
+                newMessageIndex = Messages.IndexOf(errorMessageViewModel);
+                SetActiveRunAssistantMessage(null);
+            });
+        }
+
+        private string GetCurrentAssistantText()
+        {
+            if (newMessageIndex < 0 || newMessageIndex >= Messages.Count)
+            {
+                return string.Empty;
+            }
+
+            return string.Join(string.Empty, Messages[newMessageIndex].Content.Where(content => content.Type == "text" && !string.IsNullOrWhiteSpace(content.Text)).Select(content => content.Text));
+        }
+
+        private ChatMessageViewModel UpsertRealtimeUserTranscript(string text, RealtimeTimelineMetadata metadata)
+        {
+            var userMessage = FindRealtimeMessage(metadata, "user");
+
+            if (userMessage == null)
+            {
+                userMessage = _chatMessageViewModelFactory.CreateViewModelFromDto(new ChatMessageDto { Role = "user", ConversationId = CurrentConversation?.Id ?? string.Empty, Content = new List<MessageContentItem>() });
+                ApplyRealtimeMetadata(userMessage, metadata);
+                InsertRealtimeMessage(userMessage, metadata);
+            }
+
+            ApplyRealtimeMetadata(userMessage, metadata);
+            userMessage.Role = "user";
+            userMessage.ConversationId = CurrentConversation?.Id ?? userMessage.ConversationId;
+
+            var content = userMessage.Content ?? new ObservableCollection<MessageContentItem>();
+            userMessage.Content = content;
+
+            var item = content.FirstOrDefault(existingItem => existingItem.Type == "text" && (string.IsNullOrEmpty(metadata.ContentItemId) || existingItem.ContentItemId == metadata.ContentItemId));
+
+            if (item != null)
+            {
+                item.ContentItemId = metadata.ContentItemId ?? item.ContentItemId;
+                item.Text = text;
+            }
+            else
+            {
+                content.Add(new MessageContentItem { Type = "text", ContentItemId = metadata.ContentItemId, Text = text, });
+            }
+
+            return userMessage;
+        }
+
+        private ChatMessageViewModel? FindRealtimeMessage(RealtimeTimelineMetadata? metadata, string? role = null)
+        {
+            if (metadata == null)
+            {
+                return null;
+            }
+
+            bool RoleMatches(ChatMessageViewModel message) => string.IsNullOrWhiteSpace(role) || (message is not ToolApprovalMessageViewModel && string.Equals(message.Role, role, StringComparison.Ordinal));
+
+            if (!string.IsNullOrWhiteSpace(metadata.EntryId))
+            {
+                var byEntryId = Messages.FirstOrDefault(message => RoleMatches(message) && string.Equals(message.RealtimeEntryId, metadata.EntryId, StringComparison.Ordinal));
+
+                return byEntryId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(metadata.TimelineItemId))
+            {
+                var byTimelineItemId = Messages.FirstOrDefault(message => RoleMatches(message) && string.Equals(message.RealtimeTimelineItemId, metadata.TimelineItemId, StringComparison.Ordinal));
+
+                if (byTimelineItemId != null)
+                {
+                    return byTimelineItemId;
+                }
+            }
+
+            return null;
+        }
+
+        private int FindRealtimeInsertionIndex(RealtimeTimelineMetadata metadata)
+        {
+            if (!metadata.HasPlacement)
+            {
+                return -1;
+            }
+
+            if (!string.IsNullOrWhiteSpace(metadata.PreviousEntryId))
+            {
+                var previousEntryIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimeEntryId, metadata.PreviousEntryId, StringComparison.Ordinal))?.index;
+
+                if (previousEntryIndex.HasValue)
+                {
+                    return previousEntryIndex.Value + 1;
+                }
+            }
+
+            if (metadata.EntryIndex.HasValue)
+            {
+                for (var index = 0; index < Messages.Count; index++)
+                {
+                    var message = Messages[index];
+
+                    if (message.RealtimeEntryIndex.HasValue && !string.IsNullOrWhiteSpace(metadata.SessionId) && string.Equals(message.RealtimeSessionId, metadata.SessionId, StringComparison.Ordinal) && message.RealtimeEntryIndex.Value > metadata.EntryIndex.Value)
+                    {
+                        return index;
+                    }
+                }
+            }
+
+            if (metadata.HasTimeline)
+            {
+                var childIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimePreviousItemId, metadata.TimelineItemId, StringComparison.Ordinal))?.index;
+
+                if (childIndex.HasValue)
+                {
+                    return childIndex.Value;
+                }
+
+                if (!string.IsNullOrWhiteSpace(metadata.PreviousItemId))
+                {
+                    var previousIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimeTimelineItemId, metadata.PreviousItemId, StringComparison.Ordinal))?.index;
+
+                    if (previousIndex.HasValue)
+                    {
+                        return previousIndex.Value + 1;
+                    }
+                }
+            }
+
+            if (metadata.ReceivedSequence.HasValue)
+            {
+                for (var index = 0; index < Messages.Count; index++)
+                {
+                    var message = Messages[index];
+
+                    if (message.RealtimeReceivedSequence.HasValue && !string.IsNullOrWhiteSpace(metadata.SessionId) && string.Equals(message.RealtimeSessionId, metadata.SessionId, StringComparison.Ordinal) && message.RealtimeReceivedSequence.Value > metadata.ReceivedSequence.Value)
+                    {
+                        return index;
+                    }
+                }
+            }
+
+            return -1;
+        }
+
+        private void InsertRealtimeMessage(ChatMessageViewModel message, RealtimeTimelineMetadata metadata)
+        {
+            var insertionIndex = FindRealtimeInsertionIndex(metadata);
+
+            if (insertionIndex >= 0)
+            {
+                Messages.Insert(insertionIndex, message);
+
+                return;
+            }
+
+            Messages.Add(message);
+        }
+
+        private static void ApplyRealtimeMetadata(ChatMessageViewModel message, RealtimeTimelineMetadata? metadata)
+        {
+            if (metadata == null)
+            {
+                return;
+            }
+
+            message.RealtimeSessionId = metadata.SessionId ?? message.RealtimeSessionId;
+            message.RealtimeTurnId = metadata.TurnId ?? message.RealtimeTurnId;
+            message.RealtimeEntryId = metadata.EntryId ?? message.RealtimeEntryId;
+            message.RealtimeEntryRole = metadata.EntryRole ?? message.RealtimeEntryRole;
+            message.RealtimeEntryStatus = metadata.EntryStatus ?? message.RealtimeEntryStatus;
+            message.RealtimeEntryIndex = metadata.EntryIndex ?? message.RealtimeEntryIndex;
+            message.RealtimePreviousEntryId = metadata.PreviousEntryId ?? message.RealtimePreviousEntryId;
+            message.RealtimeTimelineItemId = metadata.TimelineItemId ?? message.RealtimeTimelineItemId;
+            message.RealtimePreviousItemId = metadata.PreviousItemId ?? message.RealtimePreviousItemId;
+            message.RealtimeContentItemId = metadata.ContentItemId ?? message.RealtimeContentItemId;
+            message.RealtimeReceivedSequence = metadata.ReceivedSequence ?? message.RealtimeReceivedSequence;
+        }
+
+        private static RealtimeTimelineMetadata GetRealtimeTimelineMetadata(JsonElement jsonData)
+        {
+            var source = jsonData;
+
+            if (!jsonData.TryGetProperty("timelineItemId", out _) && jsonData.TryGetProperty("item", out var itemProperty) && itemProperty.ValueKind == JsonValueKind.Object)
+            {
+                source = itemProperty;
+            }
+
+            return new RealtimeTimelineMetadata
+            {
+                SessionId = TryGetStringProperty(source, "sessionId") ?? TryGetStringProperty(jsonData, "sessionId"),
+                TurnId = TryGetStringProperty(source, "turnId") ?? TryGetStringProperty(jsonData, "turnId"),
+                EntryId = TryGetStringProperty(source, "entryId") ?? TryGetStringProperty(jsonData, "entryId"),
+                EntryRole = TryGetStringProperty(source, "entryRole") ?? TryGetStringProperty(jsonData, "entryRole"),
+                EntryStatus = TryGetStringProperty(source, "entryStatus") ?? TryGetStringProperty(jsonData, "entryStatus"),
+                EntryIndex = TryGetIntProperty(source, "entryIndex") ?? TryGetIntProperty(jsonData, "entryIndex"),
+                PreviousEntryId = TryGetStringProperty(source, "previousEntryId") ?? TryGetStringProperty(jsonData, "previousEntryId"),
+                TimelineItemId = TryGetStringProperty(source, "timelineItemId") ?? TryGetStringProperty(jsonData, "timelineItemId") ?? TryGetStringProperty(jsonData, "firstTimelineItemId") ?? TryGetStringProperty(source, "id"),
+                PreviousItemId = TryGetStringProperty(source, "previousItemId") ?? TryGetStringProperty(jsonData, "previousItemId"),
+                ContentItemId = TryGetStringProperty(source, "contentItemId"),
+                ReceivedSequence = TryGetIntProperty(source, "receivedSequence") ?? TryGetIntProperty(jsonData, "receivedSequence"),
+            };
+        }
+
+        private static string? GetRealtimeEntryRole(JsonElement jsonData, RealtimeTimelineMetadata metadata)
+        {
+            if (!string.IsNullOrWhiteSpace(metadata.EntryRole))
+            {
+                return metadata.EntryRole;
+            }
+
+            if (jsonData.TryGetProperty("item", out var itemProperty) && itemProperty.ValueKind == JsonValueKind.Object)
+            {
+                return TryGetStringProperty(itemProperty, "role");
+            }
+
+            return TryGetStringProperty(jsonData, "role");
+        }
+
+        private static string? TryGetRealtimeEntryText(JsonElement jsonData)
+        {
+            if (!jsonData.TryGetProperty("item", out var itemProperty) || itemProperty.ValueKind != JsonValueKind.Object || !itemProperty.TryGetProperty("content", out var contentProperty) || contentProperty.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var textParts = new List<string>();
+
+            foreach (var contentItem in contentProperty.EnumerateArray())
+            {
+                var type = TryGetStringProperty(contentItem, "type");
+
+                if (type is not ("text" or "input_text" or "output_text"))
+                {
+                    continue;
+                }
+
+                var text = TryGetStringProperty(contentItem, "text");
+
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    textParts.Add(text);
+                }
+            }
+
+            return textParts.Count == 0 ? null : string.Join(string.Empty, textParts);
+        }
+
+        private static string? TryGetRealtimeContentItemText(JsonElement jsonData)
+        {
+            if (jsonData.TryGetProperty("text", out var textProperty) && textProperty.ValueKind == JsonValueKind.String)
+            {
+                return textProperty.GetString();
+            }
+
+            if (jsonData.TryGetProperty("contentItem", out var contentItemProperty) && contentItemProperty.ValueKind == JsonValueKind.Object && contentItemProperty.TryGetProperty("text", out var contentItemTextProperty) && contentItemTextProperty.ValueKind == JsonValueKind.String)
+            {
+                return contentItemTextProperty.GetString();
+            }
+
+            return null;
+        }
+
+        private void ApplyAssistantContentDelta(
+            string contentType,
+            string delta,
+            string? contentItemId = null,
+            bool replace = false,
+            RealtimeTimelineMetadata? metadata = null)
+        {
+            var assistantMessage = EnsureActiveRunAssistantMessage(metadata);
+            ApplyRealtimeMetadata(assistantMessage, metadata);
+            if (contentType == "text")
+                assistantMessage.IsStreamingText = true;
+
+            MarkAssistantResponseVisible(assistantMessage, contentType, delta);
+
+            var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
+            assistantMessage.Content = content;
+
+            var lastItem = content.LastOrDefault(item => string.Equals(item.Type, contentType, StringComparison.Ordinal) && (!string.Equals(contentType, "reasoning_text", StringComparison.Ordinal) || !item.IsComplete) && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)));
+
+            if (lastItem != null)
+            {
+                lastItem.ContentItemId = contentItemId ?? lastItem.ContentItemId;
+                lastItem.Text = replace ? delta : lastItem.Text + delta;
+
+                return;
+            }
+
+            content.Add(new MessageContentItem { Type = contentType, ContentItemId = contentItemId, Text = delta });
+        }
+
+        private void SetAssistantContentText(
+            string contentType,
+            string text,
+            string? contentItemId = null,
+            RealtimeTimelineMetadata? metadata = null)
+        {
+            var assistantMessage = EnsureActiveRunAssistantMessage(metadata);
+            ApplyRealtimeMetadata(assistantMessage, metadata);
+            if (contentType == "text")
+                assistantMessage.IsStreamingText = false;
+
+            MarkAssistantResponseVisible(assistantMessage, contentType, text);
+
+            var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
+            assistantMessage.Content = content;
+
+            var item = content.LastOrDefault(existingItem => string.Equals(existingItem.Type, contentType, StringComparison.Ordinal) && (string.IsNullOrEmpty(contentItemId) || string.Equals(existingItem.ContentItemId, contentItemId, StringComparison.Ordinal)));
+
+            if (item != null)
+            {
+                item.ContentItemId = contentItemId ?? item.ContentItemId;
+                item.Text = text;
+
+                return;
+            }
+
+            content.Add(new MessageContentItem { Type = contentType, ContentItemId = contentItemId, Text = text });
+        }
+
+        private void ReplaceAssistantContent(IReadOnlyCollection<MessageContentItem> contentItems, string? runId = null, int? sequence = null)
+        {
+            var reconciled = new List<MessageContentItem>();
+
+            foreach (var item in contentItems)
+            {
+                var duplicate = reconciled.FirstOrDefault(candidate => _toolInvocations.Matches(candidate, item, runId));
+
+                if (duplicate != null)
+                {
+                    _toolInvocations.Merge(duplicate, item, runId, sequence);
+                    RememberApprovalToolState(item, runId, sequence, authoritative: true);
+                    continue;
+                }
+
+                var original = FindOriginalToolInvocation(item, runId, null);
+
+                if (original.HasValue)
+                {
+                    _toolInvocations.Merge(original.Value.Item, item, runId, sequence);
+                    RememberApprovalToolState(item, runId, sequence, authoritative: true);
+
+                    if (ReferenceEquals(original.Value.Message, _activeRunAssistantMessage))
+                        reconciled.Add(original.Value.Item);
+                }
+                else
+                {
+                    _toolInvocations.Track(item, runId, sequence);
+                    RememberApprovalToolState(item, runId, sequence, authoritative: true);
+                    reconciled.Add(item);
+                }
+            }
+
+            if (reconciled.Count == 0)
+                return;
+
+            var assistantMessage = EnsureActiveRunAssistantMessage();
+
+            foreach (var item in assistantMessage.Content.Where(item => item.Type == "tool_invocation"))
+            {
+                if (!reconciled.Contains(item))
+                    reconciled.Insert(Math.Min(assistantMessage.Content.IndexOf(item), reconciled.Count), item);
+            }
+
+            assistantMessage.IsStreamingText = false;
+            MarkAssistantResponseVisible(assistantMessage, reconciled);
+            assistantMessage.Content = new ObservableCollection<MessageContentItem>(reconciled);
+        }
+
+        private void CompleteAssistantReasoningItem(string text, string? contentItemId = null)
+        {
+            var assistantMessage = EnsureActiveRunAssistantMessage();
+            MarkAssistantResponseVisible(assistantMessage, "reasoning_text", text);
+
+            var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
+            assistantMessage.Content = content;
+
+            var pendingReasoningItem = content.LastOrDefault(item => string.Equals(item.Type, "reasoning_text", StringComparison.Ordinal) && !item.IsComplete && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)));
+
+            if (pendingReasoningItem != null)
+            {
+                pendingReasoningItem.ContentItemId = contentItemId ?? pendingReasoningItem.ContentItemId;
+                pendingReasoningItem.Text = text;
+                pendingReasoningItem.IsComplete = true;
+
+                return;
+            }
+
+            if (content.Any(item => string.Equals(item.Type, "reasoning_text", StringComparison.Ordinal) && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)) && string.Equals(item.Text, text, StringComparison.Ordinal)))
+            {
+                return;
+            }
+
+            var finalTextItem = content.FirstOrDefault(item => string.Equals(item.Type, "text", StringComparison.Ordinal));
+            var completedReasoningItem = new MessageContentItem
+            {
+                Type = "reasoning_text",
+                ContentItemId = contentItemId,
+                Text = text,
+                IsComplete = true,
+            };
+
+            if (finalTextItem != null)
+            {
+                content.Insert(content.IndexOf(finalTextItem), completedReasoningItem);
+
+                return;
+            }
+
+            content.Add(completedReasoningItem);
+        }
+
+        private void UpsertAssistantContentItem(
+            MessageContentItem contentItem,
+            RealtimeTimelineMetadata? metadata = null,
+            string? runId = null,
+            int? sequence = null)
+        {
+            var original = FindOriginalToolInvocation(contentItem, runId, metadata?.SessionId);
+
+            if (original.HasValue)
+            {
+                _toolInvocations.Merge(original.Value.Item, contentItem, runId, sequence ?? metadata?.ReceivedSequence);
+                RememberApprovalToolState(contentItem, runId, sequence, authoritative: metadata == null);
+
+                return;
+            }
+
+            _toolInvocations.Track(contentItem, runId, sequence ?? metadata?.ReceivedSequence);
+            RememberApprovalToolState(contentItem, runId, sequence, authoritative: metadata == null);
+
+            var assistantMessage = EnsureActiveRunAssistantMessage(metadata);
+            ApplyRealtimeMetadata(assistantMessage, metadata);
+            MarkAssistantResponseVisible(assistantMessage, [contentItem]);
+
+            var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
+            assistantMessage.Content = content;
+
+            var existingItem = contentItem.Type == "tool_invocation" ? null : content.FirstOrDefault(item => !string.IsNullOrEmpty(contentItem.ContentItemId) && string.Equals(item.Type, contentItem.Type, StringComparison.Ordinal) && string.Equals(item.ContentItemId, contentItem.ContentItemId, StringComparison.Ordinal));
+
+            if (existingItem != null)
+            {
+                var existingIndex = content.IndexOf(existingItem);
+                content[existingIndex] = contentItem;
+
+                return;
+            }
+
+            if (metadata?.HasPlacement == true)
+            {
+                content.Add(contentItem);
+
+                return;
+            }
+
+            var finalTextItem = content.FirstOrDefault(item => string.Equals(item.Type, "text", StringComparison.Ordinal));
+
+            if (finalTextItem != null)
+            {
+                content.Insert(content.IndexOf(finalTextItem), contentItem);
+
+                return;
+            }
+
+            content.Add(contentItem);
+        }
+
+        private static void MarkAssistantResponseVisible(ChatMessageViewModel assistantMessage, string contentType, string? text)
+        {
+            if (contentType is "text" or "reasoning_text" or "intermediate_text" && !string.IsNullOrWhiteSpace(text))
+            {
+                assistantMessage.IsAwaitingResponse = false;
+            }
+        }
+
+        private static void MarkAssistantResponseVisible(ChatMessageViewModel assistantMessage, IEnumerable<MessageContentItem> contentItems)
+        {
+            if (contentItems.Any(IsVisibleAssistantContent))
+            {
+                assistantMessage.IsAwaitingResponse = false;
+            }
+        }
+
+        private static bool IsVisibleAssistantContent(MessageContentItem contentItem)
+        {
+            if (contentItem.Type is "text" or "reasoning_text" or "intermediate_text")
+            {
+                return !string.IsNullOrWhiteSpace(contentItem.Text);
+            }
+
+            if (contentItem.Type == "tool_invocation")
+            {
+                return !IsHiddenRealtimeToolInvocation(contentItem);
+            }
+
+            return contentItem.Type is "image" or "audio" or "video" or "document" or "file" && (!string.IsNullOrWhiteSpace(contentItem.Url) || !string.IsNullOrWhiteSpace(contentItem.MediaId) || !string.IsNullOrWhiteSpace(contentItem.FileName));
+        }
+
+        private static bool IsHiddenRealtimeToolInvocation(MessageContentItem contentItem)
+        {
+            if (!string.Equals(contentItem.Type, "tool_invocation", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            return string.Equals(contentItem.FunctionName, "submit_tool_approval_decision", StringComparison.Ordinal) || string.Equals(contentItem.ToolId, "submit_tool_approval_decision", StringComparison.Ordinal);
+        }
+
+        private ChatMessageViewModel EnsureActiveRunAssistantMessage(RealtimeTimelineMetadata? metadata = null)
+        {
+            var realtimeMessage = FindRealtimeMessage(metadata, "assistant");
+
+            if (realtimeMessage != null)
+            {
+                SetActiveRunAssistantMessage(realtimeMessage);
+                newMessageIndex = Messages.IndexOf(realtimeMessage);
+
+                return realtimeMessage;
+            }
+
+            if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
+            {
+                if (metadata?.HasPlacement == true && !string.Equals(_activeRunAssistantMessage.RealtimeEntryId, metadata.EntryId, StringComparison.Ordinal))
+                {
+                    var assistantMessageForEntry = CreateTemporaryAssistantMessage();
+                    ApplyRealtimeMetadata(assistantMessageForEntry, metadata);
+                    InsertRealtimeMessage(assistantMessageForEntry, metadata);
+                    SetActiveRunAssistantMessage(assistantMessageForEntry);
+                    newMessageIndex = Messages.IndexOf(assistantMessageForEntry);
+
+                    return assistantMessageForEntry;
+                }
+
+                _activeRunAssistantMessage.SourceRunId ??= _currentRunId;
+                newMessageIndex = Messages.IndexOf(_activeRunAssistantMessage);
+                ApplyRealtimeMetadata(_activeRunAssistantMessage, metadata);
+
+                return _activeRunAssistantMessage;
+            }
+
+            var assistantMessage = CreateTemporaryAssistantMessage();
+            if (metadata == null) assistantMessage.SourceRunId = _currentRunId;
+            ApplyRealtimeMetadata(assistantMessage, metadata);
+
+            if (metadata?.HasPlacement == true)
+            {
+                InsertRealtimeMessage(assistantMessage, metadata);
+            }
+            else
+            {
+                Messages.Add(assistantMessage);
+            }
+
+            SetActiveRunAssistantMessage(assistantMessage);
+            newMessageIndex = Messages.IndexOf(assistantMessage);
+
+            return assistantMessage;
+        }
+
+        private void SetActiveRunAssistantMessage(ChatMessageViewModel? message)
+        {
+            if (_activeRunAssistantMessage == message)
+                return;
+
+            if (_activeRunAssistantMessage != null)
+                _activeRunAssistantMessage.IsStreamingText = false;
+
+            _activeRunAssistantMessage = message;
+        }
+
+        private void RemoveActiveRunAssistantMessage()
+        {
+            if (_activeRunAssistantMessage == null)
+            {
+                return;
+            }
+
+            var index = Messages.IndexOf(_activeRunAssistantMessage);
+
+            if (index >= 0)
+            {
+                Messages.RemoveAt(index);
+
+                if (newMessageIndex >= Messages.Count)
+                {
+                    newMessageIndex = Messages.Count - 1;
+                }
+            }
+
+            SetActiveRunAssistantMessage(null);
+        }
+
+        private void RemoveActiveApprovalMessage()
+        {
+            if (_activeApprovalMessage == null)
+            {
+                return;
+            }
+
+            Messages.Remove(_activeApprovalMessage);
+            _activeApprovalMessage = null;
+        }
+
+        private void RemoveTransientRunUi()
+        {
+            RemoveActiveApprovalMessage();
+            RemoveActiveRunAssistantMessage();
+        }
+
+        private void MarkActiveRunAssistantMessageComplete()
+        {
+            if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
+            {
+                _activeRunAssistantMessage.IsAwaitingResponse = false;
+                _activeRunAssistantMessage.IsTransientRunMessage = false;
+                newMessageIndex = Messages.IndexOf(_activeRunAssistantMessage);
+            }
+
+            SetActiveRunAssistantMessage(null);
+            _activeApprovalMessage = null;
+        }
+
+        private ChatMessageViewModel CreateNewUserMessage(string message, List<string>? imageUris = null)
+        {
+            ChatMessageDto dto;
+
+            if (imageUris != null && imageUris.Count > 0)
+            {
+                var imageContentItems = imageUris.Select(uri => new MessageContentItem { Type = "image", Url = uri }).ToList();
+                var content = new List<MessageContentItem>
+                {
+                    new MessageContentItem
+                    {
+                        Type = "text",
+                        Text = message
+                    },
+                };
+                content.AddRange(imageContentItems);
+                dto = new ChatMessageDto
+                {
+                    Role = "user",
+                    Content = content,
+                    ConversationId = CurrentConversation.Id ?? string.Empty,
+                };
+            }
+            else
+            {
+                dto = new ChatMessageDto
+                {
+                    Role = "user",
+                    Content = new List<MessageContentItem>
+                    {
+                        new MessageContentItem
+                        {
+                            Type = "text",
+                            Text = message
+                        }
+                    },
+                    ConversationId = CurrentConversation.Id ?? string.Empty
+                };
+            }
+
+            return _chatMessageViewModelFactory.CreateViewModelFromDto(dto);
+        }
+
+        private ChatMessageViewModel CreateTemporaryAssistantMessage()
+        {
+            var messageViewModel = _chatMessageViewModelFactory.CreateViewModelFromDto(new ChatMessageDto { Role = "assistant", Content = new List<MessageContentItem>(), ConversationId = CurrentConversation.Id ?? string.Empty });
+            messageViewModel.SourceRunId = _currentRunId;
+            messageViewModel.IsTransientRunMessage = true;
+            messageViewModel.IsAwaitingResponse = true;
+
+            return messageViewModel;
+        }
+
+        public async Task ExportChatToFile()
+        {
+            var msgs = Messages.Select(m => _chatMessageViewModelMapper.MapToDto(m)).ToList();
+            await _chatFileService.SaveMessagesToFileAsync($"messages-export.txt", msgs);
+        }
+
+        private async Task ReadMessageAloudAsync(ChatMessageViewModel? message)
+        {
+            if (message == null || !message.CanReadAloud)
+            {
+                return;
+            }
+
+            await _messageReadAloudService.ReadAloudAsync(message);
+        }
+
+        private void StopReadAloud(ChatMessageViewModel? message)
+        {
+            _messageReadAloudService.Stop(message);
+        }
+
+        private void Messages_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            SynchronizeTimelineMessages();
+
+            if (e.NewItems != null)
+            {
+                ConfigureMessageActions(e.NewItems.OfType<ChatMessageViewModel>());
+            }
+        }
+
+        private void ConfigureMessageActions(IEnumerable<ChatMessageViewModel> messages)
+        {
+            foreach (var message in messages)
+            {
+                message.ConfigureMessageActions(CopyMessage, CopyMessageToPrompt, ReadMessageAloudAsync, StopReadAloud);
+                message.ConfigureVoiceHistory(OpenVoiceHistoryAsync);
+            }
+        }
+
+        public void CopyMessage(ChatMessageViewModel? message)
+        {
+            if (message == null)
+            {
+                return;
+            }
+
+            var messageDto = _chatMessageViewModelMapper.MapToDto(message);
+            _windowsService.CopyToClipboard(messageDto);
+        }
+
+        private async Task AttachImage()
+        {
+            var conversation = CurrentConversation;
+
+            try
+            {
+                var imagesToAttach = (await _imageFileService.ChooseImagesAsync()).ToList();
+
+                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation) || imagesToAttach.Count == 0)
+                    return;
+
+                AttachedImages = new ObservableCollection<string>(imagesToAttach);
+                _inAppNotificationService.Display($"Attached {imagesToAttach.Count} images");
+            }
+            catch (Exception exception)
+            {
+                _loggerService.Warn($"Image picker unavailable: {exception.Message}");
+
+                if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
+                    _inAppNotificationService.Display("Couldn't open the image picker. Your draft is still available; try attaching again.");
+            }
+        }
+
+        private async Task AttachImageFromClipboard()
+        {
+            var imageBuffer = await _windowsService.GetImageFromClipboardAsPngAsync();
+
+            if (imageBuffer != null)
+            {
+                var tempImagePath = await _imageFileService.SaveImageToTemporaryAsync(imageBuffer);
+                var currentAttachedImages = AttachedImages.ToList();
+                currentAttachedImages.Add(tempImagePath);
+                AttachedImages = new ObservableCollection<string>(currentAttachedImages);
+            }
+        }
+
+        private void OnChatUpdated(object? sender, ChatUpdatedEvent e)
+        {
+            if (CurrentConversation != null && CurrentConversation.Id == e.Conversation.Id)
+            {
+                CurrentConversation.UpdateFromDto(e.Conversation);
+                OnPropertyChanged(nameof(CurrentConversation));
+                OnPropertyChanged(nameof(CurrentModelSupportsVision));
+
+                if (IsActiveViewModel)
+                {
+                    _ = MarkConversationReadIfNeededAsync(CurrentConversation.LatestMessageSequence);
+                }
+            }
+        }
+
+        private async Task MarkConversationReadIfNeededAsync(long? readThroughSequence = null)
+        {
+            var conversationId = CurrentConversation?.Id;
+
+            if (!IsActiveViewModel || string.IsNullOrWhiteSpace(conversationId) || CurrentConversation?.HasUnread != true)
+            {
+                return;
+            }
+
+            var resolvedReadSequence = readThroughSequence ?? CurrentConversation.LatestMessageSequence;
+
+            if (resolvedReadSequence == null)
+            {
+                return;
+            }
+
+            if (_acknowledgedReadSequences.TryGetValue(conversationId, out var acknowledgedSequence) && acknowledgedSequence >= resolvedReadSequence.Value)
+            {
+                return;
+            }
+
+            if (_inflightReadSequences.TryGetValue(conversationId, out var inflightSequence) && inflightSequence >= resolvedReadSequence.Value)
+            {
+                return;
+            }
+
+            _inflightReadSequences[conversationId] = resolvedReadSequence.Value;
+            ApplyReadState(CurrentConversation, resolvedReadSequence.Value);
+
+            try
+            {
+                var confirmedReadSequence = await _conversationService.MarkConversationReadAsync(conversationId, resolvedReadSequence.Value) ?? resolvedReadSequence.Value;
+                _acknowledgedReadSequences[conversationId] = Math.Max(_acknowledgedReadSequences.TryGetValue(conversationId, out var existingAcknowledgedSequence) ? existingAcknowledgedSequence : 0, confirmedReadSequence);
+
+                if (_inflightReadSequences.TryGetValue(conversationId, out inflightSequence) && inflightSequence == resolvedReadSequence.Value)
+                {
+                    _inflightReadSequences.Remove(conversationId);
+                }
+
+                ApplyReadState(CurrentConversation, confirmedReadSequence);
+            }
+            catch (Exception ex)
+            {
+                if (_inflightReadSequences.TryGetValue(conversationId, out inflightSequence) && inflightSequence == resolvedReadSequence.Value)
+                {
+                    _inflightReadSequences.Remove(conversationId);
+                }
+
+                _loggerService.Error(ex, $"Error marking conversation {conversationId} as read");
+            }
+        }
+
+        private void ApplyReadState(ConversationViewModel? conversation, long readSequence)
+        {
+            if (conversation == null)
+            {
+                return;
+            }
+
+            var latestKnownSequence = conversation.LatestMessageSequence ?? readSequence;
+            var nextReadSequence = Math.Max(conversation.LastReadMessageSequence ?? 0, readSequence);
+            conversation.LastReadMessageSequence = nextReadSequence;
+            conversation.HasUnread = latestKnownSequence > nextReadSequence;
+            _eventAggregator.PublishChatUpdated(new ChatUpdatedEvent { Conversation = conversation.ToDto(), });
+        }
+
+        private void OnConversationDeleted(object? sender, ConversationDeletedEvent e)
+        {
+            if (CurrentConversation?.Id != e.ConversationId)
+            {
+                return;
+            }
+
+            _ = HandleDeletedConversationAsync();
+        }
+
+        private async Task HandleDeletedConversationAsync()
+        {
+            await InitializeInstantChat();
+            Messages.Clear();
+            OnPropertyChanged(nameof(CurrentConversation));
+            _inAppNotificationService.Display("This chat was deleted.");
+        }
+
+        public async Task EditChat()
+        {
+            var conversationDto = CurrentConversation.ToDto();
+            var updatedConversation = await _dialogService.ShowEditChatDialogAsync(conversationDto);
+
+            if (updatedConversation == null)
+                return;
+
+            // A Media Library or instant-chat draft has no server conversation yet.
+            // Keep its text and selected references in this session; never create a Run
+            // (or try to PATCH a null ID) just to choose an editing-capable chat model.
+            if (string.IsNullOrWhiteSpace(CurrentConversation.Id))
+            {
+                CurrentConversation.UpdateFromDto(updatedConversation);
+                OnPropertyChanged(nameof(CurrentConversation));
+                OnPropertyChanged(nameof(CurrentModelSupportsVision));
+                OnPropertyChanged(nameof(ImageEditingGuidance));
+
+                return;
+            }
+
+            var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = updatedConversation.Id, Instructions = updatedConversation.Instructions, Title = updatedConversation.Title, Model = updatedConversation.Model, Delegation = updatedConversation.Delegation });
+
+            if (!updated)
+            {
+                _inAppNotificationService.Display("Chat could not be updated.");
+
+                return;
+            }
+
+            CurrentConversation.UpdateFromDto(updatedConversation);
+            OnPropertyChanged(nameof(CurrentConversation));
+            OnPropertyChanged(nameof(ImageEditingGuidance));
+            _eventAggregator.PublishChatUpdated(new Events.ChatUpdatedEvent { Conversation = updatedConversation });
+            _inAppNotificationService.Display("Chat updated successfully");
+        }
+    }
+}

@@ -1,0 +1,27 @@
+<Page x:Class="GaiaDesktop.WinUI.Views.Pages.AccountManagementPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="Page_Loaded" Unloaded="Page_Unloaded">
+    <ScrollViewer>
+        <StackPanel Margin="24" MaxWidth="680" HorizontalAlignment="Left" Spacing="14">
+            <Button Content="Back to account access" Click="Back_Click" />
+            <TextBlock Text="Manage account" Style="{StaticResource PageTitleStyle}" />
+            <InfoBar x:Name="Notice" Severity="Error" IsClosable="False"/>
+            <ContentControl x:Name="Fields" HorizontalContentAlignment="Stretch"><StackPanel Spacing="12">
+                <TextBox x:Name="DisplayName" Header="Display name" MaxLength="100"/>
+                <Button Click="SaveName_Click" Content="Save display name" />
+                <TextBlock Text="API keys" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+                <TextBox x:Name="KeyName" Header="New API key name"/>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Click="CreateKey_Click" Content="Create API key" Style="{ThemeResource AccentButtonStyle}"/>
+                    <Button Click="LoadKeys_Click" Content="Refresh keys"/>
+                </StackPanel>
+                <StackPanel x:Name="Keys" Spacing="8"/>
+                <TextBlock Text="Account deletion" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+                <Button Click="Schedule_Click" Content="Schedule account deletion"/>
+                <Button Click="Duplicate_Click" Content="Resolve duplicate account"/>
+                <HyperlinkButton x:Name="WebAccount" Visibility="Collapsed" Content="Use a passkey or provider sign-in in GAIA Web" />
+            </StackPanel></ContentControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

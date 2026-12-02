@@ -1,0 +1,22 @@
+﻿using Gaia.Sdk.Contracts.Models.Chat;
+using Gaia.Sdk.Contracts.Models.Conversations;
+
+namespace GaiaDesktop.Shared.Services.Conversations
+{
+    public interface IConversationService
+    {
+        long UserEventCursor { get; }
+
+        Task EnsureHydratedCursorAsync(CancellationToken cancellationToken = default);
+
+        Task<List<Conversation>> GetConversationsAsync(ConversationsFilter? filter = null);
+        Task<ConversationRecallPreference> GetRecallPreferenceAsync();
+        Task<ConversationRecallPreference> UpdateRecallPreferenceAsync(bool enabled);
+        Task<List<ChatMessage>> GetMessagesByConversationIdAsync(string conversationId, bool includeIntermediate = false);
+        Task<Conversation?> CreateConversationAsync(CreateConversationParams parameters);
+        Task<bool> UpdateConversationAsync(UpdateConversationParams parameters);
+        Task<Conversation?> GetConversationByIdAsync(string conversationId);
+        Task<long?> MarkConversationReadAsync(string conversationId, long? readThroughSequence = null);
+        Task<bool> DeleteConversationAsync(string conversationId);
+    }
+}

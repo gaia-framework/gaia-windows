@@ -1,0 +1,119 @@
+# GAIA Windows
+
+GAIA Desktop is the Windows App SDK client for the GAIA platform. It targets .NET 10 and uses WinUI 3 with CommunityToolkit.Mvvm.
+
+To use GAIA from a .NET 10 application, run `dotnet add package Gaia.Sdk` in your project directory. [View Gaia.Sdk on NuGet](https://www.nuget.org/packages/Gaia.Sdk).
+
+On first launch, choose **Connect to a server** and enter the HTTPS website you use to open GAIA chat. Review and confirm the server, then sign in. See [Connect to a GAIA server](docs/self-hosted-server.md) for setup and browser returns.
+
+See [GPT-Live voice](docs/live-voice.md) for the shared call runtime, GAIA-owned recordings, transport selection and call recovery.
+
+See [Windows UI layout](docs/windows-ui.md) for page, dialog and accessibility conventions.
+
+## Authority and persistence
+
+The authenticated GAIA backend is authoritative for conversations, messages, assistants, prompts, models, generated media, speech, notifications, memories, integrations, and connected devices. The desktop client has no application database or provider-specific data-access layer.
+
+Local storage is limited to client responsibilities:
+
+- user preferences;
+- DPAPI-protected refresh tokens and in-memory access tokens;
+- caches and temporary attachments;
+- files explicitly saved through a folder picker.
+
+Generated media remains in the server-backed Media Library unless the user explicitly downloads it.
+
+## Projects
+
+- [Gaia.Sdk](src/Gaia.Sdk/README.md) — authenticated GAIA clients, API contracts and generated HTTP requests. See the [SDK HTTP method reference](docs/sdk-http-methods.md).
+- [SDK versions and NuGet releases](src/Gaia.Sdk/README.md#sdk-versions-and-releases)
+- `Gaia.Sdk.Tests` — portable SDK tests that run independently of WinUI.
+- `GaiaDesktop.Shared` — shared DTOs, models, service contracts, and view models.
+- `GaiaDesktop.Services` — provider-neutral application services.
+- `GaiaDesktop.Services.WinUI` — Windows-specific services such as notifications, files, audio capture, and protected token storage.
+- `GaiaDesktop.WinUI` — WinUI presentation, navigation, composition, and packaged-app integration.
+- `GaiaDesktop.Tests` — focused contract and behavior tests.
+- [GaiaDesktop.WinUI.Controls](docs/markdown.md) — reusable native Markdown rendering and chat layout.
+
+## Authentication
+
+The app uses GAIA's system-browser Authorization Code flow with PKCE and a dynamic `127.0.0.1` callback. GAIA's hosted portal owns email, passkey, Microsoft, Apple, MFA, recovery, and account-selection policy; WinUI never handles provider tokens or passwords.
+
+Access tokens remain in memory. Refresh tokens are protected for the current Windows user with DPAPI. OAuth endpoint metadata comes from the backend, refresh is single-flight, and the authenticated session WebSocket sends its bearer token in the `Authorization` header rather than a query string.
+
+Primary sign-in and Account Access linking are deliberately separate. **Sign in to GAIA** opens hosted `/login`
+and creates the app's GAIA session. The dedicated Account Access page links another identity to that existing
+account without creating or switching sessions:
+
+- Microsoft uses MSAL plus a one-time GAIA link token.
+- Google opens the scoped `/account-access/google/link` bridge because Google has no supported WinUI SDK.
+- Apple, Discord, Slack, and Telegram open their provider authorization page directly.
+- Browser flows return to a dynamic `127.0.0.1` listener whose exact callback and random `client_state` are stored
+  in the server-side link transaction.
+- An in-progress browser link can be canceled in Account Access without clearing the existing GAIA session.
+- Email/password linking is a separate GAIA credential flow and remains unusable until mailbox confirmation.
+- Passkeys are listed, enrollable, and removable. Enrollment and stale-session step-up open a short-lived scoped
+  Account Access action on GAIA's hosted WebAuthn RP origin; the browser receives no desktop bearer token and
+  returns bounded status only to the exact loopback callback.
+
+The loopback listener accepts no provider credential. It receives only bounded success/error status after GAIA
+has verified the provider and consumed the one-time link token.
+
+## Connected Devices and Local Agent
+
+Settings exposes the account's connected devices and the optional GAIA Local Agent actuator. The helper executable is built in the `gaia-framework` monorepo, is not committed here, and is packaged at `Agents/gaia-local-agent.exe` when supplied through `LocalAgentExePath`.
+
+Desktop passes tokens to the child process through its environment.
+
+For a local handoff:
+
+```powershell
+.\scripts\sync-local-agent.ps1 -Source 'C:\path\to\gaia-local-agent.exe'
+```
+
+A fresh clone builds the app and SDK with the Local Agent disabled. To try it locally, build the executable in Framework or download and extract the `gaia-local-agent-win-x64` artifact from a successful Framework **Local Agent Artifact** workflow run, then run the sync command above and rebuild WinUI.
+
+For CI, leave `eng/local-agent.version` empty until Framework publishes a signed `gaia-local-agent-<tag>-win-x64.zip` on a GitHub Release. To bundle it, put that release tag in the file and configure the `GAIA_FRAMEWORK_RELEASE_TOKEN` secret with read access to the Framework release. Builds without the secret skip the helper. With both configured, CI requires the matching archive and executable.
+
+## Build and test
+
+On Windows, install the .NET 10 SDK and Visual Studio with the WinUI application development workload and Windows SDK. Open `src/GaiaDesktop.sln`, select `GaiaDesktop.WinUI` as the startup project, choose x64 and start debugging. For a command-line build, run these commands from the repository root.
+
+The solution pins the .NET 10 recommended analyzer set. Nullable analysis is enabled and every warning is a build error.
+
+```powershell
+dotnet restore .\src\GaiaDesktop.sln
+dotnet build .\src\GaiaDesktop.sln -c Release -p:Platform=x64 -warnaserror
+dotnet test .\src\GaiaDesktop.Tests\GaiaDesktop.Tests.csproj -c Release -warnaserror
+dotnet test .\src\Gaia.Sdk.Tests\Gaia.Sdk.Tests.csproj -c Release -warnaserror
+```
+
+The target framework selects stable C# 14. The repository intentionally does not use floating `LangVersion=latest` or preview language features.
+
+## Feature guides
+
+- [Connected-device video](docs/realtime-media.md) and [Computers viewer builds](scripts/computers-viewer/README.md)
+- [LiveKit voice bridge](tools/voice-audio/README.md)
+- [Scheduled tasks](docs/scheduled-tasks.md) and [subagents](docs/subagents.md)
+- [Building native Markdown controls](docs/markdown.md)
+
+The `tools/realtime-viewer` and `tools/voice-audio` directories contain the source for the packaged WebView2 bundles. Use Node 24 and the Yarn version pinned in each project. Run `corepack yarn install --immutable`, `corepack yarn test` and `corepack yarn build` in the project you change.
+
+## Releases
+
+The [Desktop versioning guide](docs/versioning.md) covers GitFlow, overall GitHub Releases, Windows app versions, SDK release candidates and NuGet publishing.
+
+See [CHANGELOG.md](CHANGELOG.md) for changes affecting desktop users and SDK consumers.
+
+## License and third-party notices
+
+GAIA Windows is distributed under the [MIT license](LICENSE.md). The bundled JavaScript components carry their own [third-party notices](THIRD-PARTY-NOTICES.txt).
+
+GAIA’s Markdown renderer uses Markdig to parse Markdown and TextMateSharp with TextMateSharp.Grammars to highlight code. The Windows app includes the copyright and license notices for these libraries and their bundled grammars and themes in its `ThirdPartyNotices` folder. [Read the notices](src/GaiaDesktop.WinUI.Controls/ThirdPartyNotices/).
+
+## Development notes
+
+- Preserve backend JSON names and optional-field behavior when changing DTOs.
+- Keep XAML binding and command names stable when modernizing view models.
+- Use invariant culture for protocol, identifier, query-string, and persisted values; use the current user culture for visible UI formatting.
+- Document user-visible changes under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). Include test results in the pull request.

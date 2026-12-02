@@ -1,0 +1,195 @@
+using System.Text.Json;
+using Gaia.Sdk.Core;
+using CommunityToolkit.Mvvm.Input;
+using GaiaDesktop.Services.Audio;
+using Gaia.Sdk.Contracts.Dto.Auth;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using Gaia.Sdk.Contracts.Models.Chat;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using Gaia.Sdk.Contracts.Models.Memories;
+using Gaia.Sdk.Contracts.Models.Prompts.Api;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Conversations;
+using GaiaDesktop.Shared.Services.Memories;
+using GaiaDesktop.Shared.ViewModels;
+using GaiaDesktop.Shared.ViewModels.Settings;
+
+namespace GaiaDesktop.Tests;
+
+public sealed class ModernizationTests
+{
+    [Fact]
+    public void Conversation_AssistantLabelDistinguishesStandardResolvedAndUnavailableChats()
+    {
+        var standard = ConversationViewModel.FromConversation(CreateConversation(null));
+        var resolved = ConversationViewModel.FromConversation(CreateConversation("assistant-id"), "Research assistant");
+        var unavailable = ConversationViewModel.FromConversation(CreateConversation("missing-assistant-id"));
+
+        Assert.Equal(string.Empty, standard.AssistantName);
+        Assert.Equal("Research assistant", resolved.AssistantName);
+        Assert.Equal("Unavailable assistant", unavailable.AssistantName);
+    }
+
+    [Fact]
+    public void ChatMessage_AwaitingResponseRaisesPropertyChange()
+    {
+        var viewModel = new ChatMessageViewModel();
+        var changedProperties = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        viewModel.IsAwaitingResponse = true;
+        viewModel.IsAwaitingResponse = false;
+
+        Assert.Equal(2, changedProperties.Count(name => name == nameof(ChatMessageViewModel.IsAwaitingResponse)));
+        Assert.Contains(nameof(ChatMessageViewModel.CanShowTextActions), changedProperties);
+        Assert.Contains(nameof(ChatMessageViewModel.CanReadAloud), changedProperties);
+        Assert.False(viewModel.IsAwaitingResponse);
+    }
+
+    [Fact]
+    public void PromptCard_UpdateRaisesPrimaryAndDependentNotifications()
+    {
+        var viewModel = new PromptCardViewModel(CreatePrompt("Original", []));
+        var changedProperties = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        viewModel.Update(CreatePrompt(
+            "Updated",
+            [PromptContentPiece.TextPiece("Hello "), PromptContentPiece.VariablePiece("name")]));
+
+        Assert.Contains(nameof(PromptCardViewModel.Name), changedProperties);
+        Assert.Contains(nameof(PromptCardViewModel.TemplatePreview), changedProperties);
+        Assert.Contains(nameof(PromptCardViewModel.HasVariables), changedProperties);
+        Assert.Contains(nameof(PromptCardViewModel.CreatedAtLabel), changedProperties);
+        Assert.Equal("Hello {{name}}", viewModel.TemplatePreview);
+    }
+
+    [Fact]
+    public async Task AsyncRelayCommand_InvalidatesCanExecuteWhileRefreshIsRunning()
+    {
+        var memoryService = new BlockingMemoryService();
+        using var viewModel = new MemorySettingsViewModel(
+            memoryService,
+            new UnusedConversationService(),
+            new NullLogger());
+        var command = Assert.IsAssignableFrom<IAsyncRelayCommand>(viewModel.RefreshCommand);
+
+        Assert.True(command.CanExecute(null));
+        var execution = command.ExecuteAsync(null);
+        await memoryService.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.False(command.CanExecute(null));
+
+        memoryService.Complete(new MemoryPage());
+        await execution;
+        Assert.True(command.CanExecute(null));
+    }
+
+    [Fact]
+    public void Dtos_DefaultMissingOptionalResponsesAndRejectMissingRequiredRequests()
+    {
+        var response = JsonSerializer.Deserialize<AuthResponseDto>("{}");
+
+        Assert.NotNull(response);
+        Assert.Equal(string.Empty, response.AccessToken);
+        Assert.Equal(string.Empty, response.RefreshToken);
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<CreateConversationParams>("{\"model\":\"gpt-test\"}"));
+    }
+
+    [Fact]
+    public void CreateRunRequest_OmitsSettingsWhenNoOverridesAreEnabled()
+    {
+        var settings = new DefaultChatSettings();
+        var request = new CreateRunRequestDto
+        {
+            ConversationId = "conversation-id",
+            Content = [new MessageContentInputDto { Type = "text", Text = "hello" }],
+            Settings = settings.HasOverrides ? settings : null,
+        };
+
+        var json = JsonSerializer.Serialize(request, GaiaJson.Options);
+
+        Assert.DoesNotContain("settings", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("topP", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AudioSessionService_DisposeIsIdempotentAndRejectsReuse()
+    {
+        var service = new AudioSessionService();
+
+        service.Dispose();
+        service.Dispose();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => service.StartRecordingAsync());
+    }
+
+    private static ApiPrompt CreatePrompt(string name, List<PromptContentPiece> content) => new()
+    {
+        Id = "prompt-id",
+        Name = name,
+        Content = content,
+        CreatedAt = DateTimeOffset.Parse("2026-08-19T12:00:00Z", global::System.Globalization.CultureInfo.InvariantCulture),
+        UpdatedAt = DateTimeOffset.Parse("2026-08-19T12:00:00Z", global::System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    private static Conversation CreateConversation(string? assistantId) => new()
+    {
+        Id = "conversation-id",
+        Title = "Conversation",
+        Model = "openai/gpt-test",
+        AssistantId = assistantId,
+    };
+
+    private sealed class BlockingMemoryService : IMemoryService
+    {
+        private readonly TaskCompletionSource<MemoryPage> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<MemoryPage> ListAsync(string? query = null, int limit = 50, string? cursor = null, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            return _result.Task.WaitAsync(cancellationToken);
+        }
+
+        public void Complete(MemoryPage page) => _result.TrySetResult(page);
+
+        public Task<MemoryItem> UpdateAsync(string memoryId, string content, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(string memoryId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ClearMemoriesResult> ClearAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class UnusedConversationService : IConversationService
+    {
+        public long UserEventCursor => 0;
+
+        public Task EnsureHydratedCursorAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<List<Conversation>> GetConversationsAsync(ConversationsFilter? filter = null) => throw new NotSupportedException();
+        public Task<ConversationRecallPreference> GetRecallPreferenceAsync() => throw new NotSupportedException();
+        public Task<ConversationRecallPreference> UpdateRecallPreferenceAsync(bool enabled) => throw new NotSupportedException();
+        public Task<List<ChatMessage>> GetMessagesByConversationIdAsync(string conversationId, bool includeIntermediate = false) => throw new NotSupportedException();
+        public Task<Conversation?> CreateConversationAsync(CreateConversationParams parameters) => throw new NotSupportedException();
+        public Task<bool> UpdateConversationAsync(UpdateConversationParams parameters) => throw new NotSupportedException();
+        public Task<Conversation?> GetConversationByIdAsync(string conversationId) => throw new NotSupportedException();
+        public Task<long?> MarkConversationReadAsync(string conversationId, long? readThroughSequence = null) => throw new NotSupportedException();
+        public Task<bool> DeleteConversationAsync(string conversationId) => throw new NotSupportedException();
+    }
+
+    private sealed class NullLogger : ILoggerService
+    {
+        public void Debug(string message) { }
+        public void Info(string message) { }
+        public void Warn(string message) { }
+        public void Error(string message) { }
+        public void Error(Exception ex, string message) { }
+        public void Fatal(string message) { }
+        public void Fatal(Exception ex, string message) { }
+    }
+}

@@ -1,0 +1,481 @@
+using Gaia.Sdk.Contracts.Models.Chat;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Tasks;
+
+namespace Gaia.Sdk.Contracts.Dto.Chat
+{
+    public class MessageContentItem : INotifyPropertyChanged
+    {
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool IsSubagentProgressUpdate => Type == "intermediate_text" && ContentItemId?.StartsWith("subagent_update_", StringComparison.Ordinal) == true;
+
+        private MessageContentSpacing _contentSpacing = new();
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public MessageContentSpacing ContentSpacing
+        {
+            get => _contentSpacing;
+            internal set
+            {
+                if (_contentSpacing != value)
+                {
+                    _contentSpacing = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        private static readonly JsonSerializerOptions IndentedJsonOptions = new()
+        {
+            WriteIndented = true
+        };
+        private string? _text;
+        private string? _url;
+        private string? _mediaId;
+        private DateTimeOffset? _urlExpiresAt;
+        private string? _functionName;
+        private string? _status;
+        private JsonElement? _displayResult;
+        private readonly System.Collections.ObjectModel.ObservableCollection<MessageContentItem> _toolImages = [];
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public System.Collections.ObjectModel.ObservableCollection<MessageContentItem> ToolImages => _toolImages;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool HasToolImages => ToolImages.Count > 0;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool IsImageToolRunning => Type == "tool_invocation" && FunctionName is "generate_image" or "edit_image" && Status is "running" or "executing" or "in_progress";
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public string ImageToolProgressLabel => FunctionName == "edit_image" ? "Editing image…" : "Creating image…";
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public string ToolImageHeading => FunctionName == "edit_image" ? (ToolImages.Count == 1 ? "Edited image" : "Edited images") : (ToolImages.Count == 1 ? "Generated image" : "Generated images");
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool HasSavedImage => Type == "image" && !string.IsNullOrWhiteSpace(MediaId);
+
+        private void ReconcileToolImages()
+        {
+            var incoming = Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.Read(FunctionName, Status, DisplayResult);
+
+            for (var index = 0; index < incoming.Count; index++)
+            {
+                var candidate = incoming[index];
+                var current = _toolImages.FirstOrDefault(item => item.MediaId == candidate.MediaId);
+
+                if (current == null)
+                    _toolImages.Insert(index, candidate);
+                else
+                {
+                    var oldIndex = _toolImages.IndexOf(current);
+
+                    if (oldIndex != index)
+                        _toolImages.Move(oldIndex, index);
+
+                    current.Url = candidate.Url ?? current.Url;
+                    current.UrlExpiresAt = candidate.UrlExpiresAt ?? current.UrlExpiresAt;
+                    current.FileName = candidate.FileName ?? current.FileName;
+                    current.MimeType = candidate.MimeType ?? current.MimeType;
+                    current.FileSize = candidate.FileSize ?? current.FileSize;
+                }
+            }
+
+            while (_toolImages.Count > incoming.Count)
+                _toolImages.RemoveAt(_toolImages.Count - 1);
+        }
+
+        private string _type = string.Empty;
+        [JsonPropertyName("type")]
+        public string Type
+        {
+            get => _type;
+            set
+            {
+                if (_type != value)
+                {
+                    _type = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsSubagentProgressUpdate));
+                }
+            }
+        }
+
+        private string? _contentItemId;
+        [JsonPropertyName("contentItemId")]
+        public string? ContentItemId
+        {
+            get => _contentItemId;
+            set
+            {
+                if (_contentItemId != value)
+                {
+                    _contentItemId = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsSubagentProgressUpdate));
+                }
+            }
+        }
+
+        [JsonPropertyName("text")]
+        public string? Text
+        {
+            get => _text;
+
+            set
+            {
+                if (_text != value)
+                {
+                    _text = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        [JsonPropertyName("url")]
+        public string? Url
+        {
+            get => _url;
+
+            set
+            {
+                if (_url == value)
+                    return;
+
+                _url = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(DeliveryUri));
+                OnPropertyChanged(nameof(ImageDeliveryUri));
+                OnPropertyChanged(nameof(AudioUrl));
+                OnPropertyChanged(nameof(VideoUrl));
+            }
+        }
+
+        [JsonPropertyName("mediaId")]
+        public string? MediaId
+        {
+            get => _mediaId;
+
+            set
+            {
+                if (_mediaId == value)
+                    return;
+
+                _mediaId = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasSavedImage));
+            }
+        }
+
+        [JsonPropertyName("fileName")]
+        public string? FileName { get; set; }
+
+        [JsonPropertyName("mimeType")]
+        public string? MimeType { get; set; }
+
+        [JsonPropertyName("fileSize")]
+        public long? FileSize { get; set; }
+
+        [JsonPropertyName("urlExpiresAt")]
+        public DateTimeOffset? UrlExpiresAt
+        {
+            get => _urlExpiresAt;
+
+            set
+            {
+                if (_urlExpiresAt == value)
+                    return;
+
+                _urlExpiresAt = value;
+                OnPropertyChanged();
+            }
+        }
+
+        [JsonPropertyName("toolInvocationId")]
+        public string? ToolInvocationId { get; set; }
+
+        [JsonPropertyName("toolId")]
+        public string? ToolId { get; set; }
+
+        [JsonPropertyName("functionName")]
+        public string? FunctionName
+        {
+            get => _functionName;
+
+            set
+            {
+                if (_functionName == value)
+                    return;
+
+                _functionName = value;
+                ReconcileToolImages();
+            }
+        }
+
+        [JsonPropertyName("status")]
+        public string? Status
+        {
+            get => _status;
+
+            set
+            {
+                if (_status == value)
+                    return;
+
+                _status = value;
+                ReconcileToolImages();
+            }
+        }
+
+        [JsonPropertyName("displayArguments")]
+        public JsonElement? DisplayArguments { get; set; }
+
+        [JsonPropertyName("displayResult")]
+        public JsonElement? DisplayResult
+        {
+            get => _displayResult;
+
+            set
+            {
+                if (Nullable.Equals(_displayResult, value))
+                    return;
+
+                _displayResult = value;
+                ReconcileToolImages();
+            }
+        }
+
+        [Newtonsoft.Json.JsonProperty("pendingApproval")]
+        [JsonPropertyName("pendingApproval")]
+        public PendingRunApprovalDto? PendingApproval { get; set; }
+
+        [JsonIgnore]
+        public bool IsComplete { get; set; }
+
+        [JsonIgnore]
+        public string ToolDisplayName => !string.IsNullOrWhiteSpace(FunctionName) ? FunctionName : (!string.IsNullOrWhiteSpace(ToolId) ? ToolId : "Tool");
+
+        private bool _approvalStatusUnavailable;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool ApprovalStatusUnavailable
+        {
+            get => _approvalStatusUnavailable;
+
+            set
+            {
+                if (_approvalStatusUnavailable != value)
+                {
+                    _approvalStatusUnavailable = value;
+                    NotifyToolInvocationChanged();
+                }
+            }
+        }
+
+        private string? _terminalTaskStatus;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public string? TerminalTaskStatus
+        {
+            get => _terminalTaskStatus;
+
+            set
+            {
+                // A lagging history read cannot reactivate an authoritative terminal Run.
+                if (_terminalTaskStatus != null || value is not ("completed" or "failed" or "cancelled"))
+                    return;
+
+                _terminalTaskStatus = value;
+                NotifyToolInvocationChanged();
+            }
+        }
+
+        public string GetToolStatusLabel(string? taskStatus) => taskStatus is "completed" or "failed" or "cancelled" && Status == "requires_approval" ? "Approval no longer active" : taskStatus is "completed" or "failed" or "cancelled" && Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled") ? $"Task {taskStatus} · last tool status: {RawToolStatusLabel}" : RawToolStatusLabel;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public string ToolStatusLabel => TerminalTaskStatus == null && ApprovalStatusUnavailable && Status == "requires_approval" ? "Approval status unavailable" : GetToolStatusLabel(TerminalTaskStatus);
+
+        [JsonIgnore]
+        private string RawToolStatusLabel => Status switch
+        {
+            "requires_approval" => "Needs approval",
+            "completed" => "Completed",
+            "cancelled" => "Cancelled",
+            "failed" => "Failed",
+            "rejected" => "Rejected",
+            "approved" => "Approved",
+            "executing" => "Running",
+            "denied" => "Denied",
+            "started" => "Running",
+            _ => "Running",
+        };
+
+        [JsonIgnore]
+        public string ToolStatusBackground => Status switch
+        {
+            "requires_approval" => "#24F59E0B",
+            "completed" => "#2439A562",
+            "cancelled" => "#243B4252",
+            "failed" => "#24EF4444",
+            "rejected" => "#24EF4444",
+            "denied" => "#24EF4444",
+            "approved" => "#243B82F6",
+            _ => "#2238BDF8",
+        };
+
+        [JsonIgnore]
+        public string ToolStatusForeground => Status switch
+        {
+            "requires_approval" => "#FFFCD34D",
+            "completed" => "#FF86EFAC",
+            "cancelled" => "#FFCBD5E1",
+            "failed" => "#FFFCA5A5",
+            "rejected" => "#FFFCA5A5",
+            "denied" => "#FFFCA5A5",
+            "approved" => "#FF93C5FD",
+            _ => "#FFBAE6FD",
+        };
+
+        [JsonIgnore]
+        public bool HasToolDetails => DisplayArguments.HasValue || DisplayResult.HasValue;
+
+        [JsonIgnore]
+        public string DisplayArgumentsJson => FormatDisplayJson(DisplayArguments);
+
+        [JsonIgnore]
+        public string DisplayResultJson => FormatDisplayJson(DisplayResult);
+
+        [JsonIgnore]
+        public bool HasDisplayArguments => !string.IsNullOrWhiteSpace(DisplayArgumentsJson);
+
+        [JsonIgnore]
+        public bool HasDisplayResult => !string.IsNullOrWhiteSpace(DisplayResultJson);
+
+        [JsonIgnore]
+        [Newtonsoft.Json.JsonIgnore]
+        public bool UsesSeparateApprovalCard { get; set; }
+
+        [JsonIgnore]
+        public bool HasPendingApprovalPending => !UsesSeparateApprovalCard && PendingApproval != null && Status == "requires_approval" && !string.IsNullOrWhiteSpace(PendingApproval.ApprovalRequestId) && string.Equals(PendingApproval.Status, "pending", StringComparison.OrdinalIgnoreCase);
+
+        public void NotifyToolInvocationChanged()
+        {
+            ReconcileToolImages();
+            OnPropertyChanged(string.Empty);
+        }
+
+        [JsonIgnore]
+        public Uri? DeliveryUri
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Url))
+                {
+                    return null;
+                }
+
+                if (Uri.TryCreate(Url, UriKind.Absolute, out var absoluteUri))
+                {
+                    return absoluteUri;
+                }
+
+                return new Uri($"ms-appdata:///local/{Url.Replace('\\', '/')}");
+            }
+        }
+
+        [JsonIgnore]
+        public Uri? ImageDeliveryUri => Type == "image" ? DeliveryUri : null;
+
+        [JsonIgnore]
+        public string? AudioUrl => Type == "audio" ? Url : null;
+
+        [JsonIgnore]
+        public string? VideoUrl => Type == "video" ? Url : null;
+
+        [JsonIgnore]
+        public string FileDownloadLabel => string.IsNullOrWhiteSpace(FileName) ? "Download file" : $"Download {FileName}";
+
+        private static string FormatDisplayJson(JsonElement? displayValue)
+        {
+            if (!displayValue.HasValue || displayValue.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            {
+                return string.Empty;
+            }
+
+            var value = displayValue.Value;
+
+            if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var nestedValue))
+            {
+                value = nestedValue;
+            }
+
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                return FormatJsonString(value.GetString());
+            }
+
+            return JsonSerializer.Serialize(value, IndentedJsonOptions);
+        }
+
+        private static string FormatJsonString(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return string.Empty;
+            }
+
+            var trimmedValue = value.Trim();
+
+            if (!trimmedValue.StartsWith('{') && !trimmedValue.StartsWith('['))
+            {
+                return value;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(trimmedValue);
+
+                return JsonSerializer.Serialize(document.RootElement, IndentedJsonOptions);
+            }
+            catch (JsonException)
+            {
+                return value;
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+
+    public sealed class MessageContentInputDto
+    {
+        [JsonPropertyName("type")]
+        public string Type { get; set; } = string.Empty;
+
+        [JsonPropertyName("contentItemId")]
+        public string? ContentItemId { get; set; }
+
+        [JsonPropertyName("text")]
+        public string? Text { get; set; }
+
+        [JsonPropertyName("url")]
+        public string? Url { get; set; }
+
+        [JsonPropertyName("mediaId")]
+        public string? MediaId { get; set; }
+    }
+
+    public class ToolReference
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+    }
+}

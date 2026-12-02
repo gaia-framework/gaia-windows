@@ -1,0 +1,467 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Contracts.Dto.Conversations;
+using GaiaDesktop.Shared.Enums;
+using GaiaDesktop.Shared.Events;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Services.Events;
+using GaiaDesktop.Shared.Services.Common.Navigation;
+using GaiaDesktop.Shared.Services.Conversations;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using GaiaDesktop.Shared.Models.Dialogs;
+using GaiaDesktop.Shared.Services.Assistants;
+using Gaia.Sdk.Projects;
+using System.Threading;
+
+namespace GaiaDesktop.Shared.ViewModels.Pages
+{
+    public class ChatsPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
+    {
+        private readonly IDialogService _dialogService;
+        private readonly IInAppNotificationService _appNotificationService;
+        private readonly IChatPageNavigationService _chatNavigationService;
+        private readonly IEventAggregator _eventAggregator;
+        private readonly ILoggerService _loggerService;
+        private readonly IConversationService _conversationService;
+        private readonly IAssistantService _assistantService;
+        private readonly ProjectsClient _projectsClient;
+        private readonly CancellationTokenSource _lifetime = new();
+        private Dictionary<string, string> _projectNames = new();
+        private bool _loadingProjectNames;
+
+        private ObservableCollection<ConversationViewModel> _chats;
+        private bool _isChatsPaneOpen;
+        private bool _isLoadingChats;
+
+        private ConversationViewModel? _selectedChat;
+        private bool _isDisposed;
+
+        public ChatsPageViewModel(
+            IDialogService dialogService,
+            IInAppNotificationService appNotificationService,
+            IChatPageNavigationService chatNavigationService,
+            IEventAggregator eventAggregator,
+            ILoggerService loggerService,
+            IConversationService conversationService,
+            IAssistantService assistantService,
+            ProjectsClient projectsClient)
+        {
+            _dialogService = dialogService;
+            _chatNavigationService = chatNavigationService;
+            _eventAggregator = eventAggregator;
+            _loggerService = loggerService;
+            _conversationService = conversationService;
+            _assistantService = assistantService;
+            _projectsClient = projectsClient;
+            _appNotificationService = appNotificationService;
+
+            _eventAggregator.ChatUpdated += OnChatUpdated;
+            _eventAggregator.ConversationDeleted += OnConversationDeleted;
+
+            _chats = new ObservableCollection<ConversationViewModel>();
+
+            _isChatsPaneOpen = true;
+            _hasOpenTabs = false;
+
+            CreateChatCommand = new AsyncRelayCommand(CreateChat);
+            LoadedCommand = new AsyncRelayCommand(LoadChats);
+            EditChatCommand = new AsyncRelayCommand<ConversationViewModel>(EditChat);
+            DeleteChatCommand = new AsyncRelayCommand<ConversationViewModel>(DeleteChat);
+            DeleteSelectedChatCommand = new AsyncRelayCommand(DeleteSelectedChat);
+            ShowChatHelpCommand = new AsyncRelayCommand(ShowChatHelp);
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+            _eventAggregator.ChatUpdated -= OnChatUpdated;
+            _eventAggregator.ConversationDeleted -= OnConversationDeleted;
+            GC.SuppressFinalize(this);
+        }
+
+        public ICommand CreateChatCommand { get; private set; }
+        public ICommand LoadedCommand { get; private set; }
+        public ICommand EditChatCommand { get; private set; }
+        public ICommand DeleteChatCommand { get; private set; }
+        public ICommand DeleteSelectedChatCommand { get; private set; }
+        public ICommand ShowChatHelpCommand { get; private set; }
+
+        public ObservableCollection<ConversationViewModel> Chats
+        {
+            get => _chats;
+            set => SetProperty(ref _chats, value);
+        }
+
+        public bool IsChatsPaneOpen
+        {
+            get => _isChatsPaneOpen;
+            set => SetProperty(ref _isChatsPaneOpen, value);
+        }
+
+        public bool IsLoadingChats
+        {
+            get => _isLoadingChats;
+            set
+            {
+                if (SetProperty(ref _isLoadingChats, value))
+                {
+                    OnPropertyChanged(nameof(HasChats));
+                    OnPropertyChanged(nameof(ShouldShowEmptyState));
+                }
+            }
+        }
+
+        public ConversationViewModel? SelectedChat
+        {
+            get => _selectedChat;
+            set
+            {
+                SetProperty(ref _selectedChat, value);
+                OnPropertyChanged(nameof(IsChatSelected));
+            }
+        }
+
+        public bool IsChatsEmpty => Chats.Count < 1;
+        public bool HasChats => !IsLoadingChats && !IsChatsEmpty;
+        public bool ShouldShowEmptyState => !IsLoadingChats && IsChatsEmpty;
+        public bool IsChatSelected => SelectedChat != null;
+
+        private bool _hasOpenTabs;
+        public bool HasOpenTabs
+        {
+            get => _hasOpenTabs;
+            set => SetProperty(ref _hasOpenTabs, value);
+        }
+
+        private async Task CreateChat()
+        {
+            await _dialogService.ShowNewChatDialogAsync();
+        }
+
+        private void OnChatUpdated(object? sender, ChatUpdatedEvent e)
+        {
+            var existingConversation = Chats.FirstOrDefault(chat => chat.Id == e.Conversation.Id);
+            var previousProject = existingConversation?.ProjectId;
+            ConversationViewModel row;
+            if (existingConversation != null)
+            {
+                if (existingConversation.SummaryVersion.HasValue
+                    && e.Conversation.SummaryVersion.HasValue
+                    && existingConversation.SummaryVersion.Value > e.Conversation.SummaryVersion.Value)
+                {
+                    return;
+                }
+
+                existingConversation.UpdateFromDto(e.Conversation);
+                row = existingConversation;
+                var currentIndex = Chats.IndexOf(existingConversation);
+                var targetIndex = DetermineInsertIndex(existingConversation, currentIndex);
+
+                if (targetIndex != currentIndex)
+                {
+                    Chats.Move(currentIndex, targetIndex);
+                }
+
+                if (SelectedChat?.Id == existingConversation.Id && !ReferenceEquals(SelectedChat, existingConversation))
+                {
+                    SelectedChat = existingConversation;
+                }
+            }
+            else
+            {
+                var targetConversation = ConversationViewModel.FromDto(e.Conversation);
+                row = targetConversation;
+                var insertIndex = DetermineInsertIndex(targetConversation, null);
+                Chats.Insert(insertIndex, targetConversation);
+
+                if (SelectedChat?.Id == targetConversation.Id)
+                {
+                    SelectedChat = targetConversation;
+                }
+            }
+
+            row.ResolveProjectName(_projectNames);
+            if (row.ProjectId is { } projectId && projectId != previousProject && !_projectNames.ContainsKey(projectId))
+                _ = LoadProjectNamesAsync();
+
+            OnPropertyChanged(nameof(IsChatsEmpty));
+            OnPropertyChanged(nameof(HasChats));
+            OnPropertyChanged(nameof(ShouldShowEmptyState));
+        }
+
+        private void OnConversationDeleted(object? sender, ConversationDeletedEvent e)
+        {
+            var conversation = Chats.FirstOrDefault(chat => chat.Id == e.ConversationId);
+            if (conversation == null)
+            {
+                return;
+            }
+
+            if (SelectedChat?.Id == e.ConversationId)
+            {
+                SelectedChat = null;
+            }
+
+            Chats.Remove(conversation);
+            OnPropertyChanged(nameof(IsChatsEmpty));
+            OnPropertyChanged(nameof(HasChats));
+            OnPropertyChanged(nameof(ShouldShowEmptyState));
+        }
+
+        public Task<List<GaiaProject>> ListMoveProjectsAsync() => _projectsClient.ListAsync(_lifetime.Token);
+
+        public async Task MoveChatAsync(ConversationViewModel chat, GaiaProject? destination)
+        {
+            if (string.IsNullOrEmpty(chat.Id)) throw new InvalidOperationException("This chat has not been saved.");
+            if (chat.ProjectId == destination?.Id) return;
+
+            await _projectsClient.MoveAsync(chat.Id, destination, _lifetime.Token);
+            if (_isDisposed) return;
+
+            if (destination != null) _projectNames[destination.Id] = destination.Name;
+            var updated = chat.ToDto();
+            updated.ProjectId = destination?.Id;
+            _eventAggregator.PublishChatUpdated(new ChatUpdatedEvent { Conversation = updated });
+        }
+
+        private async Task EditChat(ConversationViewModel? conversation)
+        {
+            if (conversation == null)
+            {
+                return;
+            }
+
+            var conversationDto = conversation.ToDto();
+
+            var updatedConversation = await _dialogService.ShowEditChatDialogAsync(conversationDto);
+            if (updatedConversation == null)
+                return;
+
+            try
+            {
+                var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams
+                {
+                    Id = updatedConversation.Id,
+                    Instructions = updatedConversation.Instructions,
+                    Title = updatedConversation.Title,
+                    Model = updatedConversation.Model,
+                    Delegation = updatedConversation.Delegation
+                });
+
+                if (!updated)
+                {
+                    _appNotificationService.Display("Failed to update chat");
+                    return;
+                }
+
+                conversation.UpdateFromDto(updatedConversation);
+                _eventAggregator.PublishChatUpdated(new ChatUpdatedEvent { Conversation = updatedConversation });
+
+                if (SelectedChat?.Id == conversation.Id)
+                {
+                    SelectedChat = conversation;
+                }
+
+                _appNotificationService.Display("Chat updated successfully");
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Error updating chat");
+                _appNotificationService.Display(ex.Message);
+            }
+        }
+
+        private async Task DeleteChat(ConversationViewModel? conversation)
+        {
+            if (Chats.Count < 1 || conversation == null)
+                return;
+
+            try
+            {
+                var result = await _dialogService.ShowDeleteDialogAsync(new DeleteConfirmationRequest(
+                    "Delete chat?",
+                    $"Delete '{conversation.Title}' and its messages? This action cannot be undone."));
+                if (result == true)
+                {
+                    if (string.IsNullOrWhiteSpace(conversation.Id))
+                    {
+                        _appNotificationService.Display("This chat has not been saved yet.");
+                        return;
+                    }
+
+                    var deleted = await _conversationService.DeleteConversationAsync(conversation.Id);
+                    if (!deleted)
+                    {
+                        _appNotificationService.Display("Failed to delete chat");
+                        return;
+                    }
+
+                    _eventAggregator.PublishConversationDeleted(new ConversationDeletedEvent(conversation.Id));
+
+                    _appNotificationService.Display("Chat deleted successfully");
+                }
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Error deleting chat");
+
+                _appNotificationService.Display(ex.Message);
+            }
+        }
+
+        public async Task DeleteSelectedChat()
+        {
+            if (SelectedChat == null)
+            {
+                _appNotificationService.Display("No chat selected to delete");
+                return;
+            }
+
+            await DeleteChat(SelectedChat);
+        }
+
+        public async Task LoadChats()
+        {
+            IsLoadingChats = true;
+
+            try
+            {
+                var conversations = await _conversationService.GetConversationsAsync();
+
+                var assistantIds = conversations
+                    .Select(c => c.AssistantId)
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Select(id => id!)
+                    .Distinct()
+                    .ToList();
+
+                var assistantNames = assistantIds.Count > 0
+                    ? await GetAssistantNamesAsync(assistantIds)
+                    : new Dictionary<string, string>();
+
+                var chatViewModels = conversations
+                    .Select(c =>
+                    {
+                        var assistantName = !string.IsNullOrWhiteSpace(c.AssistantId)
+                            && assistantNames.TryGetValue(c.AssistantId, out var name)
+                                ? name
+                                : null;
+
+                        var row = ConversationViewModel.FromConversation(c, assistantName);
+                        row.ResolveProjectName(_projectNames);
+                        return row;
+                    })
+                    .OrderByDescending(vm => vm.LastActivityAt ?? vm.CreatedAt)
+                    .ToList();
+
+                Chats = new ObservableCollection<ConversationViewModel>(chatViewModels);
+                OnPropertyChanged(nameof(IsChatsEmpty));
+                OnPropertyChanged(nameof(HasChats));
+                OnPropertyChanged(nameof(ShouldShowEmptyState));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error loading chats: {ex.Message}");
+            }
+            finally
+            {
+                IsLoadingChats = false;
+            }
+
+            if (Chats.Any(chat => chat.IsProjectChat))
+                await LoadProjectNamesAsync();
+        }
+
+        private async Task LoadProjectNamesAsync()
+        {
+            if (_loadingProjectNames || _isDisposed) return;
+            _loadingProjectNames = true;
+            try
+            {
+                var projects = await _projectsClient.ListAsync(_lifetime.Token);
+                if (_isDisposed) return;
+                _projectNames = projects.ToDictionary(p => p.Id, p => p.Name);
+                foreach (var chat in Chats)
+                    chat.ResolveProjectName(_projectNames);
+            }
+            catch (OperationCanceledException) when (_isDisposed) { }
+            catch (Exception error)
+            {
+                _loggerService.Warn($"Project names are unavailable: {error.Message}");
+            }
+            finally
+            {
+                _loadingProjectNames = false;
+            }
+        }
+
+        private async Task<Dictionary<string, string>> GetAssistantNamesAsync(IEnumerable<string> assistantIds)
+        {
+            try
+            {
+                var requestedIds = assistantIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var assistants = await _assistantService.GetAssistantsAsync();
+                return assistants
+                    .Where(assistant => requestedIds.Contains(assistant.Id))
+                    .ToDictionary(assistant => assistant.Id, assistant => assistant.Name, StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception error)
+            {
+                _loggerService.Warn($"Assistant names are unavailable: {error.Message}");
+                return new Dictionary<string, string>();
+            }
+        }
+
+        private static int CompareSortTimestamp(ConversationViewModel left, ConversationViewModel right)
+        {
+            var leftTimestamp = left.LastActivityAt ?? left.CreatedAt;
+            var rightTimestamp = right.LastActivityAt ?? right.CreatedAt;
+            return DateTime.Compare(rightTimestamp, leftTimestamp);
+        }
+
+        private int DetermineInsertIndex(ConversationViewModel conversation, int? currentIndex)
+        {
+            var insertIndex = 0;
+
+            for (var index = 0; index < Chats.Count; index++)
+            {
+                if (currentIndex.HasValue && index == currentIndex.Value)
+                {
+                    continue;
+                }
+
+                if (CompareSortTimestamp(conversation, Chats[index]) < 0)
+                {
+                    break;
+                }
+
+                insertIndex += 1;
+            }
+
+            if (currentIndex.HasValue && insertIndex > currentIndex.Value)
+            {
+                insertIndex -= 1;
+            }
+
+            return insertIndex;
+        }
+
+        private async Task ShowChatHelp()
+        {
+            await _dialogService.ShowChatHelpDialogAsync();
+        }
+    }
+}

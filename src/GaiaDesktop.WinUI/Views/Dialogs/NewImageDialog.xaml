@@ -1,0 +1,107 @@
+﻿<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.NewImageDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:GaiaDesktop.WinUI.Views.Dialogs"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    Closed="ContentDialog_Closed"
+    Loaded="ContentDialog_Loaded"
+    Title="Generate image"
+    PrimaryButtonText="Generate" PrimaryButtonClick="GenerateClicked" CloseButtonText="Cancel"
+    IsPrimaryButtonEnabled="{x:Bind ViewModel.CanGenerate, Mode=OneWay}"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    mc:Ignorable="d">
+    <ContentDialog.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <converters:InvertBooleanConverter x:Key="NotGenerating" />
+        <x:Double x:Key="ContentDialogMinWidth">280</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">560</x:Double>
+    </ContentDialog.Resources>
+
+    <Grid RowSpacing="12">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer x:Name="FormScroller" MaxHeight="480" IsEnabled="{x:Bind ViewModel.IsGenerating, Mode=OneWay, Converter={StaticResource NotGenerating}}" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
+        <Grid x:Name="FormContent" Margin="0,4,0,4" Width="480">
+            <Grid.RowDefinitions>
+                <RowDefinition />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid
+                Grid.Row="0"
+                Margin="0,0,0,4">
+                <StackPanel Orientation="Vertical">
+                    <TextBlock
+                        Margin="0,0,0,4"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Choose settings below for image generation"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+            <Grid Grid.Row="1" Margin="0,8,0,0">
+                <StackPanel Orientation="Vertical">
+                    <ComboBox
+                        Margin="0,0,0,8"
+                        Header="Model:"
+                        PlaceholderText="Choose image model"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Bind ViewModel.Models, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ProgressBar IsIndeterminate="True" Margin="0,6,0,6"
+                        Visibility="{x:Bind ViewModel.IsLoadingModels, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <TextBlock Text="Prompt:" />
+                    <TextBox
+                        x:Name="PromptTextBox"
+                        MinHeight="120" MaxHeight="200" HorizontalAlignment="Stretch"
+                        Margin="0,10,0,0"
+                        VerticalAlignment="Top"
+                        AcceptsReturn="True"
+                        PlaceholderText="Enter image prompt here, e.g., a cat riding a motorcycle"
+                        Text="{x:Bind ViewModel.Prompt, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TextWrapping="Wrap" />
+                    <muxc:Expander Header="Options" IsExpanded="False" Margin="0,12,0,0" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Omitted options use the selected model’s defaults. Server default leaves model selection to GAIA." TextWrapping="Wrap" />
+                            <NumberBox Header="Count" Minimum="1" Maximum="{x:Bind ViewModel.MaximumCount, Mode=OneWay}" Value="{x:Bind ViewModel.Count, Mode=TwoWay}"
+                                Visibility="{x:Bind ViewModel.CanSetCount, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ComboBox x:Name="SizeComboBox" Header="Size" HorizontalAlignment="Stretch" PlaceholderText="Model default" IsEditable="{x:Bind ViewModel.CanSetCustomSize, Mode=OneWay}"
+                                ItemsSource="{x:Bind ViewModel.Sizes, Mode=OneWay}" Text="{x:Bind ViewModel.Size, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectionChanged="SizeSelectionChanged"
+                                Visibility="{x:Bind ViewModel.CanSetSize, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock Text="Choose a size or enter width x height, such as 1536x1024." TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Visibility="{x:Bind ViewModel.CanSetCustomSize, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ComboBox Header="Quality" HorizontalAlignment="Stretch" PlaceholderText="Model default" ItemsSource="{x:Bind ViewModel.Qualities, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.Quality, Mode=TwoWay}"
+                                Visibility="{x:Bind ViewModel.CanSetQuality, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ComboBox Header="Background" HorizontalAlignment="Stretch" PlaceholderText="Model default" ItemsSource="{x:Bind ViewModel.Backgrounds, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.Background, Mode=TwoWay}"
+                                Visibility="{x:Bind ViewModel.CanSetBackground, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ComboBox Header="Format" HorizontalAlignment="Stretch" PlaceholderText="Model default" ItemsSource="{x:Bind ViewModel.Formats, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.OutputFormat, Mode=TwoWay}"
+                                Visibility="{x:Bind ViewModel.CanSetFormat, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <NumberBox Header="Compression (0–100)" Minimum="0" Maximum="100" Value="{x:Bind ViewModel.Compression, Mode=TwoWay}"
+                                Visibility="{x:Bind ViewModel.CanCompress, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </StackPanel>
+                    </muxc:Expander>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="12"
+                Visibility="{x:Bind ViewModel.IsGenerating, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <muxc:ProgressRing Width="24" Height="24" IsActive="{x:Bind ViewModel.IsGenerating, Mode=OneWay}" />
+                <TextBlock VerticalAlignment="Center" Text="Generating image…" AutomationProperties.LiveSetting="Polite" />
+                <Button Content="Stop" Click="CancelGeneration_Click" />
+            </StackPanel>
+            <muxc:InfoBar Grid.Row="2" MaxWidth="480"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.HasError, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+                Severity="Error"
+                Title="Image generation failed" />
+    </Grid>
+</ContentDialog>

@@ -1,0 +1,355 @@
+<Page
+    x:Class="GaiaDesktop.WinUI.Views.Pages.PromptsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:Interactivity="using:Microsoft.Xaml.Interactivity"
+    xmlns:behaviors="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    x:Name="PromptsView"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <converters:InverseCollectionEmptyToVisibilityConverter x:Key="InverseCollectionEmptyToVisibilityConverter" />
+        <converters:CollectionEmptyToVisibilityConverter x:Key="CollectionEmptyToVisibilityConverter" />
+        <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <converters:BooleanToInverseVisibilityConverter x:Key="BooleanToInverseVisibilityConverter" />
+
+        <!--
+            =========================
+            Card / Layout Styles
+            =========================
+        -->
+
+        <!--  Card  -->
+        <Style x:Key="PromptCardStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="20" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="Padding" Value="16" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+
+        <!--  Icon tile  -->
+        <Style x:Key="PromptIconTileStyle" TargetType="Border">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+        </Style>
+
+        <!--  Template box  -->
+        <Style x:Key="PromptTemplateBoxStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+        </Style>
+
+        <!--  Variables tag chip (neutral enterprise pill)  -->
+        <Style x:Key="PromptVariableTagStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+        </Style>
+
+        <!--  "+N more" chip  -->
+        <Style x:Key="PromptMoreVariablesTagStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+            <Setter Property="Opacity" Value="0.95" />
+        </Style>
+
+        <!--  Small count badge next to "Variables"  -->
+        <Style x:Key="PromptCountBadgeStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!--  Primary button  -->
+        <Style x:Key="PromptPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+
+        <!--  GridView item container  -->
+        <Style x:Key="PromptGridViewItemStyle" TargetType="GridViewItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+
+        <!--
+            =========================
+            Prompt card template
+            =========================
+        -->
+        <DataTemplate x:Key="PromptItemTemplate">
+            <Border Style="{StaticResource PromptCardStyle}">
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!--  Header  -->
+                    <Grid Grid.Row="0" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Style="{StaticResource PromptIconTileStyle}">
+                            <SymbolIcon
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource AccentFillColorTertiaryBrush}"
+                                Symbol="Edit" />
+                        </Border>
+
+                        <StackPanel
+                            Grid.Column="1"
+                            MinWidth="0"
+                            Spacing="4">
+                            <TextBlock
+                                FontSize="16"
+                                FontWeight="SemiBold"
+                                MaxLines="1"
+                                Text="{Binding Name}"
+                                TextTrimming="CharacterEllipsis" />
+
+                            <TextBlock
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Opacity="0.9">
+                                <Run Text="Created: " />
+                                <Run Text="{Binding CreatedAtLabel}" />
+                            </TextBlock>
+                        </StackPanel>
+
+                    </Grid>
+
+                    <!--  Description  -->
+                    <TextBlock
+                        Grid.Row="1"
+                        FontSize="13"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        MaxLines="2"
+                        Text="{Binding Description}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="Wrap" />
+
+                    <!--  Template  -->
+                    <StackPanel Grid.Row="2" Spacing="6">
+                        <TextBlock
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Template" />
+
+                        <Border Style="{StaticResource PromptTemplateBoxStyle}">
+                            <TextBlock
+                                FontSize="12"
+                                MaxLines="3"
+                                Text="{Binding TemplatePreview}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+
+                    <!--  Variables (ENTERPRISE)  -->
+                    <!--  IMPORTANT: Bind visibility to HasVariables (not the collection converter) so it always works.  -->
+                    <StackPanel
+                        Grid.Row="3"
+                        Spacing="8"
+                        Visibility="{Binding HasVariables, Converter={StaticResource BooleanToVisibilityConverter}}">
+
+                        <!--  Header row: "Variables" + count badge  -->
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Variables" />
+
+                            <Border Style="{StaticResource PromptCountBadgeStyle}">
+                                <TextBlock
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{Binding VariablesCount}" />
+                            </Border>
+                        </StackPanel>
+
+                        <!--  Chips (top 4)  -->
+                        <ItemsControl ItemsSource="{Binding TopVariables}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <controls:WrapPanel
+                                        HorizontalSpacing="8"
+                                        Orientation="Horizontal"
+                                        VerticalSpacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource PromptVariableTagStyle}">
+                                        <TextBlock
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                            Text="{Binding}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!--  "+N more" (tooltip lists all variables)  -->
+                        <Border
+                            Style="{StaticResource PromptMoreVariablesTagStyle}"
+                            ToolTipService.ToolTip="{Binding VariablesTooltipString}"
+                            Visibility="{Binding HasMoreVariables, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{Binding MoreVariablesLabel}" />
+                        </Border>
+                    </StackPanel>
+
+                    <!--  Start chat  -->
+                    <Button
+                        Grid.Row="4"
+                        Click="StartChat_Click"
+                        CommandParameter="{Binding Id}"
+                        Style="{StaticResource PromptPrimaryButtonStyle}">
+                        <StackPanel
+                            HorizontalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                            <SymbolIcon Symbol="Message" />
+                            <TextBlock Text="Start chat" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </Page.Resources>
+
+    <Grid Padding="20" RowSpacing="16">
+        <Interactivity:Interaction.Behaviors>
+            <Interactivity:EventTriggerBehavior EventName="Loaded">
+                <Interactivity:InvokeCommandAction Command="{Binding LoadedCommand}" />
+            </Interactivity:EventTriggerBehavior>
+        </Interactivity:Interaction.Behaviors>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+        </Grid.RowDefinitions>
+
+        <!--  Command bar  -->
+        <Grid Grid.Row="0" RowSpacing="12">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Prompts" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Text="Save reusable instructions and start a chat from a template." Style="{StaticResource PageDescriptionStyle}" />
+            </StackPanel>
+            <CommandBar Grid.Row="1" Style="{StaticResource PageCommandBarStyle}"
+                Background="Transparent"
+                DefaultLabelPosition="Right"
+                IsOpen="False">
+                <AppBarButton
+                    Click="AddPrompt_Click"
+                    Icon="Add"
+                    Label="Create prompt" />
+                <AppBarButton
+                    Click="EditPrompt_Click"
+                    Icon="Edit"
+                    Label="Edit" />
+                <AppBarButton
+                    Click="DeletePrompt_Click"
+                    Icon="Delete"
+                    Label="Delete" />
+
+            </CommandBar>
+        </Grid>
+
+        <!--  Empty state  -->
+        <Grid
+            Grid.Row="1"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Visibility="{x:Bind ViewModel.IsPromptsEmpty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <Button
+                    Margin="8"
+                    Padding="8"
+                    HorizontalAlignment="Center"
+                    Background="Transparent"
+                    Click="AddPrompt_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xED63;" />
+                        <TextBlock Margin="12,0,0,0" Text="Create New Prompt" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!--  Prompts grid  -->
+        <Grid
+            Grid.Row="1"
+            Margin="0"
+            Visibility="{x:Bind ViewModel.IsPromptsEmpty, Mode=OneWay, Converter={StaticResource BooleanToInverseVisibilityConverter}}">
+
+            <GridView
+                x:Name="PromptsGridView"
+                Padding="0,0,16,0"
+                IsItemClickEnabled="True"
+                ItemContainerStyle="{StaticResource PromptGridViewItemStyle}"
+                ItemTemplate="{StaticResource PromptItemTemplate}"
+                ItemsSource="{x:Bind ViewModel.Prompts, Mode=OneWay}"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.HorizontalScrollMode="Disabled"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                SelectedItem="{x:Bind ViewModel.SelectedPrompt, Mode=TwoWay}"
+                SelectionMode="Single">
+
+                <Interactivity:Interaction.Behaviors>
+                    <behaviors:ItemClickBehavior Command="{x:Bind ViewModel.SelectPromptCommand}" />
+                </Interactivity:Interaction.Behaviors>
+
+                <GridView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <controls:StaggeredPanel
+                            HorizontalAlignment="Stretch"
+                            ColumnSpacing="16"
+                            DesiredColumnWidth="340"
+                            RowSpacing="16" />
+                    </ItemsPanelTemplate>
+                </GridView.ItemsPanel>
+            </GridView>
+        </Grid>
+    </Grid>
+</Page>

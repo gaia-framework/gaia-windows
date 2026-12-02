@@ -1,0 +1,1409 @@
+<Page
+    x:Class="GaiaDesktop.WinUI.Views.Pages.ChatPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:chatModels="using:GaiaDesktop.Shared.Models.Chat"
+    xmlns:chatDto="using:Gaia.Sdk.Contracts.Dto.Chat"
+    xmlns:pages="using:GaiaDesktop.WinUI.Views.Pages"
+    xmlns:controls="using:GaiaDesktop.WinUI.Controls"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:GaiaDesktop.WinUI"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:selectors="using:GaiaDesktop.WinUI.Common.Selectors"
+    xmlns:viewmodels="using:GaiaDesktop.Shared.ViewModels"
+    xmlns:voiceControls="using:GaiaDesktop.WinUI.Views.Controls.Voice"
+    x:Name="MainView"
+    Loaded="MainView_Loaded"
+    NavigationCacheMode="Disabled"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <DataTemplate x:Key="RunStatusTemplate">
+            <!-- Message bodies reserve 6px above their border; -2 leaves a 4px following gap. -->
+            <Grid Margin="24,0,5,-2" ColumnSpacing="6" HorizontalAlignment="Left"
+                  AutomationProperties.Name="Run status" AutomationProperties.LiveSetting="Off"
+                  ToolTipService.ToolTip="Total time, including queued time and approval waits">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid Width="6" Height="6" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+                    <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Ellipse Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                             Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <Ellipse Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                             Visibility="{Binding IsCompleted, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <Ellipse Fill="{ThemeResource SystemFillColorCriticalBrush}"
+                             Visibility="{Binding IsFailed, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <Ellipse Fill="{ThemeResource SystemFillColorCautionBrush}"
+                             Visibility="{Binding IsCancelled, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </Grid>
+                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+        </DataTemplate>
+        <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <converters:BooleanToInverseVisibilityConverter x:Key="BooleanToInverseVisibilityConverter" />
+        <converters:InvertBooleanConverter x:Key="InvertBooleanConverter" />
+        <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />
+        <converters:NotFunctionToVisibilityConverter x:Key="NotFunctionToVisibilityConverter" />
+        <converters:ChatImageMessageToVisibilityConverter x:Key="ChatImageMessageToVisibilityConverter" />
+        <converters:CollectionEmptyToVisibilityConverter x:Key="CollectionEmptyToVisibilityConverter" />
+        <converters:FilePathToImageSourceConverter x:Key="FilePathToImageSourceConverter" />
+        <converters:ImageSourceConverter x:Key="ImageSourceConverter" />
+        <converters:HexToBrushConverter x:Key="HexToBrushConverter" />
+        <converters:StringNullOrEmptyToVisibilityConverter x:Key="StringNullOrEmptyToVisibilityConverter" />
+        <converters:ReasoningTypeToVisibilityConverter x:Key="ReasoningTypeToVisibilityConverter" />
+        <converters:TextTypeToVisibilityConverter x:Key="TextTypeToVisibilityConverter" />
+        <converters:IntermediateTextTypeToVisibilityConverter x:Key="IntermediateTextTypeToVisibilityConverter" />
+        <converters:ToolInvocationTypeToVisibilityConverter x:Key="ToolInvocationTypeToVisibilityConverter" />
+        <converters:ContentTypeToVisibilityConverter x:Key="ContentTypeToVisibilityConverter" />
+        <converters:ContentSpacingToMarginConverter x:Key="ContentSpacingToMarginConverter" />
+        <converters:MediaUrlToPlaybackSourceConverter x:Key="MediaPlaybackSourceConverter" />
+
+        <selectors:BotMessageDataTemplateSelector
+            x:Key="BotMessageDataTemplateSelector"
+            BotMessageWithImageTemplate="{StaticResource BotMessageWithImageTemplate}"
+            BotMessageWithoutImageTemplate="{StaticResource BotMessageWithoutImageTemplate}" />
+        <selectors:UserMessageDataTemplateSelector
+            x:Key="UserMessageDataTemplateSelector"
+            UserMessageWithImageTemplate="{StaticResource UserMessageWithImageTemplate}"
+            UserMessageWithoutImageTemplate="{StaticResource UserMessageWithoutImageTemplate}" />
+
+        <DataTemplate x:Key="ToolInvocationContentTemplate">
+            <StackPanel
+                HorizontalAlignment="Left"
+                Visibility="{Binding Type, Converter={StaticResource ToolInvocationTypeToVisibilityConverter}}">
+                <muxc:Expander
+                    Loaded="ToolHeaderLoaded" Unloaded="ToolHeaderUnloaded"
+                    Margin="0,0,0,6"
+                    MinWidth="240"
+                    Padding="0"
+                    Background="{ThemeResource ControlFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    IsExpanded="False">
+                    <muxc:Expander.Header>
+                    <Grid MinHeight="34" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border
+                            Grid.Column="0"
+                            Width="22"
+                            Height="22"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                            BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
+                            BorderThickness="1"
+                            CornerRadius="11">
+                            <FontIcon
+                                FontFamily="Segoe MDL2 Assets"
+                                FontSize="10"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                Glyph="&#xE9F5;" />
+                        </Border>
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontFamily="Consolas"
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            Text="{Binding ToolDisplayName}"
+                            TextTrimming="CharacterEllipsis" />
+                        <Border
+                            Grid.Column="2"
+                            Padding="7,2"
+                            VerticalAlignment="Center"
+                            Background="{Binding ToolStatusBackground, Converter={StaticResource HexToBrushConverter}}"
+                            CornerRadius="10">
+                            <TextBlock
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Text="{Binding ToolStatusLabel}" />
+                        </Border>
+                    </Grid>
+                    </muxc:Expander.Header>
+                    <Grid Visibility="{Binding HasToolDetails, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel Padding="12,0,12,12" Spacing="8">
+                            <Border
+                                Padding="10,8"
+                                Background="{ThemeResource ControlFillColorTertiaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Visibility="{Binding HasDisplayArguments, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock
+                                        FontSize="11"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Arguments" />
+                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+                                        <TextBlock
+                                            FontFamily="Consolas"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                            IsTextSelectionEnabled="True"
+                                            Text="{Binding DisplayArgumentsJson}"
+                                            TextWrapping="WrapWholeWords" />
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                            <Border
+                                Padding="10,8"
+                                Background="{ThemeResource ControlFillColorTertiaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Visibility="{Binding HasDisplayResult, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock
+                                        FontSize="11"
+                                        FontWeight="SemiBold"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Result" />
+                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+                                        <TextBlock
+                                            FontFamily="Consolas"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                            IsTextSelectionEnabled="True"
+                                            Text="{Binding DisplayResultJson}"
+                                            TextWrapping="WrapWholeWords" />
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </muxc:Expander>
+                <StackPanel Margin="0,2,0,6" Orientation="Horizontal" Spacing="8"
+                    Visibility="{Binding IsImageToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ProgressRing Width="20" Height="20" IsActive="{Binding IsImageToolRunning}"
+                        AutomationProperties.Name="Image operation in progress" />
+                    <TextBlock Text="{Binding ImageToolProgressLabel}" VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <StackPanel Margin="0,2,0,6" Spacing="8"
+                    Visibility="{Binding HasToolImages, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding ToolImageHeading}" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding ToolImages}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <controls:SavedImageView Media="{Binding}" UseForEdit="ImageUseForEdit" Margin="0,0,0,8" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <StackPanel
+                    Margin="0,2,0,6"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{Binding HasPendingApprovalPending, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button
+                        Command="{Binding Path=ChatViewModel.RejectRealtimeToolApprovalCommand, ElementName=MainView}"
+                        CommandParameter="{Binding}"
+                        Content="Reject" />
+                    <Button
+                        Command="{Binding Path=ChatViewModel.ApproveRealtimeToolApprovalCommand, ElementName=MainView}"
+                        CommandParameter="{Binding}"
+                        Content="Approve" />
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="UserMessageWithoutImageTemplate">
+            <Grid>
+                <Border
+                    Margin="5,9,5,9"
+                    Padding="10"
+                    HorizontalAlignment="Right"
+                    Background="#FF0078D4"
+                    CornerRadius="10">
+                    <StackPanel Orientation="Vertical">
+                        <ItemsControl ItemsSource="{Binding Content}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock
+                                        Foreground="White"
+                                        IsTextSelectionEnabled="True"
+                                        SelectionHighlightColor="Gray"
+                                        Text="{Binding Text}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{Binding Type, Converter={StaticResource TextTypeToVisibilityConverter}}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="UserMessageWithImageTemplate">
+            <Grid>
+                <Border
+                    Margin="5,9,5,9"
+                    Padding="10,10,10,0"
+                    HorizontalAlignment="Right"
+                    Background="#FF0078D4"
+                    CornerRadius="10">
+                    <StackPanel Margin="5,0,0,0">
+                        <ItemsControl ItemsSource="{Binding Content}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock
+                                        Foreground="White"
+                                        IsTextSelectionEnabled="True"
+                                        SelectionHighlightColor="Gray"
+                                        Text="{Binding Text}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{Binding Type, Converter={StaticResource TextTypeToVisibilityConverter}}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Grid Visibility="{Binding HasMedia, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <GridView
+                                x:Name="userMediaGridView"
+                                Margin="0,10,0,0"
+                                ItemsSource="{Binding MediaItems}"
+                                SelectionMode="None">
+                                <GridView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=image}">
+                                            <Image
+                                                MaxWidth="300"
+                                                MaxHeight="300"
+                                                Source="{Binding ImageDeliveryUri}"
+                                                ImageFailed="ChatImageDeliveryFailed"
+                                                ImageOpened="ChatImageDeliveryOpened"
+                                                Stretch="Uniform" />
+                                            <controls:MediaLoadingIndicator Width="180" Height="120" />
+                                            </Grid>
+                                            <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=audio}">
+                                            <MediaPlayerElement
+                                                Width="300"
+                                                AreTransportControlsEnabled="True"
+                                                AutoPlay="False"
+                                                Source="{Binding AudioUrl, Converter={StaticResource MediaPlaybackSourceConverter}}"
+                                                Tag="audio"
+                                                Loaded="ChatMediaPlayerLoaded"
+                                                Unloaded="ChatMediaPlayerUnloaded" />
+                                            <controls:MediaLoadingIndicator Height="96" />
+                                            </Grid>
+                                            <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=video}">
+                                            <MediaPlayerElement
+                                                Width="300"
+                                                Height="220"
+                                                AreTransportControlsEnabled="True"
+                                                AutoPlay="False"
+                                                Source="{Binding VideoUrl, Converter={StaticResource MediaPlaybackSourceConverter}}"
+                                                Tag="video"
+                                                Loaded="ChatMediaPlayerLoaded"
+                                                Unloaded="ChatMediaPlayerUnloaded" />
+                                            <controls:MediaLoadingIndicator />
+                                            </Grid>
+                                            <HyperlinkButton
+                                                Content="Download document"
+                                                Click="ChatDocumentClick"
+                                                Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=document}" />
+                                            <HyperlinkButton
+                                                Content="{Binding FileDownloadLabel}"
+                                                Click="ChatDocumentClick"
+                                                Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=file}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </GridView.ItemTemplate>
+                            </GridView>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="BotMessageWithoutImageTemplate" x:DataType="viewmodels:ChatMessageViewModel">
+            <Grid Visibility="{x:Bind Role, Mode=OneWay, Converter={StaticResource NotFunctionToVisibilityConverter}}">
+                <Border
+                    Margin="10,6,5,4"
+                    MaxWidth="900"
+                    Padding="14"
+                    HorizontalAlignment="Left"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="4">
+                        <controls:TypingIndicator Visibility="{Binding IsAwaitingResponse, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl x:Name="AssistantContentItems" ItemsSource="{Binding Content}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="chatDto:MessageContentItem">
+                                    <StackPanel Margin="{Binding ContentSpacing, Converter={StaticResource ContentSpacingToMarginConverter}}"
+                                                Visibility="{Binding ContentSpacing.ChatVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <!--  Reasoning Text  -->
+                                        <muxc:Expander
+                                            Margin="0,0,0,10"
+                                            Padding="0"
+                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            Header="Reasoning"
+                                            IsExpanded="False"
+                                            Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}">
+                                            <TextBlock
+                                                Margin="12,8,12,12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                IsTextSelectionEnabled="True"
+                                                SelectionHighlightColor="Gray"
+                                                Text="{Binding Text}"
+                                                TextWrapping="Wrap"
+                                                Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}" />
+                                        </muxc:Expander>
+
+                                        <!--  Intermediate progress  -->
+                                        <Border
+                                            Margin="{Binding ContentSpacing, Converter={StaticResource ContentSpacingToMarginConverter}, ConverterParameter=Intermediate}"
+                                            Padding="0"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Visibility="{Binding Type, Converter={StaticResource IntermediateTextTypeToVisibilityConverter}}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border
+                                                    Grid.Column="0"
+                                                    Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                                    CornerRadius="8,0,0,8" />
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    Padding="12,8,12,10"
+                                                    Spacing="4">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="Activity" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        IsTextSelectionEnabled="True"
+                                                        Text="{Binding Text}"
+                                                        TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+
+                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ToolInvocationContentTemplate}" />
+
+                                        <!-- Only assistant answer text needs a Markdown tree. -->
+                                        <StackPanel
+                                            x:Name="AnswerBody"
+                                            x:Load="{x:Bind pages:ChatPage.IsAnswerText(Type), Mode=OneWay}">
+                                            <controls:GoogleDownloadLinks Text="{x:Bind Text, Mode=OneWay}" />
+                                            <controls:MarkdownRenderer
+                                                RenderNestedMarkdownDocuments="True"
+                                                IsStreaming="{Binding DataContext.IsStreamingText, ElementName=AssistantContentItems}"
+                                                LinkInvoked="MarkdownLinkInvoked"
+                                                Text="{x:Bind Text, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="BotMessageWithImageTemplate">
+            <Grid>
+                <Border
+                    Margin="10,6,5,4"
+                    MaxWidth="900"
+                    Padding="14"
+                    HorizontalAlignment="Left"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="4">
+                        <controls:TypingIndicator Visibility="{Binding IsAwaitingResponse, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl x:Name="AssistantContentItems" ItemsSource="{Binding Content}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="chatDto:MessageContentItem">
+                                    <StackPanel Margin="{Binding ContentSpacing, Converter={StaticResource ContentSpacingToMarginConverter}}"
+                                                Visibility="{Binding ContentSpacing.ChatVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <!--  Reasoning Text  -->
+                                        <muxc:Expander
+                                            Margin="0,0,0,10"
+                                            Padding="0"
+                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            Header="Reasoning"
+                                            IsExpanded="False"
+                                            Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}">
+                                            <TextBlock
+                                                Margin="12,8,12,12"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                IsTextSelectionEnabled="True"
+                                                SelectionHighlightColor="Gray"
+                                                Text="{Binding Text}"
+                                                TextWrapping="Wrap"
+                                                Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}" />
+                                        </muxc:Expander>
+                                        <!--  Intermediate progress  -->
+                                        <Border
+                                            Margin="{Binding ContentSpacing, Converter={StaticResource ContentSpacingToMarginConverter}, ConverterParameter=Intermediate}"
+                                            Padding="0"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Visibility="{Binding Type, Converter={StaticResource IntermediateTextTypeToVisibilityConverter}}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border
+                                                    Grid.Column="0"
+                                                    Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                                    CornerRadius="8,0,0,8" />
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    Padding="12,8,12,10"
+                                                    Spacing="4">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="Activity" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        IsTextSelectionEnabled="True"
+                                                        Text="{Binding Text}"
+                                                        TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+
+                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ToolInvocationContentTemplate}" />
+
+                                        <!-- Only assistant answer text needs a Markdown tree. -->
+                                        <StackPanel
+                                            x:Name="AnswerBody"
+                                            x:Load="{x:Bind pages:ChatPage.IsAnswerText(Type), Mode=OneWay}">
+                                            <controls:GoogleDownloadLinks Text="{x:Bind Text, Mode=OneWay}" />
+                                            <controls:MarkdownRenderer
+                                                RenderNestedMarkdownDocuments="True"
+                                                IsStreaming="{Binding DataContext.IsStreamingText, ElementName=AssistantContentItems}"
+                                                LinkInvoked="MarkdownLinkInvoked"
+                                                Text="{x:Bind Text, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <GridView
+                            Margin="0,8,0,0"
+                            ItemsSource="{Binding MediaItems}"
+                            SelectionMode="None"
+                            Visibility="{Binding HasMedia, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <GridView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <controls:SavedImageView Media="{Binding}" UseForEdit="ImageUseForEdit"
+                                            Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=image}" />
+                                        <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=audio}">
+                                        <MediaPlayerElement
+                                            Width="315"
+                                            AreTransportControlsEnabled="True"
+                                            AutoPlay="False"
+                                            Source="{Binding AudioUrl, Converter={StaticResource MediaPlaybackSourceConverter}}"
+                                            Tag="audio"
+                                            Loaded="ChatMediaPlayerLoaded"
+                                            Unloaded="ChatMediaPlayerUnloaded" />
+                                        <controls:MediaLoadingIndicator Height="96" />
+                                        </Grid>
+                                        <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=video}">
+                                        <MediaPlayerElement
+                                            Width="315"
+                                            Height="220"
+                                            AreTransportControlsEnabled="True"
+                                            AutoPlay="False"
+                                            Source="{Binding VideoUrl, Converter={StaticResource MediaPlaybackSourceConverter}}"
+                                            Tag="video"
+                                            Loaded="ChatMediaPlayerLoaded"
+                                            Unloaded="ChatMediaPlayerUnloaded" />
+                                        <controls:MediaLoadingIndicator />
+                                        </Grid>
+                                        <HyperlinkButton
+                                            Content="Download document"
+                                            Click="ChatDocumentClick"
+                                            Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=document}" />
+                                        <HyperlinkButton
+                                            Content="{Binding FileDownloadLabel}"
+                                            Click="ChatDocumentClick"
+                                            Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=file}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GridView.ItemTemplate>
+                        </GridView>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="UserMessageTemplate">
+            <controls:ChatMessagePresenter
+                BodyTemplateSelector="{StaticResource UserMessageDataTemplateSelector}"
+                ComposerFocusRequested="MessagePresenter_ComposerFocusRequested"
+                IsAssistant="False"
+                Message="{Binding}"
+                TransientActionsRequested="MessagePresenter_TransientActionsRequested" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="SubagentActivityTemplate">
+            <Button Click="OpenSubagentDetails_Click" Margin="5,0,5,2" Padding="10,7" HorizontalAlignment="Left"
+                Background="Transparent" BorderThickness="0" Foreground="{ThemeResource TextFillColorPrimaryBrush}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <SymbolIcon Symbol="People" Width="16" Height="16" />
+                    <TextBlock Text="{Binding Heading}" FontSize="13" />
+                    <FontIcon Glyph="&#xE76C;" FontSize="10" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
+        <DataTemplate x:Key="BotMessageTemplate">
+            <controls:ChatMessagePresenter
+                ActivityTemplate="{StaticResource SubagentActivityTemplate}"
+                BodyTemplateSelector="{StaticResource BotMessageDataTemplateSelector}"
+                ComposerFocusRequested="MessagePresenter_ComposerFocusRequested"
+                IsAssistant="True"
+                Message="{Binding}" />
+        </DataTemplate>
+
+        <DataTemplate x:Key="ToolApprovalArgumentRowsTemplate">
+            <ItemsControl ItemsSource="{Binding}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,3,0,0" ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="104" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{Binding Label}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Grid.Column="1"
+                                FontFamily="Consolas"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                IsTextSelectionEnabled="True"
+                                Text="{Binding DisplayValue}"
+                                TextWrapping="Wrap" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ToolApprovalCallTemplate">
+            <muxc:Expander
+                Margin="0,6,0,0"
+                HorizontalAlignment="Stretch"
+                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                IsExpanded="{Binding IsExpandedByDefault}">
+                <muxc:Expander.Header>
+                    <Grid MinHeight="42" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,2,6,2">
+                            <TextBlock
+                                FontFamily="Consolas"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                Text="{Binding ToolName}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Margin="0,2,0,0"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{Binding Summary}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border
+                            Grid.Column="1"
+                            Padding="7,2"
+                            VerticalAlignment="Center"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Visibility="{Binding ArgumentCountText, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}">
+                            <TextBlock
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{Binding ArgumentCountText}" />
+                        </Border>
+                        <Border
+                            Grid.Column="2"
+                            Padding="7,2"
+                            VerticalAlignment="Center"
+                            Background="{Binding StatusBackground, Converter={StaticResource HexToBrushConverter}}"
+                            CornerRadius="10"
+                            Visibility="{Binding IsCompleted, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Foreground="{Binding StatusForeground, Converter={StaticResource HexToBrushConverter}}"
+                                Text="{Binding StatusLabel}" />
+                        </Border>
+                    </Grid>
+                </muxc:Expander.Header>
+                <StackPanel>
+                    <Border
+                        Margin="0,6,0,0"
+                        Padding="10,8"
+                        Background="{ThemeResource ControlFillColorTertiaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Visibility="{Binding HasArguments, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel
+                                    Grid.Column="0"
+                                    Orientation="Horizontal"
+                                    Spacing="6">
+                                    <TextBlock
+                                        FontSize="12"
+                                        FontWeight="Bold"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Text="Arguments" />
+                                    <Border
+                                        Padding="5,1"
+                                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                        CornerRadius="8"
+                                        Visibility="{Binding Arguments.HasRedactions, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Arguments.RedactionBadgeText}" />
+                                    </Border>
+                                    <Border
+                                        Padding="5,1"
+                                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                        CornerRadius="8"
+                                        Visibility="{Binding Arguments.HasCollapsed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Arguments.CollapsedBadgeText}" />
+                                    </Border>
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    MinWidth="56"
+                                    Padding="8,2"
+                                    Command="{Binding CopyArgumentsCommand}"
+                                    Content="Copy"
+                                    FontSize="12" />
+                            </Grid>
+
+                            <TextBlock Text="{Binding CalendarReview.Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="{Binding HasCalendarReview, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock Text="{Binding MailPreviewError}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{Binding HasMailPreviewError, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ContentControl Content="{Binding Arguments.VisibleRows}" ContentTemplate="{StaticResource ToolApprovalArgumentRowsTemplate}" />
+
+                            <muxc:Expander
+                                Margin="0,4,0,0"
+                                Header="{Binding Arguments.HiddenRowsText}"
+                                Visibility="{Binding Arguments.HasHiddenRows, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ContentControl Content="{Binding Arguments.HiddenRows}" ContentTemplate="{StaticResource ToolApprovalArgumentRowsTemplate}" />
+                            </muxc:Expander>
+
+                            <muxc:Expander Margin="0,4,0,0" Header="JSON details">
+                                <TextBlock
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                    IsTextSelectionEnabled="True"
+                                    Text="{Binding Arguments.JsonDetails}"
+                                    TextWrapping="Wrap" />
+                            </muxc:Expander>
+                        </StackPanel>
+                    </Border>
+
+                    <muxc:Expander
+                        Margin="0,4,0,0"
+                        Header="{Binding ResultPreviewTitle}"
+                        Visibility="{Binding HasResultPreview, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock
+                            FontFamily="Consolas"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            IsTextSelectionEnabled="True"
+                            Text="{Binding ResultPreviewJson}"
+                            TextWrapping="Wrap" />
+                    </muxc:Expander>
+                </StackPanel>
+            </muxc:Expander>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ToolApprovalMessageTemplate" x:DataType="viewmodels:ToolApprovalMessageViewModel">
+            <Grid Visibility="{x:Bind IsTimelineVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border
+                    x:Name="PendingApprovalForm"
+                    Margin="10,6,5,14"
+                    Padding="0"
+                    HorizontalAlignment="Left"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Visibility="{x:Bind ShowApprovalForm, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel MinWidth="280" MaxWidth="640">
+                        <Grid Padding="14,12,14,12" ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border
+                                Grid.Column="0"
+                                Width="30"
+                                Height="30"
+                                VerticalAlignment="Top"
+                                Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+                                BorderBrush="{ThemeResource SystemFillColorCautionBrush}"
+                                BorderThickness="1"
+                                CornerRadius="15">
+                                <FontIcon
+                                    FontFamily="Segoe MDL2 Assets"
+                                    FontSize="14"
+                                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                    Glyph="&#xE7BA;" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock
+                                    FontSize="13"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                    Text="{x:Bind Heading, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                    Text="{x:Bind Approval.Summary, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                                <Button
+                                    MinWidth="64"
+                                    Padding="12,5"
+                                    Command="{Binding RejectCommand}"
+                                    Content="{Binding RejectButtonText}"
+                                    IsEnabled="{Binding CanSubmitDecision}" />
+                                <Button
+                                    MinWidth="72"
+                                    Padding="12,5"
+                                    Command="{Binding ApproveCommand}"
+                                    Content="{Binding ApproveButtonText}"
+                                    IsEnabled="{Binding CanApproveDecision}"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+
+                        <StackPanel Padding="14,12,14,14" Spacing="2">
+                            <TextBlock
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind DecisionSummary, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <ItemsControl ItemTemplate="{StaticResource ToolApprovalCallTemplate}" ItemsSource="{x:Bind GatedToolCalls, Mode=OneWay}" />
+
+                            <muxc:Expander
+                                Margin="0,8,0,0"
+                                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Header="Completed context"
+                                IsExpanded="False"
+                                Visibility="{x:Bind HasCompletedToolCalls, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ItemsControl ItemTemplate="{StaticResource ToolApprovalCallTemplate}" ItemsSource="{x:Bind CompletedToolCalls, Mode=OneWay}" />
+                            </muxc:Expander>
+
+                            <TextBlock
+                                Margin="0,10,0,0"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind DecisionStatusText, Mode=OneWay}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind DecisionStatusText, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Grid
+                    x:Name="ApprovalRecoveryNotice"
+                    Margin="10,4,5,8"
+                    MaxWidth="640"
+                    HorizontalAlignment="Left"
+                    ColumnSpacing="8"
+                    Visibility="{x:Bind NeedsRecovery, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Glyph="&#xE7BA;" />
+                    <TextBlock
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind RecoveryNoticeText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <HyperlinkButton
+                        Grid.Column="2"
+                        MinHeight="28"
+                        Padding="0,4"
+                        Command="{x:Bind RecoverCommand}"
+                        Content="Recover status"
+                        FontSize="12"
+                        AutomationProperties.Name="Recover Run status" />
+                </Grid>
+            </Grid>
+        </DataTemplate>
+
+
+
+        <DataTemplate x:Key="ErrorMessageTemplate" x:DataType="viewmodels:ChatMessageViewModel">
+            <Border
+                Margin="10,6,5,10"
+                MaxWidth="900"
+                Padding="12,10"
+                HorizontalAlignment="Left"
+                Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                BorderBrush="{ThemeResource SystemFillColorCriticalBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel Spacing="3">
+                    <TextBlock
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Text="AI request failed" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        IsTextSelectionEnabled="True"
+                        Text="{Binding ErrorMessage}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Check any completed tool results before retrying."
+                        Visibility="{Binding ErrorRetryable, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="VoiceTaskResultBodyTemplate">
+            <Grid>
+                <Expander Header="Task details" HorizontalAlignment="Left" HorizontalContentAlignment="Left" MinWidth="220" MaxWidth="900" Margin="10,6,5,4" IsExpanded="False"
+                          Visibility="{Binding HasInlineParentProgress, Converter={StaticResource BooleanToInverseVisibilityConverter}}">
+                    <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource BotMessageDataTemplateSelector}" HorizontalContentAlignment="Left" />
+                </Expander>
+                <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource BotMessageDataTemplateSelector}" HorizontalContentAlignment="Left"
+                                Visibility="{Binding HasInlineParentProgress, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="VoiceTaskResultTemplate">
+            <controls:ChatMessagePresenter
+                ActivityTemplate="{StaticResource SubagentActivityTemplate}"
+                BodyTemplate="{StaticResource VoiceTaskResultBodyTemplate}"
+                ComposerFocusRequested="MessagePresenter_ComposerFocusRequested"
+                IsAssistant="True"
+                Message="{Binding}" />
+        </DataTemplate>
+        <selectors:ChatMessageTemplateSelector
+            x:Key="ChatMessageTemplateSelector"
+            SubagentActivityTemplate="{StaticResource SubagentActivityTemplate}"
+            VoiceTaskResultTemplate="{StaticResource VoiceTaskResultTemplate}"
+            BotMessageTemplate="{StaticResource BotMessageTemplate}"
+            ErrorMessageTemplate="{StaticResource ErrorMessageTemplate}"
+            ToolApprovalMessageTemplate="{StaticResource ToolApprovalMessageTemplate}"
+            UserMessageTemplate="{StaticResource UserMessageTemplate}" />
+
+        <Style x:Key="MessageListViewItemStyle" TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+    </Page.Resources>
+    <Grid CornerRadius="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <!--  Header  -->
+        <Grid Grid.Row="0" Margin="0,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="8,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid
+                    Grid.Column="2"
+                    Margin="0"
+                    HorizontalAlignment="Right">
+                    <CommandBar
+                        x:Name="ChatCommands"
+                        DefaultLabelPosition="Right"
+                        IsOpen="False"
+                        IsSticky="False">
+                        <AppBarButton
+                            Click="PiPButton_Click"
+                            Label="Overlay"
+                            ToolTipService.ToolTip="Picture-in-picture">
+                            <AppBarButton.Icon>
+                                <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE8A7;" />
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <CommandBar.SecondaryCommands>
+                            <AppBarButton
+                                Click="OpenSubagentDetails_Click"
+                                Icon="People"
+                                Label="Subagents"
+                                IsEnabled="{x:Bind ChatViewModel.HasConversationSubagents, Mode=OneWay}"
+                                ToolTipService.ToolTip="Inspect subagents retained in this conversation" />
+                            <AppBarButton
+                                Command="{x:Bind ChatViewModel.EditChatCommand}"
+                                Icon="Setting"
+                                Label="Settings">
+                                <AppBarButton.KeyboardAccelerators>
+                                    <KeyboardAccelerator Key="I" Modifiers="Control" />
+                                </AppBarButton.KeyboardAccelerators>
+                            </AppBarButton>
+
+                            <AppBarSeparator />
+
+                            <AppBarButton
+                                Click="exportButton_Click"
+                                Label="Export Chat"
+                                ToolTipService.ToolTip="Export Chat">
+                                <AppBarButton.Icon>
+                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xEDE2;" />
+                                </AppBarButton.Icon>
+                            </AppBarButton>
+                        </CommandBar.SecondaryCommands>
+                    </CommandBar>
+
+                </Grid>
+            </Grid>
+
+        </Grid>
+
+        <Border
+            Grid.Row="1"
+            Margin="10,0,10,8"
+            Padding="12,10"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            Visibility="{x:Bind ChatViewModel.IsRealtimeCallPanelVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid ColumnSpacing="12">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    Grid.Column="0"
+                    Width="34"
+                    Height="34"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                    BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
+                    BorderThickness="1"
+                    CornerRadius="17">
+                    <FontIcon
+                        FontFamily="Segoe MDL2 Assets"
+                        FontSize="15"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        Glyph="&#xE95B;" />
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock
+                        FontSize="13"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        Text="Voice Call" />
+                    <TextBlock
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ChatViewModel.RealtimeCallStatusSummary, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Border
+                    Grid.Column="2"
+                    MinWidth="62"
+                    Padding="8,3"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                    CornerRadius="12">
+                    <TextBlock
+                        FontFamily="Consolas"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        HorizontalAlignment="Center"
+                        Text="{x:Bind ChatViewModel.RealtimeCallDurationText, Mode=OneWay}" />
+                </Border>
+
+                <Button
+                    Grid.Column="3"
+                    Command="{x:Bind ChatViewModel.EndRealtimeCallCommand, Mode=OneWay}"
+                    CornerRadius="4"
+                    IsEnabled="{x:Bind ChatViewModel.CanEndRealtimeCall, Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE71A;" />
+                        <TextBlock Text="End Call" />
+                    </StackPanel>
+                </Button>
+                <voiceControls:LiveVoicePanel ShowInput="False" ShowDetails="False" Grid.Row="1" Grid.ColumnSpan="4" Margin="0,10,0,0" ViewModel="{x:Bind ChatViewModel.LiveCall, Mode=OneWay}" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,0,0,8">
+            <ListView
+                x:Name="ChatListView"
+                Margin="10,0,10,0"
+                ContainerContentChanging="ChatListView_ContainerContentChanging"
+                IsItemClickEnabled="False"
+                IsSwipeEnabled="False"
+                ItemsSource="{x:Bind ChatViewModel.TimelineMessages, Mode=OneWay}"
+                SelectionMode="None">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <ContentControl Content="{Binding RunStatus}" ContentTemplate="{StaticResource RunStatusTemplate}"
+                                HorizontalContentAlignment="Stretch"
+                                Visibility="{Binding RunStatus, Converter={StaticResource NullToVisibilityConverter}}" />
+                            <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource ChatMessageTemplateSelector}"
+                                            Visibility="{Binding HasMessageBody, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            HorizontalContentAlignment="Stretch" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="UseSystemFocusVisuals" Value="True" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.Resources>
+                    <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="Transparent" />
+                    <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="Transparent" />
+                    <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="Transparent" />
+                </ListView.Resources>
+            </ListView>
+            <StackPanel
+                x:Name="ConversationLoadingPanel"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="12"
+                Visibility="Collapsed">
+                <ProgressRing
+                    x:Name="ConversationLoadingRing"
+                    Width="40"
+                    Height="40"
+                    IsActive="False"
+                    AutomationProperties.Name="Loading messages" />
+                <TextBlock
+                    Text="Loading messages…"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextAlignment="Center" />
+            </StackPanel>
+            <InfoBar
+                x:Name="ConversationLoadError"
+                Margin="16"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Error"
+                Title="Couldn't open this chat"
+                Message="Check your connection and try again.">
+                <InfoBar.ActionButton>
+                    <Button Content="Retry" Click="RetryConversationLoad_Click" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Margin="8,6,0,0" Spacing="6">
+            <InfoBar IsOpen="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay}" IsClosable="False" Severity="Warning"
+                Title="Subagent updates are unavailable" Message="{x:Bind ChatViewModel.SubagentError, Mode=OneWay}">
+                <InfoBar.ActionButton><Button Content="Reconnect" Command="{x:Bind ChatViewModel.RefreshSubagentsCommand}" /></InfoBar.ActionButton>
+            </InfoBar>
+        <Grid VerticalAlignment="Center"
+            Visibility="{x:Bind ChatViewModel.AttachedImages, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
+            <Grid.ColumnDefinitions />
+            <GridView
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                ItemsSource="{x:Bind ChatViewModel.AttachedImages, Mode=OneWay}">
+                <GridView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Image
+                                MaxWidth="50"
+                                MaxHeight="50"
+                                Source="{Binding}"
+                                Stretch="UniformToFill" />
+                        </Grid>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+            </GridView>
+        </Grid>
+
+        </StackPanel>
+
+        <Border Grid.Row="4" Margin="8,0,8,8" Padding="10" CornerRadius="8"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <ContentControl x:Name="ComposerHost" HorizontalContentAlignment="Stretch">
+        <Grid
+            x:Name="InputGrid"
+            MaxHeight="310">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <InfoBar Grid.Row="0" IsOpen="{x:Bind ChatViewModel.HasRunPauseNotice, Mode=OneWay}"
+                     IsClosable="False" Severity="Informational" Margin="0,0,0,8"
+                     Message="{x:Bind ChatViewModel.RunPauseMessage, Mode=OneWay}" />
+            <StackPanel Grid.Row="1" Spacing="8" Margin="2,0,2,10"
+                        Visibility="{x:Bind ChatViewModel.HasSavedImageReferences, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind ChatViewModel.SavedImageSelectionSummary, Mode=OneWay}" FontSize="12"
+                               FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Button Grid.Column="1" Click="ImageToolSettings" Padding="8,4" MinHeight="32"
+                            AutomationProperties.Name="Image tool settings" ToolTipService.ToolTip="Choose image tools for regular chats">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="12" Glyph="&#xE713;" />
+                            <TextBlock Text="Image tools" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" MaxHeight="90">
+                    <ItemsControl ItemsSource="{x:Bind ChatViewModel.SavedImageReferences, Mode=OneWay}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Width="76" Height="76">
+                                    <Border CornerRadius="6" Margin="0,4,4,0" BorderThickness="1"
+                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{ThemeResource ControlFillColorDefaultBrush}">
+                                        <controls:SavedImageView Media="{Binding}" ShowActions="False" MaxWidth="70" MaxHeight="70"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Button Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" CornerRadius="14"
+                                            Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
+                                            Click="RemoveSavedImage" AutomationProperties.Name="Remove selected image"
+                                            ToolTipService.ToolTip="Remove image from this message">
+                                        <FontIcon FontSize="10" Glyph="&#xE711;" />
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock Text="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" TextWrapping="Wrap"
+                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxLines="2"
+                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" />
+            </StackPanel>
+            <StackPanel Grid.Row="2" Spacing="6">
+                <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBox
+                    x:Name="InputTextBox"
+                    Grid.Column="0"
+                    AcceptsReturn="True"
+                    AutomationProperties.Name="Message"
+                    BorderThickness="0"
+                    CornerRadius="4"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    PlaceholderForeground="{ThemeResource TextFillColorSecondaryBrush}"
+                    PlaceholderText="Type a message"
+                    PreviewKeyDown="InputTextBox_PreviewKeyDown"
+                    Text="{x:Bind ChatViewModel.UserInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    TextWrapping="Wrap" />
+
+                <Button
+                    x:Name="SendStopButton"
+                    AutomationProperties.Name="{x:Bind ChatViewModel.SendActionLabel, Mode=OneWay}"
+                    ToolTipService.ToolTip="{x:Bind ChatViewModel.SendActionLabel, Mode=OneWay}"
+                    Grid.Column="1"
+                    Margin="10,0,0,0"
+                    Command="{x:Bind ChatViewModel.CurrentCommand, Mode=OneWay}"
+                    CornerRadius="4"
+                    IsEnabled="{x:Bind ChatViewModel.IsRecording, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}">
+                    <FontIcon
+                        HorizontalAlignment="Center"
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="{x:Bind ChatViewModel.CurrentIcon, Mode=OneWay}" />
+                </Button>
+
+                <Button
+                    x:Name="UploadImageButton"
+                    AutomationProperties.Name="Attach an image"
+                    ToolTipService.ToolTip="Attach an image"
+                    Grid.Column="2"
+                    Margin="10,0,0,0"
+                    CornerRadius="4">
+                    <FontIcon
+                        HorizontalAlignment="Center"
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="{x:Bind ChatViewModel.CurrentUploadIcon, Mode=OneWay}" />
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageCommand, Mode=OneWay}" Text="Upload">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE898;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageFromClipboardCommand}" Text="Paste">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE77F;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.Flyout>
+
+                </Button>
+
+                <Button
+                    x:Name="RealtimeVoiceButton"
+                    AutomationProperties.Name="Voice call options"
+                    Grid.Column="3"
+                    Margin="10,0,0,0"
+                    CornerRadius="4"
+                    ToolTipService.ToolTip="Voice call options and history">
+                    <FontIcon
+                        HorizontalAlignment="Center"
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="&#xE95B;" />
+                    <Button.Flyout>
+                        <Flyout>
+                            <StackPanel Spacing="10" MinWidth="260">
+                                <TextBlock Text="Voice conversation" FontWeight="SemiBold" />
+                                <ComboBox Header="Model" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceModels}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ChatViewModel.SelectedVoiceModel, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
+                                <ComboBox Header="Voice" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceChoices}" DisplayMemberPath="DisplayLabel" SelectedItem="{x:Bind ChatViewModel.SelectedVoice, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
+                                <Button Content="Start Call" Command="{x:Bind ChatViewModel.StartRealtimeCallCommand}" />
+                                <Expander Header="Call history" HorizontalAlignment="Stretch">
+                                    <StackPanel Spacing="8" MinWidth="260">
+                                        <Button Content="Refresh calls" Command="{x:Bind ChatViewModel.CallHistory.RefreshCommand}" />
+                                        <TextBlock Text="{x:Bind ChatViewModel.CallHistory.Error, Mode=OneWay}" TextWrapping="Wrap" />
+                                        <ComboBox Header="Saved calls" PlaceholderText="Select a saved call" ItemsSource="{x:Bind ChatViewModel.CallHistory.Sessions}" DisplayMemberPath="DisplayLabel"
+                                            SelectedItem="{x:Bind ChatViewModel.CallHistory.Selected, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                                        <Button Content="Older calls" Command="{x:Bind ChatViewModel.CallHistory.OlderCommand}" />
+                                        <Button Content="Open saved call" Command="{x:Bind ChatViewModel.CallHistory.OpenCommand}" />
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+
+                <Button x:Name="ComputerActionsButton"
+                    Grid.Column="4"
+                    Margin="10,0,0,0"
+                    CornerRadius="4"
+                    AutomationProperties.Name="Computer options"
+                    ToolTipService.ToolTip="Computer options">
+                    <SymbolIcon Symbol="Manage" />
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Name="ComputerPickerItem" Text="Choose a Computer…" Click="PickComputer_Click" />
+                            <MenuFlyoutItem x:Name="WorkspaceDesktopItem" Text="Open desktop" Click="OpenWorkspaceDesktop_Click" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+
+                <Button
+                    x:Name="RecordButton"
+                    AutomationProperties.Name="{x:Bind ChatViewModel.RecordActionLabel, Mode=OneWay}"
+                    ToolTipService.ToolTip="{x:Bind ChatViewModel.RecordActionLabel, Mode=OneWay}"
+                    Grid.Column="5"
+                    Margin="10,0,0,0"
+                    Command="{x:Bind ChatViewModel.RecordCommand, Mode=OneWay}"
+                    CornerRadius="4"
+                    Visibility="{x:Bind ChatViewModel.IsSpeechToTextEnabled, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <FontIcon
+                        HorizontalAlignment="Center"
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="{x:Bind ChatViewModel.CurrentRecordIcon, Mode=OneWay}" />
+                </Button>
+
+            </Grid>
+            </StackPanel>
+
+        </Grid>
+        </ContentControl>
+        </Border>
+    </Grid>
+</Page>

@@ -1,0 +1,64 @@
+using GaiaDesktop.Shared.ViewModels.Settings;
+using GaiaDesktop.WinUI.Views.Dialogs;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using System;
+
+namespace GaiaDesktop.WinUI.Views.Settings;
+
+public sealed partial class MemorySettingsSection : UserControl
+{
+    private bool _managerOpen;
+    private bool _recallLoaded;
+    private bool _recallUpdateInFlight;
+
+    public MemorySettingsViewModel ViewModel { get; }
+
+    public MemorySettingsSection()
+    {
+        InitializeComponent();
+        ViewModel = App.Current.ServiceHost.Services.GetRequiredService<MemorySettingsViewModel>();
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.InitializeAsync();
+        _recallLoaded = true;
+    }
+
+    private async void OnRecallToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_recallLoaded || _recallUpdateInFlight || sender is not ToggleSwitch toggle) return;
+        _recallUpdateInFlight = true;
+        try
+        {
+            await ViewModel.UpdateRecallPreferenceAsync(toggle.IsOn);
+        }
+        finally
+        {
+            _recallUpdateInFlight = false;
+            if (toggle.IsOn != ViewModel.RecallEnabled) toggle.IsOn = ViewModel.RecallEnabled;
+        }
+    }
+
+    private async void OnManageMemoriesClicked(object sender, RoutedEventArgs e)
+    {
+        if (_managerOpen) return;
+        _managerOpen = true;
+        var dialog = new MemoryManagementDialog(ViewModel)
+        {
+            XamlRoot = XamlRoot,
+        };
+
+        try
+        {
+            await dialog.ShowAsync();
+            await ViewModel.LoadSummaryAsync();
+        }
+        finally
+        {
+            _managerOpen = false;
+        }
+    }
+}

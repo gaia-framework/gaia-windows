@@ -1,0 +1,236 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.MemoryManagementDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:memoryModels="using:Gaia.Sdk.Contracts.Models.Memories"
+    layout:DialogViewportBehavior.ContentWidth="480"
+    layout:DialogViewportBehavior.ContentHeight="600"
+    Title="Manage memories"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    Opened="OnOpened"
+    Closing="OnClosing"
+    Closed="OnClosed"
+    Style="{StaticResource DefaultContentDialogStyle}">
+    <ContentDialog.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <converters:DateTimeOffsetToLocalTextConverter x:Key="LocalTimestamp" />
+        <converters:InvertBooleanConverter x:Key="InvertBool" />
+    </ContentDialog.Resources>
+
+    <Grid
+        HorizontalAlignment="Stretch"
+        MaxWidth="480"
+        MaxHeight="600"
+        RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid MinWidth="0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <AutoSuggestBox
+                MinWidth="0"
+                IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InvertBool}}"
+                PlaceholderText="Search memories"
+                QueryIcon="Find"
+                Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Button
+                Grid.Column="1"
+                AutomationProperties.Name="Refresh memories"
+                Command="{x:Bind ViewModel.RefreshCommand}"
+                ToolTipService.ToolTip="Refresh memories">
+                <SymbolIcon Symbol="Refresh" />
+            </Button>
+        </Grid>
+
+        <InfoBar
+            Grid.Row="1"
+            IsClosable="False"
+            IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+            Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+            Severity="Error" />
+
+        <Grid Grid.Row="2">
+            <Border
+                x:Name="EditPanel"
+                Padding="12"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock FontWeight="SemiBold" Text="Edit memory" />
+                    <TextBox
+                        x:Name="EditTextBox"
+                        AcceptsReturn="True"
+                        MaxLength="4096"
+                        MaxHeight="160"
+                        MinHeight="96"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="EditErrorText"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <toolkit:WrapPanel HorizontalAlignment="Right" HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Click="OnCancelInlineAction" Content="Cancel" />
+                        <Button Click="OnSaveEditClicked" Content="Save" Style="{StaticResource AccentButtonStyle}" />
+                    </toolkit:WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Border
+                x:Name="DeletePanel"
+                Padding="12"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock FontWeight="SemiBold" Text="Delete this memory?" />
+                    <TextBlock Text="This permanently removes the memory and its search index." TextWrapping="Wrap" />
+                    <toolkit:WrapPanel HorizontalAlignment="Right" HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Click="OnCancelInlineAction" Content="Cancel" />
+                        <Button Click="OnConfirmDeleteClicked" Content="Delete" />
+                    </toolkit:WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Border
+                x:Name="ClearPanel"
+                Padding="12"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock FontWeight="SemiBold" Text="Clear all memories?" />
+                    <TextBlock x:Name="ClearConfirmationText" TextWrapping="Wrap" />
+                    <toolkit:WrapPanel HorizontalAlignment="Right" HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Click="OnCancelInlineAction" Content="Cancel" />
+                        <Button Click="OnConfirmClearClicked" Content="Clear all" />
+                    </toolkit:WrapPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="3">
+            <ProgressRing
+                Width="28"
+                Height="28"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+
+            <TextBlock
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.EmptyMessage, Mode=OneWay}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+
+            <ListView
+                HorizontalContentAlignment="Stretch"
+                IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InvertBool}}"
+                ItemsSource="{x:Bind ViewModel.Memories, Mode=OneWay}"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.HorizontalScrollMode="Disabled"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                ScrollViewer.VerticalScrollMode="Enabled"
+                SelectionMode="None">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="memoryModels:MemoryItem">
+                        <Border
+                            Margin="0,0,0,8"
+                            Padding="12"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                            <Grid MinWidth="0" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel MinWidth="0" Spacing="6">
+                                    <TextBlock
+                                        Text="{x:Bind Content}"
+                                        TextTrimming="None"
+                                        TextWrapping="Wrap" />
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextTrimming="None"
+                                            TextWrapping="Wrap">
+                                            <Run Text="Updated: " />
+                                            <Run Text="{x:Bind UpdatedAt, Mode=OneTime, Converter={StaticResource LocalTimestamp}}" />
+                                        </TextBlock>
+                                        <TextBlock
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextTrimming="None"
+                                            TextWrapping="Wrap">
+                                            <Run Text="Created: " />
+                                            <Run Text="{x:Bind CreatedAt, Mode=OneTime, Converter={StaticResource LocalTimestamp}}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </StackPanel>
+                                <toolkit:WrapPanel
+                                    Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    HorizontalSpacing="6" VerticalSpacing="8">
+                                    <Button Click="OnEditClicked" Tag="{x:Bind}" AutomationProperties.Name="Edit memory" ToolTipService.ToolTip="Edit memory">
+                                        <SymbolIcon Symbol="Edit" />
+                                    </Button>
+                                    <Button Click="OnDeleteClicked" Tag="{x:Bind}" AutomationProperties.Name="Delete memory" ToolTipService.ToolTip="Delete memory">
+                                        <SymbolIcon Symbol="Delete" />
+                                    </Button>
+                                </toolkit:WrapPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
+        <Grid Grid.Row="4" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" Text="{x:Bind ViewModel.CountLabel, Mode=OneWay}" />
+            <Button
+                Grid.Column="1"
+                HorizontalAlignment="Left"
+                Command="{x:Bind ViewModel.LoadMoreCommand}"
+                Content="Load more"
+                Visibility="{x:Bind ViewModel.HasMore, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+            <Button
+                Grid.Column="2"
+                Click="OnClearClicked"
+                Content="Clear all"
+                IsEnabled="{x:Bind ViewModel.HasMemories, Mode=OneWay}" />
+        </Grid>
+    </Grid>
+</ContentDialog>

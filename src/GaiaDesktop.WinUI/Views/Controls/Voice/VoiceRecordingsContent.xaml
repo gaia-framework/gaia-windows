@@ -1,0 +1,31 @@
+<UserControl
+ x:Class="GaiaDesktop.WinUI.Views.Controls.Voice.VoiceRecordingsContent"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:controls="using:CommunityToolkit.WinUI.Controls" xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
+ <UserControl.Resources>
+  <converters:StringNullOrEmptyToVisibilityConverter x:Key="HasText" />
+  <converters:BooleanToVisibilityConverter x:Key="Visible" />
+ </UserControl.Resources>
+ <StackPanel Spacing="12" Padding="0,0,0,8">
+ <TextBlock Text="{x:Bind ViewModel.RecordingStatus, Mode=OneWay}" TextWrapping="Wrap" />
+ <Grid Visibility="{x:Bind ShowError, Mode=OneWay, Converter={StaticResource Visible}}">
+  <TextBlock Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
+ </Grid>
+        <TextBlock Text="Saved audio" FontWeight="SemiBold" />
+        <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+            <Button Content="Play full call" Command="{x:Bind ViewModel.ReplayAllCommand, Mode=OneWay}" CommandParameter="full_call" />
+            <Button Content="Play all GAIA audio" Command="{x:Bind ViewModel.ReplayAllCommand, Mode=OneWay}" CommandParameter="assistant" />
+            <Button Content="Export full call" Command="{x:Bind ViewModel.ExportCommand, Mode=OneWay}" CommandParameter="full_call" />
+            <Button Content="Export GAIA audio" Command="{x:Bind ViewModel.ExportCommand, Mode=OneWay}" CommandParameter="assistant" />
+        </controls:WrapPanel>
+        <TextBlock Text="Playlists contain recorded intervals only. Exports include WAVs and a manifest of gaps and session changes." TextWrapping="Wrap" FontSize="12" />
+        <ListView x:Name="RecordingsList" MaxHeight="200" ItemsSource="{x:Bind ViewModel.Recordings, Mode=OneWay}" DisplayMemberPath="DisplayLabel" SelectionMode="Single" />
+        <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+            <Button Content="Replay selected segment" Command="{x:Bind ViewModel.ReplayCommand, Mode=OneWay}" CommandParameter="{Binding SelectedItem, ElementName=RecordingsList}" />
+            <Button Content="Stop replay" Command="{x:Bind ViewModel.StopReplayCommand, Mode=OneWay}" />
+        </controls:WrapPanel>
+        <TextBlock Text="Recordings stay in GAIA. Full-call audio places your microphone on the left and generated assistant audio on the right. Replay is available after the call." TextWrapping="Wrap" FontSize="12" />
+
+ </StackPanel>
+</UserControl>

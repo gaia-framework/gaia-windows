@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../GaiaDesktop.WinUI.Controls/Grammars/shell.tmLanguage.json" LogicalName="GaiaDesktop.Grammars.Shell" />
+    <PackageReference Include="TextMateSharp.Grammars" Version="2.0.5" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gaia.Sdk\Gaia.Sdk.csproj" />
+    <ProjectReference Include="..\GaiaDesktop.Services\GaiaDesktop.Services.csproj" />
+    <ProjectReference Include="..\GaiaDesktop.Shared\GaiaDesktop.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownGrammarRegistry.cs" Link="Markdown\MarkdownGrammarRegistry.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownCodeTokenizer.cs" Link="Markdown\MarkdownCodeTokenizer.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownChatDocument.cs" Link="Markdown\MarkdownChatDocument.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownBlockParser.cs" Link="Markdown\MarkdownBlockParser.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownDisplayBlock.cs" Link="Markdown\MarkdownDisplayBlock.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownStreamPreview.cs" Link="Markdown\MarkdownStreamPreview.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownRunChunks.cs" Link="Markdown\MarkdownRunChunks.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Helpers\DialogViewport.cs" Link="DialogViewport.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Controls\GoogleDownloadOperation.cs" Link="GoogleDownloadOperation.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceRoomControlReceipt.cs" Link="VoiceRoomControlReceipt.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceMicrophoneDiagnostics.cs" Link="VoiceMicrophoneDiagnostics.cs" />
+    <None Include="..\..\scripts\native-image-parity\image-fixtures.json" Link="image-fixtures.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

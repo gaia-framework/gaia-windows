@@ -1,0 +1,51 @@
+<Page
+    x:Class="GaiaDesktop.WinUI.Views.Pages.McpSettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded">
+    <ScrollViewer
+        HorizontalContentAlignment="Stretch"
+        HorizontalScrollBarVisibility="Disabled"
+        HorizontalScrollMode="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,16,24,24" RowSpacing="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Width="40" Height="40" Click="GoBack"
+                    AutomationProperties.Name="Back to integrations" ToolTipService.ToolTip="Back to integrations">
+                    <SymbolIcon Symbol="Back" />
+                </Button>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="24"
+                    FontWeight="SemiBold" Text="MCP servers" TextWrapping="Wrap" />
+                <Button x:Name="Reload" Grid.Column="2" Click="Refresh"
+                    AutomationProperties.Name="Refresh MCP servers" ToolTipService.ToolTip="Refresh MCP servers">
+                    <SymbolIcon Symbol="Refresh" />
+                </Button>
+            </Grid>
+            <StackPanel Grid.Row="1" Spacing="12">
+                <InfoBar x:Name="Notice" Severity="Error" />
+                <ProgressBar x:Name="Progress" IsIndeterminate="True" Visibility="Collapsed" />
+                <Button x:Name="CancelConsent" Content="Cancel authorization" Visibility="Collapsed" Click="CancelAuthorization" />
+                <ContentControl x:Name="Actions" HorizontalContentAlignment="Stretch">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Available accounts" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <StackPanel x:Name="Accounts" Spacing="8" />
+                        <TextBlock Text="Your remote servers" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <Button x:Name="Add" Style="{ThemeResource AccentButtonStyle}" Content="Add remote server"
+                            Visibility="Collapsed" Click="AddServer" />
+                        <StackPanel x:Name="Endpoints" Spacing="8" />
+                    </StackPanel>
+                </ContentControl>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

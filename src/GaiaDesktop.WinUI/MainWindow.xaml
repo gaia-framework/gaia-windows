@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="GaiaDesktop.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:GaiaDesktop.WinUI"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:tb="using:H.NotifyIcon"
+    Title="GAIA"
+    mc:Ignorable="d">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <!--  Root Frame for Navigation  -->
+    <Grid x:Name="WindowRoot">
+        <Frame x:Name="RootFrame" />
+
+        <tb:TaskbarIcon
+            x:Name="GaiaTrayIcon"
+            ContextMenuMode="PopupMenu"
+            DoubleClickCommand="{x:Bind TrayViewModel.OpenGaiaCommand, Mode=OneWay}"
+            IconSource="/Assets/Tray/GaiaTray.ico"
+            LeftClickCommand="{x:Bind TrayViewModel.OpenGaiaCommand, Mode=OneWay}"
+            MenuActivation="RightClick"
+            NoLeftClickDelay="True"
+            ToolTipText="{x:Bind TrayViewModel.ToolTipText, Mode=OneWay}">
+            <tb:TaskbarIcon.ContextFlyout>
+                <MenuFlyout>
+                    <MenuFlyoutItem Command="{x:Bind TrayViewModel.OpenGaiaCommand, Mode=OneWay}" Text="Open GAIA" />
+                    <MenuFlyoutItem
+                        IsEnabled="False"
+                        Text="{x:Bind TrayViewModel.LocalAgentStatusText, Mode=OneWay}" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Command="{x:Bind TrayViewModel.StartLocalAgentCommand, Mode=OneWay}" Text="Start Local Agent" />
+                    <MenuFlyoutItem Command="{x:Bind TrayViewModel.StopLocalAgentCommand, Mode=OneWay}" Text="Stop Local Agent" />
+                    <MenuFlyoutItem Command="{x:Bind TrayViewModel.OpenConnectedDevicesCommand, Mode=OneWay}" Text="Connected Devices" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Command="{x:Bind TrayViewModel.QuitCommand, Mode=OneWay}" Text="Quit GAIA" />
+                </MenuFlyout>
+            </tb:TaskbarIcon.ContextFlyout>
+        </tb:TaskbarIcon>
+    </Grid>
+</Window>

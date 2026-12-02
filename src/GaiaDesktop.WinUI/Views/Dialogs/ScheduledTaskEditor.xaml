@@ -1,0 +1,151 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.ScheduledTaskEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    layout:DialogViewportBehavior.ContentWidth="520"
+    layout:DialogViewportBehavior.ContentHeight="600"
+    Title="New scheduled task"
+    PrimaryButtonText="Schedule task"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary"
+    PrimaryButtonClick="Save_Click"
+    Closing="Dialog_Closing">
+    <ScrollViewer
+        VerticalScrollBarVisibility="Auto">
+        <StackPanel
+            Spacing="16">
+            <InfoBar
+                x:Name="ErrorBar"
+                IsClosable="False"
+                Severity="Error" />
+            <ContentControl
+                x:Name="Fields"
+                HorizontalContentAlignment="Stretch">
+                <StackPanel
+                    Spacing="16">
+                    <ComboBox
+                        x:Name="KindInput"
+                        Header="Task type"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="Fields_Changed">
+                        <ComboBoxItem
+                            Content="Reminder"
+                            Tag="message" />
+                        <ComboBoxItem
+                            Content="AI task"
+                            Tag="run" />
+                    </ComboBox>
+                    <TextBlock
+                        x:Name="KindHelp"
+                        TextWrapping="Wrap"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    <TextBox
+                        x:Name="TextInput"
+                        Header="Reminder message or instructions"
+                        AcceptsReturn="True"
+                        TextWrapping="Wrap"
+                        MinHeight="100" />
+                    <ComboBox
+                        x:Name="RepeatInput"
+                        Header="Schedule"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="Fields_Changed">
+                        <ComboBoxItem
+                            Content="Once"
+                            Tag="once" />
+                        <ComboBoxItem
+                            Content="Every day"
+                            Tag="daily" />
+                        <ComboBoxItem
+                            Content="Weekdays"
+                            Tag="weekdays" />
+                        <ComboBoxItem
+                            Content="Every week"
+                            Tag="weekly" />
+                        <ComboBoxItem
+                            Content="Custom cron schedule"
+                            Tag="custom" />
+                    </ComboBox>
+                    <CalendarDatePicker
+                        x:Name="DateInput"
+                        Header="Date"
+                        HorizontalAlignment="Stretch" />
+                    <TimePicker
+                        x:Name="TimeInput"
+                        Header="Time"
+                        HorizontalAlignment="Stretch" />
+                    <ComboBox
+                        x:Name="WeekdayInput"
+                        Header="Day of week"
+                        HorizontalAlignment="Stretch">
+                        <x:String>Sunday</x:String>
+                        <x:String>Monday</x:String>
+                        <x:String>Tuesday</x:String>
+                        <x:String>Wednesday</x:String>
+                        <x:String>Thursday</x:String>
+                        <x:String>Friday</x:String>
+                        <x:String>Saturday</x:String>
+                    </ComboBox>
+                    <TextBox
+                        x:Name="CronInput"
+                        Header="Cron schedule"
+                        PlaceholderText="0 0 9 * * *" />
+                    <TextBox
+                        x:Name="TimezoneInput"
+                        Header="Timezone"
+                        PlaceholderText="America/New_York" />
+                    <TextBlock
+                        Text="Times use this timezone, including daylight-saving changes. Custom cron uses six fields, starting with seconds."
+                        TextWrapping="Wrap"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    <RadioButtons
+                        x:Name="DestinationInput"
+                        Header="Deliver results to"
+                        SelectionChanged="Fields_Changed">
+                        <x:String>New task conversation</x:String>
+                        <x:String>Existing conversation</x:String>
+                    </RadioButtons>
+                    <ComboBox
+                        x:Name="ConversationInput"
+                        Header="Conversation"
+                        HorizontalAlignment="Stretch"
+                        DisplayMemberPath="Title"
+                        SelectedValuePath="Id"
+                        PlaceholderText="Choose a conversation" />
+                    <TextBlock
+                        x:Name="DestinationHelp"
+                        TextWrapping="Wrap"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    <Expander
+                        x:Name="Advanced"
+                        Header="Advanced options"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch">
+                        <StackPanel
+                            Spacing="8">
+                            <ComboBox
+                                x:Name="ModelInput"
+                                Header="Model"
+                                HorizontalAlignment="Stretch"
+                                DisplayMemberPath="DisplayName"
+                                SelectedValuePath="Id" />
+                            <TextBlock
+                                Text="Model access is checked when the task runs. Existing instructions, settings and delivery channels are preserved."
+                                TextWrapping="Wrap"
+                                Style="{StaticResource CaptionTextBlockStyle}" />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </ContentControl>
+            <ProgressRing
+                x:Name="SavingRing"
+                IsActive="False"
+                Width="24"
+                Height="24"
+                Visibility="Collapsed"
+                AutomationProperties.Name="Saving task" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

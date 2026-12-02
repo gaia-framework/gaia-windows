@@ -1,0 +1,220 @@
+using Gaia.Sdk.Conversations;
+using Gaia.Sdk.Runs;
+using Gaia.Sdk.Contracts.Models.Chat;
+using GaiaDesktop.Shared.Models.Chat;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Conversations;
+
+namespace GaiaDesktop.Services.Conversations
+{
+    public class ConversationService : IConversationService
+    {
+        private readonly IConversationsClient _conversationsClient;
+        private readonly ILoggerService _loggerService;
+        private readonly IRunsClient? _runsClient;
+        private readonly object _syncRoot = new();
+        private long _userEventCursor;
+
+        public long UserEventCursor
+        {
+            get
+            {
+                lock (_syncRoot)
+                {
+                    return _userEventCursor;
+                }
+            }
+        }
+
+        public ConversationService(IConversationsClient conversationsClient, ILoggerService loggerService, IRunsClient? runsClient = null)
+        {
+            _conversationsClient = conversationsClient;
+            _loggerService = loggerService;
+            _runsClient = runsClient;
+        }
+
+        public async Task EnsureHydratedCursorAsync(CancellationToken cancellationToken = default)
+        {
+            lock (_syncRoot)
+            {
+                _userEventCursor = 0;
+            }
+
+            await GetConversationsAsync();
+        }
+
+        public async Task<List<Conversation>> GetConversationsAsync(ConversationsFilter? filter = null)
+        {
+            try
+            {
+                var conversationListResponse = await _conversationsClient.GetConversationsAsync(filter);
+                lock (_syncRoot)
+                {
+                    _userEventCursor = conversationListResponse.Continuation?.UserEvents?.Cursor ?? 0;
+                }
+
+                return conversationListResponse.Conversations;
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to get conversations from GAIA API.");
+
+                return new List<Conversation>();
+            }
+        }
+
+        public async Task<ConversationRecallPreference> GetRecallPreferenceAsync()
+        {
+            try
+            {
+                return await _conversationsClient.GetRecallPreferenceAsync();
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to get conversation recall preference from GAIA API.");
+                throw;
+            }
+        }
+
+        public async Task<ConversationRecallPreference> UpdateRecallPreferenceAsync(bool enabled)
+        {
+            try
+            {
+                return await _conversationsClient.UpdateRecallPreferenceAsync(enabled);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to update conversation recall preference through GAIA API.");
+                throw;
+            }
+        }
+
+        public async Task<List<ChatMessage>> GetMessagesByConversationIdAsync(string conversationId, bool includeIntermediate = false)
+        {
+            try
+            {
+                var messages = (await _conversationsClient.GetMessagesByConversationIdAsync(conversationId, includeIntermediate)).ToList();
+
+                if (_runsClient != null && messages.Any(message => message.Voice?.Kind == "task_result" && message.Content.Any(item => item.Type == "tool_invocation" && item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled"))))
+                {
+                    var pendingTools = messages.Where(message => message.Voice?.Kind == "task_result").SelectMany(message => message.Content).Where(item => item.Type == "tool_invocation" && item.Status == "requires_approval");
+
+                    foreach (var tool in pendingTools)
+                        tool.ApprovalStatusUnavailable = true;
+
+                    try
+                    {
+                        // The API offers at most 200 Runs and no cursor. Unmatched history remains explicitly unverified.
+                        var runs = await _runsClient.ListRunsAsync(conversationId, 200);
+
+                        foreach (var run in runs.Where(run => run.ConversationId == conversationId))
+                        {
+                            var known = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
+
+                            foreach (var tool in known?.Content.Where(item => item.Type == "tool_invocation") ?? [])
+                                tool.ApprovalStatusUnavailable = false;
+                        }
+
+                        foreach (var run in runs.Where(run => run.ConversationId == conversationId && run.Status is "completed" or "failed" or "cancelled"))
+                        {
+                            var message = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
+
+                            foreach (var tool in message?.Content.Where(item => item.Type == "tool_invocation") ?? [])
+                                tool.TerminalTaskStatus = run.Status;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _loggerService.Error(ex, "Failed to recover voice task history status.");
+                    }
+                }
+
+                return messages;
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to get conversation messages from GAIA API.");
+
+                throw;
+            }
+        }
+
+        public async Task<Conversation?> CreateConversationAsync(CreateConversationParams parameters)
+        {
+            try
+            {
+                return await _conversationsClient.CreateConversationAsync(parameters);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to create conversation through GAIA API.");
+
+                return null;
+            }
+        }
+
+        public async Task<bool> UpdateConversationAsync(UpdateConversationParams parameters)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(parameters.Id))
+                {
+                    _loggerService.Warn("Conversation ID cannot be null or empty.");
+
+                    return false;
+                }
+
+                return await _conversationsClient.UpdateConversationAsync(parameters);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to update conversation through GAIA API.");
+
+                return false;
+            }
+        }
+
+        public async Task<Conversation?> GetConversationByIdAsync(string conversationId)
+        {
+            try
+            {
+                return await _conversationsClient.GetConversationByIdAsync(conversationId);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to get conversation by ID from GAIA API.");
+
+                return null;
+            }
+        }
+
+        public async Task<long?> MarkConversationReadAsync(string conversationId, long? readThroughSequence = null)
+        {
+            try
+            {
+                return await _conversationsClient.MarkConversationReadAsync(conversationId, readThroughSequence);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to mark conversation as read through GAIA API.");
+
+                return null;
+            }
+        }
+
+        public async Task<bool> DeleteConversationAsync(string conversationId)
+        {
+            try
+            {
+                return await _conversationsClient.DeleteConversationAsync(conversationId);
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to delete conversation through GAIA API.");
+
+                return false;
+            }
+        }
+    }
+}

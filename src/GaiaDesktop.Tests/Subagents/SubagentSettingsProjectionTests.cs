@@ -1,0 +1,320 @@
+using System.Reflection;
+using System.Net;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Projects;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Contracts.Dto.Conversations;
+using Gaia.Sdk.Contracts.Models.Assistants;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using GaiaDesktop.Shared.ViewModels;
+using GaiaDesktop.Shared.ViewModels.Dialogs;
+using GaiaDesktop.Shared.ViewModels.Pages;
+
+namespace GaiaDesktop.Tests.Subagents;
+
+public sealed class SubagentSettingsProjectionTests
+{
+    [Fact]
+    public async Task NewChatNavigationKeepsTheCreatedDelegationSetting()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        vm.Title = "Delegated chat"; vm.SelectedModel = "model"; vm.Instructions = "Assignment"; vm.DelegationEnabled = true;
+        await vm.CreateChat();
+        Assert.True(Assert.IsType<ConversationDto>(fixture.Navigation).Delegation?.Enabled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AssistantChatHidesTheStandardDraftAndKeepsInheritance(bool standardDraft)
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        vm.Title = "Assistant chat";
+        vm.Instructions = "Assignment";
+        vm.DelegationEnabled = standardDraft;
+        vm.ConversationType = "Assistant";
+        vm.SelectedAssistant = new AssistantViewModel(new()
+        {
+            Id = "assistant", Delegation = new() { Enabled = !standardDraft },
+        });
+        Assert.False(vm.IsStandardConversation);
+        await vm.CreateChat();
+        Assert.Equal("assistant", fixture.LastCreate?.AssistantId);
+        Assert.Null(fixture.LastCreate?.Delegation);
+        vm.ConversationType = "Standard";
+        Assert.True(vm.IsStandardConversation);
+        Assert.Equal(standardDraft, vm.DelegationEnabled);
+    }
+
+    [Fact]
+    public void AssistantInheritanceIsDisplayedWithoutCreatingAnOverride()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new() { Id = "chat", AssistantId = "assistant" };
+        Assert.True(vm.DelegationEnabled);
+        Assert.Null(vm.CurrentChat.Delegation);
+        vm.DelegationEnabled = false;
+        Assert.False(vm.CurrentChat.Delegation!.Enabled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnresolvedInheritanceIsUnavailableAndCanBeRecovered(bool requestFails)
+    {
+        var fixture = new Fixture { AssistantListFailure = requestFails, MissingAssistant = !requestFails };
+        var vm = fixture.Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new() { Id = "chat", AssistantId = "assistant" };
+        Assert.False(vm.CanEditDelegation);
+        Assert.True(vm.IsDelegationUnavailable);
+        Assert.Null(vm.CurrentChat.Delegation);
+        fixture.AssistantListFailure = false;
+        fixture.MissingAssistant = false;
+        await vm.RetryDelegationCommand.ExecuteAsync(null);
+        Assert.True(vm.CanEditDelegation);
+        Assert.False(vm.IsDelegationUnavailable);
+        Assert.True(vm.DelegationEnabled);
+        Assert.Null(vm.CurrentChat.Delegation);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExplicitOverrideDoesNotDependOnUnavailableInheritance(bool enabled)
+    {
+        var fixture = new Fixture { AssistantListFailure = true };
+        var vm = fixture.Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new() { Id = "chat", AssistantId = "assistant", Delegation = new() { Enabled = enabled } };
+        Assert.True(vm.CanEditDelegation);
+        Assert.False(vm.IsDelegationUnavailable);
+        Assert.Equal(enabled, vm.DelegationEnabled);
+    }
+
+    [Fact]
+    public async Task ChatListEditSavesExplicitDelegation()
+    {
+        var fixture = new Fixture();
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await ((IAsyncRelayCommand)vm.EditChatCommand).ExecuteAsync(new ConversationViewModel { Id = "chat" });
+        Assert.True(fixture.LastUpdate?.Delegation?.Enabled);
+    }
+
+    [Fact]
+    public async Task NewChatKeepsExistingAssistantOptionsWhenTheirRefreshFails()
+    {
+        var fixture = new Fixture { AssistantListFailure = true };
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        var retained = new AssistantViewModel(new() { Id = "assistant" });
+        vm.Assistants.Add(retained);
+        await vm.LoadAssistants();
+        Assert.Same(retained, Assert.Single(vm.Assistants));
+        Assert.Contains("Failed to load assistants", fixture.Notification);
+    }
+
+    [Fact]
+    public async Task ChatListStillLoadsWhenOptionalAssistantNamesFail()
+    {
+        var fixture = new Fixture { AssistantListFailure = true };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        Assert.Equal("chat", Assert.Single(vm.Chats).Id);
+        Assert.False(vm.IsLoadingChats);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PartialSummaryPreservesExplicitDelegationAndAuthoritativeNullClearsIt(bool enabled)
+    {
+        var model = ConversationViewModel.FromDto(new() { Id = "chat", Delegation = new() { Enabled = enabled } });
+        model.UpdateFromDto(new() { Id = "chat", Title = "Updated title" });
+        Assert.Equal(enabled, model.Delegation?.Enabled);
+        var reset = System.Text.Json.JsonSerializer.Deserialize<ConversationDto>("{\"Delegation\":null}")!;
+        model.UpdateFromDto(reset);
+        Assert.Null(model.Delegation);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "Launch planning")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Project")]
+    public async Task ProjectNameLookupPreservesChatTitleAndAvailability(HttpStatusCode status, string subtitle)
+    {
+        var fixture = new Fixture { ProjectId = "launch", ProjectStatus = status };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+
+        var row = Assert.Single(vm.Chats);
+        Assert.Equal("Checklist", row.Title);
+        Assert.Equal(subtitle, row.ListSubtitle);
+        Assert.False(vm.IsLoadingChats);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task NewChatPreservesExplicitTypeAndOptionalProject(bool inProject, bool withAssistant)
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        await vm.LoadProjectsAsync(fixture.ProjectsClient());
+        Assert.Equal("No project", vm.SelectedProject?.Name);
+        if (inProject) vm.SelectedProject = vm.Projects.Single(p => p.Id == "launch");
+        vm.Title = "Checklist";
+        vm.Instructions = "Plan the launch";
+        vm.ConversationType = withAssistant ? "Assistant" : "Standard";
+        if (withAssistant) vm.SelectedAssistant = new AssistantViewModel(new() { Id = "assistant" });
+        else vm.SelectedModel = "model";
+
+        Assert.True(await vm.CreateChat());
+        Assert.Equal(inProject ? "launch" : null, fixture.LastCreate!.ProjectId);
+        Assert.Equal(withAssistant ? "assistant" : null, fixture.LastCreate.AssistantId);
+        Assert.Equal(fixture.LastCreate.ProjectId, Assert.IsType<ConversationDto>(fixture.Navigation).ProjectId);
+    }
+
+    [Fact]
+    public async Task ProjectLookupFailureAllowsStandaloneCreationAndPreservesInvalidDraft()
+    {
+        var fixture = new Fixture { ProjectStatus = HttpStatusCode.ServiceUnavailable };
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        await vm.LoadProjectsAsync(fixture.ProjectsClient());
+        Assert.Single(vm.Projects);
+        Assert.NotEmpty(vm.ProjectStatus);
+        vm.Title = "Draft title";
+        Assert.False(await vm.CreateChat());
+        Assert.NotEmpty(vm.CreateError);
+        Assert.Equal("Draft title", vm.Title);
+        vm.SelectedModel = "model";
+        vm.Instructions = "Notes";
+        Assert.True(await vm.CreateChat());
+        Assert.Null(fixture.LastCreate!.ProjectId);
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.OK, "")]
+    [InlineData("launch", HttpStatusCode.OK, "Launch planning")]
+    [InlineData("missing", HttpStatusCode.OK, "Project name unavailable")]
+    [InlineData("launch", HttpStatusCode.ServiceUnavailable, "Project name unavailable")]
+    public async Task EditChatDisplaysMembershipWithoutChangingIt(string? id, HttpStatusCode status, string label)
+    {
+        var fixture = new Fixture { ProjectStatus = status };
+        var vm = fixture.Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new() { Id = "chat", ProjectId = id };
+        await vm.LoadProjectNameAsync(fixture.ProjectsClient());
+        Assert.Equal(id != null, vm.HasProject);
+        Assert.Equal(label, vm.ProjectName);
+        Assert.Equal(id, vm.CurrentChat.ProjectId);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent)]
+    [InlineData(HttpStatusCode.Conflict)]
+    public async Task MovingTheTargetChatUpdatesItsRowOnlyAfterTheServerAccepts(HttpStatusCode status)
+    {
+        var fixture = new Fixture { ProjectStatus = status };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        var chat = ConversationViewModel.FromDto(new() { Id = "chat", Title = "Checklist", Model = "model" });
+        var other = ConversationViewModel.FromDto(new() { Id = "other", Title = "Unrelated" });
+        vm.Chats.Add(chat);
+        vm.Chats.Add(other);
+        vm.SelectedChat = other;
+        var project = new GaiaProject("launch", "Launch planning", null, "default", 1, false, null);
+        if (status == HttpStatusCode.Conflict)
+        {
+            await Assert.ThrowsAsync<GaiaApiException>(() => vm.MoveChatAsync(chat, project));
+            Assert.False(chat.IsProjectChat);
+        }
+        else
+        {
+            await vm.MoveChatAsync(chat, project);
+            Assert.Equal("Launch planning", chat.ListSubtitle);
+            await vm.MoveChatAsync(chat, project);
+            await vm.MoveChatAsync(chat, null);
+            Assert.False(chat.IsProjectChat);
+            Assert.Equal("model", chat.ListSubtitle);
+        }
+
+        Assert.Equal(status == HttpStatusCode.Conflict ? 1 : 2, fixture.MoveRequests.Count);
+        Assert.Equal("launch", fixture.MoveRequests[0]);
+        if (status == HttpStatusCode.NoContent) Assert.Null(fixture.MoveRequests[1]);
+        Assert.Equal("Checklist", chat.Title);
+        Assert.Same(other, vm.SelectedChat);
+        Assert.False(other.IsProjectChat);
+    }
+
+    private sealed class ProjectResponse(HttpStatusCode status, List<string?> moveRequests) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Method == HttpMethod.Put)
+            {
+                Assert.Equal("/v1/projects/conversations/chat", request.RequestUri!.AbsolutePath);
+                using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                moveRequests.Add(body.RootElement.GetProperty("projectId").GetString());
+                return new HttpResponseMessage(status);
+            }
+            Assert.Equal("/v1/projects", request.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(status)
+            {
+                Content = new StringContent("""[{"id":"launch","name":"Launch planning","memoryMode":"default"}]""")
+            };
+        }
+    }
+
+    private sealed class Fixture
+    {
+        public object? Navigation;
+        public UpdateConversationParams? LastUpdate;
+        public CreateConversationParams? LastCreate;
+        public string? ProjectId;
+        public List<string?> MoveRequests { get; } = [];
+        public HttpStatusCode ProjectStatus = HttpStatusCode.OK;
+        public bool AssistantListFailure;
+        public bool MissingAssistant;
+        public string? Notification;
+        public T Create<T>()
+        {
+            var constructor = typeof(T).GetConstructors().Single();
+            return (T)constructor.Invoke(constructor.GetParameters().Select(parameter => Stub(parameter.ParameterType)).ToArray());
+        }
+        public ProjectsClient ProjectsClient() => (ProjectsClient)Stub(typeof(ProjectsClient));
+
+        private object Stub(Type contract)
+        {
+            if (contract == typeof(GaiaDesktop.Shared.Services.Events.IEventAggregator))
+                return new GaiaDesktop.Services.Events.EventAggregator();
+            if (contract == typeof(ProjectsClient))
+                return new ProjectsClient(new HttpClient(new ProjectResponse(ProjectStatus, MoveRequests)),
+                    (IGaiaEndpointProvider)Stub(typeof(IGaiaEndpointProvider)),
+                    (IGaiaTokenProvider)Stub(typeof(IGaiaTokenProvider)),
+                    (IGaiaAuthRefreshHandler)Stub(typeof(IGaiaAuthRefreshHandler)));
+
+            var proxy = DispatchProxy.Create(contract, typeof(ChatImageDraftSettingsTests.InterfaceStub));
+            ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
+            {
+                if (method.Name == "get_ApiBaseUrl") return "https://gaia.test/v1";
+                if (method.Name == "GetAccessToken") return "fixture-token";
+                if (method.Name == "CreateConversationAsync")
+                {
+                    var request = (CreateConversationParams)args![0]!;
+                    LastCreate = request;
+                    return Task.FromResult<Conversation?>(new() { Id = "chat", Title = request.Title, ProjectId = request.ProjectId, Model = request.Model ?? "", Delegation = request.Delegation });
+                }
+                if (method.Name == "NavigateTo" && args?.Length == 2) Navigation = args[1];
+                if (method.Name == "GetAssistantsAsync") return AssistantListFailure
+                    ? Task.FromException<List<Assistant>>(new HttpRequestException("Assistant list unavailable"))
+                    : Task.FromResult(MissingAssistant ? new List<Assistant>() : new List<Assistant> { new() { Id = "assistant", Delegation = new() { Enabled = true } } });
+                if (method.Name == "GetConversationsAsync") return Task.FromResult(new List<Conversation> { new() { Id = "chat", Title = "Checklist", ProjectId = ProjectId, AssistantId = "assistant" } });
+                if (method.Name == "Display") { Notification = (string)args![0]!; return null; }
+                if (method.Name == "ShowEditChatDialogAsync") return Task.FromResult<ConversationDto?>(new() { Id = "chat", Delegation = new() { Enabled = true } });
+                if (method.Name == "UpdateConversationAsync") { LastUpdate = (UpdateConversationParams)args![0]!; return Task.FromResult(true); }
+                return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+            };
+            return proxy;
+        }
+    }
+}

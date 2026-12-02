@@ -1,0 +1,219 @@
+using Gaia.Sdk.Contracts.Dto.Chat;
+using GaiaDesktop.Shared.Models.Chat;
+using Gaia.Sdk.Contracts.Dto.Realtime;
+using Gaia.Sdk.Contracts.Dto.Voice;
+using GaiaDesktop.Shared.Models.Settings;
+using Gaia.Sdk.Contracts.Services.Voice;
+using GaiaDesktop.Shared.Services.Voice;
+using GaiaDesktop.Shared.ViewModels.Voice;
+using System.Collections.ObjectModel;
+
+namespace GaiaDesktop.Shared.ViewModels.Pages;
+
+public partial class ChatPageViewModel
+{
+    private readonly Dictionary<string, (int Epoch, int Index)> liveMessagePositions = new();
+
+    // Live and saved history share canonical message/media identities and the existing chat templates.
+    private void ApplyLiveTimelineMessage(ChatMessageDto incoming, int? epoch, int? index)
+    {
+        if (_isDisposed || incoming.ConversationId != CurrentConversation?.Id || string.IsNullOrWhiteSpace(incoming.Id))
+            return;
+
+        var existing = Messages.FirstOrDefault(message => message.Id == incoming.Id);
+
+        if (existing == null)
+        {
+            existing = _chatMessageViewModelFactory.CreateViewModelFromDto(incoming);
+
+            var before = epoch.HasValue && index.HasValue ? Messages.FirstOrDefault(message => message.Voice?.SessionId == incoming.Voice?.SessionId && liveMessagePositions.TryGetValue(message.Id, out var position) && (position.Epoch > epoch || (position.Epoch == epoch && position.Index > index))) : null;
+
+            if (before == null)
+                Messages.Add(existing);
+            else
+                Messages.Insert(Messages.IndexOf(before), existing);
+        }
+        else
+        {
+            // Captions only replace text. Existing image elements and receipt identities remain intact.
+            foreach (var content in incoming.Content)
+            {
+                var match = existing.Content.FirstOrDefault(item => item.Type == content.Type && (content.Type == "tool_invocation" ? _toolInvocations.Matches(item, content, incoming.Voice?.TaskId) : content.ContentItemId != null ? item.ContentItemId == content.ContentItemId : content.MediaId != null ? item.MediaId == content.MediaId : item.Type == "text"));
+
+                if (match == null)
+                    existing.Content.Add(content);
+                else if (content.Type == "text")
+                    match.Text = content.Text;
+                else if (content.Type == "tool_invocation")
+                    _toolInvocations.Merge(match, content, incoming.Voice?.TaskId, null);
+                else
+                {
+                    match.Url = content.Url;
+                    match.UrlExpiresAt = content.UrlExpiresAt;
+                }
+            }
+
+            existing.ApplyRealtimeMetadata(incoming);
+        }
+
+        if (epoch.HasValue && index.HasValue)
+            liveMessagePositions[incoming.Id] = (epoch.Value, index.Value);
+
+        MessageAdded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task RefreshLiveInputHistoryAsync(ILiveVoiceSession expectedSession, string expectedConversation)
+    {
+        var rows = (await _conversationService.GetMessagesByConversationIdAsync(expectedConversation, true)).Select(ChatMessageDto.FromChatMessage).ToList();
+
+        foreach (var row in rows)
+        {
+            row.Content = row.Content.Where(item => item.Type != "intermediate_text" || _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages) || item.IsSubagentProgressUpdate).ToList();
+            await RefreshExpiredMediaUrlsAsync(row.Content);
+        }
+
+        await _dispatcherService.RunOnUIThreadAsync(() =>
+        {
+            if (_isDisposed || !ReferenceEquals(expectedSession, _realtimeVoiceSession) || CurrentConversation?.Id != expectedConversation)
+                return;
+
+            for (var index = 0; index < rows.Count; index++)
+            {
+                var row = rows[index];
+
+                // An HTTP snapshot may lag streaming captions. Merge media without rolling their text back.
+                if (liveMessagePositions.ContainsKey(row.Id))
+                    row.Content.RemoveAll(item => item.Type == "text");
+
+                var isNew = !Messages.Any(message => message.Id == row.Id);
+                ApplyLiveTimelineMessage(row, null, null);
+
+                if (!isNew)
+                    continue;
+
+                var following = rows.Skip(index + 1).Select(next => Messages.FirstOrDefault(message => message.Id == next.Id)).FirstOrDefault(message => message != null);
+                var added = Messages.FirstOrDefault(message => message.Id == row.Id);
+
+                if (following != null && added != null)
+                    Messages.Move(Messages.IndexOf(added), Messages.IndexOf(following));
+            }
+        });
+    }
+
+    private IRealtimeProviderService? voiceCatalog;
+    private IVoiceCallCoordinator? voiceCallCoordinator;
+    private readonly SemaphoreSlim voiceCloseGate = new(1, 1);
+    private bool voiceEnding;
+
+    public LiveCallViewModel LiveCall { get; private set; } = null!;
+
+    public VoiceConversationHistoryViewModel CallHistory { get; private set; } = null!;
+
+    public ObservableCollection<VoiceModelDto> VoiceModels { get; } = new();
+
+    public ObservableCollection<RealtimeVoiceInfoDto> VoiceChoices { get; } = new();
+
+    private VoiceModelDto? selectedVoiceModel;
+    private RealtimeVoiceInfoDto? selectedVoice;
+
+    private async Task OpenVoiceHistoryAsync(ChatMessageViewModel message)
+    {
+        if (IsRealtimeCallActive || _isDisposed || message.ConversationId != CurrentConversation.Id || string.IsNullOrWhiteSpace(message.Voice?.SessionId))
+            return;
+
+        await LiveCall.OpenHistoryAsync(message.Voice.SessionId, message.ConversationId);
+        UpdateRealtimeCallBindings();
+    }
+
+    private void ResetVoiceContext()
+    {
+        if (LiveCall == null)
+            return;
+
+        CallHistory.Reset();
+        liveMessagePositions.Clear();
+        _realtimeAudioSession.SetMicrophoneMuted(true);
+        _realtimeAudioSession.StopRecording();
+        _realtimeAudioSession.ClearPlayer();
+        _realtimeVoiceCts?.Cancel();
+
+        if (_realtimeVoiceSession != null || _realtimeVoiceCts != null)
+            _ = EndRealtimeCallAsync();
+
+        LiveCall.Begin(null);
+        UpdateRealtimeCallBindings();
+    }
+
+    public VoiceModelDto? SelectedVoiceModel
+    {
+        get => selectedVoiceModel;
+
+        set
+        {
+            if (!SetProperty(ref selectedVoiceModel, value))
+                return;
+
+            VoiceChoices.Clear();
+
+            if (value != null)
+                foreach (var voice in value.Voices)
+                    VoiceChoices.Add(voice);
+
+            SelectedVoice = VoiceChoices.FirstOrDefault(voice => voice.Id == value?.DefaultVoice) ?? VoiceChoices.FirstOrDefault();
+            OnPropertyChanged(nameof(RealtimeCallProviderLabel));
+            OnPropertyChanged(nameof(RealtimeCallStatusSummary));
+        }
+    }
+
+    public RealtimeVoiceInfoDto? SelectedVoice
+    {
+        get => selectedVoice;
+
+        set
+        {
+            if (SetProperty(ref selectedVoice, value))
+            {
+                OnPropertyChanged(nameof(RealtimeCallVoiceLabel));
+                OnPropertyChanged(nameof(RealtimeCallStatusSummary));
+            }
+        }
+    }
+
+    private async Task LoadVoiceModelsAsync()
+    {
+        if (voiceCatalog == null)
+            return;
+
+        try
+        {
+            var catalog = await voiceCatalog.GetVoiceModelsAsync();
+            var legacy = await voiceCatalog.GetProvidersAsync();
+
+            if (_isDisposed)
+                return;
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (IsRealtimeCallActive)
+                    return;
+
+                var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
+                var defaultModel = legacy?.Providers.FirstOrDefault(provider => provider.Name == savedProvider)?.DefaultModel;
+                var previous = SelectedVoiceModel?.Id;
+                VoiceModels.Clear();
+
+                foreach (var model in catalog.Models.Where(model => model.Availability.Configured))
+                    VoiceModels.Add(model);
+
+                SelectedVoiceModel = VoiceModels.FirstOrDefault(model => model.Id == previous) ?? VoiceModels.FirstOrDefault(model => model.Provider == savedProvider && model.ProviderModel == defaultModel) ?? VoiceModels.FirstOrDefault(model => model.Runtime == "realtime");
+
+                var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
+                SelectedVoice = VoiceChoices.FirstOrDefault(voice => voice.Id == savedVoice) ?? SelectedVoice;
+            });
+        }
+        catch (Exception exception)
+        {
+            _loggerService.Warn($"Voice catalog unavailable: {exception.Message}");
+        }
+    }
+}

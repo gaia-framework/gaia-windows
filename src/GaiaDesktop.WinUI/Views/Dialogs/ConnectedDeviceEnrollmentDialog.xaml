@@ -1,0 +1,207 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.ConnectedDeviceEnrollmentDialog"
+    x:Name="RootDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:connectedDeviceModels="using:Gaia.Sdk.Contracts.Models.ConnectedDevices"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    layout:DialogViewportBehavior.ContentWidth="560"
+    layout:DialogViewportBehavior.ContentHeight="620"
+    Title="Enroll a device"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    Style="{StaticResource DefaultContentDialogStyle}">
+
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMinWidth">0</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">960</x:Double>
+        <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </ContentDialog.Resources>
+
+    <ScrollViewer
+        HorizontalAlignment="Stretch"
+        MaxHeight="620"
+        HorizontalContentAlignment="Stretch"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,16,0" HorizontalAlignment="Stretch" Spacing="14">
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Create a short-lived pairing code for a headless or custom connected device. Redeem it on the device with gaia-device."
+                TextWrapping="WrapWholeWords" />
+
+            <StackPanel Spacing="12">
+
+                <TextBox
+                    Header="Label"
+                    PlaceholderText="Optional, for example Workshop Pi"
+                    Text="{Binding ConnectedDeviceEnrollmentLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                <TextBox
+                    Header="Device kind"
+                    VerticalAlignment="Top"
+                    PlaceholderText="Optional, for example raspberry_pi"
+                    Text="{Binding ConnectedDeviceEnrollmentDeviceKind, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                <StackPanel
+                    Spacing="4">
+                    <ComboBox HorizontalAlignment="Stretch"
+                        DisplayMemberPath="DisplayName"
+                        Header="Device runtime"
+                        ItemsSource="{Binding ConnectedDeviceRuntimes}"
+                        SelectedItem="{Binding SelectedConnectedDeviceRuntime, Mode=TwoWay}"
+                        Visibility="{Binding HasConnectedDeviceRuntimes, Converter={StaticResource BoolToVis}}" />
+                    <TextBox
+                        Header="Device runtime"
+                        PlaceholderText="{Binding ConnectedDeviceEnrollmentRuntimePlaceholder}"
+                        Text="{Binding ConnectedDeviceEnrollmentRuntime, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Visibility="{Binding UseFreeformConnectedDeviceEnrollmentRuntime, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+
+                <TextBox
+                    Header="Device name"
+                    PlaceholderText="{Binding ConnectedDeviceEnrollmentDeviceNamePlaceholder}"
+                    Text="{Binding ConnectedDeviceEnrollmentDeviceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                <muxc:NumberBox
+                    Header="Expires in minutes"
+                    Maximum="60"
+                    Minimum="1"
+                    SmallChange="5"
+                    SpinButtonPlacementMode="Inline"
+                    Value="{Binding ConnectedDeviceEnrollmentExpiresInMinutes, Mode=TwoWay}" />
+            </StackPanel>
+
+            <ComboBox Header="Transport" MinWidth="260" ItemsSource="{Binding ConnectedDeviceEnrollmentTransports}" SelectedItem="{Binding ConnectedDeviceEnrollmentTransport, Mode=TwoWay}" />
+
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Catalog runtimes provide app defaults. Use a custom local-agent runtime for examples or user runtimes that are not listed here."
+                TextWrapping="WrapWholeWords" />
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding CreateConnectedDeviceEnrollmentCommand}" Content="Create code" />
+                <ProgressRing
+                    Width="18"
+                    Height="18"
+                    IsActive="{Binding IsCreatingConnectedDeviceEnrollment}"
+                    Visibility="{Binding IsCreatingConnectedDeviceEnrollment, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{Binding ConnectedDeviceEnrollmentStatusText}"
+                TextWrapping="WrapWholeWords" />
+
+            <Border
+                Padding="12"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Visibility="{Binding HasConnectedDeviceEnrollmentResult, Converter={StaticResource BoolToVis}}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock
+                                FontSize="11"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Text="PAIRING CODE" />
+                            <TextBlock
+                                FontFamily="Consolas"
+                                FontSize="24"
+                                FontWeight="SemiBold"
+                                Text="{Binding ConnectedDeviceEnrollmentCode}" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Command="{Binding CopyConnectedDeviceEnrollmentCodeCommand}"
+                            Content="Copy" />
+                    </Grid>
+
+                    <StackPanel Spacing="5">
+                        <TextBlock
+                            FontSize="11"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="ENROLL ON THE DEVICE" />
+                        <TextBox
+                            FontFamily="Consolas"
+                            IsReadOnly="True"
+                            Text="{Binding ConnectedDeviceEnrollmentCommand}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            HorizontalAlignment="Left"
+                            Command="{Binding CopyConnectedDeviceEnrollmentCommandCommand}"
+                            Content="Copy enroll command" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="5">
+                        <TextBlock
+                            FontSize="11"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="START AFTER ENROLLMENT" />
+                        <TextBox
+                            FontFamily="Consolas"
+                            IsReadOnly="True"
+                            Text="{Binding ConnectedDeviceEnrollmentStartCommand}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            HorizontalAlignment="Left"
+                            Command="{Binding CopyConnectedDeviceEnrollmentStartCommand}"
+                            Content="Copy start command" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <StackPanel
+                Spacing="8"
+                Visibility="{Binding HasConnectedDeviceEnrollments, Converter={StaticResource BoolToVis}}">
+                <TextBlock
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Text="Recent pairing codes" />
+                <ItemsControl ItemsSource="{Binding ConnectedDeviceEnrollments}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="connectedDeviceModels:ConnectedDeviceEnrollment">
+                            <Border
+                                Margin="0,0,0,6"
+                                Padding="10"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Spacing="2">
+                                        <TextBlock
+                                            FontWeight="SemiBold"
+                                            Text="{Binding RequestedLabel}" />
+                                        <TextBlock
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Status}" />
+                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                Command="{Binding DataContext.RevokeConnectedDeviceEnrollmentCommand, ElementName=RootDialog}"
+                                IsEnabled="{Binding CanRevoke}"
+                                        CommandParameter="{Binding}"
+                                        Content="Cancel" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

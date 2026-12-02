@@ -1,0 +1,109 @@
+name: .NET CI Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ '**' ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: '10.x'
+
+    - name: Setup bundled JavaScript toolchain
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        package-manager-cache: false
+        node-version: '24.x'
+
+    - name: Build and test bundled viewer
+      working-directory: tools/realtime-viewer
+      shell: pwsh
+      run: |
+        corepack enable
+        yarn install --immutable
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        yarn test
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        yarn build
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        git diff --exit-code -- ../../src/GaiaDesktop.WinUI/Assets/RealtimeViewer/viewer.js
+
+    - name: Check, test and verify bundled voice audio
+      working-directory: tools/voice-audio
+      shell: pwsh
+      run: |
+        corepack yarn install --immutable
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        corepack yarn check
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        corepack yarn test
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        corepack yarn build
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        git diff --exit-code -- ../../src/GaiaDesktop.WinUI/Assets/VoiceAudio/audio.js
+
+    - name: Restore NuGet packages
+      run: dotnet restore ./src/GaiaDesktop.sln
+
+    - name: Download the optional pinned Local Agent
+      shell: pwsh
+      env:
+        FRAMEWORK_REPO: ${{ github.repository_owner }}/gaia-framework
+        GH_TOKEN: ${{ secrets.GAIA_FRAMEWORK_RELEASE_TOKEN }}
+      run: |
+        $version = Get-Content ./eng/local-agent.version -Raw
+        if ([string]::IsNullOrWhiteSpace($version)) {
+          Write-Host "No Local Agent release pinned. Building without the optional helper."
+          exit 0
+        }
+        $version = $version.Trim()
+        if (-not $env:GH_TOKEN) {
+          Write-Warning "GAIA_FRAMEWORK_RELEASE_TOKEN is not configured; building without bundled local-agent executable."
+          exit 0
+        }
+
+        New-Item -ItemType Directory -Force artifacts/local-agent | Out-Null
+        gh release download $version `
+          --repo $env:FRAMEWORK_REPO `
+          --pattern "gaia-local-agent-$version-win-x64.zip" `
+          --dir artifacts/local-agent `
+          --clobber
+
+        if ($LASTEXITCODE -ne 0) {
+          throw "Could not download the pinned Local Agent release asset for '$version'."
+        }
+
+        $archivePath = "artifacts/local-agent/gaia-local-agent-$version-win-x64.zip"
+        Expand-Archive `
+          -LiteralPath $archivePath `
+          -DestinationPath artifacts/local-agent `
+          -Force
+        if (-not (Test-Path -LiteralPath artifacts/local-agent/gaia-local-agent.exe -PathType Leaf)) {
+          throw "The pinned Local Agent archive did not contain gaia-local-agent.exe at its root."
+        }
+
+    - name: Build solution (Release x64)
+      run: dotnet build --configuration Release ./src/GaiaDesktop.sln --no-restore -p:Platform=x64 -p:AppxPackageSigningEnabled=false -p:PublishReadyToRun=false -p:LocalAgentExePath="$PWD\artifacts\local-agent\gaia-local-agent.exe" -warnaserror
+
+    - name: Run tests
+      run: dotnet test --configuration Release ./src/GaiaDesktop.Tests/GaiaDesktop.Tests.csproj --no-build --no-restore -warnaserror
+
+    - name: Run SDK tests
+      run: dotnet test --configuration Release ./src/Gaia.Sdk.Tests/Gaia.Sdk.Tests.csproj --no-build --no-restore -warnaserror
+
+    - name: Verify the SDK package from a standalone app
+      shell: pwsh
+      run: ./eng/test-sdk-package.ps1
+
+    - name: Build WinUI Project (Debug)
+      if: github.ref_name != github.event.repository.default_branch && github.ref != 'refs/heads/develop'
+      run: dotnet build --configuration Debug ./src/GaiaDesktop.WinUI/GaiaDesktop.WinUI.csproj --no-restore -p:Platform=x86 -p:AppxPackageSigningEnabled=false -p:LocalAgentExePath="$PWD\artifacts\local-agent\gaia-local-agent.exe" -warnaserror

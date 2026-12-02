@@ -1,0 +1,84 @@
+html {
+  color-scheme: light dark;
+  --shell-canvas: Canvas;
+  --shell-text: CanvasText;
+  --shell-muted: GrayText;
+  --shell-surface: Canvas;
+  --shell-navigation: color-mix(in srgb, CanvasText 5%, Canvas);
+  --shell-hover: color-mix(in srgb, CanvasText 12%, Canvas);
+  --shell-border: color-mix(in srgb, CanvasText 20%, Canvas);
+  --shell-border-strong: GrayText;
+  --shell-focus: Highlight;
+  --shell-danger: #a9272b;
+  background: Canvas;
+  color: CanvasText;
+  font-family: system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  html { --shell-danger: #ffaca6; }
+}
+body { margin: 0; padding: .75rem; }
+button, input, select, textarea { font: inherit; }
+html[data-platform="winui"] {
+  --shell-canvas: #f7f7f7;
+  --shell-text: #202020;
+  --shell-muted: #575757;
+  --shell-surface: #fff;
+  --shell-border-strong: #b8b8b8;
+  --shell-focus: #0067c0;
+  color: var(--shell-text);
+  background: var(--shell-canvas);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-platform="winui"] {
+    --shell-canvas: #292929;
+    --shell-text: #f5f5f5;
+    --shell-muted: #c0c0c0;
+    --shell-surface: #343434;
+    --shell-border-strong: #666;
+    --shell-focus: #60cdff;
+  }
+}
+
+[data-platform="winui"] .desktop-heading h3 {
+  display: none;
+}
+
+[data-platform="winui"] .desktop-toolbar {
+  padding-block: .375rem;
+}
+
+[data-platform="winui"] .workspace-desktop .desktop-stage,
+[data-platform="winui"] .workspace-desktop.is-expanded .desktop-stage {
+  --desktop-frame-height: max(5rem, calc(100dvh - 9rem));
+}
+
+[data-platform="winui"] .workspace-desktop button.desktop-control:enabled {
+  color: var(--shell-canvas);
+  background: var(--shell-focus);
+  border-color: var(--shell-focus);
+}
+
+@media (prefers-color-scheme: light) {
+  [data-platform="winui"] .workspace-desktop button.desktop-control:enabled {
+    color: #fff;
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-platform="winui"] {
+    --shell-canvas: Canvas;
+    --shell-text: CanvasText;
+    --shell-muted: CanvasText;
+    --shell-surface: ButtonFace;
+    --shell-border-strong: ButtonText;
+    --shell-focus: Highlight;
+    --shell-danger: CanvasText;
+  }
+
+  [data-platform="winui"] .workspace-desktop button.desktop-control:enabled {
+    color: HighlightText;
+  }
+}

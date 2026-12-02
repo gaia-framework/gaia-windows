@@ -1,0 +1,69 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Views.Settings.MemorySettingsSection"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    Loaded="OnLoaded">
+    <UserControl.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </UserControl.Resources>
+
+    <StackPanel Spacing="12">
+        <controls:SettingsCard
+            Description="Allow GAIA to search previous conversations when you ask it to recall past work. Turning this off does not delete conversations."
+            Header="Reference conversation history">
+            <StackPanel HorizontalAlignment="Right" Spacing="4">
+                <ToggleSwitch
+                    x:Name="RecallToggle"
+                    AutomationProperties.Name="Conversation recall"
+                    IsEnabled="{x:Bind ViewModel.CanUpdateRecall, Mode=OneWay}"
+                    IsOn="{x:Bind ViewModel.RecallEnabled, Mode=OneWay}"
+                    OffContent="Off"
+                    OnContent="On"
+                    Toggled="OnRecallToggled" />
+                <TextBlock
+                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                    Text="{x:Bind ViewModel.RecallErrorMessage, Mode=OneWay}"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind ViewModel.HasRecallError, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </controls:SettingsCard>
+
+        <controls:SettingsCard
+            Description="Review and control the durable facts GAIA remembers for your account."
+            Header="Stored memories">
+            <Grid MinWidth="240" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel VerticalAlignment="Center" Spacing="4">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ProgressRing
+                            Width="16"
+                            Height="16"
+                            IsActive="{x:Bind ViewModel.IsSummaryBusy, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.IsSummaryBusy, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.SummaryLabel, Mode=OneWay}" />
+                    </StackPanel>
+                    <TextBlock
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Text="{x:Bind ViewModel.SummaryErrorMessage, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind ViewModel.HasSummaryError, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+
+                <Button
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Click="OnManageMemoriesClicked"
+                    Content="Manage memories" />
+            </Grid>
+        </controls:SettingsCard>
+    </StackPanel>
+</UserControl>

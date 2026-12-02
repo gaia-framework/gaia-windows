@@ -1,0 +1,16 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Controls.MarkdownRenderer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ItemsRepeater x:Name="Blocks"
+                   HorizontalCacheLength="0"
+                   TabFocusNavigation="Local"
+                   VerticalCacheLength="1"
+                   ElementPrepared="OnElementPrepared">
+        <ItemsRepeater.ItemTemplate>
+            <DataTemplate>
+                <Border />
+            </DataTemplate>
+        </ItemsRepeater.ItemTemplate>
+    </ItemsRepeater>
+</UserControl>

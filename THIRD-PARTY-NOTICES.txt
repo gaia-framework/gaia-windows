@@ -1,0 +1,19 @@
+GAIA Windows third-party notices
+
+The MIT license for GAIA Windows is in LICENSE.md. Copyright and license
+terms for components distributed with the Windows app are included below
+at their respective locations.
+
+Bundled JavaScript
+  RealtimeViewer/THIRD-PARTY-NOTICES.txt
+  VoiceAudio/THIRD-PARTY-NOTICES.txt
+  ComputerViewer/THIRD-PARTY-NOTICES.txt
+  ComputerViewer/viewer.js.LEGAL.txt
+
+In the source repository these files are under src/GaiaDesktop.WinUI/Assets.
+In a built app they accompany the respective viewer files.
+
+Native Markdown renderer
+  See src/GaiaDesktop.WinUI.Controls/ThirdPartyNotices in the source tree,
+  or ThirdPartyNotices in the Windows app, for the parser, syntax grammar
+  and text measurement dependency notices.

@@ -1,0 +1,230 @@
+using GaiaDesktop.Shared.Builders;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using Gaia.Sdk.Contracts.Dto.Conversations;
+using GaiaDesktop.Shared.Factories;
+using GaiaDesktop.Shared.Factories.Interfaces;
+using GaiaDesktop.Shared.Factories.ViewModels;
+using GaiaDesktop.Shared.Mappers.Interfaces;
+using GaiaDesktop.Shared.Mappers.ViewModels;
+using Gaia.Sdk.Contracts.Models.Chat;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using GaiaDesktop.Shared.ViewModels.Pages;
+using System.Reflection;
+
+namespace GaiaDesktop.Tests.Projects;
+
+public sealed class ProjectChatNamingTests
+{
+    [Fact]
+    public void ChatRowUpdatesItsSubtitleWhenProjectMembershipOrNamesChange()
+    {
+        var row = GaiaDesktop.Shared.ViewModels.ConversationViewModel.FromDto(
+            new ConversationDto { Title = "Launch checklist", Model = "model-a", ProjectId = "launch" });
+        var names = new Dictionary<string, string> { ["launch"] = "Launch planning" };
+
+        Assert.True(row.IsProjectChat);
+        Assert.Equal("Project", row.ListSubtitle);
+        row.ResolveProjectName(names);
+        row.UpdateFromDto(new ConversationDto { Model = "model-b" });
+        Assert.Equal("Launch planning", row.ListSubtitle);
+        names["launch"] = "Release planning";
+        row.ResolveProjectName(names);
+        Assert.Equal("Release planning", row.ListSubtitle);
+        row.UpdateFromDto(new ConversationDto { ProjectId = "research" });
+        Assert.Equal("Project", row.ListSubtitle);
+        row.UpdateFromDto(new ConversationDto { ProjectId = null });
+        Assert.False(row.IsProjectChat);
+        Assert.Equal("model-b", row.ListSubtitle);
+        Assert.Equal("Launch checklist", row.Title);
+    }
+
+    [Theory]
+    [InlineData("project", "New chat", 0, true)]
+    [InlineData("project", "User title", 0, false)]
+    [InlineData("project", "New chat", 5, false)]
+    [InlineData(null, "New chat", 0, false)]
+    public async Task SendingNamesOnlyAnEmptyUntitledProjectChat(string? project, string title, long sequence, bool shouldName)
+    {
+        var updates = new List<UpdateConversationParams>();
+        var sends = 0;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            switch (method.Name)
+            {
+                case "UpdateConversationAsync":
+                    updates.Add((UpdateConversationParams)args![0]!);
+                    return Task.FromResult(true);
+                case "SendMessageAsync":
+                    sends++;
+                    return Task.FromResult(new ChatResponseDto { Role = "assistant", Content = [] });
+                case "CreateChatSettings":
+                    return new DefaultChatSettings();
+                case "RunOnUIThreadAsync":
+                    ((Action)args![0]!)();
+                    return Task.CompletedTask;
+                default:
+                    return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+            }
+        }
+
+        using var chat = CreateViewModel(Handle);
+        chat.InitializeChat(ConversationDto.FromConversation(new Conversation
+        {
+            Id = "existing", ProjectId = project, Title = title, Model = "fixture", LatestMessageSequence = sequence,
+        }));
+        const string first = "My first project message with a long title";
+        chat.UserInput = first;
+        await chat.SendMessage();
+        chat.UserInput = "My second message";
+        await chat.SendMessage();
+
+        Assert.Equal(2, sends);
+        Assert.Equal(shouldName ? first[..30] : title, chat.CurrentConversation.Title);
+        if (shouldName)
+        {
+            var update = Assert.Single(updates);
+            Assert.Equal("existing", update.Id);
+            Assert.Equal(first[..30], update.Title);
+            Assert.Null(update.Model);
+            Assert.Null(update.Instructions);
+        }
+        else
+        {
+            Assert.Empty(updates);
+        }
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingTitleWriteOwnsTheSendUntilCompletion(bool navigateAway)
+    {
+        var update = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = 0;
+        var runs = 0;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            switch (method.Name)
+            {
+                case "UpdateConversationAsync":
+                    writes++;
+                    return update.Task;
+                case "SendMessageAsync":
+                    runs++;
+                    return Task.FromResult(new ChatResponseDto { Role = "assistant", Content = [] });
+                case "CreateChatSettings":
+                    return new DefaultChatSettings();
+                default:
+                    return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+            }
+        }
+
+        using var chat = CreateViewModel(Handle);
+        chat.InitializeChat(new ConversationDto { Id = "id", Title = "New chat", ProjectId = "project", Model = "fixture" });
+        chat.AttachedImages.Add("first.png");
+        var firstImage = new MessageContentItem { Type = "image", MediaId = "first" };
+        chat.SavedImageReferences.Add(firstImage);
+        chat.UserInput = "First message";
+        var sending = chat.SendMessage();
+        Assert.Equal(1, writes);
+        Assert.False(chat.CanStartRealtimeCall);
+        await chat.StartRealtimeCallCommand.ExecuteAsync(null);
+        Assert.Equal(1, writes);
+
+        chat.UserInput = "Second draft";
+        chat.AttachedImages.Add("next.png");
+        var nextImage = new MessageContentItem { Type = "image", MediaId = "next" };
+        chat.SavedImageReferences.Add(nextImage);
+        await chat.SendMessage();
+        Assert.Equal(1, writes);
+        Assert.Equal(0, runs);
+        if (navigateAway) chat.Dispose();
+        update.SetResult(true);
+        await sending;
+
+        Assert.Equal(navigateAway ? 0 : 1, runs);
+        Assert.Equal("Second draft", chat.UserInput);
+        if (!navigateAway)
+        {
+            Assert.Equal("next.png", Assert.Single(chat.AttachedImages));
+            Assert.Same(nextImage, Assert.Single(chat.SavedImageReferences));
+            var content = chat.Messages.First().Content;
+            Assert.Contains(content, item => item.Url == "first.png");
+            Assert.Contains(content, item => item.MediaId == firstImage.MediaId);
+            Assert.DoesNotContain(content, item => item.Url == "next.png" || item.MediaId == nextImage.MediaId);
+
+            await chat.SendMessage();
+            Assert.Equal(2, runs);
+            Assert.Empty(chat.AttachedImages);
+            Assert.Empty(chat.SavedImageReferences);
+        }
+    }
+
+    [Fact]
+    public async Task StartingVoiceKeepsTheNextTextDraftUntilPreparationFinishes()
+    {
+        var titleUpdate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writes = 0;
+        var sends = 0;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            if (method.Name == "UpdateConversationAsync")
+            {
+                writes++;
+                return titleUpdate.Task;
+            }
+            if (method.Name == "SendMessageAsync") sends++;
+            return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+        }
+
+        using var chat = CreateViewModel(Handle);
+        chat.InitializeChat(new ConversationDto { Id = "id", Title = "New chat", ProjectId = "project", Model = "fixture" });
+        var starting = chat.StartRealtimeCallCommand.ExecuteAsync(null);
+        Assert.Equal(1, writes);
+        chat.UserInput = "Keep this draft";
+        await chat.SendMessage();
+
+        Assert.Equal(1, writes);
+        Assert.Equal(0, sends);
+        Assert.Equal("Keep this draft", chat.UserInput);
+        chat.Dispose();
+        titleUpdate.SetResult(true);
+        await starting;
+    }
+
+    [Fact]
+    public void PartialConversationSummariesDistinguishMembershipChangesFromOmission()
+    {
+        var row = new GaiaDesktop.Shared.ViewModels.ConversationViewModel();
+        foreach (var (json, expected) in new (string, string?)[]
+        {
+            ("""{"projectId":"one"}""", "one"),
+            ("""{"title":"Renamed"}""", "one"),
+            ("""{"projectId":"two"}""", "two"),
+            ("""{"projectId":null}""", null),
+        })
+        {
+            using var payload = System.Text.Json.JsonDocument.Parse(json);
+            var summary = GaiaDesktop.Services.Session.UserSessionService.MapConversationSummary(payload.RootElement);
+            row.UpdateFromDto(summary);
+            Assert.Equal(expected, row.ProjectId);
+        }
+    }
+
+    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle)
+    {
+        var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
+        object? Dependency(ParameterInfo parameter)
+        {
+            var type = parameter.ParameterType;
+            if (type == typeof(IChatMessageViewModelFactory)) return new ChatMessageViewModelFactory();
+            if (type == typeof(IChatMessageViewModelMapper)) return new ChatMessageViewModelMapper();
+            if (type == typeof(IChatRequestBuilderFactory)) return new ChatRequestBuilderFactory(new DefaultChatRequestBuilder());
+            if (!type.IsInterface) return null;
+            var proxy = DispatchProxy.Create(type, typeof(ChatImageDraftSettingsTests.InterfaceStub));
+            ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = handle;
+            return proxy;
+        }
+
+        return (ChatPageViewModel)constructor.Invoke(constructor.GetParameters().Select(Dependency).ToArray());
+    }
+}

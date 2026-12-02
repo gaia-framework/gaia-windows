@@ -1,0 +1,76 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.ChatHelpDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:GaiaDesktop.WinUI.Views.Dialogs"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    layout:DialogViewportBehavior.ContentWidth="400"
+    layout:DialogViewportBehavior.ContentHeight="560"
+    Title="Using chats"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    mc:Ignorable="d">
+
+    <Grid MaxWidth="400" Margin="0,12,0,0">
+        <ScrollViewer>
+            <StackPanel Margin="0,0,8,0" Orientation="Vertical">
+                <TextBlock
+                    Margin="0,0,0,12"
+                    FontWeight="Bold"
+                    Text="Creating Chats:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    IsTextSelectionEnabled="True"
+                    Text="• Standard chats use your chosen model and chat instructions."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    IsTextSelectionEnabled="True"
+                    Text="• Assistant chats also use the assistant's instructions and tools."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Chat instructions apply to that conversation and supplement the assistant's instructions."
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,12,0,12"
+                    FontWeight="Bold"
+                    Text="Deleting Chats:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Select a chat, then Delete to remove it."
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Deleting an assistant keeps chat history, but prevents further replies in chats linked to it."
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,12,0,12"
+                    FontWeight="Bold"
+                    Text="Editing Chats:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Select a chat, then Edit to change its title, model or instructions. These changes apply to future replies."
+                    TextWrapping="Wrap" />
+
+                <TextBlock
+                    Margin="0,12,0,12"
+                    FontWeight="Bold"
+                    Text="General:"
+                    TextDecorations="Underline" />
+                <TextBlock
+                    Margin="4"
+                    Text="• Tool approvals and errors appear in the conversation. Use Stop to cancel a response that is still running."
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</ContentDialog>

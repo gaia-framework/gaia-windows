@@ -1,0 +1,1211 @@
+using Gaia.Sdk.Contracts.Dto.Chat;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Contracts.Dto.Voice;
+using GaiaDesktop.Shared.Services.Audio;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Common;
+using Gaia.Sdk.Contracts.Services.Voice;
+using GaiaDesktop.Shared.Services.Voice;
+using GaiaDesktop.Shared.Services.Files;
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using GaiaDesktop.Shared.Factories.Interfaces;
+using GaiaDesktop.Shared.Services.Subagents;
+
+namespace GaiaDesktop.Shared.ViewModels.Voice;
+/// <summary>Normalized Live presentation shared by inline and standalone calls.</summary>
+public sealed class LiveCallViewModel : ObservableObject, IDisposable
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly IDispatcherService dispatcher;
+    private VoicePresentationQueue presentation;
+    private readonly IAudioSessionService audio;
+    private readonly VoiceFailureDiagnostics diagnostics;
+    private ILiveVoiceSession? failingSession;
+    private bool terminalFailure;
+    private readonly IVoiceSessionDataService? data;
+    private readonly IVoiceCallCoordinator? callCoordinator;
+    private readonly IVoiceRoomAudioFactory? roomFactory;
+    private readonly ISubagentsService? subagents;
+    private readonly IChatMessageViewModelFactory? messageFactory;
+    private readonly IWindowsClipboardService? clipboard;
+    public bool SupportsSubagents => subagents != null && messageFactory != null && clipboard != null && data != null;
+    public IVoiceSessionDataService? TaskData => data;
+    private IVoiceRoomAudio? roomAudio;
+    private int mediaGeneration;
+    private bool providerReady, workerReady, localReady;
+
+    public bool UsesRtc => mediaGeneration > 0;
+
+    public string[] ClientTransports => roomFactory == null ? ["websocket"] : ["webrtc", "websocket"];
+
+    private ILiveVoiceSession? session;
+    private CancellationTokenSource? lifetime;
+    private Action? recoveryHandler;
+    private readonly Dictionary<string, VoiceCaptionViewModel> captions = new();
+    private readonly Dictionary<string, VoiceTaskViewModel> tasks = new();
+    private readonly Dictionary<string, VoicePendingRequestDto> requests = new();
+    private int protocolEpoch, protocolGeneration;
+    private long receivedSequence = -1;
+    private long discardedSamples;
+    private bool ready;
+    private bool enabled;
+    private bool microphoneMuted;
+    private bool outputMuted;
+    private bool recording;
+    private bool recordingAllowed;
+    private string status = "Disconnected";
+    private string error = "";
+    private string? connectionError;
+    private bool history;
+
+    public bool History
+    {
+        get => history;
+
+        private set
+        {
+            SetProperty(ref history, value);
+            OnPropertyChanged(nameof(ShowCallControls));
+        }
+    }
+
+    public bool ShowCallControls => !History && Status != "Disconnected";
+
+    public bool Enabled
+    {
+        get => enabled;
+        private set => SetProperty(ref enabled, value);
+    }
+
+    public bool Ready
+    {
+        get => ready;
+
+        private set
+        {
+            SetProperty(ref ready, value);
+            RefreshCommands();
+        }
+    }
+
+    public string Status
+    {
+        get => status;
+
+        private set
+        {
+            SetProperty(ref status, value);
+            OnPropertyChanged(nameof(ShowCallControls));
+        }
+    }
+
+    public string Error
+    {
+        get => error;
+        private set => SetProperty(ref error, value);
+    }
+
+    public string? SessionId { get; private set; }
+
+    private string? conversationId;
+
+    public event Action<ChatMessageDto, int?, int?>? MessageUpdated;
+
+    public string MicrophoneLabel => microphoneMuted ? "Unmute microphone" : "Mute microphone";
+
+    public string OutputLabel => outputMuted ? "Unmute speaker" : "Mute speaker";
+
+    public string RecordingLabel => recording ? "Stop full-call recording" : "Record full call";
+
+    public string RecordingStatus { get; private set; } = "Off";
+
+    public string CaptionText => string.Join("\n", Captions.Select(entry => $"{entry.Speaker}: {entry.Text}"));
+
+    public ObservableCollection<VoiceCaptionViewModel> Captions { get; } = new();
+
+    public ObservableCollection<VoiceTaskViewModel> Tasks { get; } = new();
+
+    public bool HasActivity => Tasks.Count > 0;
+
+    public bool HasTaskHistory => Tasks.Count > 0;
+
+    public string ActivityLabel => $"Activity ({Tasks.Count})" + (Tasks.Any(task => task.NeedsAttention) ? " · Needs attention" : "");
+
+    public ObservableCollection<VoiceRecordingDto> Recordings { get; } = new();
+
+    public IAsyncRelayCommand MicrophoneCommand { get; }
+
+    public IAsyncRelayCommand OutputCommand { get; }
+
+    public IAsyncRelayCommand RecordingCommand { get; }
+
+    public IAsyncRelayCommand<VoiceRecordingDto> ReplayCommand { get; }
+
+    public IAsyncRelayCommand<string> ReplayAllCommand { get; }
+
+    public IAsyncRelayCommand<string> ExportCommand { get; }
+
+    public IRelayCommand StopReplayCommand { get; }
+
+    public IRelayCommand CloseHistoryCommand { get; }
+
+    public VoiceInputViewModel Input { get; }
+
+    public LiveCallViewModel(
+        IDispatcherService dispatcher,
+        IAudioSessionService audio,
+        IVoiceSessionDataService? data,
+        IVoiceCallCoordinator? callCoordinator = null,
+        IImageFileService? imageFiles = null,
+        IVoiceRoomAudioFactory? roomFactory = null,
+        ILoggerService? logger = null,
+        IWindowsClipboardService? clipboard = null,
+        ISubagentsService? subagents = null,
+        IChatMessageViewModelFactory? messageFactory = null)
+    {
+        this.dispatcher = dispatcher;
+        this.audio = audio;
+        this.data = data;
+        this.subagents = subagents;
+        this.messageFactory = messageFactory;
+        this.clipboard = clipboard;
+        diagnostics = new(logger);
+        presentation = new VoicePresentationQueue(dispatcher);
+        this.callCoordinator = callCoordinator;
+        this.roomFactory = roomFactory;
+        Input = new(data, imageFiles, clipboard);
+        audio.AudioFailed += OnAudioFailed;
+        MicrophoneCommand = new AsyncRelayCommand(() => ControlAsync(async current =>
+        {
+            microphoneMuted = !microphoneMuted;
+            audio.SetMicrophoneMuted(microphoneMuted);
+            roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
+            OnPropertyChanged(nameof(MicrophoneLabel));
+            await current.SetMicrophoneMutedAsync(microphoneMuted);
+        }), () => Ready);
+        OutputCommand = new AsyncRelayCommand(() => ControlAsync(async current =>
+        {
+            outputMuted = !outputMuted;
+
+            if (outputMuted)
+                audio.ClearPlayer();
+
+            roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
+            OnPropertyChanged(nameof(OutputLabel));
+            await current.SetOutputMutedAsync(outputMuted);
+        }), () => Ready);
+        RecordingCommand = new AsyncRelayCommand(() => ControlAsync(current => current.SetRecordingAsync(!recording)), () => Ready && recordingAllowed);
+        ReplayCommand = new AsyncRelayCommand<VoiceRecordingDto>(async segment =>
+        {
+            if (data == null || segment?.MediaId == null || segment.SessionId != SessionId || !Recordings.Any(item => item.Id == segment.Id && item.MediaId == segment.MediaId))
+                return;
+
+            if (this.callCoordinator?.IsActive == true)
+            {
+                Error = "End the active voice call before replaying saved audio.";
+
+                return;
+            }
+
+            var token = lifetime?.Token ?? CancellationToken.None;
+
+            try
+            {
+                await data.PlayRecordingAsync(segment.SessionId, segment.Id, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception)
+            {
+                if (!token.IsCancellationRequested)
+                    Error = exception.Message;
+            }
+        }, segment => Status == "Disconnected" && segment?.MediaId != null && segment.SessionId == SessionId);
+        StopReplayCommand = new RelayCommand(() => data?.StopReplay());
+        ReplayAllCommand = new AsyncRelayCommand<string>(kind => RecordingCollectionAsync(kind, false), kind => Status == "Disconnected" && SessionId != null && kind is "full_call" or "assistant");
+        ExportCommand = new AsyncRelayCommand<string>(kind => RecordingCollectionAsync(kind, true), kind => SessionId != null && kind is "full_call" or "assistant");
+        CloseHistoryCommand = new RelayCommand(() => Begin(null));
+    }
+
+    private async Task RecordingCollectionAsync(string? kind, bool export)
+    {
+        if (data == null || SessionId == null || kind is not ("full_call" or "assistant"))
+            return;
+
+        if (!export && callCoordinator?.IsActive == true)
+        {
+            Error = "End the active voice call before replaying saved audio.";
+
+            return;
+        }
+
+        var token = lifetime?.Token ?? CancellationToken.None;
+
+        try
+        {
+            if (export)
+                await data.ExportRecordingsAsync(SessionId, kind, token);
+            else
+                await data.PlayRecordingsAsync(SessionId, kind, token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            if (!token.IsCancellationRequested)
+                Error = exception.Message;
+        }
+    }
+
+    public void Begin(ILiveVoiceSession? current)
+    {
+        UnsubscribeRecovery();
+        roomAudio?.Dispose();
+        roomAudio = null;
+        mediaGeneration = 0;
+        providerReady = false;
+        workerReady = false;
+        localReady = false;
+        lifetime?.Cancel();
+        lifetime?.Dispose();
+        lifetime = new CancellationTokenSource();
+        presentation = new VoicePresentationQueue(dispatcher);
+        data?.StopReplay();
+        session = current;
+        protocolEpoch = 0;
+        protocolGeneration = 0;
+        History = false;
+        Enabled = current != null;
+        Ready = false;
+        Status = current == null ? "Disconnected" : "Connecting";
+        SessionId = null;
+        conversationId = null;
+        Error = "";
+        connectionError = null;
+        receivedSequence = -1;
+        discardedSamples = 0;
+        terminalFailure = false;
+        failingSession = null;
+        diagnostics.Reset();
+        microphoneMuted = false;
+        outputMuted = false;
+        recording = false;
+        recordingAllowed = false;
+        captions.Clear();
+        Captions.Clear();
+        ClearTasks();
+        Recordings.Clear();
+        audio.ConfigureContinuousVoice(current != null);
+        RecordingStatus = "Off";
+        OnPropertyChanged(nameof(RecordingStatus));
+        OnPropertyChanged(nameof(MicrophoneLabel));
+        OnPropertyChanged(nameof(OutputLabel));
+        OnPropertyChanged(nameof(RecordingLabel));
+
+        if (current != null)
+        {
+            if (current is IRecoveringLiveVoiceSession recovering)
+            {
+                var token = lifetime.Token;
+                recoveryHandler = () => _ = dispatcher.RunOnUIThreadAsync(() =>
+                {
+                    if (token.IsCancellationRequested || !ReferenceEquals(current, session))
+                        return;
+
+                    PauseAudio("Reconnecting");
+                    mediaGeneration = 0;
+                });
+                recovering.Recovering += recoveryHandler;
+            }
+
+            var refreshToken = lifetime.Token;
+            _ = Task.Run(() => ReportPlaybackAsync(current, refreshToken));
+            _ = Task.Run(() => RefreshDataAsync(refreshToken));
+        }
+    }
+
+    public async Task OpenHistoryAsync(string savedSessionId, string expectedConversationId)
+    {
+        if (data == null)
+            return;
+
+        if (session != null && Status != "Disconnected")
+            throw new InvalidOperationException("End the current call before opening saved audio.");
+
+        Begin(null);
+
+        var token = lifetime!.Token;
+
+        try
+        {
+            var saved = await data.GetSessionAsync(savedSessionId, token);
+
+            if (token.IsCancellationRequested)
+                return;
+
+            if (saved is not { } value || !value.TryGetProperty("session", out var identity) || identity.GetProperty("sessionId").GetString() != savedSessionId || identity.GetProperty("conversationId").GetString() != expectedConversationId)
+                throw new InvalidDataException("Saved voice session does not belong to this conversation.");
+
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (token.IsCancellationRequested)
+                    return;
+
+                SessionId = savedSessionId;
+                conversationId = expectedConversationId;
+                History = true;
+                Enabled = true;
+                Status = "Disconnected";
+                CaptureRequestIdentity(identity);
+                MergeRequests(VoiceSessionSnapshotDto.ReadPendingRequests(value));
+
+                if (value.TryGetProperty("tasks", out var savedTasks))
+                    foreach (var task in savedTasks.EnumerateArray())
+                        if (task.TryGetProperty("runId", out var run))
+                            AddTask(run.GetString());
+            });
+            await RefreshSavedStateAsync(token);
+
+            if (!token.IsCancellationRequested)
+                _ = Task.Run(() => RefreshDataAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (token.IsCancellationRequested)
+                    return;
+
+                History = true;
+                Enabled = true;
+                Error = exception.Message;
+            });
+        }
+    }
+
+    public async Task<bool> ApplyAsync(JsonElement value)
+    {
+        if (!Enabled || !value.TryGetProperty("type", out var typeValue))
+            return false;
+
+        var type = typeValue.GetString();
+        var payload = value.GetProperty("payload");
+
+        if (type is "conversation.entry.added" or "conversation.entry.updated" or "message.persisted")
+        {
+            var captured = value.Clone();
+            var token = lifetime?.Token ?? CancellationToken.None;
+            var current = session;
+            presentation.Post(() => ApplyTimeline(captured), exception =>
+            {
+                if (!token.IsCancellationRequested && ReferenceEquals(current, session))
+                    OnAudioFailed(exception);
+            }, token);
+
+            return true;
+        }
+
+        if (type == "voice.session.media")
+        {
+            var current = session;
+            var token = lifetime?.Token ?? CancellationToken.None;
+            var grant = payload.GetProperty("grant").Deserialize<VoiceMediaGrantDto>(Json) ?? throw new InvalidDataException("Missing voice media grant.");
+
+            if (roomFactory == null || current == null)
+                throw new NotSupportedException("RTC audio is unavailable.");
+
+            roomAudio?.Dispose();
+
+            var adapter = roomFactory.Create();
+            roomAudio = adapter;
+            mediaGeneration = grant.MediaGeneration;
+            localReady = false;
+            workerReady = false;
+            audio.SetMicrophoneMuted(true);
+            audio.StopRecording();
+            audio.ClearPlayer();
+            audio.ConfigureContinuousVoice(false);
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (token.IsCancellationRequested || !ReferenceEquals(session, current))
+                    return;
+
+                SessionId = value.GetProperty("sessionId").GetString();
+                conversationId = value.GetProperty("conversationId").GetString();
+                CaptureRequestIdentity(value);
+                Ready = false;
+                Status = "Connecting audio";
+            });
+            adapter.ConnectionChanged += connected => _ = dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (!ReferenceEquals(roomAudio, adapter) || token.IsCancellationRequested)
+                    return;
+
+                localReady = connected;
+                UpdateRtcReadiness();
+            });
+            adapter.Failed += exception =>
+            {
+                if (ReferenceEquals(roomAudio, adapter) && !token.IsCancellationRequested)
+                    _ = RecoverMediaAsync(current, exception);
+            };
+
+            try
+            {
+                await adapter.ConnectAsync(grant, token);
+
+                if (token.IsCancellationRequested || !ReferenceEquals(roomAudio, adapter))
+                {
+                    adapter.Dispose();
+
+                    return true;
+                }
+
+                await current.MediaReadyAsync(grant.MediaGeneration, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                adapter.Dispose();
+            }
+            catch (Exception exception)
+            {
+                adapter.Dispose();
+
+                if (!token.IsCancellationRequested && ReferenceEquals(roomAudio, adapter) && ReferenceEquals(session, current))
+                    await RecoverMediaAsync(current, exception);
+            }
+
+            return true;
+        }
+
+        if (type == "voice.session.media.state")
+        {
+            if (payload.GetProperty("mediaGeneration").GetInt32() != mediaGeneration)
+                return true;
+
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                workerReady = payload.GetProperty("state").GetString() == "connected";
+                UpdateRtcReadiness();
+            });
+
+            if (payload.GetProperty("state").GetString() == "disconnected" && session is { } current)
+                await RecoverMediaAsync(current, new IOException("Voice room disconnected."));
+
+            return true;
+        }
+
+        if (type == "voice.audio.delta")
+        {
+            if (UsesRtc)
+                return true;
+
+            var sequence = payload.GetProperty("audioSequence").GetInt64();
+
+            if (sequence <= receivedSequence)
+                return true;
+
+            receivedSequence = sequence;
+
+            var pcm = payload.GetProperty("audio").GetString()!;
+
+            if (outputMuted || !Ready)
+                discardedSamples += Convert.FromBase64String(pcm).Length / 2;
+            else
+                await audio.PlayAudioFromBase64(pcm);
+
+            return true;
+        }
+
+        if (type == "voice.playback.clear")
+        {
+            audio.ClearPlayer();
+
+            return true;
+        }
+
+        if (type is "voice.recording.updated" or "voice.task.event" or "voice.task.associated" or "voice.task.result" or "voice.request.updated")
+        {
+            var captured = value.Clone();
+            var token = lifetime?.Token ?? CancellationToken.None;
+            var current = session;
+            // Passive UI updates must not hold up the next audio frame.
+            presentation.Post(() =>
+            {
+                if (ReferenceEquals(current, session))
+                    ApplyControlEvent(type, captured);
+            }, exception =>
+            {
+                if (!token.IsCancellationRequested && ReferenceEquals(current, session))
+                    OnAudioFailed(exception);
+            }, token);
+
+            return true;
+        }
+
+        if (type is not ("voice.session.ready" or "voice.error" or "voice.session.closed"))
+            return true;
+
+        // Readiness and termination still settle before subsequent audio is processed.
+        await dispatcher.RunOnUIThreadAsync(() => ApplyControlEvent(type, value));
+
+        return true; // Live events never enter the legacy Realtime parser.
+    }
+
+    private void ApplyControlEvent(string? type, JsonElement value)
+    {
+        var payload = value.GetProperty("payload");
+
+        switch (type)
+        {
+            case "voice.request.updated":
+                if (RequestIdentityMatches(value) && payload.TryGetProperty("request", out var request) && VoicePendingRequestDto.FromJson(request) is { } named)
+                    MergeRequests([named]);
+                break;
+            case "voice.session.ready":
+                SessionId = value.GetProperty("sessionId").GetString();
+                conversationId = value.TryGetProperty("conversationId", out var conversation) ? conversation.GetString() : null;
+                CaptureRequestIdentity(value);
+                receivedSequence = -1;
+                discardedSamples = 0;
+                providerReady = true;
+                if (!UsesRtc)
+                {
+                    audio.ConfigureContinuousVoice(true);
+                    audio.SetMicrophoneMuted(microphoneMuted);
+                }
+
+                recording = payload.GetProperty("recording").TryGetProperty("fullCallActive", out var restoredRecording) && restoredRecording.GetBoolean();
+                RecordingStatus = recording ? "active" : "Off";
+                OnPropertyChanged(nameof(RecordingLabel));
+                OnPropertyChanged(nameof(RecordingStatus));
+                recordingAllowed = payload.GetProperty("recording").GetProperty("allowed").GetBoolean();
+                if (UsesRtc)
+                    UpdateRtcReadiness();
+                else
+                {
+                    Ready = true;
+                    ClearRecoveredConnectionError();
+                    Status = payload.TryGetProperty("restoredContext", out var restored) && restored.GetBoolean() ? "Ready · restored context" : "Ready";
+                }
+
+                break;
+            case "voice.recording.updated":
+                if (payload.TryGetProperty("fullCallActive", out var active))
+                    recording = Ready && active.GetBoolean();
+                RecordingStatus = payload.TryGetProperty("status", out var state) ? state.GetString() ?? "Unknown" : recording ? "Recording" : "Off";
+                OnPropertyChanged(nameof(RecordingStatus));
+                OnPropertyChanged(nameof(RecordingLabel));
+                break;
+            case "voice.task.event":
+            case "voice.task.associated":
+                if (payload.TryGetProperty("runId", out var run))
+                    AddTask(run.GetString());
+                break;
+            case "voice.task.result":
+                if (payload.TryGetProperty("runId", out var resultRun))
+                {
+                    AddTask(resultRun.GetString());
+
+                    // GAIA emits this canonical result identity before injecting speech. Reserve its
+                    // timeline position now; recovery fills the content without moving the row.
+                    if (conversationId != null && SessionId != null && payload.TryGetProperty("resultMessageId", out var resultId) && resultId.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(resultId.GetString()))
+                        MessageUpdated?.Invoke(new ChatMessageDto { Id = resultId.GetString()!, ConversationId = conversationId, Role = "assistant", Voice = new() { SessionId = SessionId, Kind = "task_result", TaskId = payload.TryGetProperty("taskId", out var taskId) ? taskId.GetString() : null } }, null, null);
+
+                    if (resultRun.GetString() is { } runId && tasks.TryGetValue(runId, out var resultTask))
+                        _ = RefreshAnnouncedTaskAsync(resultTask, lifetime?.Token ?? CancellationToken.None);
+                }
+
+                break;
+            case "voice.error":
+                if (terminalFailure)
+                    break;
+                Error = payload.TryGetProperty("message", out var message) ? message.GetString() ?? "Voice failed." : "Voice failed.";
+                connectionError = Error;
+                if (payload.TryGetProperty("fatal", out var fatal) && fatal.GetBoolean())
+                    StopAudio();
+                break;
+            case "voice.session.closed":
+                StopAudio();
+                break;
+        }
+    }
+
+    private void ApplyTimeline(JsonElement value)
+    {
+        var payload = value.GetProperty("payload");
+
+        if (value.GetProperty("type").GetString() == "message.persisted")
+        {
+            ApplyTypedMessage(value, payload);
+
+            return;
+        }
+
+        var entry = payload.GetProperty("entry");
+        ApplyCaption(entry);
+
+        if (SessionId != null && entry.TryGetProperty("voiceClip", out _) && entry.TryGetProperty("id", out var entryId) && entryId.GetString() is { } id)
+            callCoordinator?.NotifyClipUpdated(SessionId, id);
+    }
+
+    private void UpdateRtcReadiness()
+    {
+        Ready = providerReady && workerReady && localReady;
+        Status = Ready ? "Ready" : "Reconnecting audio";
+
+        if (Ready)
+            ClearRecoveredConnectionError();
+
+        roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
+    }
+
+    private void ClearRecoveredConnectionError()
+    {
+        // Readiness supersedes the old connection notice, but not a newer input or replay error.
+        if (!terminalFailure && connectionError != null && Error == connectionError)
+            Error = "";
+
+        connectionError = null;
+    }
+
+    public void ReportFailure(string message)
+    {
+        if (!terminalFailure)
+        {
+            Error = message;
+            terminalFailure = true;
+        }
+
+        Enabled = true;
+        StopAudio();
+    }
+
+    public void StopAudio() => PauseAudio("Disconnected");
+
+    private void PauseAudio(string nextStatus)
+    {
+        Status = nextStatus;
+        Ready = false;
+        recording = false;
+        providerReady = false;
+        workerReady = false;
+        localReady = false;
+        roomAudio?.Dispose();
+        roomAudio = null;
+        audio.SetMicrophoneMuted(true);
+        audio.StopRecording();
+        audio.ClearPlayer();
+        OnPropertyChanged(nameof(RecordingLabel));
+        ReplayCommand.NotifyCanExecuteChanged();
+        ReplayAllCommand.NotifyCanExecuteChanged();
+        ExportCommand.NotifyCanExecuteChanged();
+    }
+
+    public async Task ReportFinalPlaybackAsync(CancellationToken cancellationToken = default)
+    {
+        if (UsesRtc)
+        {
+            if (session is { IsOpen: true } rtc && roomAudio?.Playback is { } report)
+                await rtc.ReportRtcPlaybackAsync(report, cancellationToken);
+
+            return;
+        }
+
+        if (session is { IsOpen: true } current && receivedSequence >= 0)
+        {
+            var position = audio.GetPlaybackPosition();
+            await current.ReportPlaybackAsync(new(receivedSequence, position.PlayedSamples, position.QueuedSamples, position.DiscardedSamples + discardedSamples), cancellationToken);
+        }
+    }
+
+    private async Task ReportPlaybackAsync(ILiveVoiceSession current, CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (!ReferenceEquals(session, current))
+                    return;
+
+                if (Ready && current.IsOpen)
+                    await ReportFinalPlaybackAsync(token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            if (token.IsCancellationRequested || !ReferenceEquals(current, session) || !Ready)
+                return;
+
+            var reported = false;
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (token.IsCancellationRequested || !ReferenceEquals(current, session) || !Ready)
+                    return;
+
+                diagnostics.Report(VoiceFailureComponent.Playback, exception);
+                ReportFailure(exception.Message);
+                reported = true;
+            });
+
+            if (!reported || token.IsCancellationRequested || !ReferenceEquals(current, session))
+                return;
+
+            try
+            {
+                await current.CloseAsync("playback_failed", token);
+            }
+            catch (Exception cleanup)
+            {
+                diagnostics.Report(VoiceFailureComponent.Cleanup, cleanup);
+            }
+        }
+    }
+
+    private async Task RefreshDataAsync(CancellationToken token)
+    {
+        if (data == null)
+            return;
+
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (SessionId == null)
+                    continue;
+
+                try
+                {
+                    await RefreshSavedStateAsync(token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    await dispatcher.RunOnUIThreadAsync(() =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            Error = exception.Message;
+                    });
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task RefreshSavedStateAsync(CancellationToken token)
+    {
+        if (data == null || SessionId == null)
+            return;
+
+        var currentSessionId = SessionId;
+        var recordings = await data.GetRecordingsAsync(currentSessionId, token);
+        var saved = await data.GetSessionSnapshotAsync(currentSessionId, token);
+
+        if (saved is { } value && (value.Session.ValueKind != JsonValueKind.Object || value.Session.GetProperty("sessionId").GetString() != currentSessionId || value.Session.GetProperty("conversationId").GetString() != conversationId))
+            throw new InvalidDataException("Saved voice state does not belong to this conversation.");
+
+        if (recordings.Recordings.Any(item => item.SessionId != currentSessionId))
+            throw new InvalidDataException("Recording does not belong to this voice session.");
+
+        VoiceTaskViewModel[] currentTasks = [];
+        await dispatcher.RunOnUIThreadAsync(() =>
+        {
+            if (token.IsCancellationRequested || SessionId != currentSessionId)
+                return;
+
+            if (saved is { } history)
+            {
+                if (!History)
+                    foreach (var entry in history.Entries)
+                        ApplyCaption(entry);
+
+                if (RequestSnapshotIsCurrent(history.Session))
+                    MergeRequests(history.PendingRequests);
+
+                foreach (var task in history.Tasks)
+                    if (task.TryGetProperty("runId", out var runId))
+                        AddTask(runId.GetString());
+            }
+
+            if (!recording && recordings.Status != null)
+            {
+                RecordingStatus = recordings.Status;
+                OnPropertyChanged(nameof(RecordingStatus));
+            }
+
+            // Preserve selection while removing recordings deleted since the last read.
+            var ids = recordings.Recordings.Select(item => item.Id).ToHashSet();
+
+            foreach (var removed in Recordings.Where(item => !ids.Contains(item.Id)).ToArray())
+                Recordings.Remove(removed);
+
+            foreach (var item in recordings.Recordings.OrderBy(item => item.Epoch).ThenBy(item => item.Index))
+            {
+                var old = Recordings.FirstOrDefault(row => row.Id == item.Id);
+
+                if (old == null)
+                    Recordings.Add(item);
+                else if (old.Status != item.Status || old.MediaId != item.MediaId)
+                    Recordings[Recordings.IndexOf(old)] = item;
+            }
+
+            currentTasks = Tasks.ToArray();
+        });
+
+        foreach (var task in currentTasks)
+        {
+            try
+            {
+                if (task.Active) await task.RefreshAsync(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception exception)
+            {
+                await dispatcher.RunOnUIThreadAsync(() =>
+                {
+                    if (!token.IsCancellationRequested && SessionId == currentSessionId) Error = exception.Message;
+                });
+            }
+            if (task.Subagents != null) await task.Subagents.RefreshAsync(token);
+        }
+    }
+
+    private void ApplyTypedMessage(JsonElement value, JsonElement payload)
+    {
+        static string? Text(JsonElement item, string name) => item.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+
+        if (SessionId == null || conversationId == null || Text(value, "sessionId") != SessionId || Text(value, "conversationId") != conversationId || Text(payload, "role") != "user" || Text(payload, "provenance") != "typed" || string.IsNullOrWhiteSpace(Text(payload, "messageId")) || !payload.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+            return;
+
+        var messageId = Text(payload, "messageId")!;
+        var captionId = "typed:" + messageId;
+
+        if (captions.ContainsKey(captionId))
+            return;
+
+        var items = new List<MessageContentItem>();
+
+        foreach (var item in content.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+
+            if (Text(item, "type") == "text" && Text(item, "text") is { Length: > 0 } text)
+                items.Add(new() { Type = "text", Text = text });
+            else if (Text(item, "type") == "image" && Text(item, "mediaId") is { Length: > 0 } mediaId)
+                items.Add(new() { Type = "image", MediaId = mediaId });
+        }
+
+        var textContent = string.Join("\n", items.Where(item => item.Type == "text").Select(item => item.Text));
+        var imageCount = items.Where(item => item.Type == "image").Select(item => item.MediaId).Distinct().Count();
+
+        if (string.IsNullOrWhiteSpace(textContent) && imageCount == 0)
+            return;
+
+        var label = imageCount == 1 ? "1 image attached" : $"{imageCount} images attached";
+        var caption = new VoiceCaptionViewModel(captionId, "user");
+        caption.Apply(1, imageCount == 0 ? textContent : string.IsNullOrWhiteSpace(textContent) ? label : textContent + "\n" + label);
+        captions.Add(captionId, caption);
+        Captions.Add(caption);
+        // Saved typed input is a normal message, not fabricated provider transcript evidence.
+        MessageUpdated?.Invoke(new ChatMessageDto { Id = messageId, ConversationId = conversationId, Role = "user", Content = items }, null, null);
+    }
+
+    private void ApplyCaption(JsonElement entry)
+    {
+        var id = entry.GetProperty("id").GetString()!;
+
+        if (!captions.TryGetValue(id, out var caption))
+        {
+            caption = new VoiceCaptionViewModel(id, entry.GetProperty("speaker").GetString()!);
+            captions.Add(id, caption);
+            Captions.Add(caption);
+        }
+
+        if (!caption.Apply(entry.GetProperty("revision").GetInt32(), entry.GetProperty("text").GetString() ?? ""))
+            return;
+
+        if (conversationId != null && SessionId != null && entry.TryGetProperty("messageId", out var messageId) && !string.IsNullOrWhiteSpace(messageId.GetString()) && (!entry.TryGetProperty("sessionId", out var entrySession) || entrySession.GetString() == SessionId))
+            MessageUpdated?.Invoke(new ChatMessageDto { Id = messageId.GetString()!, ConversationId = conversationId, Role = caption.Speaker, Content = [new() { Type = "text", Text = caption.Text }], Voice = new() { SessionId = SessionId, Kind = "spoken" }, Realtime = new() { Source = new() { SessionId = SessionId, EntryId = id } } }, entry.TryGetProperty("epoch", out var epoch) ? epoch.GetInt32() : null, entry.TryGetProperty("index", out var index) ? index.GetInt32() : null);
+
+        OnPropertyChanged(nameof(CaptionText));
+    }
+
+    private async Task RefreshAnnouncedTaskAsync(VoiceTaskViewModel task, CancellationToken token)
+    {
+        try
+        {
+            await task.RefreshAsync(token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (!token.IsCancellationRequested)
+                    Error = exception.Message;
+            });
+        }
+    }
+
+    private void AddTask(string? runId)
+    {
+        if (data == null || string.IsNullOrWhiteSpace(runId) || tasks.ContainsKey(runId))
+            return;
+
+        var task = new VoiceTaskViewModel(runId, data, dispatcher, conversationId, Tasks.Count + 1)
+        {
+            Subagents = SupportsSubagents && conversationId != null
+                ? new(conversationId, runId, subagents!, messageFactory!, dispatcher, clipboard!) : null
+        };
+        if (task.Subagents != null) task.Subagents.PropertyChanged += SubagentsChanged;
+        task.SetDisplayName(requests.Values.FirstOrDefault(request => request.RunId == runId)?.DisplayName);
+        task.PropertyChanged += ActivityChanged;
+        task.MessageUpdated += TaskMessageUpdated;
+        tasks.Add(runId, task);
+        Tasks.Add(task);
+        NotifyActivity();
+    }
+
+    private static string? RequestText(JsonElement value, string key) => value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+
+    private static int Dimension(JsonElement value, string key) => value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out var number) ? number : 0;
+
+    private void CaptureRequestIdentity(JsonElement value)
+    {
+        protocolEpoch = Math.Max(protocolEpoch, Dimension(value, "epoch"));
+        protocolGeneration = Math.Max(protocolGeneration, Dimension(value, "generation"));
+    }
+
+    private bool RequestIdentityMatches(JsonElement value) => SessionId != null && RequestText(value, "sessionId") == SessionId && RequestText(value, "conversationId") == conversationId && (protocolEpoch == 0 || Dimension(value, "epoch") == protocolEpoch) && (protocolGeneration == 0 || Dimension(value, "generation") == protocolGeneration);
+
+    private bool RequestSnapshotIsCurrent(JsonElement identity) => (protocolEpoch == 0 || Dimension(identity, "epoch") == protocolEpoch) && (protocolGeneration == 0 || Dimension(identity, "generation") == protocolGeneration);
+
+    private void MergeRequests(IEnumerable<VoicePendingRequestDto> incoming)
+    {
+        foreach (var request in incoming)
+        {
+            if (string.IsNullOrWhiteSpace(request.Id) || request.Revision < 0)
+                continue;
+
+            if (!requests.TryGetValue(request.Id, out var previous) || request.Revision > previous.Revision)
+                requests[request.Id] = request;
+            else if (request.Revision == previous.Revision)
+            {
+                // Optional projection fields may arrive after the proposal revision. Fill only;
+                // a stale unbound snapshot cannot erase an admitted binding or replace a name.
+                if (!string.IsNullOrWhiteSpace(previous.RunId) && !string.IsNullOrWhiteSpace(request.RunId) && previous.RunId != request.RunId)
+                    continue;
+
+                requests[request.Id] = new()
+                {
+                    Id = previous.Id,
+                    Revision = previous.Revision,
+                    State = previous.State,
+                    Summary = previous.Summary,
+                    RunId = string.IsNullOrWhiteSpace(previous.RunId) ? request.RunId : previous.RunId,
+                    DisplayName = string.IsNullOrWhiteSpace(previous.DisplayName) ? request.DisplayName : previous.DisplayName,
+                };
+            }
+        }
+
+        foreach (var task in Tasks)
+        {
+            var request = requests.Values.FirstOrDefault(request => request.RunId == task.RunId);
+
+            if (request != null)
+                task.SetDisplayName(request.DisplayName);
+        }
+    }
+
+    private void TaskMessageUpdated(ChatMessageDto message)
+    {
+        if (message.ConversationId == conversationId)
+            MessageUpdated?.Invoke(message, null, null);
+    }
+
+    private void ActivityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(VoiceTaskViewModel.NeedsAttention) or nameof(VoiceTaskViewModel.Status))
+            NotifyActivity();
+    }
+
+    private void SubagentsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(VoiceSubagentActivityViewModel.NeedsAttention)) return;
+        foreach (var task in Tasks.Where(task => ReferenceEquals(task.Subagents, sender))) task.NotifySubagentsChanged();
+        NotifyActivity();
+    }
+
+    private void NotifyActivity()
+    {
+        OnPropertyChanged(nameof(HasActivity));
+        OnPropertyChanged(nameof(HasTaskHistory));
+        OnPropertyChanged(nameof(ActivityLabel));
+    }
+
+    private void ClearTasks()
+    {
+        foreach (var task in Tasks)
+        {
+            if (task.Subagents != null) { task.Subagents.PropertyChanged -= SubagentsChanged; task.Subagents.Dispose(); }
+            task.PropertyChanged -= ActivityChanged;
+            task.MessageUpdated -= TaskMessageUpdated;
+        }
+
+        requests.Clear();
+        tasks.Clear();
+        Tasks.Clear();
+        NotifyActivity();
+    }
+
+    private async Task ControlAsync(Func<ILiveVoiceSession, Task> action)
+    {
+        try
+        {
+            if (session != null && Ready)
+                await action(session);
+        }
+        catch (Exception exception)
+        {
+            Error = exception.Message;
+        }
+    }
+
+    private async Task RecoverMediaAsync(ILiveVoiceSession current, Exception error)
+    {
+        if (!ReferenceEquals(session, current))
+            return;
+
+        if (current is IRecoveringLiveVoiceSession recovering)
+        {
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (ReferenceEquals(session, current))
+                    PauseAudio("Reconnecting");
+            });
+
+            try
+            {
+                await recovering.RecoverMediaAsync();
+            }
+            catch (Exception failure)
+            {
+                if (ReferenceEquals(session, current))
+                    await FailAudioAsync(failure);
+            }
+        }
+        else
+            await FailAudioAsync(error);
+    }
+
+    private void OnAudioFailed(Exception exception) => _ = FailAudioAsync(exception);
+
+    private async Task FailAudioAsync(Exception exception)
+    {
+        var current = session;
+
+        if (current == null || lifetime?.IsCancellationRequested == true || Interlocked.CompareExchange(ref failingSession, current, null) != null)
+            return;
+
+        diagnostics.Report(VoiceFailureComponent.Capture, exception);
+
+        try
+        {
+            await dispatcher.RunOnUIThreadAsync(() =>
+            {
+                if (ReferenceEquals(current, session))
+                    ReportFailure(exception.Message);
+            });
+
+            if (ReferenceEquals(current, session))
+                await current.CloseAsync("audio_device_failed");
+        }
+        catch (Exception cleanup)
+        {
+            diagnostics.Report(VoiceFailureComponent.Cleanup, cleanup);
+        }
+    }
+
+    private void RefreshCommands()
+    {
+        Input?.Bind(session, SessionId, Ready);
+        MicrophoneCommand?.NotifyCanExecuteChanged();
+        OutputCommand?.NotifyCanExecuteChanged();
+        RecordingCommand?.NotifyCanExecuteChanged();
+        ReplayCommand?.NotifyCanExecuteChanged();
+        ReplayAllCommand?.NotifyCanExecuteChanged();
+        ExportCommand?.NotifyCanExecuteChanged();
+    }
+
+    private void UnsubscribeRecovery()
+    {
+        if (session is IRecoveringLiveVoiceSession recovering && recoveryHandler != null)
+            recovering.Recovering -= recoveryHandler;
+
+        recoveryHandler = null;
+    }
+
+    public void Dispose()
+    {
+        Input.Dispose();
+        ClearTasks();
+        UnsubscribeRecovery();
+        audio.AudioFailed -= OnAudioFailed;
+        lifetime?.Cancel();
+        lifetime?.Dispose();
+        lifetime = null;
+        data?.StopReplay();
+
+        if (Enabled)
+            StopAudio();
+    }
+}
+
+public sealed class VoiceCaptionViewModel(string id, string speaker) : ObservableObject
+{
+    private string text = "";
+    private int revision;
+
+    public string Id { get; } = id;
+
+    public string Speaker { get; } = speaker;
+
+    public string Text
+    {
+        get => text;
+        private set => SetProperty(ref text, value);
+    }
+
+    public bool Apply(int nextRevision, string nextText)
+    {
+        if (nextRevision <= revision)
+            return false;
+
+        revision = nextRevision;
+        Text = nextText;
+
+        return true;
+    }
+}

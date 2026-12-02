@@ -1,0 +1,241 @@
+<Page
+    x:Class="GaiaDesktop.WinUI.Views.Pages.ImagesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:Interactivity="using:Microsoft.Xaml.Interactivity"
+    xmlns:behaviors="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:selectors="using:GaiaDesktop.WinUI.Common.Selectors"
+    x:Name="LibraryView"
+    Loaded="Page_Loaded"
+    SizeChanged="Page_SizeChanged">
+    <Page.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <converters:BooleanToInverseVisibilityConverter x:Key="BoolToInverseVis" />
+        <converters:MediaUrlToPlaybackSourceConverter x:Key="MediaPlaybackSource" />
+        <DataTemplate x:Key="ImagePreviewTemplate">
+            <Grid>
+                <StackPanel x:Name="ImageDeliveryStatus" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                    <ProgressRing x:Name="ImageDeliveryProgress" Width="24" Height="24" IsActive="True" />
+                    <TextBlock x:Name="ImageDeliveryStatusTitle" HorizontalAlignment="Center" Text="Loading media…" />
+                    <TextBlock
+                        x:Name="ImageDeliveryRetryText"
+                        HorizontalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="Refresh to try again"
+                        TextAlignment="Center"
+                        Visibility="Collapsed" />
+                </StackPanel>
+                <Image
+                    ImageFailed="ImageDeliveryFailed"
+                    ImageOpened="ImageDeliveryOpened"
+                    Source="{Binding ImageSignedUrl}"
+                    Stretch="Uniform"
+                    Tag="{Binding ElementName=ImageDeliveryStatus}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="AudioPreviewTemplate">
+            <Grid>
+                <SymbolIcon HorizontalAlignment="Center" VerticalAlignment="Center" Symbol="Audio" />
+                <Button HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12"
+                    Click="PlayMedia_Click" AutomationProperties.Name="Play audio" ToolTipService.ToolTip="Play audio">
+                    <SymbolIcon Symbol="Play" />
+                </Button>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="VideoPreviewTemplate">
+            <Grid>
+                <MediaPlayerElement
+                    AreTransportControlsEnabled="False"
+                    AutoPlay="False"
+                    IsHitTestVisible="False"
+                    Loaded="MediaPlayerLoaded"
+                    Source="{Binding VideoSignedUrl, Converter={StaticResource MediaPlaybackSource}}"
+                    Stretch="Uniform"
+                    Tag="video"
+                    Unloaded="MediaPlayerUnloaded" />
+                <Button Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Click="PlayMedia_Click" AutomationProperties.Name="Play video" ToolTipService.ToolTip="Play video">
+                    <SymbolIcon Symbol="Play" />
+                </Button>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="FilePreviewTemplate">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                <SymbolIcon Symbol="Document" />
+                <TextBlock MaxWidth="210" FontWeight="SemiBold" Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding MimeType}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+        <selectors:MediaPreviewTemplateSelector
+            x:Key="MediaPreviewTemplateSelector"
+            AudioTemplate="{StaticResource AudioPreviewTemplate}"
+            FileTemplate="{StaticResource FilePreviewTemplate}"
+            ImageTemplate="{StaticResource ImagePreviewTemplate}"
+            VideoTemplate="{StaticResource VideoPreviewTemplate}" />
+        <Style
+            x:Key="MediaGridViewItemStyle"
+            BasedOn="{StaticResource DefaultGridViewItemStyle}"
+            TargetType="GridViewItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+    </Page.Resources>
+
+    <Grid x:Name="RootLayout" Padding="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="LibraryHeader" Grid.Row="0" ColumnSpacing="12" RowSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel x:Name="LibraryTitle" MinWidth="0" Spacing="4">
+                <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Media Library" TextWrapping="NoWrap" />
+                <TextBlock Opacity="0.72" Text="Generated media, uploads, conversation attachments, and connected-device captures." TextWrapping="Wrap" />
+            </StackPanel>
+
+            <CommandBar
+                x:Name="LibraryCommandBar"
+                Grid.Column="1"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Background="Transparent"
+                DefaultLabelPosition="Right"
+                IsDynamicOverflowEnabled="True">
+                <AppBarButton Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Icon="Add" Label="Generate Image" />
+                <AppBarButton Command="{x:Bind ViewModel.RefreshCommand}" Icon="Refresh" Label="Refresh" />
+                <AppBarButton Command="{x:Bind ViewModel.LoadMoreCommand}" Icon="More" Label="Load More" />
+                <AppBarSeparator />
+                <AppBarButton Command="{x:Bind ViewModel.DownloadCommand}" Icon="Download" Label="Download" />
+                <AppBarButton
+                    AutomationProperties.HelpText="Hide selected media from this Library without deleting media referenced by conversations or runs."
+                    Command="{x:Bind ViewModel.RemoveFromLibraryCommand}"
+                    Icon="Remove"
+                    Label="Remove from Library"
+                    ToolTipService.ToolTip="Hide from this Library; referenced media remains available" />
+                <AppBarButton
+                    AutomationProperties.HelpText="Permanently delete selected media from GAIA. This cannot be undone."
+                    Command="{x:Bind ViewModel.DeletePermanentlyCommand}"
+                    Icon="Delete"
+                    Label="Delete permanently"
+                    ToolTipService.ToolTip="Permanently delete from GAIA" />
+            </CommandBar>
+        </Grid>
+
+        <Grid x:Name="FilterBar" Grid.Row="1" Margin="0,16,0,12" ColumnSpacing="8" RowSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBox x:Name="FilterBarSearch" Grid.Column="0" Header="Search" PlaceholderText="Prompt, model, type, or origin" Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay}" />
+            <controls:WrapPanel
+                x:Name="FilterOptions"
+                Grid.Column="1"
+                HorizontalAlignment="Right"
+                HorizontalSpacing="8"
+                VerticalSpacing="8">
+                <ComboBox MinWidth="132" Header="Type" SelectedValue="{x:Bind ViewModel.SelectedType, Mode=TwoWay}" SelectedValuePath="Tag">
+                    <ComboBoxItem Content="All media" Tag="all" />
+                    <ComboBoxItem Content="Images" Tag="image" />
+                    <ComboBoxItem Content="Audio" Tag="audio" />
+                    <ComboBoxItem Content="Video" Tag="video" />
+                    <ComboBoxItem Content="Documents" Tag="document" />
+                    <ComboBoxItem Content="Files" Tag="file" />
+                </ComboBox>
+                <ComboBox MinWidth="132" Header="Sort" SelectedValue="{x:Bind ViewModel.SortOrder, Mode=TwoWay}" SelectedValuePath="Tag">
+                    <ComboBoxItem Content="Newest first" Tag="newest" />
+                    <ComboBoxItem Content="Oldest first" Tag="oldest" />
+                </ComboBox>
+                <Button Margin="0,24,0,0" Command="{x:Bind ViewModel.ApplyFiltersCommand}" Content="Apply" />
+            </controls:WrapPanel>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <ProgressRing HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="No media matches these filters." />
+                <Button Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Content="Generate Image" />
+            </StackPanel>
+            <GridView
+                x:Name="MediaGridView"
+                Padding="0,0,16,0"
+                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.HorizontalScrollMode="Disabled"
+                ItemContainerStyle="{StaticResource MediaGridViewItemStyle}"
+                ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                SelectionMode="Multiple"
+                Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToInverseVis}}">
+                <GridView.Resources>
+                    <CornerRadius x:Key="GridViewItemCornerRadius">10</CornerRadius>
+                </GridView.Resources>
+                <Interactivity:Interaction.Behaviors>
+                    <behaviors:GridViewSelectedItemsBehavior SelectedItems="{Binding Path=ViewModel.SelectedItems, Mode=TwoWay, ElementName=LibraryView}" />
+                </Interactivity:Interaction.Behaviors>
+                <GridView.ItemTemplate>
+                    <DataTemplate>
+                        <Border
+                            HorizontalAlignment="Stretch"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            CornerRadius="10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border
+                                    Height="230"
+                                    Margin="8,8,8,0"
+                                    Background="{ThemeResource LayerFillColorAltBrush}"
+                                    CornerRadius="8">
+                                    <ContentControl
+                                        HorizontalContentAlignment="Stretch"
+                                        VerticalContentAlignment="Stretch"
+                                        Content="{Binding}"
+                                        ContentTemplateSelector="{StaticResource MediaPreviewTemplateSelector}" />
+                                </Border>
+                                <StackPanel Grid.Row="1" Padding="12,10,12,12" Spacing="6">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock FontWeight="SemiBold" Text="{Binding Type}" />
+                                        <TextBlock Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding FileSizeLabel}" />
+                                    </Grid>
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Origin}" />
+                                    <TextBlock MaxLines="3" Text="{Binding Prompt}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
+                                    <Button Content="Use for edit" Click="UseImageForEdit_Click"
+                                        Visibility="{Binding IsImage, Converter={StaticResource BoolToVis}}"
+                                        AutomationProperties.HelpText="Open a new unsent chat with this saved image. Your default chat model is unchanged." />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+                <GridView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <controls:StaggeredPanel ColumnSpacing="12" DesiredColumnWidth="248" RowSpacing="12" />
+                    </ItemsPanelTemplate>
+                </GridView.ItemsPanel>
+            </GridView>
+        </Grid>
+    </Grid>
+</Page>

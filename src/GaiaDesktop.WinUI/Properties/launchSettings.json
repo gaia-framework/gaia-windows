@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "GaiaDesktop.WinUI (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "GaiaDesktop.WinUI (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

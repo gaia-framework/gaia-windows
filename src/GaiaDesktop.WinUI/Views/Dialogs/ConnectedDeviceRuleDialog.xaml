@@ -1,0 +1,556 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.ConnectedDeviceRuleDialog"
+    x:Name="RootDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:connectedDeviceViewModels="using:GaiaDesktop.Shared.ViewModels.ConnectedDevices"
+    layout:DialogViewportBehavior.ContentWidth="820"
+    layout:DialogViewportBehavior.ContentHeight="700"
+    Title="Device rule"
+    CloseButtonText="Cancel"
+    DefaultButton="Close"
+    Style="{StaticResource DefaultContentDialogStyle}">
+
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMinWidth">0</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">940</x:Double>
+        <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </ContentDialog.Resources>
+
+    <Grid RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer
+            Padding="0,0,14,0"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="14">
+                <Border
+                    Padding="14"
+                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="10">
+                        <StackPanel Spacing="2">
+                            <TextBlock FontWeight="SemiBold" Text="Trigger" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Name the rule and choose the device event that starts it."
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="12">
+
+                            <TextBox
+                                Header="Name"
+                                PlaceholderText="Motion alert"
+                                Text="{Binding ConnectedDeviceRuleName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <ComboBox HorizontalAlignment="Stretch"
+                                Header="Device"
+                                ItemsSource="{Binding ConnectedDevices}"
+                                PlaceholderText="Any device"
+                                SelectedItem="{Binding SelectedConnectedDeviceRuleDevice, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="connectedDeviceViewModels:ConnectedDeviceViewModel">
+                                        <TextBlock Text="{Binding Title}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+
+                            <ComboBox HorizontalAlignment="Stretch"
+                                Header="Event type"
+                                IsEditable="True"
+                                ItemsSource="{Binding ConnectedDeviceRuleEventTypeOptions}"
+                                PlaceholderText="sensor.motion.detected"
+                                Text="{Binding ConnectedDeviceRuleEventType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <ComboBox HorizontalAlignment="Stretch"
+                                Header="Condition"
+                                ItemsSource="{Binding RuleCondition.Modes}"
+                                SelectedItem="{Binding RuleCondition.Mode, Mode=TwoWay}" />
+
+                            <StackPanel
+                                Spacing="8">
+                                <Button Command="{Binding ClearConnectedDeviceRuleDeviceCommand}" Content="Any trigger device" />
+                                <TextBlock Text="{Binding RuleCondition.Original.Operator}" Visibility="{Binding RuleCondition.IsPreserved, Converter={StaticResource BoolToVis}}" />
+                                <StackPanel Spacing="8" Visibility="{Binding RuleCondition.IsEditable, Converter={StaticResource BoolToVis}}">
+                                    <TextBox Header="Payload path" Text="{Binding RuleCondition.Path, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <ComboBox Header="Value type" ItemsSource="{Binding RuleCondition.ValueTypes}" SelectedItem="{Binding RuleCondition.ValueType, Mode=TwoWay}" />
+                                    <TextBox Header="Value" Text="{Binding RuleCondition.Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    Padding="14"
+                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="12" RowSpacing="8">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.ColumnSpan="3" Spacing="2">
+                                <TextBlock FontWeight="SemiBold" Text="Actions" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="Runs top to bottom when the trigger matches."
+                                    TextWrapping="WrapWholeWords" />
+                            </StackPanel>
+                            <ComboBox
+                                Grid.Row="1" Grid.Column="0" HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Action type"
+                                VerticalAlignment="Top"
+                                ItemsSource="{Binding ConnectedDeviceRuleEffectTypeOptions}"
+                                SelectedItem="{Binding NewConnectedDeviceRuleEffectType, Mode=TwoWay}" />
+                            <Button
+                                Grid.Row="1" Grid.Column="1"
+                                VerticalAlignment="Top"
+                                Command="{Binding AddConnectedDeviceRuleEffectCommand}"
+                                Content="Add effect" />
+                        </Grid>
+
+                        <ListView
+                            MaxHeight="190"
+                            ItemsSource="{Binding ConnectedDeviceRuleEffects}"
+                            SelectedItem="{Binding SelectedConnectedDeviceRuleEffect, Mode=TwoWay}"
+                            SelectionMode="Single">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Border
+                                        Margin="0,0,0,8"
+                                        Padding="10"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="7">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="4">
+                                                <TextBlock FontWeight="SemiBold" Text="{Binding DisplayText}" />
+                                                <StackPanel Margin="12,2,0,0" Spacing="5">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <Border
+                                                            Padding="6,2"
+                                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                                            CornerRadius="10">
+                                                            <TextBlock FontSize="12" Text="{Binding BehaviorText}" />
+                                                        </Border>
+                                                        <Border
+                                                            Padding="6,2"
+                                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                                            CornerRadius="10">
+                                                            <TextBlock FontSize="12" Text="{Binding EnabledText}" />
+                                                        </Border>
+                                                        <Border
+                                                            Padding="6,2"
+                                                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                                                            CornerRadius="10"
+                                                            Visibility="{Binding HasDelay, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock FontSize="12" Text="{Binding DelayText}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{Binding PreviewText}"
+                                                        TextWrapping="WrapWholeWords" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button
+                                                Grid.Column="1"
+                                                VerticalAlignment="Top"
+                                                Command="{Binding DataContext.RemoveConnectedDeviceRuleEffectCommand, ElementName=RootDialog}"
+                                                CommandParameter="{Binding}"
+                                                Content="Remove" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button Command="{Binding MoveConnectedDeviceRuleEffectUpCommand}" CommandParameter="{Binding SelectedConnectedDeviceRuleEffect}" ToolTipService.ToolTip="Move effect up" AutomationProperties.Name="Move effect up"><FontIcon Glyph="&#xE70E;" /></Button>
+                            <Button Command="{Binding MoveConnectedDeviceRuleEffectDownCommand}" CommandParameter="{Binding SelectedConnectedDeviceRuleEffect}" ToolTipService.ToolTip="Move effect down" AutomationProperties.Name="Move effect down"><FontIcon Glyph="&#xE70D;" /></Button>
+                        </toolkit:WrapPanel>
+
+                        <Border
+                            Padding="12"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <StackPanel DataContext="{Binding SelectedConnectedDeviceRuleEffect}" Spacing="12">
+                                <TextBlock FontWeight="SemiBold" Text="Action details" />
+
+                                <Grid ColumnSpacing="14" RowSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <ComboBox
+                                        Grid.Row="0"
+                                        Grid.Column="0"
+                                        Header="Effect type"
+                                        ItemsSource="{Binding DataContext.ConnectedDeviceRuleEffectTypeOptions, ElementName=RootDialog}"
+                                        SelectedItem="{Binding Type, Mode=TwoWay}" />
+
+                                    <ToggleSwitch
+                                        Grid.Row="0"
+                                        Grid.Column="1"
+                                        Header="Effect enabled"
+                                        IsOn="{Binding Enabled, Mode=TwoWay}"
+                                        OffContent="Paused"
+                                        OnContent="Enabled" />
+
+                                    <ToggleSwitch
+                                        Grid.Row="1"
+                                        Grid.Column="0"
+                                        Header="Delay before running"
+                                        IsOn="{Binding DelayEnabled, Mode=TwoWay}"
+                                        OffContent="Immediate"
+                                        OnContent="Delayed" />
+
+                                    <NumberBox
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        Header="Delay seconds"
+                                        Minimum="1"
+                                        Maximum="300"
+                                        SmallChange="1"
+                                        Value="{Binding DelaySeconds, Mode=TwoWay}"
+                                        Visibility="{Binding HasDelay, Converter={StaticResource BoolToVis}}" />
+
+                                    <TextBox
+                                        Grid.Row="2"
+                                        Grid.Column="0"
+                                        Grid.ColumnSpan="2"
+                                        Header="Message"
+                                        MinHeight="72"
+                                        PlaceholderText="Motion was detected on the workbench."
+                                        Text="{Binding Message, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{Binding IsMessageEffect, Converter={StaticResource BoolToVis}}" />
+
+                                    <TextBox
+                                        Grid.Row="3"
+                                        Grid.Column="0"
+                                        Grid.ColumnSpan="2"
+                                        Header="AI instructions"
+                                        MinHeight="88"
+                                        PlaceholderText="Tell me what happened and whether I should check the room."
+                                        Text="{Binding Instructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{Binding IsRunAi, Converter={StaticResource BoolToVis}}" />
+
+                                    <ToggleSwitch
+                                        Grid.Row="4"
+                                        Grid.Column="0"
+                                        Grid.ColumnSpan="2"
+                                        Header="Include triggering event media"
+                                        IsOn="{Binding IncludeEventMedia, Mode=TwoWay}"
+                                        OffContent="Text only"
+                                        OnContent="Attach media"
+                                        Visibility="{Binding CanIncludeEventMedia, Converter={StaticResource BoolToVis}}" />
+
+                                    <Grid
+                                        Grid.Row="5"
+                                        Grid.Column="0"
+                                        Grid.ColumnSpan="2"
+                                        ColumnSpacing="12"
+                                        RowSpacing="10"
+                                        Visibility="{Binding IsDeviceAction, Converter={StaticResource BoolToVis}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <ComboBox
+                                            Grid.Row="0"
+                                            Grid.Column="0"
+                                            Header="Target"
+                                            ItemsSource="{Binding DataContext.ConnectedDeviceRuleEffectTargetOptions, ElementName=RootDialog}"
+                                            SelectedItem="{Binding TargetKind, Mode=TwoWay}" />
+                                        <ComboBox
+                                            Grid.Row="0"
+                                            Grid.Column="1"
+                                            Header="Target device"
+                                            ItemsSource="{Binding DataContext.ConnectedDevices, ElementName=RootDialog}"
+                                            SelectedItem="{Binding TargetDevice, Mode=TwoWay}"
+                                            Visibility="{Binding IsSpecificDeviceTarget, Converter={StaticResource BoolToVis}}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="connectedDeviceViewModels:ConnectedDeviceViewModel">
+                                                    <TextBlock Text="{Binding Title}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <ComboBox
+                                            Grid.Row="1"
+                                            Grid.Column="0"
+                                            Grid.ColumnSpan="2"
+                                            Header="Action"
+                                            IsEditable="True"
+                                            ItemsSource="{Binding DataContext.ConnectedDeviceRuleActionOptions, ElementName=RootDialog}"
+                                            PlaceholderText="lights_turn_on"
+                                            Text="{Binding Action, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                                        <StackPanel
+                                            Grid.Row="2"
+                                            Grid.Column="0"
+                                            Grid.ColumnSpan="2"
+                                            Spacing="8"
+                                            Visibility="{Binding HasParameters, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock FontWeight="SemiBold" Text="Action inputs" />
+                                            <ItemsControl ItemsSource="{Binding NormalParameters}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,0,0,8" Spacing="4">
+                                                            <TextBox
+                                                                Header="{Binding Label}"
+                                                                PlaceholderText="{Binding Description}"
+                                                                Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                Visibility="{Binding IsTextOrNumber, Converter={StaticResource BoolToVis}}" />
+                                                            <ToggleSwitch
+                                                                Header="{Binding Label}"
+                                                                IsOn="{Binding BooleanValue, Mode=TwoWay}"
+                                                                OffContent="Off"
+                                                                OnContent="On"
+                                                                Visibility="{Binding IsBoolean, Converter={StaticResource BoolToVis}}" />
+                                                            <ComboBox
+                                                                Header="{Binding Label}"
+                                                                ItemsSource="{Binding OptionLabels}"
+                                                                SelectedItem="{Binding Value, Mode=TwoWay}"
+                                                                Visibility="{Binding IsEnum, Converter={StaticResource BoolToVis}}" />
+                                                            <TextBlock
+                                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                Text="{Binding Description}"
+                                                                TextWrapping="WrapWholeWords" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <Expander
+                                            Grid.Row="3"
+                                            Grid.Column="0"
+                                            Grid.ColumnSpan="2"
+                                            Header="Advanced action inputs"
+                                            IsExpanded="False"
+                                            Visibility="{Binding HasAdvancedParameters, Converter={StaticResource BoolToVis}}">
+                                            <ItemsControl ItemsSource="{Binding AdvancedParameters}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,0,0,8" Spacing="4">
+                                                            <TextBox
+                                                                Header="{Binding Label}"
+                                                                PlaceholderText="{Binding Description}"
+                                                                Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                Visibility="{Binding IsTextOrNumber, Converter={StaticResource BoolToVis}}" />
+                                                            <ToggleSwitch
+                                                                Header="{Binding Label}"
+                                                                IsOn="{Binding BooleanValue, Mode=TwoWay}"
+                                                                OffContent="Off"
+                                                                OnContent="On"
+                                                                Visibility="{Binding IsBoolean, Converter={StaticResource BoolToVis}}" />
+                                                            <ComboBox
+                                                                Header="{Binding Label}"
+                                                                ItemsSource="{Binding OptionLabels}"
+                                                                SelectedItem="{Binding Value, Mode=TwoWay}"
+                                                                Visibility="{Binding IsEnum, Converter={StaticResource BoolToVis}}" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Expander>
+
+                                        <Border
+                                            Grid.Row="4"
+                                            Grid.Column="0"
+                                            Grid.ColumnSpan="2"
+                                            Padding="12"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Visibility="{Binding ActionMetadataUnavailable, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Text="Parameter metadata is unavailable. Any existing action payload is preserved."
+                                                TextWrapping="WrapWholeWords" />
+                                        </Border>
+                                    </Grid>
+                                </Grid>
+
+                                <StackPanel Spacing="10" Visibility="{Binding IsCamera, Converter={StaticResource BoolToVis}}">
+                                    <ComboBox Header="Camera operation" ItemsSource="{Binding CameraOperations}" SelectedItem="{Binding Operation, Mode=TwoWay}" />
+                                    <ComboBox Header="Target" ItemsSource="{Binding DataContext.ConnectedDeviceRuleEffectTargetOptions, ElementName=RootDialog}" SelectedItem="{Binding TargetKind, Mode=TwoWay}" />
+                                    <ComboBox Header="Target device" ItemsSource="{Binding DataContext.ConnectedDevices, ElementName=RootDialog}" DisplayMemberPath="Title" SelectedItem="{Binding TargetDevice, Mode=TwoWay}" Visibility="{Binding IsSpecificDeviceTarget, Converter={StaticResource BoolToVis}}" />
+                                    <ComboBox Header="Source" ItemsSource="{Binding CameraSourceIds}" PlaceholderText="{Binding SourceId}" SelectedItem="{Binding SourceId, Mode=TwoWay}" />
+                                    <ComboBox Header="Profile" ItemsSource="{Binding CameraProfileIds}" PlaceholderText="{Binding ProfileId}" SelectedItem="{Binding ProfileId, Mode=TwoWay}" />
+                                    <NumberBox Header="Maximum duration (seconds)" Minimum="30" Maximum="1800" SmallChange="30" Value="{Binding MaximumSeconds, Mode=TwoWay}" />
+                                    <StackPanel Spacing="10" Visibility="{Binding IsCameraAnalysis, Converter={StaticResource BoolToVis}}">
+                                        <TextBox Header="Analysis prompt" MaxLength="8000" AcceptsReturn="True" MinHeight="80" TextWrapping="Wrap" Text="{Binding Prompt, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        <NumberBox Header="Frames" Minimum="1" Maximum="5" SmallChange="1" Value="{Binding FrameCount, Mode=TwoWay}" />
+                                        <ToggleSwitch Header="Retain evidence in Media Library" IsOn="{Binding RetainEvidence, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <ToggleSwitch Header="Send notification" IsOn="{Binding Notify, Mode=TwoWay}" Visibility="{Binding CanIncludeEventMedia, Converter={StaticResource BoolToVis}}" />
+                                <StackPanel Spacing="8" Visibility="{Binding IsMessageEffect, Converter={StaticResource BoolToVis}}">
+                                    <TextBox Header="Title" MaxLength="160" Text="{Binding Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <ComboBox Header="Destination" ItemsSource="{Binding DeliveryOptions}" SelectedItem="{Binding Delivery, Mode=TwoWay}" />
+                                </StackPanel>
+                                <Expander Header="Advanced effect settings" IsExpanded="False">
+                                    <Grid ColumnSpacing="12" RowSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <ToggleSwitch
+                                            Grid.Row="0"
+                                            Grid.Column="0"
+                                            Header="If this fails"
+                                            IsOn="{Binding Required, Mode=TwoWay}"
+                                            OffContent="Continue rule"
+                                            OnContent="Stop rule" />
+                                        <TextBox
+                                            Grid.Row="0"
+                                            Grid.Column="1"
+                                            Header="Effect label"
+                                            PlaceholderText="Optional"
+                                            Text="{Binding Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        <ComboBox
+                                            Grid.Row="1"
+                                            Grid.Column="0"
+                                            Header="Permission"
+                                            ItemsSource="{Binding DataContext.ConnectedDeviceRulePermissionOptions, ElementName=RootDialog}"
+                                            SelectedItem="{Binding RequiredPermission, Mode=TwoWay}"
+                                            Visibility="{Binding IsDeviceAction, Converter={StaticResource BoolToVis}}" />
+                                        <NumberBox Grid.Row="1" Grid.Column="1" Header="Action timeout (ms)" Minimum="500" Maximum="120000" SmallChange="500" Value="{Binding TimeoutMs, Mode=TwoWay}" Visibility="{Binding IsDeviceAction, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    Padding="14"
+                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="10">
+                        <StackPanel Spacing="2">
+                            <TextBlock FontWeight="SemiBold" Text="Safety limits" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="Cooldown, retry, and attempt limits prevent noisy sensors from spamming notifications, AI runs, or device actions."
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+                        <Grid ColumnSpacing="16" RowSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <NumberBox
+                                Grid.Row="0"
+                                Grid.Column="0"
+                                Header="Cooldown seconds"
+                                Minimum="0"
+                                SmallChange="30"
+                                Value="{Binding ConnectedDeviceRuleCooldownSeconds, Mode=TwoWay}" />
+                            <NumberBox
+                                Grid.Row="0"
+                                Grid.Column="1"
+                                Header="Failure backoff seconds"
+                                Minimum="0"
+                                Maximum="86400"
+                                SmallChange="30"
+                                Value="{Binding ConnectedDeviceRuleFailureBackoffSeconds, Mode=TwoWay}" />
+                            <NumberBox
+                                Grid.Row="1"
+                                Grid.Column="0"
+                                Header="Hourly attempt limit"
+                                Minimum="1"
+                                Maximum="10000"
+                                SmallChange="1"
+                                Value="{Binding ConnectedDeviceRuleHourlyAttemptLimit, Mode=TwoWay}" />
+                            <ToggleSwitch
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                Header="Rule state"
+                                IsOn="{Binding ConnectedDeviceRuleEnabled, Mode=TwoWay}"
+                                OffContent="Paused"
+                                OnContent="Enabled" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{Binding ConnectedDeviceRuleStatusText}"
+                    TextWrapping="WrapWholeWords" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel
+            Grid.Row="1"
+            HorizontalAlignment="Right"
+            Orientation="Horizontal"
+            Spacing="8">
+            <Button
+                Command="{Binding SaveConnectedDeviceRuleCommand}"
+                Content="Save rule"
+                Style="{StaticResource AccentButtonStyle}" />
+        </StackPanel>
+    </Grid>
+</ContentDialog>

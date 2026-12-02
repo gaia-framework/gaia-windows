@@ -1,0 +1,24 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Controls.GoogleDownloadLinks"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Unloaded="DownloadsUnloaded"
+    Visibility="Collapsed">
+    <StackPanel Spacing="6">
+        <ItemsControl x:Name="Links" Visibility="Collapsed">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button Click="DownloadClick" HorizontalAlignment="Left" Margin="0,4">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE896;" FontSize="14" />
+                            <TextBlock Text="Download" />
+                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" MaxWidth="280" />
+                        </StackPanel>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock x:Name="Status" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <Button x:Name="Cancel" Content="Cancel download" Click="CancelClick" Visibility="Collapsed" HorizontalAlignment="Left" />
+    </StackPanel>
+</UserControl>

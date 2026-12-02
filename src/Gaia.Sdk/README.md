@@ -1,0 +1,95 @@
+# GAIA .NET SDK
+
+Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtime clients, and request builders. The desktop app references this project directly. Other .NET apps can reference the NuGet package.
+
+See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
+
+## Calling an endpoint
+
+For personal MCP, use the signed-in user's GAIA session. `IntegrationsListPersonalMcpAsync` lists deployer-defined OAuth servers. Call `IntegrationsStartPersonalMcpAsync`, open the returned authorization URL in the user's browser, and pass the callback's state, code and issuer to `IntegrationsCompletePersonalMcpAsync` in the initiating session. The callback handler must own the redirect URI registered by the deployer and verify the returned state against the start response. For GAIA’s web callback, start the connection from the Integrations page. Use `IntegrationsDisconnectPersonalMcpAsync` to disconnect that account.
+
+For user-added HTTPS servers, `IntegrationsListMcpEndpointsAsync` returns the deployment policy, approved origins and the caller's saved endpoints. Call `IntegrationsSaveMcpEndpointAsync` with the URL, label, enabled tools and optional bearer token. Saving the same URL replaces its settings. Omitting the token clears the previous credential. Use `IntegrationsDeleteMcpEndpointAsync` with the returned endpoint ID to remove it.
+
+For a typed call, construct `GaiaProtocolClient` with your HTTP client and endpoint provider, or resolve it through `AddGaiaSdk`. This example reads an assistant and its resolved instructions. The client also accepts optional token and refresh providers.
+
+```csharp
+using Gaia.Sdk.Protocol;
+
+var api = new GaiaProtocolClient(http, endpointProvider);
+var response = await api.GetAssistantAsync(assistantId, cancellationToken);
+Console.WriteLine(response.Assistant.ResolvedInstructions.Value);
+```
+
+`Gaia.Sdk.Protocol.Models` contains the JSON and form types. On nullable optional fields, leave the property unset to omit it or assign `new(null)` to send an explicit null. For a multipart file, provide an `UploadFile` with its filename and a factory that opens a fresh stream. Dispose download and streaming responses when finished. Set `AllowAutoRedirect = false` on the HTTP handler to inspect OAuth redirect status and location.
+
+For file transcription, import `Gaia.Sdk.Speech` and call `TranscribeAsync` with an `UploadFile` and optional `TranscriptionOptions`. The result includes text and any returned segments, languages and word timestamps. Use `await foreach` with `StreamTranscriptionAsync` to receive deltas, snapshots and the completed transcript. Provider failures and incomplete streams surface as errors.
+
+Video generation can take several minutes. Configure the supplied `HttpClient.Timeout` for the provider's generation window and pass a cancellation token. A `GaiaApiException` carries GAIA's error `Code` and nullable `Uncertain` flag. When `Uncertain` is true, the provider may already have accepted the job. A lost connection or client timeout can also leave the outcome unknown. Check the result before submitting another paid request.
+
+For account updates, enumerate `protocol.StreamUserEventsAsync(after: cursor, cancellationToken: token)`. Each item includes the event name, typed payload and resume cursor. Persist the cursor after processing an event so the next connection can resume there.
+
+Set the HTTP client's base address to your deployment's API root, including the trailing slash. Set credentials for that deployment using your application's authentication flow. The following example uses a request builder and deserializes an existing SDK model.
+
+```csharp
+using Gaia.Sdk.Contracts.Models.Assistants;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Protocol;
+using System.Net.Http.Json;
+
+using var http = new HttpClient { BaseAddress = new Uri("https://gaia.example/api/v1/") };
+http.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
+using var request = AssistantsRequests.GetAssistant(assistantId);
+using var response = await http.SendAsync(request, cancellationToken);
+response.EnsureSuccessStatusCode();
+var result = await response.Content.ReadFromJsonAsync<GetAssistantResponse>(GaiaJson.Options, cancellationToken);
+var assistant = result?.Assistant;
+```
+
+The domain clients also accept an HTTP client, endpoint provider and, where needed, token and refresh providers. Desktop apps can use `AddGaiaSdk` with their own host services. Protocol builders are a lower-level alternative for the full versioned HTTP API. They create relative requests, accept standard `HttpContent` for bodies, and leave authentication, sending, cancellation and response handling to the caller. Use `JsonContent` for JSON, `MultipartFormDataContent` for uploads, and `HttpCompletionOption.ResponseHeadersRead` for streaming responses.
+
+SDK data types live in `Gaia.Sdk.Contracts`. Desktop view models, navigation and presentation remain in the desktop projects.
+
+## Local verification
+
+From the repository root, run the following commands with .NET 10 and PowerShell 7.
+
+```powershell
+dotnet test src/Gaia.Sdk.Tests -c Release
+./eng/test-sdk-package.ps1
+```
+
+The script packs a unique prerelease version into a temporary feed, restores it in a new console project, exercises the client and removes the feed and consumer. To serialize SDK objects for a protocol request, use `JsonContent.Create(value, options: GaiaJson.Options)`. This preserves the SDK's camel-case wire names and omits unset properties.
+
+## SDK versions and releases
+
+Gaia.Sdk has its own [Semantic Version](https://learn.microsoft.com/en-us/nuget/concepts/package-versioning). WinUI can keep using the SDK project reference while external apps pin a NuGet version. Contributors describe the consumer impact in their PR. A maintainer picks the highest bump required by the SDK changes since its last release.
+
+| Change since `1.2.0` | Example | Next stable version |
+| --- | --- | --- |
+| Patch | Fix how a documented response is parsed | `1.2.1` |
+| Minor | Add an optional parameter or a new client method while preserving existing calls | `1.3.0` |
+| Major | Remove a public method or change a public signature incompatibly | `2.0.0` |
+
+Set the intended stable version in `VersionPrefix` in `Gaia.Sdk.csproj`. A maintainer can update it once for a batch of changes. Leave the suffix out of the project file. The release workflow generates RC numbers.
+
+### Cut an SDK release
+
+1. Merge SDK work into `develop` and review the intended stable version. Branch `release/X.Y.Z` from `develop`, or `hotfix/X.Y.Z` from the stable branch. The branch number is the **overall Desktop release**.
+2. When a new SDK version is pending, a trusted release branch push creates `sdk-v<VERSION>-rc.<run number>`. The SDK workflow tests, packs, installs the package into a standalone app, and retains the tested bytes. With publishing enabled it pushes that artifact to NuGet. Install that exact RC to test it in another app.
+3. Merge the reviewed release or hotfix into the default branch using a merge commit. The automation creates the stable SDK tag when due and runs the same package workflow. An unchanged, already released SDK needs no new tag. Forks skip release jobs. Set `NUGET_PUBLISH_ENABLED=false` for a pack-and-test rehearsal. The official gaia-framework/gaia-windows repository can publish while private.
+
+The Desktop release guide (`docs/versioning.md` in the repository) covers coordinated releases, retries and branch setup.
+
+To rehearse before pushing a tag, run the following from the repository root. The local commands use a temporary consumer and leave the package in `artifacts/sdk`.
+
+```powershell
+dotnet test src/Gaia.Sdk.Tests -c Release
+dotnet pack src/Gaia.Sdk -c Release -p:Version=1.3.0-rc.1 -o artifacts/sdk
+./eng/test-sdk-package.ps1 -PackagePath artifacts/sdk/Gaia.Sdk.1.3.0-rc.1.nupkg
+```
+
+### Enable NuGet publishing at launch
+
+- In the final GitHub repository, create the `nuget` environment, restrict it to SDK release tags and protect who can create or move `sdk-v*` tags. Set the repository variable `NUGET_USER` to the publishing account's NuGet.org profile name.
+- In NuGet.org, set up [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for the final GitHub owner and repository, workflow filename `sdk-release.yml`, and environment `nuget`. Scope the policy to `Gaia.Sdk` and allow creating the package for its first release. The publish job obtains a short-lived credential through GitHub OIDC.
+- Set `NUGET_PUBLISH_ENABLED=true` when ready for the first public release. Enabling it alone does not start a release. If a publish reports an existing version, check NuGet.org before retrying. Use a new version for changed bytes.

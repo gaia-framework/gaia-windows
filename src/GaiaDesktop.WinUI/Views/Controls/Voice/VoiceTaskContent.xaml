@@ -1,0 +1,52 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Views.Controls.Voice.VoiceTaskContent"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:voice="using:GaiaDesktop.Shared.ViewModels.Voice"
+    xmlns:chat="using:GaiaDesktop.WinUI.Controls"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
+    <UserControl.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="Visible" />
+        <converters:BooleanToInverseVisibilityConverter x:Key="NotVisible" />
+        <converters:ContentSpacingToMarginConverter x:Key="ContentMargin" />
+    </UserControl.Resources>
+    <ItemsControl ItemsSource="{x:Bind ViewModel.Content, Mode=OneWay}">
+        <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="voice:VoiceTaskContentViewModel">
+                <Grid Margin="{x:Bind Item.ContentSpacing, Mode=OneWay, Converter={StaticResource ContentMargin}, ConverterParameter=Live}"
+                      Visibility="{x:Bind Item.ContentSpacing.LiveVisible, Mode=OneWay, Converter={StaticResource Visible}}">
+                    <Border Padding="12,8" BorderThickness="3,0,0,0" CornerRadius="4"
+                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
+                            Visibility="{x:Bind Item.IsSubagentProgressUpdate, Mode=OneWay, Converter={StaticResource Visible}}">
+                        <TextBlock Text="{x:Bind Item.Text, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    </Border>
+                    <StackPanel Spacing="8" Visibility="{x:Bind Item.IsSubagentProgressUpdate, Mode=OneWay, Converter={StaticResource NotVisible}}">
+                        <TextBlock Text="{x:Bind Item.Text, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                   Visibility="{x:Bind ShowText, Mode=OneWay, Converter={StaticResource Visible}}" />
+                        <Expander Header="Reasoning" IsExpanded="False" HorizontalAlignment="Stretch"
+                                  Visibility="{x:Bind IsReasoning, Converter={StaticResource Visible}}">
+                            <TextBlock Text="{x:Bind Item.Text, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        </Expander>
+                        <chat:SavedImageView UseFlyoutPreview="True" Media="{x:Bind Item}" AllowEdit="False" Visibility="{x:Bind IsImage, Converter={StaticResource Visible}}" />
+                        <StackPanel Spacing="6" Visibility="{x:Bind IsTool, Converter={StaticResource Visible}}">
+                            <TextBlock Text="{x:Bind Item.ToolDisplayName, Mode=OneWay}" FontWeight="SemiBold" />
+                            <TextBlock Text="{x:Bind ToolStatusLabel, Mode=OneWay}" />
+                            <Expander Header="Tool details" HorizontalAlignment="Stretch" Visibility="{x:Bind Item.HasToolDetails, Mode=OneWay, Converter={StaticResource Visible}}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{x:Bind Item.DisplayArgumentsJson, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                    <TextBlock Text="{x:Bind Item.DisplayResultJson, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                </StackPanel>
+                            </Expander>
+                            <ItemsControl ItemsSource="{x:Bind Item.ToolImages}" Visibility="{x:Bind ShowToolImages, Mode=OneWay, Converter={StaticResource Visible}}">
+                                <ItemsControl.ItemTemplate><DataTemplate><chat:SavedImageView UseFlyoutPreview="True" Media="{Binding}" AllowEdit="False" /></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <Button Content="{x:Bind Item.FileDownloadLabel}" Command="{x:Bind DownloadCommand}"
+                            Visibility="{x:Bind IsDownloadable, Converter={StaticResource Visible}}" />
+                        <TextBlock Text="{x:Bind Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ShowError, Mode=OneWay, Converter={StaticResource Visible}}" />
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

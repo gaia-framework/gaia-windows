@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Application
+    x:Class="GaiaDesktop.WinUI.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GaiaDesktop.WinUI">
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <ResourceDictionary Source="Styles/Layout.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!--
+                =========================
+                Primary Tag (enterprise)
+                Uses system Accent (not neon success green)
+                =========================
+            -->
+            <SolidColorBrush
+                x:Key="IntegrationPrimaryTagBackgroundBrush"
+                Opacity="0.16"
+                Color="{ThemeResource SystemAccentColor}" />
+
+            <SolidColorBrush
+                x:Key="IntegrationPrimaryTagBorderBrush"
+                Opacity="0.35"
+                Color="{ThemeResource SystemAccentColor}" />
+
+            <SolidColorBrush
+                x:Key="IntegrationPrimaryTagIconBrush"
+                Opacity="0.95"
+                Color="{ThemeResource SystemAccentColor}" />
+
+            <SolidColorBrush
+                x:Key="IntegrationPrimaryTagForegroundBrush"
+                Opacity="0.95"
+                Color="{ThemeResource SystemAccentColor}" />
+
+            <!--
+                =========================
+                Provider Card
+                =========================
+            -->
+            <Style x:Key="IntegrationProviderCardStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+            </Style>
+
+            <!--
+                =========================
+                Chips / Tags (rounded-rect, not full pill)
+                =========================
+            -->
+            <Style x:Key="IntegrationChipStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="10,5" />
+                <Setter Property="MinHeight" Value="26" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+            </Style>
+
+            <Style
+                x:Key="AppInstallChipStyle"
+                BasedOn="{StaticResource IntegrationChipStyle}"
+                TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            </Style>
+            <Style
+                x:Key="OAuthChipStyle"
+                BasedOn="{StaticResource IntegrationChipStyle}"
+                TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+            </Style>
+
+            <!--  Primary chip  -->
+            <Style
+                x:Key="IntegrationPrimaryChipStyle"
+                BasedOn="{StaticResource IntegrationChipStyle}"
+                TargetType="Border">
+                <!--  Neutral fill  -->
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                <!--  Accent outline  -->
+                <Setter Property="BorderBrush" Value="{StaticResource IntegrationPrimaryTagBorderBrush}" />
+            </Style>
+
+            <!--
+                =========================
+                Buttons
+                =========================
+            -->
+            <Style x:Key="IntegrationBrandButtonStyle" TargetType="Button">
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="14,10" />
+                <Setter Property="MinHeight" Value="40" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+
+            <Style x:Key="IntegrationSecondaryButtonStyle" TargetType="Button">
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="12,8" />
+                <Setter Property="MinHeight" Value="36" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+
+            <Style x:Key="IntegrationIconButtonStyle" TargetType="Button">
+                <Setter Property="Width" Value="36" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="HorizontalAlignment" Value="Right" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <!--
+                =========================
+                Scope tags (match chip shape)
+                =========================
+            -->
+            <Style x:Key="ScopePillStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="8,4" />
+                <Setter Property="MinHeight" Value="24" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+            </Style>
+
+            <SolidColorBrush
+                x:Key="PrimaryTileBackgroundBrush"
+                Opacity="0.06"
+                Color="{ThemeResource SystemAccentColor}" />
+
+            <SolidColorBrush
+                x:Key="PrimaryTileStrokeBrush"
+                Opacity="0.18"
+                Color="{ThemeResource SystemAccentColor}" />
+
+            <Style x:Key="IntegrationDiscoveryPanelStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+                <Setter Property="Padding" Value="12" />
+            </Style>
+
+            <Style x:Key="IntegrationDiscoveryRowStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                <Setter Property="Padding" Value="10" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

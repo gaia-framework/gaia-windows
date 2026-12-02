@@ -1,0 +1,466 @@
+using System.Reflection;
+using System.Text.Json;
+using GaiaDesktop.Services.Voice;
+using Gaia.Sdk.Contracts.Services.Voice;
+using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Voice;
+
+namespace GaiaDesktop.Tests;
+
+public sealed class VoiceCaptureSendOwnershipTests
+{
+    private static readonly string[] FinalReportOrder = ["report", "close"];
+
+    private sealed class Fixture : IDisposable
+    {
+        private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        public readonly object Page;
+        public readonly Type PageType;
+        public readonly List<string> Diagnostics = [];
+        public readonly List<CancellationTokenSource> Lifetimes = [];
+        public readonly TaskCompletionSource DispatcherQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Action? queued;
+        private TaskCompletionSource? queuedCompletion;
+        public bool DelayNextDispatch;
+        public bool CancelSend;
+        public bool ThrowOldDispose;
+        public bool BlockReport;
+        public readonly TaskCompletionSource ReportEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource ReleaseReport = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken ReportToken, CloseToken;
+        public readonly List<string> Order = [];
+        public readonly VoiceCallCoordinator Coordinator = new();
+        public int AudioStops;
+        public int OldCloses, NewCloses, OldDisposes, NewDisposes;
+
+        public LiveCallViewModel Live => (LiveCallViewModel)PageType.GetProperty("LiveCall")!.GetValue(Page)!;
+
+        public IRealtimeVoiceSession? Current => (IRealtimeVoiceSession?)PageType.GetField(SessionField, Flags)!.GetValue(Page);
+
+        private string SessionField => PageType == typeof(VoiceChatViewModel) ? "_realtimeSession" : "_realtimeVoiceSession";
+
+        private string LifetimeField => PageType == typeof(VoiceChatViewModel) ? "_cts" : "_realtimeVoiceCts";
+
+        private CancellationTokenSource? currentLifetime;
+
+        public Fixture(bool dedicated)
+        {
+            PageType = dedicated ? typeof(VoiceChatViewModel) : typeof(ChatPageViewModel);
+            object Stub(Type type)
+            {
+                var proxy = DispatchProxy.Create(type, typeof(ChatImageDraftSettingsTests.InterfaceStub));
+                ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
+                {
+                    if (method.Name == "RunOnUIThreadAsync")
+                    {
+                        if (DelayNextDispatch)
+                        {
+                            DelayNextDispatch = false;
+                            queued = (Action)args![0]!;
+                            queuedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            DispatcherQueued.TrySetResult();
+
+                            return queuedCompletion.Task;
+                        }
+
+                        ((Action)args![0]!)();
+
+                        return Task.CompletedTask;
+                    }
+
+                    if (method.Name == "Warn")
+                        Diagnostics.Add((string)args![0]!);
+
+                    if (method.Name == "StopRecording")
+                        AudioStops++;
+
+                    return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+                };
+
+                return proxy;
+            }
+
+            var constructor = PageType.GetConstructors().Single();
+            Page = constructor.Invoke(constructor.GetParameters().Select(p => p.Name == "callCoordinator" ? Coordinator : p.IsOptional && p.Name != "loggerService" ? null : p.ParameterType.IsInterface ? Stub(p.ParameterType) : null).ToArray());
+        }
+
+        public ILiveVoiceSession Session(bool replacement)
+        {
+            var proxy = DispatchProxy.Create<ILiveVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
+            ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
+            {
+                if (method.Name == "get_IsOpen")
+                    return true;
+
+                if (method.Name == "SendAudioAsync")
+                {
+                    if (CancelSend)
+                        currentLifetime!.Cancel();
+
+                    return Task.FromException(CancelSend ? new OperationCanceledException(currentLifetime!.Token) : new IOException("PRIVATE_PROVIDER_DETAIL"));
+                }
+
+                if (method.Name == "ReportPlaybackAsync")
+                {
+                    ReportToken = (CancellationToken)args![1]!;
+                    Order.Add("report");
+                    ReportEntered.TrySetResult();
+
+                    return BlockReport ? ReleaseReport.Task.WaitAsync(ReportToken) : Task.CompletedTask;
+                }
+
+                if (method.Name == "CloseAsync")
+                {
+                    Order.Add("close");
+                    CloseToken = (CancellationToken)args![1]!;
+
+                    if (replacement)
+                        NewCloses++;
+                    else
+                        OldCloses++;
+
+                    return Task.CompletedTask;
+                }
+
+                if (method.Name == "DisposeAsync")
+                {
+                    if (replacement)
+                        NewDisposes++;
+                    else
+                        OldDisposes++;
+
+                    return !replacement && ThrowOldDispose ? new ValueTask(Task.FromException(new IOException("PRIVATE_DISPOSAL_DETAIL"))) : ValueTask.CompletedTask;
+                }
+
+                return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+            };
+
+            return proxy;
+        }
+
+        public IRealtimeVoiceSession LegacySession()
+        {
+            var proxy = DispatchProxy.Create<IRealtimeVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
+            ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
+            {
+                if (method.Name == "CloseAsync")
+                {
+                    OldCloses++;
+                    CloseToken = (CancellationToken)args![1]!;
+
+                    return Task.CompletedTask;
+                }
+
+                if (method.Name == "DisposeAsync")
+                {
+                    OldDisposes++;
+
+                    return ValueTask.CompletedTask;
+                }
+
+                return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+            };
+
+            return proxy;
+        }
+
+        public async Task InstallAsync(IRealtimeVoiceSession session)
+        {
+            currentLifetime = new();
+            Lifetimes.Add(currentLifetime);
+            PageType.GetField(SessionField, Flags)!.SetValue(Page, session);
+            PageType.GetField(LifetimeField, Flags)!.SetValue(Page, currentLifetime);
+            PageType.GetField(PageType == typeof(VoiceChatViewModel) ? "_ending" : "voiceEnding", Flags)!.SetValue(Page, false);
+            await Coordinator.AcquireAsync(Page, () => CloseAsync(), currentLifetime.Token);
+            Live.Begin(session as ILiveVoiceSession);
+            await Live.ApplyAsync(JsonSerializer.SerializeToElement(new { type = "voice.session.ready", sessionId = "s", conversationId = "c", payload = new { recording = new { allowed = false } } }));
+
+            if (PageType == typeof(ChatPageViewModel))
+                PageType.GetField("_realtimeCallStatus", Flags)!.SetValue(Page, "Ready");
+        }
+
+        public void EnableFinalReport() => typeof(LiveCallViewModel).GetField("receivedSequence", Flags)!.SetValue(Live, 1L);
+
+        public Task SendAsync() => (Task)PageType.GetMethod(PageType == typeof(VoiceChatViewModel) ? "SendCapturedAudioAsync" : "SendCapturedRealtimeAudioAsync", Flags)!.Invoke(Page, [new byte[1920]])!;
+
+        public Task CloseAsync(IRealtimeVoiceSession? expected = null) => (Task)PageType.GetMethod(PageType == typeof(VoiceChatViewModel) ? "CloseAsync" : "CloseRealtimeVoiceSessionAsync", Flags)!.Invoke(Page, ["User ended old call", expected])!;
+
+        public void ReleaseDispatcher()
+        {
+            var action = queued!;
+            var completion = queuedCompletion!;
+            queued = null;
+            queuedCompletion = null;
+            action();
+            completion.SetResult();
+        }
+
+        public void Dispose()
+        {
+            if (Page is IDisposable disposable)
+                disposable.Dispose();
+
+            foreach (var lifetime in Lifetimes)
+                lifetime.Dispose();
+
+            Coordinator.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlockedFinalReportHasIndependentDeadlineAndStillAttemptsClose(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.Live.StopAudio(); // Disable periodic reports; isolate the final report path.
+        fixture.EnableFinalReport();
+        fixture.BlockReport = true;
+
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var closing = fixture.CloseAsync();
+
+        try
+        {
+            await fixture.ReportEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.True(fixture.AudioStops > 0);
+            await closing.WaitAsync(TimeSpan.FromSeconds(6));
+
+            Assert.InRange(elapsed.Elapsed.TotalSeconds, 3.5, 6);
+            Assert.True(fixture.ReportToken.IsCancellationRequested);
+            Assert.True(fixture.CloseToken.CanBeCanceled);
+            Assert.False(fixture.CloseToken.IsCancellationRequested);
+            Assert.Equal(FinalReportOrder, fixture.Order);
+            Assert.Equal(1, fixture.OldCloses);
+            Assert.Equal(1, fixture.OldDisposes);
+            Assert.Null(fixture.Current);
+            Assert.False(fixture.Coordinator.IsActive);
+        }
+        finally
+        {
+            fixture.ReleaseReport.TrySetResult();
+            await closing;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LateFinalReportFailureCannotStopReplacement(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.Live.StopAudio();
+        fixture.EnableFinalReport();
+        fixture.BlockReport = true;
+
+        var closing = fixture.CloseAsync();
+        await fixture.ReportEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        fixture.Coordinator.Release(fixture.Page);
+
+        var replacement = fixture.Session(true);
+        await fixture.InstallAsync(replacement);
+
+        var stops = fixture.AudioStops;
+        fixture.ReleaseReport.SetException(new IOException("OLD_REPORT_DETAIL"));
+        await closing.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Same(replacement, fixture.Current);
+        Assert.True(fixture.Live.Ready);
+        Assert.Empty(fixture.Live.Error);
+        Assert.Equal(stops, fixture.AudioStops);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(0, fixture.NewDisposes);
+        Assert.True(fixture.Coordinator.IsActive);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyRealtimeStillClosesWithoutLivePlaybackReporting(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.LegacySession());
+        await fixture.CloseAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.False(fixture.ReportEntered.Task.IsCompleted);
+        Assert.True(fixture.AudioStops > 0);
+        Assert.True(fixture.CloseToken.CanBeCanceled);
+        Assert.False(fixture.CloseToken.IsCancellationRequested);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.Null(fixture.Current);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuccessfulFinalReportPrecedesOneClose(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.EnableFinalReport();
+        await fixture.CloseAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.True(fixture.ReportToken.CanBeCanceled);
+        Assert.Equal(FinalReportOrder, fixture.Order);
+        Assert.Equal(1, fixture.OldCloses);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CurrentLiveCaptureFailureReportsTypedSafeDiagnosticAndPersistentErrorThenCloses(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        await fixture.SendAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.Contains("microphone connection failed", fixture.Live.Error);
+        Assert.DoesNotContain("PRIVATE", fixture.Live.Error);
+
+        var diagnostic = Assert.Single(fixture.Diagnostics, x => x.Contains("component=CaptureSend"));
+
+        Assert.Contains("exception=IOException", diagnostic);
+        Assert.DoesNotContain("PRIVATE", diagnostic);
+        Assert.Null(fixture.Current);
+        Assert.False(fixture.Live.Ready);
+        Assert.True(fixture.Live.Enabled);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedOldFailureDispatchCannotReportOrCloseAfterOldEndAndNewStart(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.DelayNextDispatch = true;
+
+        var failedSend = fixture.SendAsync();
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await fixture.CloseAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        var replacement = fixture.Session(true);
+        await fixture.InstallAsync(replacement);
+
+        var stops = fixture.AudioStops;
+        fixture.ReleaseDispatcher();
+        await failedSend.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(replacement, fixture.Current);
+        Assert.True(fixture.Live.Ready);
+        Assert.Empty(fixture.Live.Error);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(0, fixture.NewDisposes);
+        Assert.Equal(stops, fixture.AudioStops);
+        Assert.DoesNotContain(fixture.Diagnostics, x => x.Contains("component=CaptureSend"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionBoundLateCloseCannotMuteStopOrDisposeReplacement(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        var old = fixture.Session(false);
+        await fixture.InstallAsync(old);
+        await fixture.CloseAsync(old).WaitAsync(TimeSpan.FromSeconds(3));
+
+        var replacement = fixture.Session(true);
+        await fixture.InstallAsync(replacement);
+
+        var stops = fixture.AudioStops;
+        await fixture.CloseAsync(old).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(replacement, fixture.Current);
+        Assert.True(fixture.Live.Ready);
+        Assert.Empty(fixture.Live.Error);
+        Assert.Equal(stops, fixture.AudioStops);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(0, fixture.NewDisposes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThrowingDisposeClearsCapturedOwnershipAndReportsOnlySafeCleanupError(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.ThrowOldDispose = true;
+        await fixture.CloseAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Null(fixture.Current);
+        Assert.False(fixture.Coordinator.IsActive);
+        Assert.False(fixture.Live.Ready);
+        Assert.Equal("Disconnected", fixture.Live.Status);
+        Assert.Contains("local cleanup could not complete", fixture.Live.Error);
+        Assert.DoesNotContain("PRIVATE", fixture.Live.Error);
+
+        var diagnostic = Assert.Single(fixture.Diagnostics, x => x.Contains("component=Cleanup"));
+
+        Assert.Contains("exception=IOException", diagnostic);
+        Assert.DoesNotContain("PRIVATE", diagnostic);
+
+        // A failure did not strand the view in Ending or keep its close gate held.
+        var replacement = fixture.Session(true);
+        await fixture.InstallAsync(replacement);
+        await fixture.CloseAsync(replacement).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Null(fixture.Current);
+        Assert.False(fixture.Coordinator.IsActive);
+        Assert.Equal(1, fixture.NewDisposes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedOldCleanupUiCannotReportStopOrReleaseReplacement(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.ThrowOldDispose = true;
+        fixture.DelayNextDispatch = true;
+
+        var closing = fixture.CloseAsync();
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Null(fixture.Current);
+
+        var replacement = fixture.Session(true);
+        await fixture.InstallAsync(replacement);
+
+        var stops = fixture.AudioStops;
+        fixture.ReleaseDispatcher();
+        await closing.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(replacement, fixture.Current);
+        Assert.True(fixture.Coordinator.IsActive);
+        Assert.True(fixture.Live.Ready);
+        Assert.Empty(fixture.Live.Error);
+        Assert.Equal(stops, fixture.AudioStops);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(0, fixture.NewDisposes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpectedCaptureCancellationReportsNoFailureAndPerformsNoFailureClose(bool dedicated)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.Session(false));
+        fixture.CancelSend = true;
+        await fixture.SendAsync().WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Empty(fixture.Live.Error);
+        Assert.Empty(fixture.Diagnostics);
+        Assert.Equal(0, fixture.OldCloses);
+        Assert.Equal(0, fixture.OldDisposes);
+    }
+}

@@ -1,0 +1,526 @@
+using System.Buffers;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Authentication;
+using Gaia.Sdk.Contracts.Dto.Voice;
+using Gaia.Sdk.Contracts.Services.Voice;
+using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using System.Collections.Concurrent;
+
+namespace Gaia.Sdk.Voice;
+
+internal sealed class VoiceSendException(string reason, long queuedBytes, double ageMilliseconds = 0) : IOException("Voice transport could not keep up."), IVoiceFailureMetrics
+{
+    public string Reason { get; } = reason;
+
+    public long QueuedBytes { get; } = queuedBytes;
+
+    public double AgeMilliseconds { get; } = ageMilliseconds;
+
+    long? IVoiceFailureMetrics.QueuedBytes => QueuedBytes;
+
+    double? IVoiceFailureMetrics.AgeMilliseconds => AgeMilliseconds;
+}
+
+/// <summary>GAIA Live v1. One bounded sender owns the socket; capture and UI never run on its receive loop.</summary>
+internal sealed class LiveVoiceSession : ILiveVoiceSession
+{
+    private sealed record Write(
+        byte[] Bytes,
+        bool Audio,
+        long CaptureGeneration,
+        long Created,
+        TaskCompletionSource Completion,
+        CancellationToken Cancellation);
+
+    private readonly WebSocket _socket;
+    private readonly WebSocketRenewalClient? _authorization;
+    private readonly string _modelId, _conversationId;
+    private readonly string? _recoverSessionId;
+    private readonly Channel<Write> _writes = Channel.CreateBounded<Write>(new BoundedChannelOptions(32) { SingleReader = true });
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Task _sender;
+    private readonly long _started = Stopwatch.GetTimestamp();
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _pending = new();
+    private readonly TimeSpan _acknowledgmentTimeout;
+    private string? _voice;
+    private long _queuedBytes, _captureGeneration, _sampleOffset, _eventSequence;
+    private uint _audioSequence;
+    private int _epoch, _generation;
+    private int _pendingCount;
+    private bool _configured, _closing, _closeRequested, _microphoneMuted, _established, _rtcSupported;
+    private int _mediaGeneration;
+
+    public string? SessionId { get; private set; }
+
+    public bool IsOpen => _socket.State == WebSocketState.Open;
+
+    public LiveVoiceSession(
+        WebSocket socket,
+        string modelId,
+        string conversationId,
+        string? recoverSessionId,
+        TimeSpan? acknowledgmentTimeout = null,
+        WebSocketRenewalFactory? renewal = null,
+        string? upgradedToken = null,
+        long authorizationGeneration = 0)
+    {
+        _socket = socket;
+        _modelId = modelId;
+        _conversationId = conversationId;
+        _recoverSessionId = recoverSessionId;
+        _acknowledgmentTimeout = acknowledgmentTimeout ?? TimeSpan.FromSeconds(10);
+        _sender = SendLoopAsync();
+        _authorization = renewal?.Create(JsonAsync, _socket.Abort, upgradedToken, authorizationGeneration);
+    }
+
+    public Task ConfigureAsync(RealtimeVoiceConfigureOptions options, CancellationToken cancellationToken = default)
+    {
+        if (_configured)
+            throw new InvalidOperationException("Voice connection is already configured.");
+
+        if (options.ClientTransports.Length == 0 || options.ClientTransports.Any(value => value is not ("websocket" or "webrtc")))
+            throw new ArgumentException("Unsupported voice client transports.", nameof(options));
+
+        if (options.DelegationMode is not (null or "client" or "responses"))
+            throw new ArgumentException("Unsupported voice delegation mode.", nameof(options));
+
+        _configured = true;
+        _voice = options.Voice;
+        _rtcSupported = options.ClientTransports.Contains("webrtc");
+        var capabilities = new Dictionary<string, object> { ["transports"] = options.ClientTransports };
+        if (options.SupportsSubagents) capabilities["subagents"] = true;
+
+        return JsonAsync(new { version = 1, id = "configure", type = "voice.session.configure", payload = new { conversationId = _conversationId, modelId = _modelId, voice = options.Voice, delegationMode = _recoverSessionId == null ? options.DelegationMode : null, recoverSessionId = _recoverSessionId, tools = _recoverSessionId == null ? options.Tools : null, voiceInstructions = _recoverSessionId == null ? options.VoiceInstructions : null, clientCapabilities = capabilities } }, cancellationToken);
+    }
+
+    private Task CommandAsync(string type, object payload, CancellationToken cancellationToken = default) => CommandWithIdAsync(type, payload, Guid.NewGuid().ToString("N"), cancellationToken);
+
+    private Task CommandWithIdAsync(
+        string type,
+        object payload,
+        string id,
+        CancellationToken cancellationToken)
+    {
+        if (SessionId == null || _closing || !IsOpen)
+            throw new IOException("Voice session is not ready.");
+
+        return JsonAsync(new { version = 1, id, type, sessionId = SessionId, epoch = _epoch, generation = _generation, payload }, cancellationToken);
+    }
+
+    public Task SetMicrophoneMutedAsync(bool muted, CancellationToken cancellationToken = default)
+    {
+        _microphoneMuted = muted;
+        Interlocked.Increment(ref _captureGeneration);
+
+        return CommandAsync("voice.microphone.mute", new { muted }, cancellationToken);
+    }
+
+    public Task SetOutputMutedAsync(bool muted, CancellationToken cancellationToken = default) => CommandAsync("voice.output.control", new { muted, clear = true }, cancellationToken);
+
+    public Task SetRecordingAsync(bool enabled, CancellationToken cancellationToken = default) => CommandAsync("voice.recording.set", new { enabled }, cancellationToken);
+
+    public Task ReportPlaybackAsync(VoicePlaybackReport report, CancellationToken cancellationToken = default) => CommandAsync("voice.playback.report", report, cancellationToken);
+
+    public Task MediaReadyAsync(int mediaGeneration, CancellationToken cancellationToken = default) => !_closing && mediaGeneration > 0 && mediaGeneration == _mediaGeneration ? CommandAsync("voice.media.ready", new { mediaGeneration }, cancellationToken) : Task.CompletedTask;
+
+    public Task ReportRtcPlaybackAsync(VoiceRtcPlaybackReport report, CancellationToken cancellationToken = default) => _established && report.MediaGeneration == _mediaGeneration ? CommandAsync("voice.media.report", report, cancellationToken) : Task.CompletedTask;
+
+    public Task SendTextAsync(string text, string platform, CancellationToken cancellationToken = default) => SendInputAsync(text, [], cancellationToken);
+
+    public async Task SendInputAsync(string text, IReadOnlyList<string> imageMediaIds, CancellationToken cancellationToken = default)
+    {
+        if (!_established)
+            throw new IOException("Voice input is not ready.");
+
+        if (string.IsNullOrWhiteSpace(text) && imageMediaIds.Count == 0)
+            throw new ArgumentException("Voice input cannot be empty.", nameof(text));
+
+        if (Interlocked.Increment(ref _pendingCount) > 16)
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            throw new IOException("Too many voice inputs await confirmation.");
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = completion;
+
+        try
+        {
+            if (imageMediaIds.Count > 4)
+                throw new ArgumentException("Attach up to four images.", nameof(imageMediaIds));
+
+            await CommandWithIdAsync("voice.input.text", new { text, imageMediaIds }, id, cancellationToken);
+            await completion.Task.WaitAsync(_acknowledgmentTimeout, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            throw new IOException("Voice input delivery was not confirmed. Review conversation history before sending again.");
+        }
+        finally
+        {
+            _pending.TryRemove(id, out _);
+            Interlocked.Decrement(ref _pendingCount);
+
+            if (completion.Task.IsFaulted)
+                _ = completion.Task.Exception;
+        }
+    }
+
+    public Task SendToolApprovalDecisionAsync(string approvalRequestId, string decision, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Live approvals use the canonical GAIA Run approval endpoint.");
+
+    public Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public async Task SendAudioAsync(byte[] audio, CancellationToken cancellationToken = default)
+    {
+        if (!_established || SessionId == null || _closing || _mediaGeneration > 0)
+            return;
+
+        if (audio.Length == 0 || audio.Length > 4800 || audio.Length % 2 != 0)
+            throw new ArgumentException("PCM requires 1–2400 complete samples.", nameof(audio));
+
+        for (var offset = 0; offset < audio.Length; offset += 1920)
+            await EnqueueAsync(audio.AsSpan(offset, Math.Min(1920, audio.Length - offset)).ToArray(), true, cancellationToken);
+    }
+
+    private Task JsonAsync(object value, CancellationToken cancellationToken)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, GaiaJson.Options);
+
+        if (bytes.Length > 16384)
+            throw new ArgumentException("Voice command exceeds the connection limit.");
+
+        return EnqueueAsync(bytes, false, cancellationToken);
+    }
+
+    private Task EnqueueAsync(byte[] bytes, bool audio, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var count = Interlocked.Add(ref _queuedBytes, bytes.Length);
+
+        if (count > 24000 || !_writes.Writer.TryWrite(new(bytes, audio, Interlocked.Read(ref _captureGeneration), Stopwatch.GetTimestamp(), completion, cancellationToken)))
+        {
+            Interlocked.Add(ref _queuedBytes, -bytes.Length);
+            _socket.Abort();
+            throw new VoiceSendException("queue_capacity", count);
+        }
+
+        return AwaitWriteAsync(completion.Task, cancellationToken);
+    }
+
+    private static async Task AwaitWriteAsync(Task completion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The write stays owned by the sender: cancellation still aborts/drains it,
+            // and no uncertain command is removed, retried or replayed here.
+            _ = completion.ContinueWith(static task =>
+            {
+                _ = task.Exception;
+            }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private async Task SendLoopAsync()
+    {
+        Exception? failure = null;
+
+        try
+        {
+            // Socket writes must keep moving when the call UI is busy or minimized.
+            await foreach (var write in _writes.Reader.ReadAllAsync(_lifetime.Token).ConfigureAwait(false))
+            {
+                try
+                {
+                    write.Cancellation.ThrowIfCancellationRequested();
+
+                    var bytes = write.Bytes;
+
+                    if (write.Audio)
+                    {
+                        var ageMilliseconds = Stopwatch.GetElapsedTime(write.Created).TotalMilliseconds;
+
+                        if (ageMilliseconds > 200)
+                            throw new VoiceSendException("stale_audio", Interlocked.Read(ref _queuedBytes), ageMilliseconds);
+
+                        if (_microphoneMuted || write.CaptureGeneration != Interlocked.Read(ref _captureGeneration))
+                            bytes = new byte[bytes.Length];
+
+                        bytes = VoiceAudioFrame.Encode(_audioSequence++, _sampleOffset, Stopwatch.GetElapsedTime(_started, write.Created).TotalMilliseconds, bytes);
+                        _sampleOffset += write.Bytes.Length / 2;
+                    }
+
+                    using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, write.Cancellation);
+                    writeLifetime.CancelAfter(TimeSpan.FromSeconds(5));
+                    await _socket.SendAsync(bytes, write.Audio ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true, writeLifetime.Token).ConfigureAwait(false);
+                    write.Completion.TrySetResult();
+                }
+                catch (Exception error)
+                {
+                    write.Completion.TrySetException(error);
+                    throw;
+                }
+                finally
+                {
+                    Interlocked.Add(ref _queuedBytes, -write.Bytes.Length);
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            failure = error;
+            _socket.Abort();
+        }
+        finally
+        {
+            RejectPending();
+            _writes.Writer.TryComplete(failure);
+
+            while (_writes.Reader.TryRead(out var pending))
+            {
+                Interlocked.Add(ref _queuedBytes, -pending.Bytes.Length);
+                pending.Completion.TrySetException(failure ?? new IOException("Voice connection closed."));
+            }
+        }
+    }
+
+    public async Task<RealtimeVoiceSessionMessage> ReceiveAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await ReadMessageAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            RejectPending();
+            throw;
+        }
+    }
+
+    private async Task<RealtimeVoiceSessionMessage> ReadMessageAsync(CancellationToken cancellationToken)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(8192);
+
+        try
+        {
+            while (true)
+            {
+                using var message = new MemoryStream();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await _socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        _closing = true;
+                        RejectPending();
+                        _closed.TrySetResult();
+
+                        return new()
+                        {
+                            Kind = RealtimeVoiceSessionMessageKind.Close
+                        };
+                    }
+
+                    if (result.MessageType != WebSocketMessageType.Text || message.Length + result.Count > 524288)
+                        throw new IOException("Invalid Live event frame.");
+
+                    message.Write(buffer, 0, result.Count);
+                }
+                while (!result.EndOfMessage);
+
+                using var document = JsonDocument.Parse(message.GetBuffer().AsMemory(0, (int)message.Length));
+                var root = document.RootElement;
+
+                if (_authorization?.Consume(root) == true)
+                    continue;
+
+                if (root.GetProperty("version").GetInt32() != 1)
+                    continue;
+
+                var type = root.GetProperty("type").GetString();
+
+                if (_closing && type is "voice.session.ready" or "voice.session.media" or "voice.session.media.state" or "voice.audio.delta")
+                    continue;
+
+                if (SessionId == null && type is not ("voice.session.ready" or "voice.session.media" or "voice.error"))
+                    continue;
+
+                if (SessionId != null && (root.GetProperty("sessionId").GetString() != SessionId || root.GetProperty("epoch").GetInt32() != _epoch || root.GetProperty("generation").GetInt32() != _generation))
+                    continue;
+
+                if (root.TryGetProperty("sequence", out var receivedSequence) && receivedSequence.GetInt64() <= _eventSequence)
+                    continue;
+
+                if (type == "voice.session.media")
+                {
+                    var grant = ValidateMediaGrant(root);
+
+                    if (grant.MediaGeneration <= _mediaGeneration)
+                        continue;
+
+                    SetIdentity(root);
+                    _mediaGeneration = grant.MediaGeneration;
+                }
+
+                if (type == "voice.session.ready")
+                {
+                    if (_closing || _established)
+                        continue;
+
+                    ValidateReady(root);
+                    SetIdentity(root);
+                    _established = true;
+                }
+
+                if (SessionId != null && (root.GetProperty("sessionId").GetString() != SessionId || root.GetProperty("epoch").GetInt32() != _epoch || root.GetProperty("generation").GetInt32() != _generation))
+                    continue;
+
+                if (root.TryGetProperty("sequence", out var sequence))
+                {
+                    if (sequence.GetInt64() <= _eventSequence)
+                        continue;
+
+                    _eventSequence = sequence.GetInt64();
+                }
+
+                if (_closing && type is "voice.audio.delta" or "voice.session.ready")
+                    continue;
+
+                if (SessionId != null && root.TryGetProperty("commandId", out var commandId) && commandId.ValueKind == JsonValueKind.String && _pending.TryGetValue(commandId.GetString()!, out var pending))
+                {
+                    if (type == "voice.command.accepted")
+                        pending.TrySetResult();
+                    else if (type == "voice.error")
+                        pending.TrySetException(new IOException(root.GetProperty("payload").GetProperty("message").GetString() ?? "Voice input was rejected."));
+                }
+
+                // Settle command outcomes above, but do not surface shutdown warnings after local End Call.
+                if (_closeRequested && type == "voice.error")
+                    continue;
+
+                if (type == "voice.session.closed")
+                {
+                    _closing = true;
+                    RejectPending();
+                    _closed.TrySetResult();
+                }
+
+                return RealtimeVoiceSessionMessage.FromLiveEvent(root, message.GetBuffer().AsSpan(0, (int)message.Length));
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
+    }
+
+    private void SetIdentity(JsonElement root)
+    {
+        SessionId = root.GetProperty("sessionId").GetString();
+        _epoch = root.GetProperty("epoch").GetInt32();
+        _generation = root.GetProperty("generation").GetInt32();
+    }
+
+    private VoiceMediaGrantDto ValidateMediaGrant(JsonElement root)
+    {
+        var grant = root.GetProperty("payload").GetProperty("grant").Deserialize<VoiceMediaGrantDto>(GaiaJson.Options);
+
+        if (!_configured || !_rtcSupported || grant == null || grant.Transport != "webrtc" || grant.MediaGeneration < 1 || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty("sessionId").GetString()) || (_recoverSessionId != null && root.GetProperty("sessionId").GetString() != _recoverSessionId) || root.GetProperty("epoch").GetInt32() < 1 || root.GetProperty("generation").GetInt32() < 1 || !Uri.TryCreate(grant.Url, UriKind.Absolute, out var url) || url.Scheme is not ("ws" or "wss") || !string.IsNullOrEmpty(url.UserInfo) || !string.IsNullOrEmpty(url.Fragment) || new[]
+        {
+            grant.Token,
+            grant.Room,
+            grant.Identity,
+            grant.AssistantIdentity,
+            grant.AssistantTrack,
+            grant.MicrophoneTrack
+        }.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidDataException("Invalid voice media grant.");
+
+        return grant;
+    }
+
+    private void ValidateReady(JsonElement root)
+    {
+        var payload = root.GetProperty("payload");
+        var model = payload.GetProperty("model");
+        var audio = model.GetProperty("audio");
+
+        if (!_configured || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty("sessionId").GetString()) || (_recoverSessionId != null && root.GetProperty("sessionId").GetString() != _recoverSessionId) || root.GetProperty("epoch").GetInt32() < 1 || root.GetProperty("generation").GetInt32() < 1 || model.GetProperty("id").GetString() != _modelId || model.GetProperty("runtime").GetString() != "live" || model.GetProperty("protocolVersion").GetInt32() != 1 || model.GetProperty("websocketRoute").GetString() != "/live" || audio.GetProperty("encoding").GetString() != "pcm16le" || audio.GetProperty("sampleRate").GetInt32() != 24000 || audio.GetProperty("channels").GetInt32() != 1 || (_voice != null && payload.GetProperty("voice").GetString() != _voice))
+            throw new InvalidDataException("The effective voice session configuration is incompatible.");
+    }
+
+    private void RejectPending()
+    {
+        foreach (var pending in _pending.Values)
+            pending.TrySetException(new IOException("Voice input delivery was not confirmed before disconnect."));
+    }
+
+    public async Task CloseAsync(string reason, CancellationToken cancellationToken = default)
+    {
+        if (_closing || _closeRequested)
+            return;
+
+        _closeRequested = true;
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+
+        try
+        {
+            if (SessionId != null && IsOpen)
+                await CommandAsync("voice.session.close", new { }, deadline.Token);
+
+            _closing = true;
+            await _closed.Task.WaitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _closing = true;
+            RejectPending();
+            _writes.Writer.TryComplete();
+
+            if (_socket.State == WebSocketState.Open)
+            {
+                using var closeDeadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+
+                try
+                {
+                    await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, reason, closeDeadline.Token);
+                }
+                catch (Exception error) when (error is OperationCanceledException or WebSocketException)
+                {
+                    _socket.Abort();
+                }
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _authorization?.Dispose();
+        _closing = true;
+        RejectPending();
+        _writes.Writer.TryComplete();
+        _lifetime.Cancel();
+        await _sender;
+        _socket.Dispose();
+        _lifetime.Dispose();
+    }
+}

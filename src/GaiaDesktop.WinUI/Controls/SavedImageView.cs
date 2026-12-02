@@ -1,0 +1,597 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using GaiaDesktop.Shared.Models.Image;
+using GaiaDesktop.Shared.Services.Media;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+
+namespace GaiaDesktop.WinUI.Controls;
+/// <summary>A media-ID-owned preview. Delivery URL rotation never resets a decoded bitmap.</summary>
+public sealed class SavedImageView : UserControl
+{
+    public static readonly DependencyProperty MediaProperty = DependencyProperty.Register(nameof(Media), typeof(MessageContentItem), typeof(SavedImageView), new PropertyMetadata(null, Changed));
+    public static readonly DependencyProperty ShowActionsProperty = DependencyProperty.Register(nameof(ShowActions), typeof(bool), typeof(SavedImageView), new PropertyMetadata(true, Changed));
+    public static readonly DependencyProperty AllowEditProperty = DependencyProperty.Register(nameof(AllowEdit), typeof(bool), typeof(SavedImageView), new PropertyMetadata(true, Changed));
+    public static readonly DependencyProperty UseFlyoutPreviewProperty = DependencyProperty.Register(nameof(UseFlyoutPreview), typeof(bool), typeof(SavedImageView), new PropertyMetadata(false));
+
+    public bool UseFlyoutPreview
+    {
+        get => (bool)GetValue(UseFlyoutPreviewProperty);
+        set => SetValue(UseFlyoutPreviewProperty, value);
+    }
+
+    public MessageContentItem? Media
+    {
+        get => (MessageContentItem?)GetValue(MediaProperty);
+        set => SetValue(MediaProperty, value);
+    }
+
+    public bool ShowActions
+    {
+        get => (bool)GetValue(ShowActionsProperty);
+        set => SetValue(ShowActionsProperty, value);
+    }
+
+    public bool AllowEdit
+    {
+        get => (bool)GetValue(AllowEditProperty);
+        set => SetValue(AllowEditProperty, value);
+    }
+
+    public event EventHandler<MessageContentItem>? UseForEdit;
+
+    private readonly Image _image = new()
+    {
+        MaxWidth = 560,
+        MaxHeight = 440,
+        Stretch = Stretch.Uniform,
+        HorizontalAlignment = HorizontalAlignment.Left
+    };
+    private readonly TextBlock _status = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Visibility = Visibility.Collapsed
+    };
+    private readonly ProgressRing _progress = new()
+    {
+        Width = 28,
+        Height = 28,
+        IsActive = false
+    };
+    private readonly TextBlock _loadingLabel = new()
+    {
+        Text = "Loading image…",
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+    private readonly Border _loadingPlaceholder;
+    private readonly TextBlock _metadata = new()
+    {
+        FontSize = 12,
+        Opacity = .75
+    };
+    private readonly StackPanel _actions = new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 8
+    };
+    private readonly Button _edit = new()
+    {
+        Content = "Use for edit",
+        MinHeight = 32
+    };
+    private readonly Button _save = new()
+    {
+        Content = "Save as…",
+        MinHeight = 32
+    };
+    private readonly Button _preview;
+    private CancellationTokenSource? _loading;
+    private CancellationTokenSource? _exportCancellation;
+    private string? _identity;
+    private bool _loaded;
+    private bool _exporting;
+    private bool _viewing;
+    private Flyout? _imageFlyout;
+    private MessageContentItem? _observedMedia;
+
+    public SavedImageView()
+    {
+        HorizontalAlignment = HorizontalAlignment.Left;
+
+        var loadingContent = new StackPanel
+        {
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        loadingContent.Children.Add(_progress);
+        loadingContent.Children.Add(_loadingLabel);
+        _loadingPlaceholder = new Border
+        {
+            Child = loadingContent,
+            Width = 300,
+            Height = 160,
+            CornerRadius = new CornerRadius(6),
+            Visibility = Visibility.Collapsed
+        };
+        AutomationProperties.SetName(_loadingPlaceholder, "Loading image");
+        AutomationProperties.SetLiveSetting(_status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        _preview = new Button
+        {
+            Content = _image,
+            Padding = new Thickness(0),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        AutomationProperties.SetName(_preview, "Enlarge image");
+        ToolTipService.SetToolTip(_preview, "Enlarge and zoom image");
+        _preview.Click += async (_, _) => await EnlargeAsync();
+        _edit.Click += (_, _) =>
+        {
+            if (Media?.HasSavedImage == true)
+                UseForEdit?.Invoke(this, Media);
+        };
+        _save.Click += async (_, _) => await SaveAsync();
+
+        var flyout = new MenuFlyout();
+        var enlargeAction = new MenuFlyoutItem
+        {
+            Text = "Enlarge image"
+        };
+        enlargeAction.Click += async (_, _) => await EnlargeAsync();
+
+        var saveAction = new MenuFlyoutItem
+        {
+            Text = "Save as…"
+        };
+        saveAction.Click += async (_, _) => await SaveAsync();
+        flyout.Items.Add(enlargeAction);
+        flyout.Items.Add(saveAction);
+        _preview.ContextFlyout = flyout;
+        _actions.Children.Add(_edit);
+        _actions.Children.Add(_save);
+
+        var panel = new StackPanel
+        {
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        panel.Children.Add(_loadingPlaceholder);
+        panel.Children.Add(_preview);
+        panel.Children.Add(_status);
+        panel.Children.Add(_actions);
+        panel.Children.Add(_metadata);
+        Content = panel;
+        Loaded += async (_, _) =>
+        {
+            _loaded = true;
+            ObserveMedia();
+            await LoadAsync();
+        };
+        Unloaded += (_, _) =>
+        {
+            _loaded = false;
+            _imageFlyout?.Hide();
+            ObserveMedia();
+            _loading?.Cancel();
+            _exportCancellation?.Cancel();
+            _progress.IsActive = false;
+        };
+    }
+
+    private void ObserveMedia()
+    {
+        if (_observedMedia != null)
+            _observedMedia.PropertyChanged -= MediaChanged;
+
+        _observedMedia = _loaded ? Media : null;
+
+        if (_observedMedia != null)
+            _observedMedia.PropertyChanged += MediaChanged;
+    }
+
+    private void MediaChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (nameof(MessageContentItem.MediaId) or nameof(MessageContentItem.Url) or nameof(MessageContentItem.Type)))
+            return;
+
+        // A genuine ID may arrive at persistence after a legacy transport preview was decoded.
+        // Promote this same item's actions/identity without replacing its bitmap or rereading bytes.
+        if (_image.Source != null && _observedMedia?.HasSavedImage == true && (_identity == _observedMedia.Url || _identity == _observedMedia.MediaId))
+        {
+            _identity = _observedMedia.MediaId;
+            _save.Visibility = Visibility.Visible;
+            _edit.Visibility = AllowEdit ? Visibility.Visible : Visibility.Collapsed;
+            _edit.IsEnabled = true;
+            _save.IsEnabled = !_exporting;
+        }
+        else if (_loaded)
+            _ = LoadAsync();
+    }
+
+    private static void Changed(DependencyObject target, DependencyPropertyChangedEventArgs args)
+    {
+        var view = (SavedImageView)target;
+        view.ObserveMedia();
+        view._actions.Visibility = view.ShowActions ? Visibility.Visible : Visibility.Collapsed;
+        view._metadata.Visibility = view.ShowActions ? Visibility.Visible : Visibility.Collapsed;
+        view._image.MaxWidth = view.ShowActions ? 560 : 80;
+        view._image.MaxHeight = view.ShowActions ? 440 : 80;
+        view._loadingPlaceholder.Width = view.ShowActions ? 300 : 64;
+        view._loadingPlaceholder.Height = view.ShowActions ? 160 : 64;
+        view._loadingLabel.Visibility = view.ShowActions ? Visibility.Visible : Visibility.Collapsed;
+
+        if (view._loaded)
+            _ = view.LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var identity = !string.IsNullOrWhiteSpace(Media?.MediaId) ? Media.MediaId : Media?.Url;
+
+        if (Media?.Type != "image" || string.IsNullOrWhiteSpace(identity))
+        {
+            ResetPreview();
+
+            return;
+        }
+
+        if (_identity == identity && (_image.Source != null || _loading is { IsCancellationRequested: false }))
+            return;
+
+        _loading?.Cancel();
+
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        _loading = cancellation;
+        _identity = identity;
+        _image.Source = null;
+        _metadata.Text = string.Empty;
+        _actions.Visibility = _metadata.Visibility = ShowActions ? Visibility.Visible : Visibility.Collapsed;
+        _edit.IsEnabled = false;
+        _save.IsEnabled = false;
+        _status.Visibility = Visibility.Collapsed;
+        _preview.Visibility = Visibility.Collapsed;
+        _loadingPlaceholder.Visibility = Visibility.Visible;
+        _progress.IsActive = true;
+        _save.Visibility = Media?.HasSavedImage == true ? Visibility.Visible : Visibility.Collapsed;
+        _edit.Visibility = AllowEdit ? _save.Visibility : Visibility.Collapsed;
+
+        try
+        {
+            if (Media?.HasSavedImage != true)
+            {
+                // Legacy URL-only images remain viewable, without pretending to be saved references.
+                if (Media?.ImageDeliveryUri is not { } uri)
+                    throw new InvalidDataException("Missing image address.");
+
+                var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, cancellation.Token);
+                var bitmap = await DecodeAsync(file.Bytes, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                _image.Source = bitmap;
+                _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
+            }
+            else
+            {
+                var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, cancellation.Token);
+                var bitmap = await DecodeAsync(file.Bytes, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                _image.Source = bitmap;
+                _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
+                _edit.IsEnabled = true;
+                _save.IsEnabled = true;
+            }
+
+            _preview.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException)
+        {
+            if (_loaded && ReferenceEquals(_loading, cancellation))
+                ShowUnavailable();
+        }
+        catch (Exception)
+        {
+            if (ReferenceEquals(_loading, cancellation))
+                ShowUnavailable();
+        }
+        finally
+        {
+            if (ReferenceEquals(_loading, cancellation))
+            {
+                _loading = null;
+                _progress.IsActive = false;
+                _loadingPlaceholder.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void ResetPreview()
+    {
+        _loading?.Cancel();
+        _loading = null;
+        _exportCancellation?.Cancel();
+        _identity = null;
+        _image.Source = null;
+        _metadata.Text = _status.Text = string.Empty;
+        _edit.IsEnabled = _save.IsEnabled = false;
+        _actions.Visibility = _metadata.Visibility = _status.Visibility = Visibility.Collapsed;
+        _preview.Visibility = _loadingPlaceholder.Visibility = Visibility.Collapsed;
+        _progress.IsActive = false;
+    }
+
+    private void ShowUnavailable()
+    {
+        _status.Text = ShowActions ? "Image unavailable. Reopen the conversation to try again." : "Unavailable";
+        _status.Visibility = Visibility.Visible;
+    }
+
+    private async Task EnlargeAsync()
+    {
+        if (_image.Source == null || _viewing || XamlRoot == null)
+            return;
+
+        _viewing = true;
+
+        var root = XamlRoot;
+        var enlarged = new Image
+        {
+            Source = _image.Source,
+            Stretch = Stretch.Uniform
+        };
+        var zoom = new ScrollViewer
+        {
+            Content = enlarged,
+            ZoomMode = ZoomMode.Enabled,
+            MinZoomFactor = 1,
+            MaxZoomFactor = 8,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalScrollMode = ScrollMode.Enabled,
+            VerticalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        AutomationProperties.SetName(zoom, "Image preview. Pinch or use the zoom buttons to enlarge.");
+
+        var controls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var smaller = new Button
+        {
+            Content = new SymbolIcon(Symbol.ZoomOut),
+            MinWidth = 36,
+            MinHeight = 36
+        };
+        var fit = new Button
+        {
+            Content = "Fit",
+            MinHeight = 36
+        };
+        var larger = new Button
+        {
+            Content = new SymbolIcon(Symbol.ZoomIn),
+            MinWidth = 36,
+            MinHeight = 36
+        };
+        AutomationProperties.SetName(smaller, "Zoom out");
+        AutomationProperties.SetName(larger, "Zoom in");
+        ToolTipService.SetToolTip(smaller, "Zoom out");
+        ToolTipService.SetToolTip(larger, "Zoom in");
+        ToolTipService.SetToolTip(fit, "Fit the whole image");
+        smaller.Click += (_, _) => zoom.ChangeView(null, null, Math.Max(1, zoom.ZoomFactor / 1.5f), true);
+        larger.Click += (_, _) => zoom.ChangeView(null, null, Math.Min(8, zoom.ZoomFactor * 1.5f), true);
+        fit.Click += (_, _) => zoom.ChangeView(0, 0, 1, true);
+        controls.Children.Add(smaller);
+        controls.Children.Add(fit);
+        controls.Children.Add(larger);
+
+        var panel = new StackPanel
+        {
+            Spacing = 12
+        };
+        panel.Children.Add(zoom);
+        panel.Children.Add(controls);
+
+        if (UseFlyoutPreview || IsInsideDialog())
+        {
+            // Activity already owns a ContentDialog. A native flyout keeps that dialog,
+            // its task selection and approval state intact while the image is enlarged.
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var preview = new Flyout
+            {
+                Content = panel
+            };
+            var presenterStyle = new Style(typeof(FlyoutPresenter));
+            presenterStyle.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, double.PositiveInfinity));
+            presenterStyle.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, double.PositiveInfinity));
+            presenterStyle.Setters.Add(new Setter(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
+            presenterStyle.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
+            preview.FlyoutPresenterStyle = presenterStyle;
+
+            var close = new Button
+            {
+                Content = "Close image preview",
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            close.Click += (_, _) => preview.Hide();
+            panel.Children.Add(close);
+            void ResizePreview()
+            {
+                var source = _image.Source as BitmapSource;
+                var layout = ImagePreviewLayout.Calculate(root.Size.Width, Math.Max(200, root.Size.Height - 100), source?.PixelWidth ?? 0, source?.PixelHeight ?? 0);
+                zoom.Width = enlarged.Width = layout.Width;
+                zoom.Height = enlarged.Height = layout.Height;
+            }
+
+            void ResizeFlyout(XamlRoot sender, XamlRootChangedEventArgs args) => ResizePreview();
+            preview.Closed += (_, _) => closed.TrySetResult();
+            root.Changed += ResizeFlyout;
+            _imageFlyout = preview;
+
+            try
+            {
+                ResizePreview();
+                preview.ShowAt(_preview);
+                await closed.Task;
+            }
+            finally
+            {
+                root.Changed -= ResizeFlyout;
+                _imageFlyout = null;
+                _viewing = false;
+
+                if (_loaded)
+                    _preview.Focus(FocusState.Programmatic);
+            }
+
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = root,
+            RequestedTheme = ActualTheme,
+            Title = "Image preview",
+            Content = panel,
+            CloseButtonText = "Close"
+        };
+        dialog.Resources["ContentDialogMinWidth"] = 0d;
+        void Resize()
+        {
+            var source = _image.Source as BitmapSource;
+            var layout = ImagePreviewLayout.Calculate(root.Size.Width, root.Size.Height, source?.PixelWidth ?? 0, source?.PixelHeight ?? 0);
+            // ContentDialog otherwise caps itself at its theme default, clipping a desktop-sized
+            // fixed viewport and the toolbar beneath it. Bound both from the same height budget.
+            dialog.Resources["ContentDialogMaxHeight"] = layout.DialogMaxHeight;
+            dialog.Resources["ContentDialogMaxWidth"] = layout.Width + 48;
+
+            if (zoom.Width == layout.Width && zoom.Height == layout.Height)
+                return;
+
+            zoom.Width = enlarged.Width = layout.Width;
+            zoom.Height = enlarged.Height = layout.Height;
+            zoom.ChangeView(0, 0, 1, true);
+        }
+
+        void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => Resize();
+        Resize();
+        root.Changed += RootChanged;
+
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch (Exception)
+        {
+            _status.Text = "Close the current dialog before opening the image preview.";
+            _status.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            root.Changed -= RootChanged;
+            _viewing = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_exporting || Media?.HasSavedImage != true)
+            return;
+
+        _exporting = true;
+        _save.IsEnabled = false;
+
+        // Media reads already have a bounded service deadline. A user's time in the native
+        // picker is not a network operation and must not silently expire a prepared export.
+        using var cancellation = new CancellationTokenSource();
+        _exportCancellation = cancellation;
+
+        try
+        {
+            var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, cancellation.Token);
+            await DecodeAsync(file.Bytes, cancellation.Token);
+
+            var picker = new FileSavePicker
+            {
+                SuggestedFileName = Path.GetFileNameWithoutExtension(file.FileName)
+            };
+            picker.FileTypeChoices.Add("Image", new List<string> { Path.GetExtension(file.FileName) });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
+
+            var destination = await picker.PickSaveFileAsync();
+            cancellation.Token.ThrowIfCancellationRequested();
+
+            if (destination != null)
+                await FileIO.WriteBytesAsync(destination, file.Bytes);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            _status.Text = "Could not save this image. Try again.";
+            _status.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _exportCancellation = null;
+            _exporting = false;
+            _save.IsEnabled = _image.Source != null;
+        }
+    }
+
+    private static async Task<BitmapImage> DecodeAsync(byte[] bytes, CancellationToken cancellationToken)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+        }
+
+        stream.Seek(0);
+
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+
+        if (decoder.PixelWidth is 0 or > 32768 || decoder.PixelHeight is 0 or > 32768 || (long)decoder.PixelWidth * decoder.PixelHeight > 64_000_000)
+            throw new InvalidDataException("Image dimensions exceed the preview limit.");
+
+        stream.Seek(0);
+
+        var bitmap = decoder.PixelWidth >= decoder.PixelHeight ? new BitmapImage
+        {
+            DecodePixelWidth = 1120
+        }
+
+        : new BitmapImage
+        {
+            DecodePixelHeight = 1120
+        };
+        await bitmap.SetSourceAsync(stream);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return bitmap;
+    }
+    private bool IsInsideDialog()
+    {
+        for (DependencyObject? parent = VisualTreeHelper.GetParent(this); parent != null; parent = VisualTreeHelper.GetParent(parent))
+            if (parent is ContentDialog) return true;
+        return false;
+    }
+
+}

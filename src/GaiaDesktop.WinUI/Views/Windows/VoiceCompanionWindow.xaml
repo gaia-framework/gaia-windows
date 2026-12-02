@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="GaiaDesktop.WinUI.Views.Companion.VoiceCompanionWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    Title="GAIA Voice Companion"
+    mc:Ignorable="d">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid
+        x:Name="LayoutRoot"
+        RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="TitleBarRow" Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid
+            x:Name="CustomTitleBar"
+            Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LeftInsetColumn" Width="0" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="RightInsetColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+
+            <Image
+                Grid.Column="1"
+                Width="18"
+                Height="18"
+                Margin="8,0,0,0"
+                VerticalAlignment="Center"
+                Source="ms-appx:///Assets/Square44x44Logo.targetsize-256.png" />
+
+            <TextBlock
+                Grid.Column="2"
+                Margin="0,0,0,0"
+                VerticalAlignment="Center"
+                FontSize="13"
+                FontWeight="SemiBold"
+                Text="GAIA" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16">
+                <Border
+                    Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+
+                <Border
+                    Margin="20,0,20,0"
+                    Padding="18"
+                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="18">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border
+                            x:Name="HeroIconBadge"
+                            Width="42"
+                            Height="42"
+                            VerticalAlignment="Top"
+                            Background="{ThemeResource AccentFillColorDefaultBrush}"
+                            CornerRadius="21">
+                            <Viewbox>
+                                <FontIcon
+                                    Foreground="White"
+                                    Glyph="&#xE95B;" />
+                            </Viewbox>
+                        </Border>
+
+                        <StackPanel
+                            x:Name="HeroContentPanel"
+                            Grid.Column="1"
+                            Spacing="4">
+                            <TextBlock
+                                x:Name="HeroEyebrowText"
+                                FontSize="13"
+                                FontWeight="SemiBold"
+                                Opacity="0.7"
+                                Text="GAIA" />
+                            <TextBlock
+                                x:Name="HeroTitleText"
+                                FontSize="22"
+                                FontWeight="SemiBold"
+                                Text="Voice Companion" TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="HeroStatusText"
+                                Opacity="0.78"
+                                Text="{Binding ShellStatusText}" TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="HeroSummaryText"
+                                Opacity="0.64"
+                                Text="Control your call here. Open Voice Chat to change models or review activity."
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <StackPanel
+                    Margin="20,0,20,0"
+                    Spacing="8">
+                    <TextBlock FontWeight="SemiBold" Text="Session Instructions" />
+                    <TextBox
+                        x:Name="InstructionsTextBox"
+                        AcceptsReturn="True"
+                        IsEnabled="{Binding CanEditSessionConfiguration}"
+                        MinHeight="96"
+                        PlaceholderText="Optional call-specific instructions before you connect."
+                        Text="{Binding SessionInstructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Grid
+                    Margin="20,0,20,0"
+                    RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock FontWeight="SemiBold" Text="Transcript" />
+                        <Button
+                            Grid.Column="1"
+                            Command="{Binding CopyTranscriptCommand}"
+                            Content="Copy" />
+                    </Grid>
+
+                    <Border
+                        Grid.Row="1"
+                        x:Name="TranscriptCard"
+                        Padding="14"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16">
+                        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                            <TextBlock
+                                x:Name="TranscriptTextBlock"
+                                MinHeight="140"
+                                Text="{Binding TranscriptPreview}"
+                                TextWrapping="WrapWholeWords" />
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+
+                <StackPanel
+                    Spacing="8"
+                    Visibility="Collapsed">
+                    <TextBlock FontWeight="SemiBold" Text="Send a quick message" />
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox
+                            AcceptsReturn="True"
+                            MinHeight="76"
+                            PlaceholderText="Type into the live voice session"
+                            Text="{Binding MessageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Stretch"
+                            Command="{Binding SendMessageCommand}"
+                            Content="Send"
+                            IsEnabled="{Binding CanSendMessage}" />
+                    </Grid>
+                </StackPanel>
+
+                <Grid
+                    Margin="20,0,20,20">
+                    <StackPanel
+                        x:Name="ActionButtonsPanel"
+                        Orientation="Horizontal"
+                        Spacing="10">
+
+                        <Button
+                            x:Name="ConnectButton"
+                            Command="{Binding StartSessionCommand}"
+                            Content="Connect"
+                            IsEnabled="{Binding CanConnect}" />
+                        <Button
+                            x:Name="DisconnectButton"
+                            Command="{Binding EndSessionCommand}"
+                            Content="Disconnect"
+                            IsEnabled="{Binding CanDisconnect}" />
+                        <Button
+                            x:Name="OpenVoiceButton"
+                            Click="OpenVoicePageButton_Click"
+                            Content="Open Full Voice" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

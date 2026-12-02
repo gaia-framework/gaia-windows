@@ -1,0 +1,180 @@
+<Page
+    x:Class="GaiaDesktop.WinUI.Views.Pages.ShellPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:local="using:GaiaDesktop.WinUI.Views"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid
+            x:Name="CustomTitleBar"
+            Grid.Row="0"
+            x:FieldModifier="public"
+            Background="Transparent">
+            <StackPanel Orientation="Horizontal">
+                <Image
+                    Width="20" Height="20" Margin="12,0,0,0"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    Source="ms-appx:///Assets/Square44x44Logo.targetsize-256.png" />
+                <TextBlock
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    FontFamily="{ThemeResource ContentControlThemeFontFamily}"
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    Text="GAIA" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <muxc:NavigationView
+                x:Name="mainNav"
+                Margin="0,8,0,0"
+                IsBackButtonVisible="Collapsed"
+                IsTabStop="False"
+                IsTitleBarAutoPaddingEnabled="False"
+                ItemInvoked="mainNav_ItemInvoked"
+                OpenPaneLength="256"
+                CompactModeThresholdWidth="640"
+                ExpandedModeThresholdWidth="1200"
+                PaneDisplayMode="Auto">
+                <muxc:NavigationView.FooterMenuItems>
+                    <muxc:NavigationViewItem
+                        Margin="0,0,-1,0"
+                        Content="Voice Companion"
+                        SelectsOnInvoked="False"
+                        Tag="VoiceCompanion"
+                        ToolTipService.Placement="Right"
+                        ToolTipService.ToolTip="Open the live voice companion"
+                        Visibility="{Binding ShowVoiceChromeEntry, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE95B;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+                    <muxc:NavigationViewItem
+                        Margin="0,0,-1,0"
+                        Content="Sign out"
+                        SelectsOnInvoked="False"
+                        Tag="Logout"
+                        ToolTipService.Placement="Right"
+                        ToolTipService.ToolTip="Sign out">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE8AC;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+                    <muxc:NavigationViewItem
+                        Margin="0,0,-1,0"
+                        Content="Overlay"
+                        SelectsOnInvoked="False"
+                        Tag="PictureInPicture"
+                        ToolTipService.Placement="Right"
+                        ToolTipService.ToolTip="PiP (Picture-in-picture)">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE8A7;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+                </muxc:NavigationView.FooterMenuItems>
+                <muxc:NavigationView.MenuItems>
+                    <muxc:NavigationViewItemHeader Content="Chat" />
+                    <muxc:NavigationViewItem
+                        Content="Instant Chat"
+                        Icon="Message"
+                        IsSelected="True"
+                        Tag="InstantChat"
+                        ToolTipService.ToolTip="Instant Chat" />
+                    <muxc:NavigationViewItem
+                        Content="New Chat"
+                        Icon="Add"
+                        SelectsOnInvoked="False"
+                        Tag="NewChat"
+                        ToolTipService.ToolTip="New Chat" />
+                    <muxc:NavigationViewItem
+                        Content="Chats"
+                        Tag="Chats"
+                        ToolTipService.ToolTip="Chats">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8F2;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+                    <muxc:NavigationViewItem
+                        Content="Voice Chat"
+                        SelectsOnInvoked="True"
+                        Tag="VoiceChat"
+                        ToolTipService.ToolTip="Voice Chat">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE95B;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+
+                    <muxc:NavigationViewItem Content="Knowledge" Tag="Knowledge" Icon="Library" />
+                    <muxc:NavigationViewItem Content="Speech" Tag="Speech" Icon="Microphone" />
+                    <muxc:NavigationViewItem Content="Computers" Tag="Computers" Icon="Manage"/>
+                    <muxc:NavigationViewItem Content="Projects" Tag="Projects" Icon="Folder" />
+                    <muxc:NavigationViewItem Content="Tasks" Tag="Tasks" Icon="Calendar" ToolTipService.ToolTip="Scheduled tasks" />
+
+                    <muxc:NavigationViewItemHeader Content="Assistants" />
+
+                    <muxc:NavigationViewItem
+                        Content="Assistants"
+                        Icon="People"
+                        Tag="Assistants"
+                        ToolTipService.ToolTip="Assistants" />
+
+                    <muxc:NavigationViewItemHeader Content="Media" />
+                    <muxc:NavigationViewItem
+                        Content="Library"
+                        Icon="BrowsePhotos"
+                        SelectsOnInvoked="True"
+                        Tag="Library"
+                        ToolTipService.ToolTip="Media Library" />
+
+                    <muxc:NavigationViewItemHeader Content="Other" />
+                    <muxc:NavigationViewItem
+                        Content="Connected Devices"
+                        Tag="ConnectedDevices"
+                        ToolTipService.ToolTip="Connected Devices">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE950;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+                    <muxc:NavigationViewItem
+                        x:Name="NotificationsNavigationItem"
+                        Content="Notifications"
+                        Tag="Notifications"
+                        ToolTipService.ToolTip="Notifications">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7F4;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+                    <muxc:NavigationViewItem
+                        Content="Prompts"
+                        SelectsOnInvoked="True"
+                        Tag="Prompts"
+                        ToolTipService.ToolTip="Prompts">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xED63;" />
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
+
+                </muxc:NavigationView.MenuItems>
+                <Frame
+                    x:Name="ContentFrame"
+                    IsNavigationStackEnabled="False" />
+            </muxc:NavigationView>
+
+        </Grid>
+    </Grid>
+</Page>

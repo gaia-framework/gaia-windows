@@ -1,0 +1,234 @@
+<Page
+    x:Class="GaiaDesktop.WinUI.Views.Pages.AccountAccessPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:authDtos="using:Gaia.Sdk.Contracts.Dto.Auth"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:userDtos="using:Gaia.Sdk.Contracts.Dto.Users"
+    xmlns:viewModels="using:GaiaDesktop.Shared.ViewModels.Pages"
+    Loaded="Page_Loaded"
+    Unloaded="Page_Unloaded">
+
+    <Page.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <DataTemplate x:Key="ProviderGroupTemplate" x:DataType="viewModels:AccountAccessProviderViewModel">
+            <controls:SettingsExpander
+                Margin="0,0,0,8"
+                Description="{x:Bind StatusText}"
+                Header="{x:Bind Label}"
+                IsExpanded="{x:Bind IsLinked, Mode=OneTime}">
+                <controls:SettingsExpander.Content>
+                    <Button
+                        Click="LinkProvider_Click"
+                        Content="{x:Bind ActionLabel}"
+                        IsEnabled="{x:Bind CanLink}"
+                        Tag="{x:Bind Key}" />
+                </controls:SettingsExpander.Content>
+                <controls:SettingsExpander.ItemsFooter>
+                    <Border
+                        Margin="0,1,0,0"
+                        Padding="16"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="0,0,8,8">
+                        <StackPanel Spacing="12">
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind Description}"
+                                TextWrapping="Wrap" />
+
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="No account is linked yet."
+                                Visibility="{x:Bind HasNoLinkedIdentities, Converter={StaticResource BoolToVis}}" />
+
+                            <ItemsControl ItemsSource="{x:Bind LinkedIdentities}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="userDtos:UserIdentityDto">
+                                        <Border
+                                            Margin="0,0,0,8"
+                                            Padding="14"
+                                            Background="{ThemeResource LayerFillColorAltBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6">
+                                            <Grid RowSpacing="12">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Grid ColumnSpacing="16" RowSpacing="7">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="84" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+                                                    <TextBlock FontWeight="SemiBold" Text="Account" />
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind AccountLabel}" TextWrapping="Wrap" />
+                                                    <TextBlock Grid.Row="1" FontWeight="SemiBold" Text="Reference" />
+                                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ReferenceLabel}" TextWrapping="Wrap" />
+                                                    <TextBlock Grid.Row="2" FontWeight="SemiBold" Text="Linked" />
+                                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind LinkedDateLabel}" TextWrapping="Wrap" />
+                                                </Grid>
+                                                <Button
+                                                    Grid.Row="1"
+                                                    HorizontalAlignment="Left"
+                                                    Click="UnlinkIdentity_Click"
+                                                    Content="Unlink"
+                                                    Tag="{x:Bind Id}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </controls:SettingsExpander.ItemsFooter>
+            </controls:SettingsExpander>
+        </DataTemplate>
+    </Page.Resources>
+
+    <ScrollViewer
+        x:Name="AccountAccessScrollViewer"
+        HorizontalContentAlignment="Center"
+        HorizontalScrollBarVisibility="Disabled"
+        HorizontalScrollMode="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <Grid
+            Width="{Binding ViewportWidth, ElementName=AccountAccessScrollViewer}"
+            MaxWidth="1000"
+            Padding="24,16,24,32"
+            HorizontalAlignment="Center"
+            RowSpacing="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Button Width="40" Height="40" AutomationProperties.Name="Back to Settings" Click="BackButton_Click"><SymbolIcon Symbol="Back" /></Button>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock FontSize="24" FontWeight="SemiBold" Text="Account Access" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Manage the ways you sign in, verify protected actions, and keep sessions secure." TextWrapping="Wrap" />
+                </StackPanel>
+                <Button
+                    Grid.Column="2"
+                    AutomationProperties.Name="Refresh Account Access"
+                    Command="{Binding LoadCommand}"
+                    ToolTipService.ToolTip="Refresh Account Access">
+                    <SymbolIcon Symbol="Refresh" />
+                </Button>
+            </Grid>
+
+            <StackPanel Grid.Row="1" Spacing="12">
+                <InfoBar IsClosable="False" IsOpen="{Binding HasError}" Message="{Binding ErrorMessage}" Severity="Error" Title="Account Access needs attention" />
+                <InfoBar IsClosable="False" IsOpen="{Binding HasSuccess}" Message="{Binding SuccessMessage}" Severity="Success" Title="Account Access updated" />
+                <ProgressBar IsIndeterminate="True" Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
+                <InfoBar IsClosable="False" IsOpen="{Binding IsProviderLinkActive}" Message="Complete sign-in in your browser, or cancel to choose another provider." Severity="Informational" Title="Linking sign-in method">
+                    <InfoBar.ActionButton>
+                        <Button Click="CancelProviderLink_Click" Content="Cancel linking" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+
+                <TextBlock FontSize="14" FontWeight="SemiBold" Text="GAIA account" />
+                <Button Content="Manage profile, API keys and account" Click="AccountManagement_Click" />
+                <controls:SettingsCard Description="{Binding AccountEmail}" Header="{Binding AccountName}">
+                    <TextBlock
+                        MaxWidth="260"
+                        HorizontalAlignment="Right"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{Binding AuthenticationLabel}"
+                        TextAlignment="Right"
+                        TextWrapping="Wrap" />
+                </controls:SettingsCard>
+
+                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Sign-in methods" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="These identities authenticate the same canonical GAIA account."
+                    TextWrapping="Wrap" />
+                <ItemsControl
+                    ItemTemplate="{StaticResource ProviderGroupTemplate}"
+                    ItemsSource="{Binding SignInMethods}" />
+
+                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Connected external accounts" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="These accounts connect provider activity and integrations without becoming GAIA sign-in methods."
+                    TextWrapping="Wrap" />
+                <ItemsControl
+                    ItemTemplate="{StaticResource ProviderGroupTemplate}"
+                    ItemsSource="{Binding ConnectedAccounts}" />
+
+                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Protected actions" />
+                <controls:SettingsExpander Description="{Binding TotpSummary}" Header="Authenticator app">
+                    <controls:SettingsExpander.ItemsFooter>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="SetUpTotp_Click" Content="Set up" />
+                                <Button Click="RegenerateRecoveryCodes_Click" Content="New recovery codes" />
+                                <Button Click="DisableTotp_Click" Content="Disable" />
+                            </StackPanel>
+                        </Border>
+                    </controls:SettingsExpander.ItemsFooter>
+                </controls:SettingsExpander>
+
+                <controls:SettingsExpander Description="Device-backed sign-in and protected-action verification" Header="Passkeys">
+                    <controls:SettingsExpander.ItemsFooter>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Passkeys are enrolled on GAIA's hosted Account Access origin so WebAuthn uses the correct relying party." TextWrapping="Wrap" />
+                                <Button Click="EnrollPasskey_Click" Content="Add passkey" />
+                                <ItemsControl ItemsSource="{Binding Passkeys}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="userDtos:UserAuthenticatorDto">
+                                            <Grid Padding="0,6" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <TextBlock VerticalAlignment="Center" Text="{x:Bind DisplayLabel}" />
+                                                <Button Grid.Column="1" Click="RevokePasskey_Click" Content="Remove" Tag="{x:Bind Id}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </controls:SettingsExpander.ItemsFooter>
+                </controls:SettingsExpander>
+
+                <controls:SettingsExpander Description="{Binding AccountEmailSummary}" Header="Account email">
+                    <controls:SettingsExpander.Content><TextBlock HorizontalAlignment="Right" Text="{Binding AccountEmail}" /></controls:SettingsExpander.Content>
+                    <controls:SettingsExpander.ItemsFooter>
+                        <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                            <StackPanel Spacing="10">
+                                <ComboBox Header="Verified linked email" DisplayMemberPath="DisplayLabel" ItemsSource="{Binding EligibleEmails}" SelectedItem="{Binding SelectedEmail, Mode=TwoWay}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Click="SendEmailConfirmation_Click" Content="Send confirmation" />
+                                    <Button Click="ResendEmailConfirmation_Click" Content="Resend" />
+                                    <Button Click="CancelEmailChange_Click" Content="Cancel pending" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </controls:SettingsExpander.ItemsFooter>
+                </controls:SettingsExpander>
+
+                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Active sessions" />
+                <ItemsControl ItemsSource="{Binding Sessions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="authDtos:AuthorizationSessionDto">
+                            <controls:SettingsCard Margin="0,0,0,8" Description="{x:Bind AuthenticationLabel}" Header="{x:Bind DisplayName}">
+                                <Button Click="RevokeSession_Click" Content="Revoke" IsEnabled="{x:Bind CanRevoke}" Tag="{x:Bind Id}" />
+                            </controls:SettingsCard>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

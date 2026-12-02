@@ -1,0 +1,834 @@
+using System;
+using Windows.System;
+using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
+using Microsoft.Extensions.DependencyInjection;
+using Gaia.Sdk.Contracts.Dto;
+using GaiaDesktop.Shared.Dto;
+using Gaia.Sdk.Contracts.Dto.Conversations;
+using GaiaDesktop.Shared.Services.Events;
+using GaiaDesktop.Shared.Events;
+using GaiaDesktop.Shared.ViewModels.Pages;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Input;
+using Microsoft.UI;
+using Windows.Graphics;
+using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Services.Common;
+using Gaia.Sdk.Contracts.Models.Assistants;
+using GaiaDesktop.Shared.Services.Session;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Linq;
+using System.Collections.Generic;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using Windows.Foundation;
+using Windows.Media.Playback;
+using Windows.UI.Core;
+using GaiaDesktop.WinUI.Controls;
+
+namespace GaiaDesktop.WinUI.Views.Pages
+{
+    public sealed partial class ChatPage : Page
+    {
+        public ChatPageViewModel ChatViewModel => (ChatPageViewModel)DataContext;
+        private readonly IUserSessionService _userSessionService;
+        private INotifyCollectionChanged? _trackedMessages;
+        private bool _pendingInitialScrollToBottom;
+        private readonly Dictionary<MediaPlayerElement, MediaPlayerDeliveryHandlers> _mediaDeliveryHandlers = new();
+        private ChatMessagePresenter? _activeTransientMessagePresenter;
+        private ScrollViewer? _chatScrollViewer;
+        private readonly GaiaDesktop.Shared.Models.Chat.ChatViewportFollowPolicy _viewportFollow = new();
+        private bool _scrollScheduled;
+        private readonly HashSet<FrameworkElement> _toolHeaders = [];
+        private object? _navigationParameter;
+        private bool _isInitializingChat;
+        private AppWindow? _runStatusWindow;
+
+        private void RunStatusWindowChanged(AppWindow sender, AppWindowChangedEventArgs args) => UpdateRunStatusVisibility();
+
+        private void UpdateRunStatusVisibility()
+        {
+            ChatViewModel.IsRunStatusViewVisible = IsLoaded && _runStatusWindow?.IsVisible == true
+                && _runStatusWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        }
+
+        private async void OpenSubagentDetails_Click(object sender, RoutedEventArgs args)
+        {
+            var activity = (sender as FrameworkElement)?.DataContext as GaiaDesktop.Shared.ViewModels.Subagents.SubagentActivityMessageViewModel;
+            if (!ChatViewModel.HasConversationSubagents) return;
+            var dialog = new Dialogs.SubagentDetailsDialog(ChatViewModel.ConversationSubagents,
+                (DataTemplateSelector)Resources["ChatMessageTemplateSelector"], conversationOverview: true,
+                inspectionParentRunId: activity?.ParentRunId, focusedWorkerIds: activity?.Workers.Select(worker => worker.Id).ToHashSet())
+            { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            RoutedEventHandler closeOnUnload = (_, _) => dialog.Hide();
+            Unloaded += closeOnUnload;
+            try { await dialog.ShowAsync(); }
+            finally { Unloaded -= closeOnUnload; dialog.EndInspection(); }
+        }
+
+        private void ToolHeaderLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement header)
+            {
+                _toolHeaders.Add(header);
+                header.Visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void ToolHeaderUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement header) _toolHeaders.Remove(header);
+        }
+
+        private sealed record MediaPlayerDeliveryHandlers(
+            TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> Failed,
+            TypedEventHandler<MediaPlayer, object> Opened);
+
+        public ChatPage()
+        {
+            this.InitializeComponent();
+            
+            this.DataContext =
+                App.Current.ServiceHost.Services.GetRequiredService<ChatPageViewModel>();
+            _userSessionService = App.Current.ServiceHost.Services.GetRequiredService<IUserSessionService>();
+            ChatViewModel.PropertyChanged += ChatViewModel_PropertyChanged;
+            TrackMessagesCollection(ChatViewModel.TimelineMessages);
+
+            PointerPressed += ChatPage_PointerPressed;
+            KeyDown += ChatPage_KeyDown;
+            GotFocus += ChatPage_GotFocus;
+            Loaded += RunStatusPageLoaded;
+            Unloaded += RunStatusPageUnloaded;
+        }
+
+        private void RunStatusPageLoaded(object sender, RoutedEventArgs args)
+        {
+            _runStatusWindow = App.MainWindow?.AppWindow;
+            if (_runStatusWindow != null) _runStatusWindow.Changed += RunStatusWindowChanged;
+            UpdateRunStatusVisibility();
+        }
+
+        private void RunStatusPageUnloaded(object sender, RoutedEventArgs args)
+        {
+            ChatViewModel.IsRunStatusViewVisible = false;
+            if (_runStatusWindow != null) _runStatusWindow.Changed -= RunStatusWindowChanged;
+            _runStatusWindow = null;
+        }
+
+        private void ChatPage_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            _userSessionService.ReportInteraction();
+            if (_activeTransientMessagePresenter != null
+                && e.OriginalSource is DependencyObject source
+                && !ReferenceEquals(source, _activeTransientMessagePresenter)
+                && !ReferenceEquals(FindParent<ChatMessagePresenter>(source), _activeTransientMessagePresenter))
+            {
+                DismissTransientMessageActions();
+            }
+        }
+
+        private void ChatPage_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            _userSessionService.ReportInteraction();
+        }
+
+        private void ChatPage_GotFocus(object sender, RoutedEventArgs e)
+        {
+            _userSessionService.ReportInteraction();
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            base.OnNavigatedFrom(e);
+            ChatViewModel.Dispose();
+
+            ChatViewModel.PropertyChanged -= ChatViewModel_PropertyChanged;
+            _toolHeaders.Clear();
+            TrackMessagesCollection(null);
+            PointerPressed -= ChatPage_PointerPressed;
+            KeyDown -= ChatPage_KeyDown;
+            GotFocus -= ChatPage_GotFocus;
+            DetachMediaFailureHandlers();
+            DetachChatScrollViewer();
+            DismissTransientMessageActions();
+        }
+
+        private async void ChatImageDeliveryFailed(object sender, ExceptionRoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: "image" } item })
+            {
+                await RetryMediaDeliveryAsync((FrameworkElement)sender, item);
+            }
+        }
+
+        private async System.Threading.Tasks.Task RetryMediaDeliveryAsync(FrameworkElement element, MessageContentItem item)
+        {
+            var indicator = FindLoadingIndicator(element);
+            indicator?.Start();
+            var refreshed = await ChatViewModel.RefreshMediaAfterDeliveryFailureAsync(item);
+            // A recycled control now belongs to another image and must not inherit this failure.
+            if (ReferenceEquals(element.DataContext, item) && !refreshed && element.IsLoaded) indicator?.Fail();
+        }
+
+        private void ChatImageDeliveryOpened(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: "image" } item })
+            {
+                FindLoadingIndicator(sender)?.Complete();
+                ChatViewModel.MarkMediaDeliverySucceeded(item);
+            }
+        }
+
+        private static MediaLoadingIndicator? FindLoadingIndicator(object sender)
+            => sender is FrameworkElement { Parent: Panel panel }
+                ? panel.Children.OfType<MediaLoadingIndicator>().FirstOrDefault() : null;
+
+        private void ImageUseForEdit(object? sender, MessageContentItem image)
+        {
+            if (!ChatViewModel.UseImageForEdit(image)) return;
+            // Let the originating ListView's pointer/focus handling and tray layout finish first.
+            // Otherwise it can reclaim focus immediately after this button's Click handler.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (IsLoaded && ChatViewModel.HasSavedImageReferences) InputTextBox.Focus(FocusState.Programmatic);
+            });
+        }
+
+        private void RemoveSavedImage(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: MessageContentItem image }) ChatViewModel.RemoveSavedImage(image);
+        }
+
+        private async void ImageToolSettings(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button button) return;
+            button.IsEnabled = false;
+            try { await new Dialogs.ImageToolsDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme }.ShowAsync(); }
+            finally { button.IsEnabled = true; }
+        }
+
+        private void ChatMediaPlayerLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MediaPlayerElement
+                {
+                    DataContext: MessageContentItem item,
+                    Tag: string expectedType,
+                } element
+                || item.Type != expectedType
+                || _mediaDeliveryHandlers.ContainsKey(element)) return;
+            TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs> failedHandler = (player, _) =>
+            {
+                var source = player.Source;
+                DispatcherQueue.TryEnqueue(async () =>
+                {
+                    if (element.IsLoaded && ReferenceEquals(element.MediaPlayer, player)
+                        && ReferenceEquals(player.Source, source)
+                        && element.DataContext is MessageContentItem currentItem
+                        && element.Tag is string currentExpectedType
+                        && currentItem.Type == currentExpectedType)
+                    {
+                        await RetryMediaDeliveryAsync(element, currentItem);
+                    }
+                });
+            };
+            TypedEventHandler<MediaPlayer, object> openedHandler = (player, _) =>
+            {
+                var source = player.Source;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (element.IsLoaded && ReferenceEquals(element.MediaPlayer, player)
+                        && ReferenceEquals(player.Source, source)
+                        && element.DataContext is MessageContentItem currentItem
+                        && element.Tag is string currentExpectedType
+                        && currentItem.Type == currentExpectedType)
+                    {
+                        FindLoadingIndicator(element)?.Complete();
+                        ChatViewModel.MarkMediaDeliverySucceeded(currentItem);
+                    }
+                });
+            };
+            _mediaDeliveryHandlers[element] = new MediaPlayerDeliveryHandlers(failedHandler, openedHandler);
+            element.MediaPlayer.MediaFailed += failedHandler;
+            element.MediaPlayer.MediaOpened += openedHandler;
+            // A cached source can become ready before the element joins the visual tree.
+            if (element.MediaPlayer.PlaybackSession.PlaybackState is MediaPlaybackState.Playing or MediaPlaybackState.Paused)
+                FindLoadingIndicator(element)?.Complete();
+            // A missing Source can be a pending binding/delivery lookup, not a failed read.
+            // Keep the loading state until MediaOpened or MediaFailed establishes the outcome.
+        }
+
+        private void ChatMediaPlayerUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MediaPlayerElement element
+                || !_mediaDeliveryHandlers.Remove(element, out var handlers)) return;
+            element.MediaPlayer.MediaFailed -= handlers.Failed;
+            element.MediaPlayer.MediaOpened -= handlers.Opened;
+        }
+
+        public static bool IsAnswerText(string type) => type == "text";
+
+        private async void MarkdownLinkInvoked(object? sender, MarkdownLinkInvokedEventArgs args)
+        {
+            try
+            {
+                if (await Launcher.LaunchUriAsync(args.Uri))
+                    return;
+            }
+            catch (Exception)
+            {
+                // The shell can reject a link when its registered handler is unavailable.
+            }
+
+            App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>()
+                .Display("This link could not be opened.");
+        }
+
+        private async void ChatDocumentClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { DataContext: MessageContentItem item }) return;
+            var uri = await ChatViewModel.GetFreshMediaUriAsync(item);
+            if (uri != null) await Launcher.LaunchUriAsync(uri);
+        }
+
+        private void DetachMediaFailureHandlers()
+        {
+            foreach (var (element, handlers) in _mediaDeliveryHandlers)
+            {
+                element.MediaPlayer.MediaFailed -= handlers.Failed;
+                element.MediaPlayer.MediaOpened -= handlers.Opened;
+            }
+            _mediaDeliveryHandlers.Clear();
+        }
+
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+
+            ChatViewModel.IsActiveViewModel = true;
+            _navigationParameter = e.Parameter;
+            await LoadChatPageAsync();
+        }
+
+        private async void RetryConversationLoad_Click(object sender, RoutedEventArgs e)
+        {
+            await LoadChatPageAsync();
+        }
+
+        private async Task LoadChatPageAsync()
+        {
+            if (_isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
+
+            _isInitializingChat = true;
+            ConversationLoadError.IsOpen = false;
+            var showLoading = _navigationParameter is ConversationDto;
+            ConversationLoadingPanel.Visibility = showLoading ? Visibility.Visible : Visibility.Collapsed;
+            ConversationLoadingRing.IsActive = showLoading;
+            ChatListView.Opacity = 0;
+            ChatListView.IsEnabled = false;
+            ComposerHost.IsEnabled = false;
+            ChatCommands.IsEnabled = false;
+
+            try
+            {
+                await InitializeChatPageAsync();
+            }
+            catch (Exception exception)
+            {
+                if (!ChatViewModel.IsActiveViewModel) return;
+
+                App.Current.ServiceHost.Services.GetRequiredService<ILoggerService>()
+                    .Error(exception, "Unable to open the chat page.");
+                ConversationLoadError.IsOpen = true;
+            }
+            finally
+            {
+                _isInitializingChat = false;
+                ConversationLoadingRing.IsActive = false;
+                ConversationLoadingPanel.Visibility = Visibility.Collapsed;
+                if (ChatViewModel.IsActiveViewModel && !ConversationLoadError.IsOpen)
+                {
+                    ChatListView.Opacity = 1;
+                    ChatListView.IsEnabled = true;
+                    ComposerHost.IsEnabled = true;
+                    ChatCommands.IsEnabled = true;
+                    AttachChatScrollViewer();
+                    ScheduleScrollToBottom();
+                    if (_navigationParameter is MessageContentItem { HasSavedImage: true })
+                    {
+                        InputTextBox.Focus(FocusState.Programmatic);
+                    }
+                }
+            }
+        }
+
+        private async Task InitializeChatPageAsync()
+        {
+            _pendingInitialScrollToBottom = true;
+            _viewportFollow.FollowLatest();
+            try
+            {
+                await ChatViewModel.RefreshModelCapabilitiesAsync();
+                if (!ChatViewModel.IsActiveViewModel) return;
+                var capabilities = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Image.IImageCapabilitiesService>().GetEditingCapabilitiesAsync();
+                if (!ChatViewModel.IsActiveViewModel) return;
+                ChatViewModel.ApplyImageCapabilities(capabilities);
+            }
+            catch (Exception)
+            {
+                if (!ChatViewModel.IsActiveViewModel) return;
+                ChatViewModel.ApplyImageCapabilities(null, failed: true);
+            }
+
+            if (!ChatViewModel.IsActiveViewModel) return;
+
+            ChatViewModel.SetComputerTarget(null);
+            ToolTipService.SetToolTip(ComputerActionsButton, "Computer options");
+            switch (_navigationParameter)
+            {
+                case GaiaDesktop.Shared.Models.Chat.ComputerChatTarget target:
+                    if (target.ConversationId is { } conversationId)
+                    {
+                        var client = App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Conversations.IConversationsClient>();
+                        var saved = await client.GetConversationByIdAsync(conversationId);
+                        if (saved is null || !ChatViewModel.IsActiveViewModel) return;
+
+                        ChatViewModel.InitializeChat(ConversationDto.FromConversation(saved));
+                        await ChatViewModel.LoadMessages(recoverInBackground: true);
+                    }
+                    else
+                    {
+                        await ChatViewModel.InitializeInstantChat();
+                    }
+                    if (ChatViewModel.IsActiveViewModel)
+                    {
+                        ChatViewModel.SetComputerTarget(target);
+                        ToolTipService.SetToolTip(ComputerActionsButton, "Computer options · Computer selected");
+                    }
+                    break;
+                case MessageContentItem { HasSavedImage: true } image:
+                    await ChatViewModel.InitializeInstantChat(isolatedDraft: true, isolatedDraftId: image.MediaId);
+                    ChatViewModel.UseImageForEdit(image);
+                    break;
+                case Assistant assistant:
+                    // assistant was selected to chat with from assistants page
+                    ChatViewModel.InitializeChat(assistant);
+                    break;
+                case ConversationDto conversation:
+                    // Conversation was selected from the chat list or new convo was created
+                    // Note: Can be either a normal chat or a chat with an assistant
+                    ChatViewModel.InitializeChat(conversation);
+                    await ChatViewModel.LoadMessages(recoverInBackground: true);
+                    ScheduleScrollToBottom();
+                    break;
+                case PromptDto promptDto:
+                    await ChatViewModel.InitializeInstantChat(promptDto);
+                    ScheduleScrollToBottom();
+                    break;
+                default:
+                    // Instant chat selected, creates with default settings
+                    await ChatViewModel.InitializeInstantChat();
+                    ScheduleScrollToBottom();
+                    break;
+            }
+        }
+
+        private async void PickComputer_Click(object sender, RoutedEventArgs e)
+        {
+            var conversation = ChatViewModel.CurrentConversation?.Id;
+            if (string.IsNullOrWhiteSpace(conversation)) conversation = null;
+            ComputerPickerItem.IsEnabled = false;
+            try
+            {
+                var services = App.Current.ServiceHost.Services;
+                var client = services.GetRequiredService<Gaia.Sdk.Computers.ComputersClient>();
+                var page = await client.ListAsync(conversation);
+                var computers = page.Computers.Where(item => item.CanSelect).ToList();
+                var cursor = page.NextCursor;
+                var seen = new HashSet<string>();
+                while (cursor is not null && seen.Add(cursor))
+                {
+                    var next = await client.ListAsync(conversation, cursor);
+                    computers.AddRange(next.Computers.Where(item => item.CanSelect));
+                    cursor = next.NextCursor;
+                }
+                if (!ChatViewModel.IsActiveViewModel) return;
+
+                var options = new List<ListViewItem>
+                {
+                    ComputerChoice(
+                        page.DefaultComputerId is null ? "Installation default" : "Account default",
+                        computers.FirstOrDefault(item => item.Id == page.DefaultComputerId)?.Name,
+                        null),
+                };
+                foreach (var computer in computers.DistinctBy(item => item.Id))
+                {
+                    var resources = computer.Resources;
+                    var description = resources is null ? null :
+                        $"{resources.WorkspaceCpuMillis / 1000d:g} vCPU · {resources.WorkspaceMemoryBytes / (1024 * 1024)} MiB per workspace";
+                    options.Add(ComputerChoice(computer.Name, description, computer.Id));
+                }
+                var current = ChatViewModel.ComputerTarget;
+                var selectedId = current is not null && current.ConversationId == conversation
+                    ? current.ComputerId : page.ConversationComputerId;
+                var choices = new ListView
+                {
+                    ItemsSource = options, MinWidth = 240, MaxHeight = 320, SelectionMode = ListViewSelectionMode.Single,
+                };
+                choices.SelectedItem = options.FirstOrDefault(item => (string?)item.Tag == selectedId) ?? options[0];
+                var dialog = new ContentDialog
+                {
+                    Title = "Run tools on", Content = choices, PrimaryButtonText = "Select",
+                    CloseButtonText = "Cancel", XamlRoot = XamlRoot,
+                };
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary || !ChatViewModel.IsActiveViewModel) return;
+                var option = (ListViewItem)choices.SelectedItem;
+                var id = (string?)option.Tag;
+                if (conversation is not null) await client.SetPreferenceAsync(id, conversation);
+                if (!ChatViewModel.IsActiveViewModel) return;
+                ChatViewModel.SetComputerTarget(new(conversation, id));
+                var selected = computers.FirstOrDefault(item => item.Id == id)?.Name;
+                ToolTipService.SetToolTip(ComputerActionsButton,
+                    selected is null ? "Computer options" : $"Computer options · {selected}");
+            }
+            catch (Exception)
+            {
+                if (ChatViewModel.IsActiveViewModel)
+                {
+                    var error = new ContentDialog
+                    {
+                        Title = "Computer selection unavailable", CloseButtonText = "Close", XamlRoot = XamlRoot,
+                        Content = "The current server did not complete the Computer request.",
+                    };
+                    await error.ShowAsync();
+                }
+            }
+            finally
+            {
+                ComputerPickerItem.IsEnabled = true;
+            }
+        }
+
+        private static ListViewItem ComputerChoice(string title, string? detail, string? id)
+        {
+            var row = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 6) };
+            row.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap });
+            if (detail is not null)
+            {
+                row.Children.Add(new TextBlock
+                {
+                    Text = detail, FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            return new ListViewItem { Content = row, Tag = id };
+        }
+
+        private async void OpenWorkspaceDesktop_Click(object sender, RoutedEventArgs e)
+        {
+            if (ChatViewModel.CurrentConversation?.Id is not { Length: > 0 } conversation)
+            {
+                await ShowDesktopNoticeAsync("Start a desktop workspace in this chat to open it here.");
+                return;
+            }
+
+            WorkspaceDesktopItem.IsEnabled = false;
+            try
+            {
+                var client = App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Computers.ComputersClient>();
+                var target = ChatViewModel.ComputerTarget;
+                var selected = target?.ConversationId == conversation ? target.ComputerId : null;
+                var desktop = await client.FindDesktopAsync(conversation, selected);
+                if (!ChatViewModel.IsActiveViewModel || ChatViewModel.CurrentConversation?.Id != conversation) return;
+                if (desktop is not null)
+                {
+                    using var dialog = new GaiaDesktop.WinUI.Views.Dialogs.ComputerDesktopDialog(desktop) { XamlRoot = XamlRoot };
+                    await dialog.ShowAsync();
+                    return;
+                }
+                await ShowDesktopNoticeAsync("No live desktop in this chat.");
+            }
+            catch (Exception)
+            {
+                await ShowDesktopNoticeAsync("The desktop could not be opened.");
+            }
+            finally
+            {
+                WorkspaceDesktopItem.IsEnabled = true;
+            }
+        }
+
+        private async Task ShowDesktopNoticeAsync(string message)
+        {
+            if (!ChatViewModel.IsActiveViewModel) return;
+
+            var dialog = new ContentDialog
+            {
+                Title = "Computer desktop",
+                Content = message,
+                CloseButtonText = "Close",
+                XamlRoot = XamlRoot,
+                Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
+            };
+            await dialog.ShowAsync();
+        }
+
+        private async void PiPButton_Click(object sender, RoutedEventArgs e)
+        {
+            var windowManagerService = App.Current.ServiceHost.Services.GetService<IWindowManagerService>();
+            windowManagerService?.ToggleCompactOverlayMode();
+        }
+
+        private async void InputTextBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter)
+            {
+                var shiftState = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+                if ((shiftState & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down)
+                {
+                    // Add newline only if Shift and Enter are pressed
+                    var textBox = (TextBox)sender;
+                    var selectionStart = textBox.SelectionStart;
+                    textBox.Text = textBox.Text.Insert(selectionStart, Environment.NewLine);
+                    textBox.SelectionStart = selectionStart + Environment.NewLine.Length;
+                }
+                else if (ChatViewModel.IsTyping)
+                {
+                    e.Handled = true;
+                }
+                else
+                {
+                    e.Handled = true;
+                    await ChatViewModel.SendMessage();
+                }
+            }
+        }
+
+        private void ChatListView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+        {
+            if (!_pendingInitialScrollToBottom)
+            {
+                return;
+            }
+
+            if (args.ItemIndex == ChatViewModel.TimelineMessages.Count - 1)
+            {
+                ScheduleScrollToBottom();
+            }
+        }
+
+        private void MessagePresenter_TransientActionsRequested(object? sender, EventArgs e)
+        {
+            if (sender is not ChatMessagePresenter presenter)
+            {
+                return;
+            }
+
+            if (!ReferenceEquals(_activeTransientMessagePresenter, presenter))
+            {
+                _activeTransientMessagePresenter?.DismissTransientActions();
+                _activeTransientMessagePresenter = presenter;
+            }
+        }
+
+        private void MessagePresenter_ComposerFocusRequested(object? sender, EventArgs e)
+        {
+            InputTextBox.Focus(FocusState.Programmatic);
+            InputTextBox.Select(InputTextBox.Text.Length, 0);
+        }
+
+        private void ChatScrollViewer_ViewChanging(object? sender, ScrollViewerViewChangingEventArgs e)
+        {
+            DismissTransientMessageActions();
+        }
+
+        private void DismissTransientMessageActions()
+        {
+            _activeTransientMessagePresenter?.DismissTransientActions();
+            _activeTransientMessagePresenter = null;
+        }
+
+        private void AttachChatScrollViewer()
+        {
+            var scrollViewer = FindDescendant<ScrollViewer>(ChatListView);
+            if (ReferenceEquals(scrollViewer, _chatScrollViewer))
+            {
+                return;
+            }
+
+            DetachChatScrollViewer();
+            _chatScrollViewer = scrollViewer;
+            if (_chatScrollViewer != null)
+            {
+                _chatScrollViewer.ViewChanging += ChatScrollViewer_ViewChanging;
+                _chatScrollViewer.ViewChanged += ChatScrollViewer_ViewChanged;
+                _chatScrollViewer.LayoutUpdated += ChatScrollViewer_LayoutUpdated;
+            }
+        }
+
+        private void DetachChatScrollViewer()
+        {
+            if (_chatScrollViewer != null)
+            {
+                _chatScrollViewer.ViewChanging -= ChatScrollViewer_ViewChanging;
+                _chatScrollViewer.ViewChanged -= ChatScrollViewer_ViewChanged;
+                _chatScrollViewer.LayoutUpdated -= ChatScrollViewer_LayoutUpdated;
+                _chatScrollViewer = null;
+            }
+        }
+
+        private void ChatViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ChatPageViewModel.IsTyping) && ChatViewModel.IsTyping)
+            {
+                _viewportFollow.FollowLatest();
+                ScheduleScrollToBottom();
+            }
+            if (e.PropertyName == nameof(ChatPageViewModel.ShowToolInvocations))
+            {
+                foreach (var header in _toolHeaders.ToArray())
+                    header.Visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (e.PropertyName == nameof(ChatPageViewModel.Messages))
+            {
+                TrackMessagesCollection(ChatViewModel.TimelineMessages);
+
+                if (_pendingInitialScrollToBottom)
+                {
+                    ScheduleScrollToBottom();
+                }
+            }
+        }
+
+        private void TrackMessagesCollection(INotifyCollectionChanged? messages)
+        {
+            if (_trackedMessages != null)
+            {
+                _trackedMessages.CollectionChanged -= Messages_CollectionChanged;
+            }
+
+            _trackedMessages = messages;
+
+            if (_trackedMessages != null)
+            {
+                _trackedMessages.CollectionChanged += Messages_CollectionChanged;
+            }
+        }
+
+        private void Messages_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if ((_pendingInitialScrollToBottom || _viewportFollow.IsFollowingLatest) && ChatViewModel.TimelineMessages.Count > 0)
+            {
+                ScheduleScrollToBottom();
+            }
+        }
+
+        private void ScheduleScrollToBottom()
+        {
+            if (_isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
+            if (_scrollScheduled) return;
+            if (DispatcherQueue == null)
+            {
+                ScrollToBottom();
+                return;
+            }
+
+            _scrollScheduled = true;
+            if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                ChatListView.UpdateLayout();
+
+                if (!DispatcherQueue.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        if (_pendingInitialScrollToBottom || _viewportFollow.IsFollowingLatest) ScrollToBottom();
+                    }
+                    finally { _scrollScheduled = false; }
+                })) _scrollScheduled = false;
+            })) _scrollScheduled = false;
+        }
+
+        private void ChatScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => ObserveViewport();
+        private void ChatScrollViewer_LayoutUpdated(object? sender, object e) => ObserveViewport();
+        private void ObserveViewport()
+        {
+            if (_isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
+            if (_chatScrollViewer is { } viewer
+                && _viewportFollow.Observe(viewer.VerticalOffset, viewer.ScrollableHeight)) ScheduleScrollToBottom();
+        }
+
+        private void ScrollToBottom()
+        {
+            var lastMessage = ChatViewModel.TimelineMessages.LastOrDefault();
+            if (lastMessage == null)
+            {
+                _pendingInitialScrollToBottom = false;
+                return;
+            }
+
+            ChatListView.ScrollIntoView(lastMessage);
+            ChatListView.UpdateLayout();
+
+            if (FindDescendant<ScrollViewer>(ChatListView) is ScrollViewer scrollViewer)
+            {
+                scrollViewer.ChangeView(null, scrollViewer.ScrollableHeight, null, true);
+            }
+
+            _pendingInitialScrollToBottom = false;
+        }
+
+        private async void exportButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ChatViewModel.ExportChatToFile();
+        }
+
+        private static T? FindParent<T>(DependencyObject child) where T : DependencyObject
+        {
+            var parent = VisualTreeHelper.GetParent(child);
+            if (parent == null)
+                return null;
+
+            if (parent is T parentAsT)
+                return parentAsT;
+            else
+                return FindParent<T>(parent);
+        }
+
+        private static T? FindDescendant<T>(DependencyObject parent) where T : DependencyObject
+        {
+            if (parent == null)
+            {
+                return null;
+            }
+
+            for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, index);
+                if (child is T typedChild)
+                {
+                    return typedChild;
+                }
+
+                var descendant = FindDescendant<T>(child);
+                if (descendant != null)
+                {
+                    return descendant;
+                }
+            }
+
+            return null;
+        }
+
+        private async void MainView_Loaded(object sender, RoutedEventArgs e)
+        {
+            AttachChatScrollViewer();
+            await ChatViewModel.InitializeMediaCapture();
+        }
+    }
+}

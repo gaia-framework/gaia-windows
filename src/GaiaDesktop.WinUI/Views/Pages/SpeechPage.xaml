@@ -1,0 +1,36 @@
+<Page x:Class="GaiaDesktop.WinUI.Views.Pages.SpeechPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Loaded="OnLoaded" Unloaded="OnUnloaded">
+ <ScrollViewer HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled">
+ <StackPanel Margin="20" Spacing="14">
+    <TextBlock Text="Speech" Style="{StaticResource PageTitleStyle}"/>
+    <InfoBar x:Name="Notice" Severity="Informational" IsClosable="False"/>
+    <ComboBox x:Name="Mode" Header="Activity" SelectionChanged="ModeChanged" SelectedIndex="0">
+        <ComboBoxItem Content="Transcribe a file"/><ComboBoxItem Content="Live transcription"/>
+        <ComboBoxItem Content="Live translation"/><ComboBoxItem Content="My voices"/>
+    </ComboBox>
+    <ComboBox x:Name="Model" Header="Transcription model" DisplayMemberPath="DisplayName" SelectionChanged="ModelChanged"/>
+    <CheckBox x:Name="StreamFile" Content="Show text as it processes" Visibility="Collapsed"/>
+    <ComboBox x:Name="Turn" Header="End of phrase" Visibility="Collapsed"/>
+    <ComboBox x:Name="TargetLanguage" Header="Translate into" Visibility="Collapsed" DisplayMemberPath="Name"/>
+    <Button x:Name="Start" Content="Choose audio file" Click="Start_Click" Style="{ThemeResource AccentButtonStyle}"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="Commit" Visibility="Collapsed" Content="Commit phrase" Click="Commit_Click"/>
+        <Button x:Name="Stop" Visibility="Collapsed" Content="Stop" Click="Stop_Click"/>
+    </StackPanel>
+    <Grid x:Name="Results" SizeChanged="Results_SizeChanged" ColumnSpacing="12" RowSpacing="8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="TranslationColumn" Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBox x:Name="Transcript" Header="Transcript" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100"/>
+    <TextBox x:Name="TranslatedText" Header="Translation" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100"/>
+    </Grid>
+    <Button x:Name="DownloadTranscript" Content="Download transcript&#x2026;" IsEnabled="False" Click="DownloadTranscript_Click"/>
+    <StackPanel x:Name="Voices" Visibility="Collapsed" Spacing="12">
+        <Button Content="Refresh voices" Click="Voices_Click"/>
+        <StackPanel x:Name="VoiceList" Spacing="8"/>
+        <TextBox x:Name="VoiceName" Header="Voice name"/>
+        <TextBox x:Name="Description" Header="Description"/>
+        <Button x:Name="Clone" Content="Choose voice sample and clone" Click="Clone_Click"/>
+    </StackPanel>
+ </StackPanel></ScrollViewer>
+</Page>
