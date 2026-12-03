@@ -2,8 +2,16 @@ name: .NET CI Build
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
-    branches: [ '**' ]
+    branches: [main, develop, 'release/**', 'hotfix/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -12,7 +20,9 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      
+      with:
+        persist-credentials: false
+
     - name: Setup .NET
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
@@ -55,6 +65,7 @@ jobs:
       run: dotnet restore ./src/GaiaDesktop.sln
 
     - name: Download the optional pinned Local Agent
+      if: github.event_name != 'pull_request' && !github.event.repository.fork
       shell: pwsh
       env:
         FRAMEWORK_REPO: ${{ github.repository_owner }}/gaia-framework
@@ -105,5 +116,5 @@ jobs:
       run: ./eng/test-sdk-package.ps1
 
     - name: Build WinUI Project (Debug)
-      if: github.ref_name != github.event.repository.default_branch && github.ref != 'refs/heads/develop'
+      if: github.event_name == 'pull_request' || (github.ref_name != github.event.repository.default_branch && github.ref_name != 'develop')
       run: dotnet build --configuration Debug ./src/GaiaDesktop.WinUI/GaiaDesktop.WinUI.csproj --no-restore -p:Platform=x86 -p:AppxPackageSigningEnabled=false -p:LocalAgentExePath="$PWD\artifacts\local-agent\gaia-local-agent.exe" -warnaserror
