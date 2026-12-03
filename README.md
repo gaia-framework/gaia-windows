@@ -90,6 +90,13 @@ dotnet test .\src\GaiaDesktop.Tests\GaiaDesktop.Tests.csproj -c Release -warnase
 dotnet test .\src\Gaia.Sdk.Tests\Gaia.Sdk.Tests.csproj -c Release -warnaserror
 ```
 
+To match the additional checks on a contributor PR, build the x86 app and run the standalone SDK consumer test.
+
+```powershell
+dotnet build .\src\GaiaDesktop.WinUI\GaiaDesktop.WinUI.csproj -c Debug -p:Platform=x86 -p:AppxPackageSigningEnabled=false -warnaserror
+.\eng\test-sdk-package.ps1
+```
+
 The target framework selects stable C# 14. The repository intentionally does not use floating `LangVersion=latest` or preview language features.
 
 ## Feature guides
