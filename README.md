@@ -4,6 +4,8 @@ GAIA Desktop is the Windows App SDK client for the GAIA platform. It targets .NE
 
 To use GAIA from a .NET 10 application, run `dotnet add package Gaia.Sdk` in your project directory. [View Gaia.Sdk on NuGet](https://www.nuget.org/packages/Gaia.Sdk).
 
+To contribute, branch from `develop` and open your pull request against `develop`. The [contributing guide](CONTRIBUTING.md) covers the fork workflow, local checks and pull request review.
+
 On first launch, choose **Connect to a server** and enter the HTTPS website you use to open GAIA chat. Review and confirm the server, then sign in. See [Connect to a GAIA server](docs/self-hosted-server.md) for setup and browser returns.
 
 See [GPT-Live voice](docs/live-voice.md) for the shared call runtime, GAIA-owned recordings, transport selection and call recovery.
@@ -73,7 +75,7 @@ For a local handoff:
 
 A fresh clone builds the app and SDK with the Local Agent disabled. To try it locally, build the executable in Framework or download and extract the `gaia-local-agent-win-x64` artifact from a successful Framework **Local Agent Artifact** workflow run, then run the sync command above and rebuild WinUI.
 
-For CI, leave `eng/local-agent.version` empty until Framework publishes a signed `gaia-local-agent-<tag>-win-x64.zip` on a GitHub Release. To bundle it, put that release tag in the file and configure the `GAIA_FRAMEWORK_RELEASE_TOKEN` secret with read access to the Framework release. Builds without the secret skip the helper. With both configured, CI requires the matching archive and executable.
+Pull request CI builds the app without the optional helper. For a push or manual CI run in the upstream repository, maintainers can bundle the helper by setting `eng/local-agent.version` to a Framework release tag and configuring `GAIA_FRAMEWORK_RELEASE_TOKEN` with read access to that release. With both configured, CI requires the matching `gaia-local-agent-<tag>-win-x64.zip` and its executable.
 
 ## Build and test
 
