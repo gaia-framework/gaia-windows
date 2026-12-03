@@ -24,10 +24,8 @@ Start fixes and features from `develop`. Open your pull request against `gaia-fr
 
 ## Pull request checks
 
-Windows CI builds the proposed merge in Release x64 and Debug x86, runs the desktop and SDK tests, installs the SDK into a standalone app, and verifies the checked-in JavaScript bundles. Contributors can run these checks without a GAIA server, signing certificate or publishing credentials. The optional Local Agent is omitted from PR builds.
+Opening or updating a PR from your fork to `develop` triggers **.NET CI Build** in `gaia-framework/gaia-windows`. You can leave GitHub Actions disabled in your fork. If your first PR shows **Awaiting approval**, a maintainer must approve the workflow run. Open the PR’s **Checks** tab to see the results. To rerun checks after a fix, push the commit to the same branch in your fork.
 
-While the upstream repository is private, CI is disabled for PRs from forks. Run the [build and test commands](README.md#build-and-test) on Windows and include the results in your PR. If you prefer GitHub Actions, enable Actions in your own fork, open **.NET CI Build**, choose **Run workflow**, and select your topic branch.
-
-On the public repository, GitHub runs PR checks on a standard hosted Windows runner. A maintainer may need to approve a first-time contributor's run. Push fixes to the same topic branch to update the PR.
+The required `build` check runs on a GitHub-hosted Windows runner. It builds the solution in Release x64 and the WinUI app in Debug x86, runs the desktop and SDK tests, installs the SDK in a standalone app, and verifies the JavaScript bundles. The PR build skips the optional Local Agent and runs with a read-only token. You can run the [build and test commands](README.md#build-and-test) locally without a GAIA server, signing certificate, or publishing credentials.
 
 Maintainers handle release branches, tags and publishing. See [Desktop releases](docs/versioning.md) for the release and hotfix process.
