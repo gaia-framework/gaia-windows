@@ -90,6 +90,6 @@ dotnet pack src/Gaia.Sdk -c Release -p:Version=1.3.0-rc.1 -o artifacts/sdk
 
 ### Enable NuGet publishing at launch
 
-- In the final GitHub repository, create the `nuget` environment, restrict it to SDK release tags and protect who can create or move `sdk-v*` tags. Set the repository variable `NUGET_USER` to the publishing account's NuGet.org profile name.
+- In the final GitHub repository, create the `nuget` environment, restrict it to SDK release tags and protect who can create or move `sdk-v*` tags. In that environment, create an Actions secret named `NUGET_USER` containing the publishing account's NuGet.org profile name. GitHub masks the secret value in the publish job's logs.
 - In NuGet.org, set up [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for the final GitHub owner and repository, workflow filename `sdk-release.yml`, and environment `nuget`. Scope the policy to `Gaia.Sdk` and allow creating the package for its first release. The publish job obtains a short-lived credential through GitHub OIDC.
 - Set `NUGET_PUBLISH_ENABLED=true` when ready for the first public release. Enabling it alone does not start a release. If a publish reports an existing version, check NuGet.org before retrying. Use a new version for changed bytes.
