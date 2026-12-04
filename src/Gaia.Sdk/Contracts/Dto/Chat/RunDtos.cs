@@ -4,6 +4,11 @@ using Gaia.Sdk.Contracts.Models.Chat;
 
 namespace Gaia.Sdk.Contracts.Dto.Chat
 {
+    public sealed record ImageEditSelection(
+        [property: JsonPropertyName("model")] string Model,
+        [property: JsonPropertyName("maskMediaId")] string MaskMediaId,
+        [property: JsonPropertyName("maskSourceMediaId")] string MaskSourceMediaId);
+
     public class CreateRunRequestDto
     {
         [JsonPropertyName("conversationId")]
@@ -14,6 +19,9 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
         [JsonPropertyName("model")]
         public string? Model { get; set; }
+
+        [JsonPropertyName("imageEditSelection"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ImageEditSelection? ImageEditSelection { get; set; }
 
         [JsonPropertyName("instructions")]
         public string? Instructions { get; set; }

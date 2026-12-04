@@ -12,6 +12,44 @@ namespace GaiaDesktop.Tests;
 
 public sealed class NativeImageParityTests
 {
+    [Fact]
+    public void PaintAndEraseAreBoundedOnTheSourceGrid()
+    {
+        const int width = 53, height = 29;
+        var mask = new byte[width * height];
+        MaskBrush.Draw(mask, width, height, new(5.5, 7.5), new(35.5, 7.5), 6, false);
+        Assert.Equal(255, mask[7 * width + 16]);
+        Assert.Equal(0, mask[15 * width + 16]);
+        Assert.Equal(0, mask[7 * width + 40]);
+        MaskBrush.Draw(mask, width, height, new(20.5, 0), new(20.5, 28), 4, true);
+        Assert.Equal(0, mask[7 * width + 20]);
+        Assert.Equal(255, mask[7 * width + 16]);
+        var descending = new byte[width * height];
+        var ascending = new byte[width * height];
+        MaskBrush.Draw(descending, width, height, new(-7, -4), new(39, 20), 5, false);
+        MaskBrush.Draw(ascending, width, height, new(39, 20), new(-7, -4), 5, false);
+        Assert.Equal(descending, ascending);
+    }
+
+    [Fact]
+    public void MaskSupportRequiresTheCurrentServerCapabilityAndRestoresTheSavedSelectionPreview()
+    {
+        var older = JsonSerializer.Deserialize<ImageEditingModel>("""{"id":"old"}""")!;
+        Assert.False(older.SupportsMask);
+        var current = JsonSerializer.Deserialize<ImageEditingCapabilities>("""
+            {"enabled":true,"models":[{"id":"some/alias","provider":"openai","supportsMask":true,"maxInputImages":2}],
+            "limits":{"maxInputImages":4,"maxInputPixels":16822272}}
+            """)!;
+        Assert.Equal("openai", Assert.Single(current.Models).Provider);
+        Assert.Equal(2, current.Models[0].MaxInputImages);
+        Assert.Equal(16822272, current.Limits!.MaxInputPixels);
+        var item = JsonSerializer.Deserialize<MessageContentItem>("""
+            {"type":"image","mediaId":"original","editSelection":{"maskMediaId":"mask","maskUrl":"https://gaia.test/signed"}}
+            """)!;
+        Assert.Equal("mask", item.EditSelection!.MaskMediaId);
+        Assert.Equal("original", item.MediaId);
+    }
+
     [Theory]
     [InlineData("generate_image", "running", true)]
     [InlineData("edit_image", "executing", true)]
@@ -62,18 +100,63 @@ public sealed class NativeImageParityTests
             Id = "persisted", Role = "assistant", Content = [new MessageContentItem
             {
                 Type = "image", MediaId = "native", ContentItemId = "persisted-content", Url = "https://fixture.test/new", MimeType = "image/webp",
+                EditSelection = new ImageEditPreview("saved-mask"),
             }],
         });
         Assert.Same(media, message.MediaItems);
         Assert.Same(first, Assert.Single(media));
         Assert.Equal("https://fixture.test/new", first.Url);
         Assert.Equal("image/webp", first.MimeType);
+        Assert.Equal("saved-mask", first.EditSelection?.MaskMediaId);
         message.Content.Clear();
         Assert.Empty(media);
         Assert.False(message.HasMedia);
     }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    [Fact]
+    public void ReusingASourceInAnotherMessageReplacesOrClearsItsPaintedSelection()
+    {
+        var message = new GaiaDesktop.Shared.ViewModels.ChatMessageViewModel();
+        var selections = new string?[] { "first-mask", "second-mask", null, "first-mask" };
+        MessageContentItem? preview = null;
+
+        for (var index = 0; index < selections.Length; index++)
+        {
+            var maskId = selections[index];
+            message.UpdateFromDto(new ChatMessageDto
+            {
+                Id = $"message-{index}",
+                Role = "user",
+                Content = [new MessageContentItem
+                {
+                    Type = "image",
+                    MediaId = "same-source",
+                    EditSelection = maskId is null ? null : new ImageEditPreview(maskId),
+                }],
+            });
+
+            var current = Assert.Single(message.MediaItems);
+            preview ??= current;
+            Assert.Same(preview, current);
+            Assert.Equal(maskId, current.EditSelection?.MaskMediaId);
+        }
+    }
+
+    [Fact]
+    public void LateRunAcceptanceOnlyRemovesTheMatchingStoredDraft()
+    {
+        using var drafts = new ChatComposerDraftSession(new EventAggregator());
+        var area = new PaintedSelection("source", "editor", 2, 2, [1]);
+        var source = new MessageContentItem { Type = "image", MediaId = "source" };
+        drafts.Save("chat", "send this", [], [source], area);
+        drafts.RemoveAcceptedSelection("chat", "send this", [], [source], area);
+        Assert.Null(drafts.Take("chat"));
+        drafts.Save("chat", "updated text", [], [source], area);
+        drafts.RemoveAcceptedSelection("chat", "send this", [], [source], area);
+        Assert.Equal("updated text", drafts.Take("chat")?.Text);
+    }
 
     [Fact]
     public void DraftsKeepTextAndAttachmentsTogetherWithoutReplacingOtherConversations()
