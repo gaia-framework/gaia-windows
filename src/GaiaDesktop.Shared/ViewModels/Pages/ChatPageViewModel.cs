@@ -182,9 +182,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IVoiceSessionDataService? voiceSessionData = null,
             IVoiceCallCoordinator? callCoordinator = null,
             IVoiceRoomAudioFactory? roomAudioFactory = null,
-            GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null)
+            GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null,
+            Gaia.Sdk.Images.IImagesClient? paintedImages = null)
         {
             _dispatcherService = dispatcherService;
+            _paintedImages = paintedImages;
             _subagentsService = subagentsService;
             _userSettingsService = userSettingsService;
             _dialogService = dialogService;
@@ -265,6 +267,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _isDisposed = true;
+            _paintedLifetime.Cancel();
+            _paintedLifetime.Dispose();
             StopSubagentRecovery();
             StopRunStatusClock();
             _runMetadata?.Dispose();
@@ -384,6 +388,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _currentConversation = value;
                 UpdateRunStatusActivity();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
+                NotifyPaintedAreaChanged();
             }
         }
 
@@ -465,6 +470,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
+                NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
                 OnPropertyChanged(nameof(CanEndRealtimeCall));
@@ -506,7 +512,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ObservableCollection<string> AttachedImages
         {
             get => _attachedImages;
-            set => SetProperty(ref _attachedImages, value);
+            set
+            {
+                if (SetProperty(ref _attachedImages, value)) NotifyPaintedAreaChanged();
+            }
         }
 
         public async Task InitializeMediaCapture()
@@ -805,6 +814,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (e == UserSettings.ShowRunStatusAndDuration) UpdateRunStatusActivity();
             OnPropertyChanged(nameof(ImageEditingGuidance));
+            NotifyPaintedAreaChanged();
             OnPropertyChanged(nameof(ShowToolInvocations));
 
             if (e == UserSettings.StreamReply)
@@ -1004,6 +1014,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (_realtimeVoiceSession is ILiveVoiceSession live)
             {
+                if (HasPaintedArea)
+                {
+                    _inAppNotificationService.Display("End the voice call or clear the painted selection before sending.");
+                    return;
+                }
                 var draft = UserInput;
                 var submittedConversation = CurrentConversation?.Id;
                 var paths = AttachedImages.ToArray();
@@ -1053,22 +1068,49 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
+            var painted = PaintedArea;
+            ImageEditSelection? selection = null;
+            if (painted != null)
+            {
+                var conversation = CurrentConversation;
+                try
+                {
+                    selection = await PreparePaintedAreaAsync(painted, savedImages, attachedImageUris);
+                }
+                catch (Exception e)
+                {
+                    if (!_isDisposed) _inAppNotificationService.Display(e.Message);
+                    return;
+                }
+                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation) || !ReferenceEquals(painted, PaintedArea)
+                    || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages) || UserInput != message) return;
+            }
 
             if (!await PrepareConversationAsync(message))
                 return;
 
-            if (UserInput == message)
-                UserInput = string.Empty;
+            var submittedDraftKey = CurrentConversation?.Id ?? _composerDraftKey;
+            void ClearSubmittedDraft()
+            {
+                if (painted != null && _isDisposed)
+                {
+                    if (submittedDraftKey != null)
+                        _composerDrafts?.RemoveAcceptedSelection(submittedDraftKey, message, attachedImageUris, savedImages, painted);
+                    return;
+                }
+                if (painted != null && (!ReferenceEquals(painted, PaintedArea) || message != UserInput
+                    || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
+                if (UserInput == message) UserInput = string.Empty;
+                foreach (var path in attachedImageUris) AttachedImages.Remove(path);
+                foreach (var image in savedImages) SavedImageReferences.Remove(image);
+                if (ReferenceEquals(painted, PaintedArea)) PaintedArea = null;
+                OnPropertyChanged(nameof(AttachedImages));
+                NotifySavedImagesChanged();
+            }
 
-            foreach (var path in attachedImageUris)
-                AttachedImages.Remove(path);
-
-            foreach (var image in savedImages)
-                SavedImageReferences.Remove(image);
-
-            OnPropertyChanged(nameof(AttachedImages));
-            NotifySavedImagesChanged();
-            await SendChatRequest(message, attachedImageUris, savedImages);
+            if (selection == null) ClearSubmittedDraft();
+            await SendChatRequest(message, attachedImageUris, savedImages, selection,
+                selection == null ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
         private async Task StartRealtimeCallAsync()
@@ -2103,7 +2145,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return await _mediaService.GetAsync(mediaId);
         }
 
-        private async Task SendChatRequest(string message, List<string>? imageUris = null, List<MessageContentItem>? savedImages = null)
+        private async Task SendChatRequest(string message, List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
+            ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
         {
             var conversationId = CurrentConversation.Id;
 
@@ -2118,8 +2161,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             var userMessageViewModel = CreateNewUserMessage(message, imageUris);
 
-            foreach (var image in savedImages ?? [])
-                userMessageViewModel.Content.Add(image);
+            if (selection != null && savedImages != null)
+            {
+                // The source comes first and remaining saved references keep their composer order.
+                for (int i = 0; i < savedImages.Count; i++)
+                    userMessageViewModel.Content.Insert(i + 1, savedImages[i]);
+            }
+            else
+            {
+                foreach (var image in savedImages ?? [])
+                    userMessageViewModel.Content.Add(image);
+            }
 
             _currentRunId = null;
             Messages.Add(userMessageViewModel);
@@ -2131,6 +2183,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             newMessageIndex = Messages.IndexOf(assistantMessageViewModel);
 
             var isWaitingForApproval = false;
+            var accepted = false;
             var completedWithAssistantMessage = false;
             DefaultChatRequest? placementRequest = null;
             ComputerChatTarget? placementTarget = null;
@@ -2145,6 +2198,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
+                    nativeRequest.ImageEditSelection = selection;
+                    if (onAccepted != null) nativeRequest.OnRunAccepted = async () =>
+                    {
+                        accepted = true;
+                        await onAccepted();
+                    };
                     if (_computerTarget is { } target && (target.ConversationId is null || target.ConversationId == conversationId))
                     {
                         nativeRequest.ComputerId = target.ComputerId;
@@ -2225,6 +2284,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
                     IsTyping = false;
+                    if (selection != null && !accepted) Messages.Remove(userMessageViewModel);
 
                     if (placementRequest?.RunAccepted == true && placementTarget is not null && ReferenceEquals(_computerTarget, placementTarget))
                         _computerTarget = placementTarget with { WorkspaceId = null };
@@ -3342,6 +3402,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(CurrentConversation));
                 OnPropertyChanged(nameof(CurrentModelSupportsVision));
                 OnPropertyChanged(nameof(ImageEditingGuidance));
+                NotifyPaintedAreaChanged();
 
                 return;
             }
@@ -3358,6 +3419,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             CurrentConversation.UpdateFromDto(updatedConversation);
             OnPropertyChanged(nameof(CurrentConversation));
             OnPropertyChanged(nameof(ImageEditingGuidance));
+            NotifyPaintedAreaChanged();
             _eventAggregator.PublishChatUpdated(new Events.ChatUpdatedEvent { Conversation = updatedConversation });
             _inAppNotificationService.Display("Chat updated successfully");
         }

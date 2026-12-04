@@ -126,17 +126,20 @@ public sealed class SubagentsClientTests
     }
 
     [Fact]
-    public async Task RunCreation_AdvertisesSubagentClientSupport()
+    public async Task RunCreation_OmitsTheLegacySubagentHeader()
     {
-        string? capability = null;
-        var http = new HttpClient(new Handler(request =>
+        using var http = new HttpClient(new Handler(request =>
         {
-            capability = request.Headers.GetValues("X-GAIA-Capabilities").Single();
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/runs", request.RequestUri!.PathAndQuery);
+            Assert.False(request.Headers.Contains("X-GAIA-Capabilities"));
             return Task.FromResult(Json("{\"runId\":\"parent\",\"conversationId\":\"chat\",\"status\":\"queued\"}"));
         }));
         var client = new Gaia.Sdk.Runs.RunsClient(http, new Endpoint(), new Token(), new Refresh());
-        await client.CreateRunAsync(new CreateRunRequestDto { ConversationId = "chat", Content = [new() { Type = "text", Text = "Hello" }] });
-        Assert.Equal("subagents", capability);
+
+        var run = await client.CreateRunAsync(new CreateRunRequestDto { ConversationId = "chat", Content = [new() { Type = "text", Text = "Hello" }] });
+
+        Assert.Equal("parent", run.RunId);
     }
 
     private static SubagentsClient CreateClient(Func<HttpRequestMessage, Task<HttpResponseMessage>> callback) => new(new HttpClient(new Handler(callback)), new Endpoint(), new Token(), new Refresh());
