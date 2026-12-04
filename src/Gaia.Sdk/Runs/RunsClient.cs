@@ -45,12 +45,8 @@ public sealed class RunsClient : GaiaApiClient, IRunsClient
 
     public async Task<CreateRunResponseDto> CreateRunAsync(CreateRunRequestDto request, CancellationToken cancellationToken = default)
     {
-        using var response = await SendAsync(token =>
-        {
-            var message = CreateJsonRequest(HttpMethod.Post, "/runs", request, token);
-            message.Headers.Add("X-GAIA-Capabilities", "subagents");
-            return message;
-        }, cancellationToken);
+        using var response = await SendAsync(token => CreateJsonRequest(HttpMethod.Post, "/runs", request, token), cancellationToken);
+
         return await response.Content.ReadFromJsonAsync<CreateRunResponseDto>(GaiaJson.Options, cancellationToken)
             ?? throw new InvalidOperationException("The Run response was empty.");
     }

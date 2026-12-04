@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### .NET SDK
+
+- Ordinary chat Run requests now omit the legacy subagent capability header. GAIA uses the saved conversation or assistant setting to determine whether the Run can delegate.
+
 ## 1.0.0 - 2026-12-02
 
 ### .NET SDK
