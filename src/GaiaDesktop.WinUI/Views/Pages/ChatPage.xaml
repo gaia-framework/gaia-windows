@@ -12,6 +12,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:selectors="using:GaiaDesktop.WinUI.Common.Selectors"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     xmlns:viewmodels="using:GaiaDesktop.Shared.ViewModels"
     xmlns:voiceControls="using:GaiaDesktop.WinUI.Views.Controls.Voice"
     x:Name="MainView"
@@ -270,9 +271,14 @@
                                 ItemsSource="{Binding MediaItems}"
                                 SelectionMode="None">
                                 <GridView.ItemTemplate>
-                                    <DataTemplate>
+                                    <DataTemplate x:DataType="chatDto:MessageContentItem">
                                         <StackPanel>
-                                            <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=image}">
+                                            <controls:SavedImageView x:Name="SavedUserImage"
+                                                x:Load="{x:Bind HasSavedImage, Mode=OneWay}"
+                                                Media="{Binding}" MaxWidth="300" UseForEdit="ImageUseForEdit"/>
+                                            <Grid x:Name="LocalUserImage"
+                                                x:Load="{x:Bind HasSavedImage, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                                                Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=image}">
                                             <Image
                                                 MaxWidth="300"
                                                 MaxHeight="300"
@@ -1263,6 +1269,19 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+                <Button Content="{x:Bind ChatViewModel.PaintActionLabel, Mode=OneWay}"
+                        Visibility="{x:Bind ChatViewModel.CanPaintArea, Mode=OneWay}"
+                        Click="PaintSelectedImage" AutomationProperties.HelpText="Select an area on the first saved image"/>
+                <StackPanel Visibility="{x:Bind ChatViewModel.HasPaintedArea, Mode=OneWay}" Spacing="4">
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <ComboBox Header="Image editor" Width="210" ItemsSource="{x:Bind ChatViewModel.MaskEditors, Mode=OneWay}"
+                                  DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ChatViewModel.PaintEditor, Mode=OneWay}"
+                                  SelectionChanged="PaintEditorChanged" PlaceholderText="Choose an editor"/>
+                        <Button Content="Clear selection" Click="ClearPaintedSelection" VerticalAlignment="Bottom"/>
+                    </toolkit:WrapPanel>
+                    <TextBlock Text="{x:Bind ChatViewModel.SelectionHint, Mode=OneWay}" TextWrapping="Wrap" FontSize="12"
+                               AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
                 <TextBlock Text="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" TextWrapping="Wrap"
                            FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxLines="2"
                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" />

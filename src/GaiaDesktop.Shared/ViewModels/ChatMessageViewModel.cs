@@ -561,6 +561,7 @@ namespace GaiaDesktop.Shared.ViewModels
                     current.ContentItemId = candidate.ContentItemId ?? current.ContentItemId;
                     current.Url = candidate.Url ?? current.Url;
                     current.UrlExpiresAt = candidate.UrlExpiresAt ?? current.UrlExpiresAt;
+                    current.EditSelection = candidate.EditSelection;
                     current.FileName = candidate.FileName ?? current.FileName;
                     current.MimeType = candidate.MimeType ?? current.MimeType;
                     current.FileSize = candidate.FileSize ?? current.FileSize;

@@ -385,6 +385,7 @@ namespace GaiaDesktop.Services.Runs
             }
 
             chatRequest.RunAccepted = true;
+            if (chatRequest.OnRunAccepted != null) await chatRequest.OnRunAccepted();
             return run;
         }
 
@@ -1241,6 +1242,7 @@ namespace GaiaDesktop.Services.Runs
             return new CreateRunRequestDto
             {
                 ConversationId = chatRequest.ChatId,
+                ImageEditSelection = chatRequest.ImageEditSelection,
                 Content = chatRequest.Messages.Last().Content.Select(item => new MessageContentInputDto
                 {
                     Type = item.Type,

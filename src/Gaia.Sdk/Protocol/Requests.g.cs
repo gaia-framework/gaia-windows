@@ -1214,6 +1214,13 @@ public static class ImagesRequests
     {
         return new HttpRequestMessage(HttpMethod.Get, "images/edits/capabilities");
     }
+
+    /// <summary>Builds POST /api/v1/images/edits/masks.</summary>
+    public static HttpRequestMessage UploadImageEditMask(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "images/edits/masks") { Content = content };
+    }
 }
 
 public static class IntegrationsRequests

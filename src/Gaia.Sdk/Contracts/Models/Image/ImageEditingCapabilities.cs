@@ -13,12 +13,16 @@ public sealed class ImageEditingCapabilities
 public sealed class ImageEditingLimits
 {
     [JsonPropertyName("maxInputImages")] public int MaxInputImages { get; set; } = 4;
+    [JsonPropertyName("maxInputPixels")] public long MaxInputPixels { get; set; }
 }
 
 public sealed class ImageEditingModel
 {
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("displayName")] public string? DisplayName { get; set; }
+    [JsonPropertyName("provider")] public string? Provider { get; set; }
+    [JsonPropertyName("supportsMask")] public bool SupportsMask { get; set; }
+    [JsonPropertyName("maxInputImages")] public int MaxInputImages { get; set; }
     [JsonPropertyName("sizes")] public List<string> Sizes { get; set; } = [];
     [JsonPropertyName("capabilities")] public ImageModelCapabilities? Capabilities { get; set; }
 }

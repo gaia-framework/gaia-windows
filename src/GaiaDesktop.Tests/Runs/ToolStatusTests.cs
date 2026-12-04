@@ -154,6 +154,11 @@ public sealed class ToolStatusTests
         Assert.Equal(expectedTools, string.Join(',', body.Tools?.Select(tool => tool.Name) ?? []));
         Assert.Equal("saved", Assert.Single(body.Content).MediaId);
         Assert.Null(body.Content[0].Url);
+        Assert.DoesNotContain("imageEditSelection", JsonSerializer.Serialize(body), StringComparison.Ordinal);
+        request.ImageEditSelection = new("image/model", "mask", "saved");
+        var painted = Assert.IsType<CreateRunRequestDto>(method.Invoke(fixture.Service, [request, true]));
+        Assert.Equal(request.ImageEditSelection, painted.ImageEditSelection);
+        Assert.DoesNotContain(painted.Content, item => item.MediaId == "mask");
     }
 
     [Fact]
@@ -2220,6 +2225,19 @@ public sealed class ToolStatusTests
 
         Assert.Contains("?.Complete()", readiness);
         Assert.DoesNotContain("?.Fail()", readiness);
+    }
+
+    [Fact]
+    public void SavedUserImagesUseAuthenticatedMediaAndLocalUploadsKeepTheirOriginalRenderer()
+    {
+        var document = XDocument.Load(GetChatPageXamlPath());
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var saved = document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == "SavedUserImage");
+        Assert.Equal("SavedImageView", saved.Name.LocalName);
+        Assert.Contains("HasSavedImage", (string?)saved.Attribute(x + "Load"));
+        var local = document.Descendants().Single(node => (string?)node.Attribute(x + "Name") == "LocalUserImage");
+        Assert.Contains("InvertBooleanConverter", (string?)local.Attribute(x + "Load"));
+        Assert.Contains(local.Descendants(), node => node.Name.LocalName == "Image" && (string?)node.Attribute("Source") == "{Binding ImageDeliveryUri}");
     }
 
     [Fact]

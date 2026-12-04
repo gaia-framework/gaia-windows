@@ -6,6 +6,8 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Calling an endpoint
 
+For painted image edits, read `IImagesClient.GetEditingCapabilitiesAsync` and select a model with `SupportsMask`. Use `UploadEditMaskAsync` with the first source image’s media ID and an opaque grayscale PNG matching its oriented dimensions. White requests a change and black protects the region. Put the original image first in the Run content and set `CreateRunRequestDto.ImageEditSelection` with the model, returned mask ID and source ID. The existing Run approval flow handles the edit.
+
 For personal MCP, use the signed-in user's GAIA session. `IntegrationsListPersonalMcpAsync` lists deployer-defined OAuth servers. Call `IntegrationsStartPersonalMcpAsync`, open the returned authorization URL in the user's browser, and pass the callback's state, code and issuer to `IntegrationsCompletePersonalMcpAsync` in the initiating session. The callback handler must own the redirect URI registered by the deployer and verify the returned state against the start response. For GAIA’s web callback, start the connection from the Integrations page. Use `IntegrationsDisconnectPersonalMcpAsync` to disconnect that account.
 
 For user-added HTTPS servers, `IntegrationsListMcpEndpointsAsync` returns the deployment policy, approved origins and the caller's saved endpoints. Call `IntegrationsSaveMcpEndpointAsync` with the URL, label, enabled tools and optional bearer token. Saving the same URL replaces its settings. Omitting the token clears the previous credential. Use `IntegrationsDeleteMcpEndpointAsync` with the returned endpoint ID to remove it.

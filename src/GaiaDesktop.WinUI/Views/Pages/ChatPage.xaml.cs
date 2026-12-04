@@ -205,6 +205,41 @@ namespace GaiaDesktop.WinUI.Views.Pages
             if (sender is FrameworkElement { DataContext: MessageContentItem image }) ChatViewModel.RemoveSavedImage(image);
         }
 
+        private async void PaintSelectedImage(object sender, RoutedEventArgs e)
+        {
+            var viewModel = ChatViewModel;
+            var editor = viewModel.PaintEditor;
+            var sourceId = viewModel.SavedImageReferences.FirstOrDefault()?.MediaId;
+            if (sourceId == null || editor == null) return;
+            using var dialog = new Dialogs.PaintedAreaDialog(
+                App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Media.IMediaImageService>(),
+                sourceId, editor.Id, editor.Provider == "openai", viewModel.MaxPaintedPixels, viewModel.PaintedArea)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme
+            };
+            RoutedEventHandler onUnload = (_, _) => dialog.Hide();
+            Unloaded += onUnload;
+            try
+            {
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary && dialog.Selection != null && IsLoaded
+                    && ReferenceEquals(viewModel, ChatViewModel))
+                    viewModel.SetPaintedArea(dialog.Selection);
+            }
+            finally
+            {
+                Unloaded -= onUnload;
+            }
+        }
+
+        private void ClearPaintedSelection(object sender, RoutedEventArgs e) => ChatViewModel.SetPaintedArea(null);
+
+        private void PaintEditorChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (sender is ComboBox { SelectedItem: Gaia.Sdk.Contracts.Models.Image.ImageEditingModel editor })
+                ChatViewModel.ChangePaintEditor(editor.Id);
+        }
+
         private async void ImageToolSettings(object sender, RoutedEventArgs e)
         {
             if (sender is not Button button) return;

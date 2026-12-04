@@ -4165,14 +4165,26 @@ public sealed record CoreDeliveredMessageContentOutputVariant3
 {
     [JsonPropertyName("contentItemId")]
     public string? ContentItemId { get; init; }
-    [JsonPropertyName("type")]
-    public required string Type { get; init; }
     [JsonPropertyName("mediaId")]
     public required string MediaId { get; init; }
     [JsonPropertyName("url")]
     public required string Url { get; init; }
     [JsonPropertyName("urlExpiresAt")]
     public required string UrlExpiresAt { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+    [JsonPropertyName("editSelection")]
+    public CoreDeliveredMessageContentOutputVariant3EditSelection? EditSelection { get; init; }
+}
+
+public sealed record CoreDeliveredMessageContentOutputVariant3EditSelection
+{
+    [JsonPropertyName("maskMediaId")]
+    public required string MaskMediaId { get; init; }
+    [JsonPropertyName("maskUrl")]
+    public required string MaskUrl { get; init; }
+    [JsonPropertyName("maskUrlExpiresAt")]
+    public required string MaskUrlExpiresAt { get; init; }
 }
 
 public sealed record CoreDeliveredMessageOutput
@@ -5700,6 +5712,8 @@ public sealed record CreateRunBody
 {
     [JsonPropertyName("conversationId")]
     public required string ConversationId { get; init; }
+    [JsonPropertyName("imageEditSelection")]
+    public CreateRunBodyImageEditSelection? ImageEditSelection { get; init; }
     [JsonPropertyName("content")]
     public required List<CoreMessageInput> Content { get; init; }
     [JsonPropertyName("instructions")]
@@ -5777,6 +5791,16 @@ public sealed record CreateRunBodyExecutionContext
     public double? TriggerRatio { get; init; }
     [JsonPropertyName("targetRatio")]
     public double? TargetRatio { get; init; }
+}
+
+public sealed record CreateRunBodyImageEditSelection
+{
+    [JsonPropertyName("model")]
+    public required string Model { get; init; }
+    [JsonPropertyName("maskMediaId")]
+    public required string MaskMediaId { get; init; }
+    [JsonPropertyName("maskSourceMediaId")]
+    public required string MaskSourceMediaId { get; init; }
 }
 
 public sealed record CreateRunBodyPrompt
@@ -5907,6 +5931,8 @@ public sealed record EditImagesBody
 {
     [JsonPropertyName("inputMediaIds")]
     public required List<string> InputMediaIds { get; init; }
+    [JsonPropertyName("maskMediaId")]
+    public string? MaskMediaId { get; init; }
     [JsonPropertyName("prompt")]
     public required string Prompt { get; init; }
     [JsonPropertyName("quality")]
@@ -6186,6 +6212,8 @@ public sealed record GetImageEditCapabilitiesResponseModelsItem
     public required double MaxInputImages { get; init; }
     [JsonPropertyName("maxOutputImages")]
     public required double MaxOutputImages { get; init; }
+    [JsonPropertyName("supportsMask")]
+    public bool? SupportsMask { get; init; }
     [JsonPropertyName("capabilities")]
     public GetImageEditCapabilitiesResponseModelsItemCapabilities? Capabilities { get; init; }
 }
@@ -9092,6 +9120,20 @@ public sealed record UploadDeviceMediaResponseMedia
     public required string UpdatedAt { get; init; }
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record UploadImageEditMaskBody
+{
+    [JsonPropertyName("maskSourceMediaId")]
+    public required string MaskSourceMediaId { get; init; }
+    [JsonPropertyName("dataUrl")]
+    public required string DataUrl { get; init; }
+}
+
+public sealed record UploadImageEditMaskResponse
+{
+    [JsonPropertyName("mediaId")]
+    public required string MediaId { get; init; }
 }
 
 public sealed record UploadKnowledgeDocumentResponse

@@ -33,6 +33,10 @@ row spacing. A toolbar beside a heading may remain right-aligned in the wide lay
 
 ## Dialogs
 
+In chat or the image library, choose **Use for edit** on a saved image, then **Select area** in the composer. The server must advertise a mask-capable editor and the conversation must support the image-editing tool. Brush over the parts you want to change. Erase and Undo refine the selection, and zoom or pan to reach small details. Keyboard users can focus the image, move the brush with the arrow keys, and press Space to paint.
+
+Choose **Use selection**, select an editor, describe your change and send. Review the normal tool approval before generation. Clear the selection to request a whole-image edit. The thumbnail shows the selected area, and downloading the original returns the unchanged image.
+
 Use `DefaultContentDialogStyle` and native primary/close buttons. Destructive
 confirmation dialogs should default to Cancel. Give long forms a scrolling region
 and keep their closing actions reachable outside it.

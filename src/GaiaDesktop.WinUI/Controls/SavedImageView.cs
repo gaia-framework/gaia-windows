@@ -98,6 +98,10 @@ public sealed class SavedImageView : UserControl
         MinHeight = 32
     };
     private readonly Button _preview;
+    private readonly ImageBrush _selectionBrush = new() { Stretch = Stretch.Uniform };
+    private ImageEditPreview? _requestedSelection;
+    private bool _selectionErrorVisible;
+    private CancellationTokenSource? _maskLoading;
     private CancellationTokenSource? _loading;
     private CancellationTokenSource? _exportCancellation;
     private string? _identity;
@@ -129,9 +133,12 @@ public sealed class SavedImageView : UserControl
         };
         AutomationProperties.SetName(_loadingPlaceholder, "Loading image");
         AutomationProperties.SetLiveSetting(_status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var picture = new Grid();
+        picture.Children.Add(_image);
+        picture.Children.Add(new Border { Background = _selectionBrush, IsHitTestVisible = false });
         _preview = new Button
         {
-            Content = _image,
+            Content = picture,
             Padding = new Thickness(0),
             BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Left
@@ -187,6 +194,7 @@ public sealed class SavedImageView : UserControl
             _imageFlyout?.Hide();
             ObserveMedia();
             _loading?.Cancel();
+            ClearSelectionPreview();
             _exportCancellation?.Cancel();
             _progress.IsActive = false;
         };
@@ -205,6 +213,11 @@ public sealed class SavedImageView : UserControl
 
     private void MediaChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(MessageContentItem.EditSelection))
+        {
+            _ = LoadSelectionAsync();
+            return;
+        }
         if (args.PropertyName is not (nameof(MessageContentItem.MediaId) or nameof(MessageContentItem.Url) or nameof(MessageContentItem.Type)))
             return;
 
@@ -250,9 +263,14 @@ public sealed class SavedImageView : UserControl
         }
 
         if (_identity == identity && (_image.Source != null || _loading is { IsCancellationRequested: false }))
+        {
+            if (_image.Source != null && !Equals(_requestedSelection, Media.EditSelection))
+                await LoadSelectionAsync();
             return;
+        }
 
         _loading?.Cancel();
+        ClearSelectionPreview();
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         _loading = cancellation;
@@ -295,6 +313,7 @@ public sealed class SavedImageView : UserControl
             }
 
             _preview.Visibility = Visibility.Visible;
+            await LoadSelectionAsync();
         }
         catch (OperationCanceledException)
         {
@@ -317,6 +336,66 @@ public sealed class SavedImageView : UserControl
         }
     }
 
+    private async Task LoadSelectionAsync()
+    {
+        ClearSelectionPreview();
+        if (!_loaded || Media?.EditSelection is not { } selection || _image.Source is not BitmapSource source)
+            return;
+
+        _requestedSelection = selection;
+        using var cancellation = new CancellationTokenSource();
+        _maskLoading = cancellation;
+        try
+        {
+            byte[] bytes;
+            const string prefix = "data:image/png;base64,";
+            if (selection.MaskUrl?.StartsWith(prefix, StringComparison.Ordinal) == true && selection.MaskUrl.Length <= 45_000_000)
+                bytes = Convert.FromBase64String(selection.MaskUrl[prefix.Length..]);
+            else if (!string.IsNullOrEmpty(selection.MaskMediaId))
+                bytes = (await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>()
+                    .ReadAsync(selection.MaskMediaId, cancellation.Token)).Bytes;
+            else return;
+            var scale = Math.Min(1, (ShowActions ? 900d : 104d) / Math.Max(1, Math.Max(source.PixelWidth, source.PixelHeight)));
+            var width = Math.Max(1, (int)Math.Round(source.PixelWidth * scale));
+            var height = Math.Max(1, (int)Math.Round(source.PixelHeight * scale));
+            var gray = await SelectionBitmap.ReadGrayAsync(bytes, width, height);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (!Equals(selection, Media?.EditSelection)) return;
+            var bitmap = new WriteableBitmap(width, height);
+            SelectionBitmap.Tint(bitmap, gray, new byte[width * height * 4]);
+            _selectionBrush.ImageSource = bitmap;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (cancellation.IsCancellationRequested || !Equals(selection, Media?.EditSelection))
+                return;
+
+            _selectionErrorVisible = true;
+            _status.Text = "Painted selection preview is unavailable.";
+            _status.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            if (ReferenceEquals(_maskLoading, cancellation)) _maskLoading = null;
+        }
+    }
+
+    private void ClearSelectionPreview()
+    {
+        _maskLoading?.Cancel();
+        _maskLoading = null;
+        _requestedSelection = null;
+        _selectionBrush.ImageSource = null;
+
+        if (_selectionErrorVisible)
+        {
+            _selectionErrorVisible = false;
+            _status.Text = string.Empty;
+            _status.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void ResetPreview()
     {
         _loading?.Cancel();
@@ -324,6 +403,7 @@ public sealed class SavedImageView : UserControl
         _exportCancellation?.Cancel();
         _identity = null;
         _image.Source = null;
+        ClearSelectionPreview();
         _metadata.Text = _status.Text = string.Empty;
         _edit.IsEnabled = _save.IsEnabled = false;
         _actions.Visibility = _metadata.Visibility = _status.Visibility = Visibility.Collapsed;
@@ -350,9 +430,13 @@ public sealed class SavedImageView : UserControl
             Source = _image.Source,
             Stretch = Stretch.Uniform
         };
+        var enlargedLayers = new Grid();
+        enlargedLayers.Children.Add(enlarged);
+        var enlargedMask = new Border { Background = _selectionBrush, IsHitTestVisible = false };
+        enlargedLayers.Children.Add(enlargedMask);
         var zoom = new ScrollViewer
         {
-            Content = enlarged,
+            Content = enlargedLayers,
             ZoomMode = ZoomMode.Enabled,
             MinZoomFactor = 1,
             MaxZoomFactor = 8,
@@ -399,6 +483,13 @@ public sealed class SavedImageView : UserControl
         controls.Children.Add(smaller);
         controls.Children.Add(fit);
         controls.Children.Add(larger);
+        if (Media?.EditSelection != null)
+        {
+            var toggle = new CheckBox { Content = "Show selection", IsChecked = true };
+            toggle.Checked += (_, _) => enlargedMask.Visibility = Visibility.Visible;
+            toggle.Unchecked += (_, _) => enlargedMask.Visibility = Visibility.Collapsed;
+            controls.Children.Add(toggle);
+        }
 
         var panel = new StackPanel
         {

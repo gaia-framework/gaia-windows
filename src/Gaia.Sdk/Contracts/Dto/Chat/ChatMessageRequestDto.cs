@@ -11,8 +11,26 @@ using System.Threading.Tasks;
 
 namespace Gaia.Sdk.Contracts.Dto.Chat
 {
+    public sealed record ImageEditPreview(
+        [property: JsonPropertyName("maskMediaId")] string MaskMediaId,
+        [property: JsonPropertyName("maskUrl")] string? MaskUrl = null,
+        [property: JsonPropertyName("maskUrlExpiresAt")] DateTimeOffset? MaskUrlExpiresAt = null);
+
     public class MessageContentItem : INotifyPropertyChanged
     {
+        private ImageEditPreview? _editSelection;
+        [JsonPropertyName("editSelection"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ImageEditPreview? EditSelection
+        {
+            get => _editSelection;
+            set
+            {
+                if (_editSelection == value) return;
+                _editSelection = value;
+                OnPropertyChanged();
+            }
+        }
+
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public bool IsSubagentProgressUpdate => Type == "intermediate_text" && ContentItemId?.StartsWith("subagent_update_", StringComparison.Ordinal) == true;
 

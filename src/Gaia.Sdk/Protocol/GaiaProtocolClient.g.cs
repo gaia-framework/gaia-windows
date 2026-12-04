@@ -1038,6 +1038,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.UploadDeviceMediaResponse> UploadDeviceMediaAsync(Wire.UploadDeviceMediaForm form, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.UploadDeviceMediaResponse>(() => ConnectedDevicesRequests.UploadDeviceMedia(form.ToContent()), useBearer: false, cancellationToken: cancellationToken);
 
+    public Task<Wire.UploadImageEditMaskResponse> UploadImageEditMaskAsync(Wire.UploadImageEditMaskBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.UploadImageEditMaskResponse>(() => ImagesRequests.UploadImageEditMask(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<Wire.UploadKnowledgeDocumentResponse> UploadKnowledgeDocumentAsync(Wire.UploadKnowledgeDocumentForm form, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.UploadKnowledgeDocumentResponse>(() => EmbeddingsRequests.UploadKnowledgeDocument(form.ToContent()), cancellationToken: cancellationToken);
 
