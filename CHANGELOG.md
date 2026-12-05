@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 - 2026-12-05
+
+- Watch the [Friday rehearsal walkthrough](docs/windows-demo.md) from the README.
+
+- The event filter for media attachments aligns with the device, event type, and severity fields.
+
+- Scheduled task cards use the Windows theme’s card fill and native selection states.
+
 ## 1.2.0 - 2026-12-05
 
 - Paste screenshots directly into the chat message box and remove individual image attachments before sending. Empty attachment rows collapse to keep the composer close to the conversation.

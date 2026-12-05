@@ -729,7 +729,10 @@
                                 ItemsSource="{Binding EventSeveritiesOptions}" DisplayMemberPath="Label" SelectedValuePath="Key"
                                 SelectedValue="{Binding EventFilterSeverity, Mode=TwoWay}"
                                 Width="230" />
-                            <CheckBox Content="Has Media" IsChecked="{Binding EventFilterHasMedia, Mode=TwoWay}" />
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Attachments" />
+                                <CheckBox MinHeight="{ThemeResource TextControlThemeMinHeight}" Content="Has media" IsChecked="{Binding EventFilterHasMedia, Mode=TwoWay}" />
+                            </StackPanel>
                         </toolkit:WrapPanel>
                         <Expander Header="Time range (local time)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <ContentControl
