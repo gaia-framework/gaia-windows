@@ -23,8 +23,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
             var openPicker = new FileOpenPicker
             {
                 ViewMode = PickerViewMode.Thumbnail,
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary,
-
+                SuggestedStartLocation = videos ? PickerLocationId.VideosLibrary : PickerLocationId.PicturesLibrary,
             };
             foreach (var extension in videos ? new[] { ".mp4" } : new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif" })
                 openPicker.FileTypeFilter.Add(extension);
@@ -37,8 +36,13 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 if (videos)
                 {
                     ulong total = 0;
-                    foreach (var file in files) total += (await file.GetBasicPropertiesAsync()).Size;
-                    if (files.Count > 5 || total == 0 || total > 18 * 1024 * 1024)
+                    foreach (var file in files)
+                    {
+                        var size = (await file.GetBasicPropertiesAsync()).Size;
+                        if (size == 0) throw new InvalidOperationException("Choose a nonempty MP4 video.");
+                        total += size;
+                    }
+                    if (files.Count > 5 || total > 18 * 1024 * 1024)
                         throw new InvalidOperationException("Video messages allow up to five attachments and 18 MiB.");
                 }
                 var tempFolder = ApplicationData.Current.TemporaryFolder;
@@ -47,7 +51,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 foreach (var file in files)
                 {
                     var copiedFile = await file.CopyAsync(tempFolder, file.Name, NameCollisionOption.GenerateUniqueName);
-                    string uri = $"ms-appdata:///temp/{copiedFile.Name}";
+                    string uri = $"ms-appdata:///temp/{Uri.EscapeDataString(copiedFile.Name)}";
                     imageUris.Add(uri);
                 }
 

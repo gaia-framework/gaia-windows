@@ -24,6 +24,12 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
     public MediaPlaybackViewModel ViewModel { get; }
 
     private readonly Windows.Storage.StorageFile? _localClip;
+    private readonly Uri? _deliveryUrl;
+
+    public MediaPlaybackDialog(Uri deliveryUrl) : this(new MediaDto { Type = "video" })
+    {
+        _deliveryUrl = deliveryUrl;
+    }
 
     public MediaPlaybackDialog(Windows.Storage.StorageFile clip) : this(new MediaDto { Type = "video" })
     {
@@ -50,12 +56,27 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
     {
         ResizePlayer();
         if (XamlRoot != null) XamlRoot.Changed += Root_Changed;
-        if (_localClip != null)
+        if (_localClip == null && _deliveryUrl == null)
+            await ViewModel.LoadAsync();
+        else
+            LoadDirectSource();
+    }
+
+    private void LoadDirectSource()
+    {
+        _player.Source = null;
+        _source?.Dispose();
+        _source = null;
+        ViewModel.ClearDirectPlaybackError();
+        try
         {
-            _source = MediaSource.CreateFromStorageFile(_localClip);
+            _source = _localClip != null ? MediaSource.CreateFromStorageFile(_localClip) : MediaSource.CreateFromUri(_deliveryUrl!);
             _player.Source = _source;
         }
-        else await ViewModel.LoadAsync();
+        catch (Exception)
+        {
+            ViewModel.ReportDirectPlaybackError();
+        }
     }
 
     private void Root_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
@@ -86,9 +107,18 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
     }
 
     private void Player_Failed(MediaPlayer sender, MediaPlayerFailedEventArgs args) =>
-        DispatcherQueue.TryEnqueue(async () => { if (!_disposed && _localClip == null) await ViewModel.RecoverDeliveryAsync(); });
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (_disposed) return;
+            if (_localClip != null || _deliveryUrl != null) ViewModel.ReportDirectPlaybackError();
+            else await ViewModel.RecoverDeliveryAsync();
+        });
 
-    private async void Retry_Click(object sender, RoutedEventArgs e) => await ViewModel.RetryAsync();
+    private async void Retry_Click(object sender, RoutedEventArgs e)
+    {
+        if (_localClip != null || _deliveryUrl != null) LoadDirectSource();
+        else await ViewModel.RetryAsync();
+    }
 
     private void Logout_Requested(object? sender, LogoutRequestedEvent args) =>
         DispatcherQueue.TryEnqueue(() => Hide());

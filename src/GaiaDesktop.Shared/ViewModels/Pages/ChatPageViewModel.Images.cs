@@ -32,7 +32,7 @@ public partial class ChatPageViewModel
 
     public sealed record VideoUpload(string Source)
     {
-        public string FileName => System.IO.Path.GetFileName(Source);
+        public string FileName => Uri.UnescapeDataString(System.IO.Path.GetFileName(Source));
     }
 
     private void NotifyVideoChanged()

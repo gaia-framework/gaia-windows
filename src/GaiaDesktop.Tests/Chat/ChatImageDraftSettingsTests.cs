@@ -96,12 +96,12 @@ public sealed class ChatImageDraftSettingsTests
         using var model = CreateViewModel(Handle);
         model.CurrentConversation = new ConversationViewModel { Model = "video-model" };
         model.UserInput = "What happens in the clip?";
-        model.AttachedImages = new(["ms-appdata:///temp/clip.mp4", "ms-appdata:///temp/photo.png"]);
+        model.AttachedImages = new(["ms-appdata:///temp/clip%20%231.mp4", "ms-appdata:///temp/photo.png"]);
         Assert.Null(model.VideoIssue);
         await model.EditChat();
         Assert.True(model.HasVideoIssue);
         Assert.False(model.SendMessageCommand.CanExecute(null));
-        Assert.Equal("clip.mp4", Assert.Single(model.VideoUploads).FileName);
+        Assert.Equal("clip #1.mp4", Assert.Single(model.VideoUploads).FileName);
         Assert.Single(model.PhotoUploads);
         nextModel = "video-model";
         await model.EditChat();

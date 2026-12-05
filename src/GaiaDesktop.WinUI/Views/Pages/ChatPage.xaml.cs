@@ -345,7 +345,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 using var dialog = !string.IsNullOrEmpty(item.MediaId)
                     ? new Dialogs.MediaPlaybackDialog(new Gaia.Sdk.Contracts.Dto.Media.MediaDto { Id = item.MediaId, Type = "video" })
-                    : new Dialogs.MediaPlaybackDialog(await OpenLocalClipAsync(item));
+                    : item.DeliveryUri is { Scheme: "https" or "http", UserInfo.Length: 0 } remote
+                        ? new Dialogs.MediaPlaybackDialog(remote)
+                        : new Dialogs.MediaPlaybackDialog(await OpenLocalClipAsync(item));
                 dialog.XamlRoot = XamlRoot;
                 dialog.RequestedTheme = ActualTheme;
                 await dialog.ShowAsync();
