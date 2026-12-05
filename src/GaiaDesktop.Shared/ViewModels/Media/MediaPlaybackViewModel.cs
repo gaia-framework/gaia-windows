@@ -52,6 +52,10 @@ public sealed class MediaPlaybackViewModel(IMediaService mediaService, string me
         await LoadAsync();
     }
 
+    public void ReportDirectPlaybackError() => Error = "This video could not be played. Retry or reopen the conversation.";
+
+    public void ClearDirectPlaybackError() => Error = null;
+
     public Task RetryAsync()
     {
         _deliveryRefreshAttempted = false;

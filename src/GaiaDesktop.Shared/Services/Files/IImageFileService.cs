@@ -11,6 +11,8 @@ namespace GaiaDesktop.Shared.Services.Files
                 /// <returns>Temporary file paths of the selected images</returns>
                 Task<IEnumerable<string>> ChooseImagesAsync();
 
+        Task<IEnumerable<string>> ChooseVideosAsync() => Task.FromResult<IEnumerable<string>>(System.Array.Empty<string>());
+
         Task<string> SaveImageToTemporaryAsync(byte[] imageBytes);
 
         Task<string> ConvertImageToDataUrl(string localUri);
