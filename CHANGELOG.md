@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 - 2026-12-05
 
 - Paste screenshots directly into the chat message box and remove individual image attachments before sending. Empty attachment rows collapse to keep the composer close to the conversation.
 
