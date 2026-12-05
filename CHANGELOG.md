@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 - 2026-12-05
+
+- Watch the [Friday rehearsal walkthrough](docs/windows-demo.md) from the README.
 
 - The event filter for media attachments aligns with the device, event type, and severity fields.
 
