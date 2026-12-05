@@ -2,6 +2,11 @@
 
 GAIA Desktop is the Windows App SDK client for the GAIA platform. It targets .NET 10 and uses WinUI 3 with CommunityToolkit.Mvvm.
 
+<a href="docs/windows-demo.md">
+  <img src="docs/media/windows-demo-cover.jpg" width="560" alt="GAIA for Windows preparing a Friday demo in the native chat app">
+  <br>Watch the Windows walkthrough (1:29)
+</a>
+
 To use GAIA from a .NET 10 application, run `dotnet add package Gaia.Sdk` in your project directory. [View Gaia.Sdk on NuGet](https://www.nuget.org/packages/Gaia.Sdk).
 
 To contribute, branch from `develop` and open your pull request against `develop`. The [contributing guide](CONTRIBUTING.md) covers the fork workflow, local checks and pull request review.

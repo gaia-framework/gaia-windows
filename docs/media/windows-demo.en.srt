@@ -1,0 +1,43 @@
+1
+00:00:00,000 --> 00:00:09,000
+Create an assistant for the Friday rehearsal.
+
+2
+00:00:09,000 --> 00:00:16,000
+Give the coach access to the approval-gated calculator.
+
+3
+00:00:16,000 --> 00:00:26,000
+Set custom timing instructions and save the coach.
+
+4
+00:00:26,000 --> 00:00:33,000
+Start a chat with the rehearsal coach.
+
+5
+00:00:33,000 --> 00:00:41,000
+Ask how much of the five-minute demo is available for speaking.
+
+6
+00:00:41,000 --> 00:00:51,000
+Inspect the subtraction and approve this tool call.
+
+7
+00:00:51,000 --> 00:00:58,000
+The coach has 210 seconds for the demo and 90 for questions.
+
+8
+00:00:58,000 --> 00:01:06,000
+Check the Friday rehearsal reminder in Scheduled tasks.
+
+9
+00:01:06,000 --> 00:01:13,000
+Open the reminder details to see how it will be delivered.
+
+10
+00:01:13,000 --> 00:01:20,000
+Open Connected Devices to see the virtual Raspberry Pi online.
+
+11
+00:01:20,000 --> 00:01:29,000
+Inspect its simulated temperature event: 22.4 °C.
