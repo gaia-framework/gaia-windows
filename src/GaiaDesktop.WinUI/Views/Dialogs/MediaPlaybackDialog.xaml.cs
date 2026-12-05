@@ -23,6 +23,13 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
 
     public MediaPlaybackViewModel ViewModel { get; }
 
+    private readonly Windows.Storage.StorageFile? _localClip;
+
+    public MediaPlaybackDialog(Windows.Storage.StorageFile clip) : this(new MediaDto { Type = "video" })
+    {
+        _localClip = clip;
+    }
+
     public MediaPlaybackDialog(MediaDto media)
     {
         var services = App.Current.ServiceHost.Services;
@@ -43,7 +50,12 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
     {
         ResizePlayer();
         if (XamlRoot != null) XamlRoot.Changed += Root_Changed;
-        await ViewModel.LoadAsync();
+        if (_localClip != null)
+        {
+            _source = MediaSource.CreateFromStorageFile(_localClip);
+            _player.Source = _source;
+        }
+        else await ViewModel.LoadAsync();
     }
 
     private void Root_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
@@ -74,7 +86,7 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
     }
 
     private void Player_Failed(MediaPlayer sender, MediaPlayerFailedEventArgs args) =>
-        DispatcherQueue.TryEnqueue(async () => { if (!_disposed) await ViewModel.RecoverDeliveryAsync(); });
+        DispatcherQueue.TryEnqueue(async () => { if (!_disposed && _localClip == null) await ViewModel.RecoverDeliveryAsync(); });
 
     private async void Retry_Click(object sender, RoutedEventArgs e) => await ViewModel.RetryAsync();
 

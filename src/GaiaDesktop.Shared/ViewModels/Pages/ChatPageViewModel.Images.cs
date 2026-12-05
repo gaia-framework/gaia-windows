@@ -9,6 +9,42 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public partial class ChatPageViewModel
 {
+    private static bool IsMp4(string uri) => uri.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+    public IReadOnlyList<VideoUpload> VideoUploads => AttachedImages.Where(IsMp4).Select(uri => new VideoUpload(uri)).ToList();
+    public IReadOnlyList<string> PhotoUploads => AttachedImages.Where(uri => !IsMp4(uri)).ToList();
+    public bool SupportsVideo => _modelManagerService.SupportsInput(CurrentConversation?.Model ?? SelectedModel, "video");
+    public string? VideoIssue => VideoUploads.Count == 0 ? null
+        : !SupportsVideo ? "Choose a video-capable model or remove the video to send."
+        : IsRealtimeCallActive || HasPaintedArea ? "Remove the video to use voice or a painted selection."
+        : AttachedImages.Count + SavedImageReferences.Count > 5 ? "Select up to five attachments." : null;
+    public bool HasVideoIssue => VideoIssue != null;
+    public void RemoveDraftUpload(string source)
+    {
+        if (AttachedImages.Remove(source))
+            NotifyPaintedAreaChanged();
+    }
+
+    private void NotifyModelInputChanged()
+    {
+        OnPropertyChanged(nameof(CurrentModelSupportsVision));
+        NotifyVideoChanged();
+    }
+
+    public sealed record VideoUpload(string Source)
+    {
+        public string FileName => System.IO.Path.GetFileName(Source);
+    }
+
+    private void NotifyVideoChanged()
+    {
+        OnPropertyChanged(nameof(SupportsVideo));
+        OnPropertyChanged(nameof(VideoIssue));
+        OnPropertyChanged(nameof(HasVideoIssue));
+        OnPropertyChanged(nameof(VideoUploads));
+        OnPropertyChanged(nameof(PhotoUploads));
+        (SendMessageCommand as CommunityToolkit.Mvvm.Input.IRelayCommand)?.NotifyCanExecuteChanged();
+    }
+
     public ObservableCollection<MessageContentItem> SavedImageReferences { get; } = [];
     private ImageEditingCapabilities? _editingCapabilities;
     private bool _imageDiscoveryFailed;
@@ -25,7 +61,7 @@ public partial class ChatPageViewModel
         get
         {
             var count = SavedImageReferences.Count + AttachedImages.Count;
-            if (SavedImageReferences.Count == 0 || count > SavedImageLimit || IsRealtimeCallActive
+            if (VideoUploads.Count != 0 || SavedImageReferences.Count == 0 || count > SavedImageLimit || IsRealtimeCallActive
                 || _editingCapabilities?.Enabled != true || _imageDiscoveryFailed) return [];
             var chatModel = _modelManagerService.FindModel(CurrentConversation?.Model ?? SelectedModel);
             if (chatModel?.SupportsTools != true || chatModel.SupportsConversationalImageEditing == true) return [];
@@ -70,6 +106,7 @@ public partial class ChatPageViewModel
 
     private void NotifyPaintedAreaChanged()
     {
+        NotifyVideoChanged();
         OnPropertyChanged(nameof(MaskEditors));
         OnPropertyChanged(nameof(CanPaintArea));
         OnPropertyChanged(nameof(PaintEditor));

@@ -299,18 +299,13 @@
                                                 Unloaded="ChatMediaPlayerUnloaded" />
                                             <controls:MediaLoadingIndicator Height="96" />
                                             </Grid>
-                                            <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=video}">
-                                            <MediaPlayerElement
-                                                Width="300"
-                                                Height="220"
-                                                AreTransportControlsEnabled="True"
-                                                AutoPlay="False"
-                                                Source="{Binding VideoUrl, Converter={StaticResource MediaPlaybackSourceConverter}}"
-                                                Tag="video"
-                                                Loaded="ChatMediaPlayerLoaded"
-                                                Unloaded="ChatMediaPlayerUnloaded" />
-                                            <controls:MediaLoadingIndicator />
-                                            </Grid>
+                                            <Button Click="PlayUserVideo" AutomationProperties.Name="Play attached video"
+                                                Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=video}">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <SymbolIcon Symbol="Play" />
+                                                    <TextBlock Text="Play video" />
+                                                </StackPanel>
+                                            </Button>
                                             <HyperlinkButton
                                                 Content="Download document"
                                                 Click="ChatDocumentClick"
@@ -1119,7 +1114,7 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="2" Margin="0,0,0,8">
+        <Grid Grid.Row="2">
             <ListView
                 x:Name="ChatListView"
                 Margin="10,0,10,0"
@@ -1188,32 +1183,55 @@
             </InfoBar>
         </Grid>
 
-        <StackPanel Grid.Row="3" Margin="8,6,0,0" Spacing="6">
-            <InfoBar IsOpen="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay}" IsClosable="False" Severity="Warning"
-                Title="Subagent updates are unavailable" Message="{x:Bind ChatViewModel.SubagentError, Mode=OneWay}">
+        <StackPanel Grid.Row="3" Margin="8,0,8,0">
+            <InfoBar Margin="0,0,0,6" IsOpen="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay}"
+                     Visibility="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                     IsClosable="False" Severity="Warning" Title="Subagent updates are unavailable"
+                     Message="{x:Bind ChatViewModel.SubagentError, Mode=OneWay}">
                 <InfoBar.ActionButton><Button Content="Reconnect" Command="{x:Bind ChatViewModel.RefreshSubagentsCommand}" /></InfoBar.ActionButton>
             </InfoBar>
-        <Grid VerticalAlignment="Center"
-            Visibility="{x:Bind ChatViewModel.AttachedImages, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
-            <Grid.ColumnDefinitions />
-            <GridView
-                Grid.Column="0"
-                VerticalAlignment="Center"
-                ItemsSource="{x:Bind ChatViewModel.AttachedImages, Mode=OneWay}">
-                <GridView.ItemTemplate>
+            <ScrollViewer Margin="0,4,0,6" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                          Visibility="{x:Bind ChatViewModel.PhotoUploads, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
+                <ItemsControl ItemsSource="{x:Bind ChatViewModel.PhotoUploads, Mode=OneWay}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Width="72" Height="72">
+                                <Border Margin="0,4,4,0" CornerRadius="6" BorderThickness="1"
+                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                    <Image Source="{Binding}" Stretch="UniformToFill" />
+                                </Border>
+                                <Button Width="28" Height="28" MinWidth="28" MinHeight="28" Padding="0"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" CornerRadius="14"
+                                        Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
+                                        Click="RemovePhoto" AutomationProperties.Name="Remove attached image"
+                                        ToolTipService.ToolTip="Remove image from this message">
+                                    <Button.Resources>
+                                        <ResourceDictionary Source="ms-appx:///Styles/AttachmentRemoveButtonResources.xaml" />
+                                    </Button.Resources>
+                                    <FontIcon FontSize="10" Glyph="&#xE711;" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <ItemsControl Margin="0,0,0,6" ItemsSource="{x:Bind ChatViewModel.VideoUploads, Mode=OneWay}"
+                          Visibility="{x:Bind ChatViewModel.VideoUploads, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
+                <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Grid>
-                            <Image
-                                MaxWidth="50"
-                                MaxHeight="50"
-                                Source="{Binding}"
-                                Stretch="UniformToFill" />
-                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE714;" />
+                            <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="230" />
+                            <Button Content="Remove" Click="RemoveVideo" />
+                        </StackPanel>
                     </DataTemplate>
-                </GridView.ItemTemplate>
-            </GridView>
-        </Grid>
-
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <InfoBar Margin="0,0,0,6" IsOpen="{x:Bind ChatViewModel.HasVideoIssue, Mode=OneWay}"
+                     Visibility="{x:Bind ChatViewModel.HasVideoIssue, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                     Message="{x:Bind ChatViewModel.VideoIssue, Mode=OneWay}" Severity="Warning" IsClosable="False" />
         </StackPanel>
 
         <Border Grid.Row="4" Margin="8,0,8,8" Padding="10" CornerRadius="8"
@@ -1229,6 +1247,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <InfoBar Grid.Row="0" IsOpen="{x:Bind ChatViewModel.HasRunPauseNotice, Mode=OneWay}"
+                     Visibility="{x:Bind ChatViewModel.HasRunPauseNotice, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                      IsClosable="False" Severity="Informational" Margin="0,0,0,8"
                      Message="{x:Bind ChatViewModel.RunPauseMessage, Mode=OneWay}" />
             <StackPanel Grid.Row="1" Spacing="8" Margin="2,0,2,10"
@@ -1262,6 +1281,9 @@
                                             Background="{ThemeResource ControlSolidFillColorDefaultBrush}"
                                             Click="RemoveSavedImage" AutomationProperties.Name="Remove selected image"
                                             ToolTipService.ToolTip="Remove image from this message">
+                                        <Button.Resources>
+                                            <ResourceDictionary Source="ms-appx:///Styles/AttachmentRemoveButtonResources.xaml" />
+                                        </Button.Resources>
                                         <FontIcon FontSize="10" Glyph="&#xE711;" />
                                     </Button>
                                 </Grid>
@@ -1307,6 +1329,7 @@
                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                     PlaceholderForeground="{ThemeResource TextFillColorSecondaryBrush}"
                     PlaceholderText="Type a message"
+                    Paste="InputTextBox_Paste"
                     PreviewKeyDown="InputTextBox_PreviewKeyDown"
                     Text="{x:Bind ChatViewModel.UserInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     TextWrapping="Wrap" />
@@ -1345,6 +1368,7 @@
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Attach MP4" Command="{x:Bind ChatViewModel.AttachVideoCommand}" Visibility="{x:Bind ChatViewModel.SupportsVideo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageFromClipboardCommand}" Text="Paste">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE77F;" />

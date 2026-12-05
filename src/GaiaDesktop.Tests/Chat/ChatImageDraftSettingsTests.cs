@@ -67,15 +67,7 @@ public sealed class ChatImageDraftSettingsTests
                 || method.Name.StartsWith("CreateConversation", StringComparison.Ordinal)) executions++;
             return InterfaceStub.Empty(method.ReturnType);
         }
-        var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
-        var dependencies = constructor.GetParameters().Select(parameter =>
-        {
-            if (!parameter.ParameterType.IsInterface) return null;
-            var proxy = DispatchProxy.Create(parameter.ParameterType, typeof(InterfaceStub));
-            ((InterfaceStub)proxy).Handler = Handle;
-            return proxy;
-        }).ToArray();
-        using var model = (ChatPageViewModel)constructor.Invoke(dependencies);
+        using var model = CreateViewModel(Handle);
         model.CurrentConversation = new ConversationViewModel { Id = originalId, Model = "original-model", Title = "Original" };
         model.UserInput = "Change only this selected image";
         Assert.True(model.UseImageForEdit(new MessageContentItem { Type = "image", MediaId = "saved-image",
@@ -89,6 +81,85 @@ public sealed class ChatImageDraftSettingsTests
         Assert.Equal("saved-image", Assert.Single(model.SavedImageReferences).MediaId);
         Assert.Null(Assert.Single(model.SavedImageReferences).Url);
         Assert.Null(Assert.Single(model.SavedImageReferences).UrlExpiresAt);
+    }
+
+    [Fact]
+    public async Task ChangingModelsKeepsTheClipAndUpdatesTheComposerWarning()
+    {
+        var nextModel = "text-only";
+        object? Handle(MethodInfo method, object?[]? args) => method.Name switch
+        {
+            "SupportsInput" => Equals(args?[0], "video-model") && Equals(args?[1], "video"),
+            "ShowEditChatDialogAsync" => Task.FromResult<ConversationDto?>(new ConversationDto { Model = nextModel }),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        };
+        using var model = CreateViewModel(Handle);
+        model.CurrentConversation = new ConversationViewModel { Model = "video-model" };
+        model.UserInput = "What happens in the clip?";
+        model.AttachedImages = new(["ms-appdata:///temp/clip.mp4", "ms-appdata:///temp/photo.png"]);
+        Assert.Null(model.VideoIssue);
+        await model.EditChat();
+        Assert.True(model.HasVideoIssue);
+        Assert.False(model.SendMessageCommand.CanExecute(null));
+        Assert.Equal("clip.mp4", Assert.Single(model.VideoUploads).FileName);
+        Assert.Single(model.PhotoUploads);
+        nextModel = "video-model";
+        await model.EditChat();
+        Assert.Null(model.VideoIssue);
+        Assert.Equal("What happens in the clip?", model.UserInput);
+        Assert.Equal(2, model.AttachedImages.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClipboardImageIsAddedOnlyToTheOriginalDraft(bool navigate)
+    {
+        var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        object? Handle(MethodInfo method, object?[]? args) => method.Name switch
+        {
+            "GetImageFromClipboardAsPngAsync" => Task.FromResult<byte[]?>([1, 2, 3]),
+            "SaveImageToTemporaryAsync" => saved.Task,
+            _ => InterfaceStub.Empty(method.ReturnType),
+        };
+
+        using var page = CreateViewModel(Handle);
+        page.CurrentConversation = new() { Id = "original" };
+        page.AttachedImages = new(["clip.mp4", "one.png"]);
+        var paste = ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.AttachImageFromClipboardCommand).ExecuteAsync(null);
+        if (navigate)
+            page.CurrentConversation = new() { Id = "another" };
+
+        saved.SetResult("pasted.png");
+        await paste;
+        Assert.Equal<string>(navigate ? ["one.png"] : ["one.png", "pasted.png"], page.PhotoUploads);
+        Assert.Single(page.VideoUploads);
+    }
+
+    [Fact]
+    public void RemovingOneUploadPreservesTheOtherAttachmentsAndText()
+    {
+        using var page = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
+        page.UserInput = "Unsent caption";
+        page.AttachedImages = new(["one.png", "clip.mp4", "two.png", "one.png"]);
+
+        page.RemoveDraftUpload("one.png");
+
+        Assert.Equal<string>(["clip.mp4", "two.png", "one.png"], page.AttachedImages);
+        Assert.Equal("Unsent caption", page.UserInput);
+    }
+
+    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle)
+    {
+        var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
+        var dependencies = constructor.GetParameters().Select(parameter =>
+        {
+            if (!parameter.ParameterType.IsInterface) return null;
+            var proxy = DispatchProxy.Create(parameter.ParameterType, typeof(InterfaceStub));
+            ((InterfaceStub)proxy).Handler = handle;
+            return proxy;
+        }).ToArray();
+        return (ChatPageViewModel)constructor.Invoke(dependencies);
     }
 
     // Constructor dependencies are inert interfaces, not an alternate implementation of

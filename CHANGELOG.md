@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Paste screenshots directly into the chat message box and remove individual image attachments before sending. Empty attachment rows collapse to keep the composer close to the conversation.
+
+- The Chats header places Delete selected chat in More chat options and gives conversation titles more room.
+
+- Windows chat accepts MP4 files on models advertising video input. Switching to another model preserves a pending clip and allows text follow-ups about previous turns.
+- The SDK requests the expanded language-model catalog and accepts ordinary JSON from earlier servers.
+
 ## 1.1.0 - 2026-12-04
 
 ### Windows app

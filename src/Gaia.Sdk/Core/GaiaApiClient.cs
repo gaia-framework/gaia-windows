@@ -40,9 +40,17 @@ public abstract class GaiaApiClient
         return result ?? throw new InvalidOperationException($"Failed to deserialize response for {relativePath}.");
     }
 
-    protected async Task<T?> SendJsonOrDefaultAsync<T>(HttpMethod method, string relativePath, object? body, CancellationToken cancellationToken = default)
+    protected Task<T?> SendJsonOrDefaultAsync<T>(HttpMethod method, string relativePath, object? body, CancellationToken cancellationToken = default)
+        => SendJsonOrDefaultAsync<T>(method, relativePath, body, null, cancellationToken);
+
+    protected async Task<T?> SendJsonOrDefaultAsync<T>(HttpMethod method, string relativePath, object? body, string? accept, CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(token => CreateJsonRequest(method, relativePath, body, token), cancellationToken);
+        using var response = await SendAsync(token =>
+        {
+            var request = CreateJsonRequest(method, relativePath, body, token);
+            if (accept != null) request.Headers.Accept.ParseAdd(accept);
+            return request;
+        }, cancellationToken);
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
 
         if (typeof(T) == typeof(object) || string.IsNullOrWhiteSpace(content))

@@ -15,6 +15,7 @@ public sealed class ModelManagerServiceTests
             Models =
             [
                 new ModelInfo { Id = "vision-model", InputModalities = ["text", "image"] },
+                new ModelInfo { Id = "video-model", InputModalities = ["text", "image", "video"] },
                 new ModelInfo { Id = "text-model", InputModalities = ["text"] },
             ],
         }));
@@ -25,6 +26,10 @@ public sealed class ModelManagerServiceTests
         Assert.True(service.SupportsInput("vision-model", "IMAGE"));
         Assert.False(service.SupportsInput("text-model", "image"));
         Assert.False(service.SupportsInput("missing-model", "image"));
+        Assert.True(service.SupportsInput("video-model", "video"));
+        Assert.False(service.SupportsInput("vision-model", "video"));
+        Assert.False(service.SupportsInput("text-model", "video"));
+        Assert.False(service.SupportsInput("missing-model", "video"));
     }
 
     private sealed class FakeModelService(ModelApiResponse response) : IModelService

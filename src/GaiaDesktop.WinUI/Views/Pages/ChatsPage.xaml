@@ -186,32 +186,28 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition />
                                     </Grid.ColumnDefinitions>
-                                    <Grid Grid.Column="0">
-                                        <ScrollViewer>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button
-                                                    x:Name="HidePaneButton"
-                                                    AutomationProperties.Name="Hide conversations"
-                                                    ToolTipService.ToolTip="Hide conversations"
-                                                    Width="44"
-                                                    Margin="4,8,0,0"
-                                                    HorizontalAlignment="Right"
-                                                    VerticalAlignment="Top"
-                                                    Background="Transparent"
-                                                    BorderThickness="0"
-                                                    Click="HidePaneButton_Click">
-                                                    <SymbolIcon Symbol="GlobalNavigationButton" />
-                                                </Button>
-                                                <TextBlock
-                                                    x:Name="PaneHeader"
-                                                    Margin="8,12,0,0"
-                                                    FontSize="16"
-                                                    FontWeight="Bold"
-                                                    Style="{StaticResource BaseTextBlockStyle}"
-                                                    Text="Chats" />
-                                            </StackPanel>
-                                        </ScrollViewer>
-                                    </Grid>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                        <Button
+                                            x:Name="HidePaneButton"
+                                            AutomationProperties.Name="Hide conversations"
+                                            ToolTipService.ToolTip="Hide conversations"
+                                            Width="44"
+                                            Margin="4,8,0,0"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Click="HidePaneButton_Click">
+                                            <SymbolIcon Symbol="GlobalNavigationButton" />
+                                        </Button>
+                                        <TextBlock
+                                            x:Name="PaneHeader"
+                                            Margin="8,12,0,0"
+                                            FontSize="16"
+                                            FontWeight="Bold"
+                                            Style="{StaticResource BaseTextBlockStyle}"
+                                            Text="Chats" />
+                                    </StackPanel>
                                     <Grid Grid.Column="1">
                                         <StackPanel
                                             Margin="0,0,4,0"
@@ -234,17 +230,6 @@
                                                 VerticalAlignment="Top"
                                                 Background="Transparent"
                                                 BorderThickness="0"
-                                                Command="{x:Bind ViewModel.DeleteSelectedChatCommand}"
-                                                AutomationProperties.Name="Delete selected chat"
-                                                ToolTipService.ToolTip="Delete selected chat">
-                                                <SymbolIcon Symbol="Delete" />
-                                            </Button>
-                                            <Button
-                                                Margin="0,8,0,0"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Top"
-                                                Background="Transparent"
-                                                BorderThickness="0"
                                                 AutomationProperties.Name="More chat options"
                                                 ToolTipService.ToolTip="More chat options">
                                                 <SymbolIcon Symbol="More" />
@@ -254,6 +239,11 @@
                                                             Command="{x:Bind ViewModel.ShowChatHelpCommand}"
                                                             Icon="Help"
                                                             Text="Help" />
+                                                        <MenuFlyoutSeparator />
+                                                        <MenuFlyoutItem
+                                                            Command="{x:Bind ViewModel.DeleteSelectedChatCommand}"
+                                                            Icon="Delete"
+                                                            Text="Delete selected chat" />
                                                     </MenuFlyout>
                                                 </Button.Flyout>
                                             </Button>
@@ -265,7 +255,7 @@
                                     x:Name="ChatsListView"
                                     Grid.Row="1"
                                     Margin="0,8,0,0"
-                                    Padding="0,0,16,0"
+                                    Padding="0,0,4,0"
                                     VerticalAlignment="Stretch"
                                     IsItemClickEnabled="True"
                                     ItemClick="ChatsListView_ItemClick"

@@ -16,7 +16,8 @@ public sealed class ModelsClient : GaiaApiClient, IModelsClient
 
     public async Task<ModelApiResponse> GetLanguageModelCatalogAsync(CancellationToken cancellationToken = default)
     {
-        var response = await GetJsonOrDefaultAsync<ModelApiResponse>("/models?type=llm", cancellationToken);
+        var response = await SendJsonOrDefaultAsync<ModelApiResponse>(HttpMethod.Get, "/models?type=llm", null,
+            "application/vnd.gaia.model-catalog+json, application/json;q=0.9", cancellationToken);
         return response ?? new ModelApiResponse();
     }
 
