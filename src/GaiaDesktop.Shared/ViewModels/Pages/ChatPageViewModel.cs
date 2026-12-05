@@ -137,6 +137,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public ICommand RecordCommand { get; set; }
 
+        public ICommand AttachVideoCommand { get; }
         public ICommand AttachImageCommand { get; set; }
 
         public ICommand AttachImageFromClipboardCommand { get; set; }
@@ -248,9 +249,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IsRecording = false;
             DeleteMessagesCommand = new AsyncRelayCommand(DeleteMessages, () => true);
             StopGeneratingResponseCommand = new AsyncRelayCommand(StopGeneratingResponseAsync, CanStopGeneratingResponse);
-            SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable);
+            SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable && VideoIssue == null);
             RecordCommand = new AsyncRelayCommand(RecordAudio, () => true);
-            AttachImageCommand = new AsyncRelayCommand(AttachImage, () => true);
+            AttachVideoCommand = new AsyncRelayCommand(() => AttachImage(true));
+            AttachImageCommand = new AsyncRelayCommand(() => AttachImage(false), () => true);
             AttachImageFromClipboardCommand = new AsyncRelayCommand(AttachImageFromClipboard, () => true);
             EditChatCommand = new AsyncRelayCommand(EditChat, () => true);
             StartRealtimeCallCommand = new AsyncRelayCommand(StartRealtimeCallAsync, () => CanStartRealtimeCall);
@@ -535,7 +537,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public async Task RefreshModelCapabilitiesAsync()
         {
             await _modelManagerService.RefreshDynamicModelsAsync();
-            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+            NotifyModelInputChanged();
         }
 
         private async Task RecordAudio()
@@ -601,7 +603,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             RestoreComposerDraft(conversation.Id);
             _userSessionService.SetActiveConversation(CurrentConversation.Id);
             OnPropertyChanged(nameof(IsAssistantChat));
-            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+            NotifyModelInputChanged();
         }
 
         public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
@@ -618,7 +620,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _userSessionService.SetActiveConversation(null);
             RestoreComposerDraft(isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
             OnPropertyChanged(nameof(IsAssistantChat));
-            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+            NotifyModelInputChanged();
 
             return Task.CompletedTask;
         }
@@ -637,7 +639,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _userSessionService.SetActiveConversation(null);
             RestoreComposerDraft($"new:assistant:{assistant.Id}");
             OnPropertyChanged(nameof(IsAssistantChat));
-            OnPropertyChanged(nameof(CurrentModelSupportsVision));
+            NotifyModelInputChanged();
         }
 
         public async Task LoadMessages(bool recoverInBackground = false)
@@ -1012,6 +1014,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task SendMessageCoreAsync()
         {
+            if (VideoIssue is { } issue) { _inAppNotificationService.Display(issue); return; }
             if (_realtimeVoiceSession is ILiveVoiceSession live)
             {
                 if (HasPaintedArea)
@@ -1053,7 +1056,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(UserInput))
+            if (string.IsNullOrWhiteSpace(UserInput) && VideoUploads.Count == 0)
                 return;
 
             if (SavedImageReferences.Count > SavedImageLimit)
@@ -1108,9 +1111,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 NotifySavedImagesChanged();
             }
 
-            if (selection == null) ClearSubmittedDraft();
+            var retainUntilAccepted = selection != null || attachedImageUris.Any(IsMp4);
+            if (!retainUntilAccepted) ClearSubmittedDraft();
             await SendChatRequest(message, attachedImageUris, savedImages, selection,
-                selection == null ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
+                !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
         private async Task StartRealtimeCallAsync()
@@ -2284,7 +2288,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
                     IsTyping = false;
-                    if (selection != null && !accepted) Messages.Remove(userMessageViewModel);
+                    if (onAccepted != null && !accepted) Messages.Remove(userMessageViewModel);
 
                     if (placementRequest?.RunAccepted == true && placementTarget is not null && ReferenceEquals(_computerTarget, placementTarget))
                         _computerTarget = placementTarget with { WorkspaceId = null };
@@ -3152,7 +3156,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (imageUris != null && imageUris.Count > 0)
             {
-                var imageContentItems = imageUris.Select(uri => new MessageContentItem { Type = "image", Url = uri }).ToList();
+                var imageContentItems = imageUris.Select(uri => new MessageContentItem { Type = IsMp4(uri) ? "video" : "image", Url = uri }).ToList();
                 var content = new List<MessageContentItem>
                 {
                     new MessageContentItem
@@ -3250,39 +3254,47 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _windowsService.CopyToClipboard(messageDto);
         }
 
-        private async Task AttachImage()
+        private async Task AttachImage(bool videos)
         {
             var conversation = CurrentConversation;
 
             try
             {
-                var imagesToAttach = (await _imageFileService.ChooseImagesAsync()).ToList();
+                var imagesToAttach = (videos ? await _imageFileService.ChooseVideosAsync() : await _imageFileService.ChooseImagesAsync()).ToList();
 
                 if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation) || imagesToAttach.Count == 0)
                     return;
 
-                AttachedImages = new ObservableCollection<string>(imagesToAttach);
-                _inAppNotificationService.Display($"Attached {imagesToAttach.Count} images");
+                var retained = videos ? AttachedImages.AsEnumerable() : AttachedImages.Where(IsMp4);
+                AttachedImages = new ObservableCollection<string>(retained.Concat(imagesToAttach));
+                _inAppNotificationService.Display(VideoIssue ?? $"Attached {imagesToAttach.Count} file(s).");
             }
             catch (Exception exception)
             {
                 _loggerService.Warn($"Image picker unavailable: {exception.Message}");
 
                 if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
-                    _inAppNotificationService.Display("Couldn't open the image picker. Your draft is still available; try attaching again.");
+                    _inAppNotificationService.Display(exception is InvalidOperationException ? exception.Message : "Could not open the file picker.");
             }
         }
 
         private async Task AttachImageFromClipboard()
         {
-            var imageBuffer = await _windowsService.GetImageFromClipboardAsPngAsync();
-
-            if (imageBuffer != null)
+            var conversation = CurrentConversation;
+            try
             {
-                var tempImagePath = await _imageFileService.SaveImageToTemporaryAsync(imageBuffer);
-                var currentAttachedImages = AttachedImages.ToList();
-                currentAttachedImages.Add(tempImagePath);
-                AttachedImages = new ObservableCollection<string>(currentAttachedImages);
+                var imageBuffer = await _windowsService.GetImageFromClipboardAsPngAsync();
+                if (imageBuffer == null || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    return;
+
+                var path = await _imageFileService.SaveImageToTemporaryAsync(imageBuffer);
+                if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
+                    AttachedImages = new([.. AttachedImages, path]);
+            }
+            catch (Exception)
+            {
+                if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
+                    _inAppNotificationService.Display("Could not attach the clipboard image. Try copying it again.");
             }
         }
 
@@ -3292,7 +3304,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 CurrentConversation.UpdateFromDto(e.Conversation);
                 OnPropertyChanged(nameof(CurrentConversation));
-                OnPropertyChanged(nameof(CurrentModelSupportsVision));
+                NotifyModelInputChanged();
 
                 if (IsActiveViewModel)
                 {
@@ -3400,7 +3412,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 CurrentConversation.UpdateFromDto(updatedConversation);
                 OnPropertyChanged(nameof(CurrentConversation));
-                OnPropertyChanged(nameof(CurrentModelSupportsVision));
+                NotifyModelInputChanged();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
                 NotifyPaintedAreaChanged();
 

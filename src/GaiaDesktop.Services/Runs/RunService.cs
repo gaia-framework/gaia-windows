@@ -73,8 +73,6 @@ namespace GaiaDesktop.Services.Runs
             var sessionVersion = _sessionVersion;
             try
             {
-                await PrepareLatestMessageAsync(chatRequest);
-
                 var createdRun = await CreateRunAsync(chatRequest, providerStreamingEnabled: false, cancellationToken);
                 EnsureCurrentSession(sessionVersion);
                 RegisterActiveRun(chatRequest.ChatId, createdRun.RunId, createdRun.Status, createdRun.TriggerMessageId);
@@ -115,8 +113,6 @@ namespace GaiaDesktop.Services.Runs
             var sessionVersion = _sessionVersion;
             try
             {
-                await PrepareLatestMessageAsync(chatRequest);
-
                 var createdRun = await CreateRunAsync(chatRequest, providerStreamingEnabled: true, cancellationToken);
                 EnsureCurrentSession(sessionVersion);
                 RegisterActiveRun(chatRequest.ChatId, createdRun.RunId, createdRun.Status, createdRun.TriggerMessageId);
@@ -354,20 +350,30 @@ namespace GaiaDesktop.Services.Runs
             return null;
         }
 
-        private async Task PrepareLatestMessageAsync(DefaultChatRequest chatRequest)
+        private async Task PrepareAttachmentsAsync(List<MessageContentInputDto> content, CancellationToken cancellationToken)
         {
-            if (chatRequest.Messages.Last().Content == null)
+            if (content.Any(item => item.Type == "video"))
             {
+                var remaining = 18 * 1024 * 1024;
+                var media = content.Where(item => item.Type is "image" or "video").ToArray();
+                if (media.Length > 5) throw new InvalidOperationException("Select up to five attachments.");
+                foreach (var item in media.Where(item => string.IsNullOrWhiteSpace(item.MediaId)))
+                {
+                    if (string.IsNullOrEmpty(item.Url)) throw new InvalidOperationException("Missing attachment.");
+                    item.Url = await _imageFileService.ConvertImageToDataUrl(item.Url, remaining, cancellationToken);
+                    var data = item.Url.AsSpan(item.Url.IndexOf(',') + 1);
+                    remaining -= data.Length / 4 * 3 - (data.EndsWith("==") ? 2 : data.EndsWith("=") ? 1 : 0);
+                    if (remaining < 0) throw new InvalidOperationException("Video messages allow up to 18 MiB of attachments.");
+                }
                 return;
             }
-
-            var imageTasks = chatRequest.Messages.Last().Content
+            var imageTasks = content
                 .Where(item => item.Type == "image" && string.IsNullOrWhiteSpace(item.MediaId))
                 .Select(async item =>
                 {
-                    if (item.DeliveryUri is { } sourceUri)
+                    if (!string.IsNullOrEmpty(item.Url))
                     {
-                        item.Url = await _imageFileService.ConvertImageToDataUrl(sourceUri.ToString());
+                        item.Url = await _imageFileService.ConvertImageToDataUrl(item.Url);
                     }
                 });
 
@@ -377,6 +383,7 @@ namespace GaiaDesktop.Services.Runs
         private async Task<CreateRunResponseDto> CreateRunAsync(DefaultChatRequest chatRequest, bool providerStreamingEnabled, CancellationToken cancellationToken)
         {
             var requestBody = BuildCreateRunRequest(chatRequest, providerStreamingEnabled);
+            await PrepareAttachmentsAsync(requestBody.Content, cancellationToken);
             var run = await _runsClient.CreateRunAsync(requestBody, cancellationToken);
 
             if (run == null || string.IsNullOrWhiteSpace(run.RunId))
@@ -1248,7 +1255,7 @@ namespace GaiaDesktop.Services.Runs
                     Type = item.Type,
                     ContentItemId = item.ContentItemId,
                     Text = item.Text,
-                    Url = string.IsNullOrWhiteSpace(item.MediaId) ? item.Url : null,
+                    Url = !string.IsNullOrWhiteSpace(item.MediaId) ? null : item.Type is "image" or "video" ? item.DeliveryUri?.ToString() : item.Url,
                     MediaId = item.MediaId,
                 }).ToList(),
                 Model = string.IsNullOrWhiteSpace(chatRequest.Model) ? null : chatRequest.Model,

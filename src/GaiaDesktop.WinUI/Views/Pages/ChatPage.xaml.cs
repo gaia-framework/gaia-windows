@@ -1,5 +1,6 @@
 using System;
 using Windows.System;
+using Windows.ApplicationModel.DataTransfer;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -200,6 +201,18 @@ namespace GaiaDesktop.WinUI.Views.Pages
             });
         }
 
+        private void RemoveVideo(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: GaiaDesktop.Shared.ViewModels.Pages.ChatPageViewModel.VideoUpload clip })
+                ChatViewModel.RemoveDraftUpload(clip.Source);
+        }
+
+        private void RemovePhoto(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: string source })
+                ChatViewModel.RemoveDraftUpload(source);
+        }
+
         private void RemoveSavedImage(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement { DataContext: MessageContentItem image }) ChatViewModel.RemoveSavedImage(image);
@@ -322,6 +335,38 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>()
                 .Display("This link could not be opened.");
+        }
+
+        private async void PlayUserVideo(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { DataContext: MessageContentItem item } button) return;
+            button.IsEnabled = false;
+            try
+            {
+                using var dialog = !string.IsNullOrEmpty(item.MediaId)
+                    ? new Dialogs.MediaPlaybackDialog(new Gaia.Sdk.Contracts.Dto.Media.MediaDto { Id = item.MediaId, Type = "video" })
+                    : item.DeliveryUri is { Scheme: "https" or "http", UserInfo.Length: 0 } remote
+                        ? new Dialogs.MediaPlaybackDialog(remote)
+                        : new Dialogs.MediaPlaybackDialog(await OpenLocalClipAsync(item));
+                dialog.XamlRoot = XamlRoot;
+                dialog.RequestedTheme = ActualTheme;
+                await dialog.ShowAsync();
+            }
+            catch (Exception)
+            {
+                App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>()
+                    .Display("Could not open this video. Reopen the conversation to load the saved copy.");
+            }
+            finally { button.IsEnabled = true; }
+        }
+
+        private static async Task<Windows.Storage.StorageFile> OpenLocalClipAsync(MessageContentItem item)
+        {
+            if (item.DeliveryUri is not { Scheme: "ms-appdata", AbsolutePath: var path } uri
+                || !path.StartsWith("/temp/", StringComparison.OrdinalIgnoreCase)
+                || !path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("No local MP4 attachment.");
+            return await Windows.Storage.StorageFile.GetFileFromApplicationUriAsync(uri);
         }
 
         private async void ChatDocumentClick(object sender, RoutedEventArgs e)
@@ -619,8 +664,40 @@ namespace GaiaDesktop.WinUI.Views.Pages
             windowManagerService?.ToggleCompactOverlayMode();
         }
 
+        private bool TryPasteImage()
+        {
+            try
+            {
+                if (!Clipboard.GetContent().Contains(StandardDataFormats.Bitmap))
+                    return false;
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                return false;
+            }
+
+            var command = ChatViewModel.AttachImageFromClipboardCommand;
+            if (command.CanExecute(null))
+                command.Execute(null);
+
+            return true;
+        }
+
+        private void InputTextBox_Paste(object sender, TextControlPasteEventArgs e) => e.Handled = TryPasteImage();
+
         private async void InputTextBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
+            // A bitmap-only clipboard can leave the native text paste command disabled.
+            if (e.Key is VirtualKey.V or VirtualKey.Insert)
+            {
+                var modifier = e.Key == VirtualKey.V ? VirtualKey.Control : VirtualKey.Shift;
+                if (InputKeyboardSource.GetKeyStateForCurrentThread(modifier).HasFlag(CoreVirtualKeyStates.Down) && TryPasteImage())
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+
             if (e.Key == VirtualKey.Enter)
             {
                 var shiftState = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);

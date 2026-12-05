@@ -14,35 +14,44 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
 {
     public class ImageFileService(IWindowHandleService windowHandleService) : IImageFileService
     {
-        public async Task<IEnumerable<string>> ChooseImagesAsync()
+        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseMediaAsync(false);
+
+        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseMediaAsync(true);
+
+        private async Task<IEnumerable<string>> ChooseMediaAsync(bool videos)
         {
             var openPicker = new FileOpenPicker
             {
                 ViewMode = PickerViewMode.Thumbnail,
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary,
-                FileTypeFilter =
-                {
-                    ".jpg",
-                    ".jpeg",
-                    ".png",
-                    ".webp",
-                    ".gif",
-                    ".avif"
-                }
+                SuggestedStartLocation = videos ? PickerLocationId.VideosLibrary : PickerLocationId.PicturesLibrary,
             };
+            foreach (var extension in videos ? new[] { ".mp4" } : new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif" })
+                openPicker.FileTypeFilter.Add(extension);
             InitializeWithWindow.Initialize(openPicker, windowHandleService.GetWindowHandle());
 
             var files = await openPicker.PickMultipleFilesAsync();
 
             if (files.Count > 0)
             {
+                if (videos)
+                {
+                    ulong total = 0;
+                    foreach (var file in files)
+                    {
+                        var size = (await file.GetBasicPropertiesAsync()).Size;
+                        if (size == 0) throw new InvalidOperationException("Choose a nonempty MP4 video.");
+                        total += size;
+                    }
+                    if (files.Count > 5 || total > 18 * 1024 * 1024)
+                        throw new InvalidOperationException("Video messages allow up to five attachments and 18 MiB.");
+                }
                 var tempFolder = ApplicationData.Current.TemporaryFolder;
                 List<string> imageUris = new List<string>();
 
                 foreach (var file in files)
                 {
                     var copiedFile = await file.CopyAsync(tempFolder, file.Name, NameCollisionOption.GenerateUniqueName);
-                    string uri = $"ms-appdata:///temp/{copiedFile.Name}";
+                    string uri = $"ms-appdata:///temp/{Uri.EscapeDataString(copiedFile.Name)}";
                     imageUris.Add(uri);
                 }
 
@@ -114,6 +123,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 ".webp" => "image/webp",
                 ".gif" => "image/gif",
                 ".avif" => "image/avif",
+                ".mp4" => "video/mp4",
                 _ => throw new InvalidOperationException("The selected file is not a supported image."),
             };
         }
