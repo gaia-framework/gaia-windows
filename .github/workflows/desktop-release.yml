@@ -124,3 +124,11 @@ jobs:
             | Gaia.Sdk (.NET) | `${{ needs.plan.outputs.sdk }}` | ${{ needs.plan.outputs.sdk_change }} |
           generateReleaseNotes: true
           skipIfReleaseExists: true
+
+  sync-develop:
+    needs: release
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: gaia-framework/.github/.github/workflows/sync-release.yml@66e45b91257aa3bbf0b8c35f3366330efc283ef1
