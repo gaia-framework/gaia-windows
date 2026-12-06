@@ -1,0 +1,138 @@
+using Gaia.Sdk.Watchers;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using System;
+using System.Text.Json.Nodes;
+using System.Linq;
+using System.Text.Json;
+
+namespace GaiaDesktop.WinUI.Views.Dialogs;
+
+public sealed partial class WatcherEditor : ContentDialog
+{
+    private readonly Watcher? original;
+
+    public JsonObject Body { get; private set; } = new();
+
+    public WatcherEditor(Watcher? item)
+    {
+        original = item;
+        InitializeComponent();
+        Title = item is null ? "New watcher" : "Edit watcher";
+        WatcherName.Text = item?.Name ?? "";
+        Instruction.Text = item?.Instruction ?? "";
+        Kind.SelectedIndex = item?.Observe["kind"]?.ToString() == "device_event" ? 1 : 0;
+        Source.Text = (item?.Observe["function"] ?? item?.Observe["eventType"])?.ToString() ?? "";
+        Arguments.Text = item?.Observe["arguments"]?.ToJsonString() ?? "{}";
+        Device.Text = item?.Observe["deviceId"]?.ToString() ?? "";
+        StreamKey.Text = item?.Observe["streamKey"]?.ToString() ?? "";
+        Cadence.Text = item is null ? "300" : item.Schedule?["intervalSeconds"]?.ToString() ?? "";
+        Ongoing.IsChecked = item?.Repeat != "once";
+        Behavior.SelectedIndex = item?.MatchBehavior switch { "transition" => 1, "new_match" => 2, _ => 0 };
+        Baseline.IsChecked = item?.FirstCheck == "baseline";
+        Behavior.SelectionChanged += (_, _) => Baseline.IsChecked = Behavior.SelectedIndex > 0;
+        FollowUp.IsChecked = item?.OnMatch == "run";
+        Conversation.Text = item?.ConversationId ?? "";
+        Conversation.IsReadOnly = item is not null;
+        Lookups.Text = string.Join(", ", item?.LookupTools ?? []);
+        Actions.Text = string.Join(", ", item?.ActionTools ?? []);
+        Cooldown.Text = (item?.CooldownSeconds ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Calendar.Text = item?.Schedule?["recurrenceRule"]?.ToString() ?? "";
+        Zone.Text = item?.Schedule?["timezone"]?.ToString() ?? "UTC";
+        Comparison.Text = item?.Comparison?.ToJsonString() ?? "";
+        ModelName.Text = item?.Model ?? "";
+    }
+
+    private void KindChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (Source is null) return;
+        var isEvent = Kind.SelectedIndex == 1;
+        Source.Header = isEvent ? "Event name" : "Function name";
+        Device.Visibility = StreamKey.Visibility = isEvent ? Visibility.Visible : Visibility.Collapsed;
+        Arguments.Visibility = isEvent ? Visibility.Collapsed : Visibility.Visible;
+        Cadence.Header = isEvent ? "Window in seconds (empty for each event)" : "Check interval in seconds";
+    }
+
+    private void AddMatchSettings(JsonObject patch)
+    {
+        var behavior = (string)((ComboBoxItem)Behavior.SelectedItem).Tag;
+        if (behavior != (original?.MatchBehavior ?? "condition")) patch["matchBehavior"] = behavior;
+        var first = Baseline.IsChecked == true ? "baseline" : "evaluate";
+        if (first != (original?.FirstCheck ?? "evaluate") || patch.ContainsKey("matchBehavior")) patch["firstCheck"] = first;
+        var followUp = FollowUp.IsChecked == true;
+        if (followUp != (original?.OnMatch == "run")) patch["onMatch"] = followUp ? "run" : "notify";
+        if (original is null && !string.IsNullOrWhiteSpace(Conversation.Text)) patch["conversationId"] = Conversation.Text.Trim();
+        if (!int.TryParse(Cooldown.Text, out var cooldown) || cooldown < 0) throw new FormatException("Enter a non-negative cooldown in seconds.");
+        if (cooldown != (original?.CooldownSeconds ?? 0)) patch["cooldownSeconds"] = cooldown;
+        if (ModelName.Text.Trim() is { Length: > 0 } model && original?.Model != model) patch["model"] = model;
+        var comparison = string.IsNullOrWhiteSpace(Comparison.Text) ? null :
+            JsonNode.Parse(Comparison.Text) as JsonObject ?? throw new FormatException("Enter a comparison object.");
+        if (!JsonNode.DeepEquals(original?.Comparison, comparison)) patch["comparison"] = comparison;
+        SetFunctions(patch, "lookupTools", Lookups.Text, original?.LookupTools);
+        SetFunctions(patch, "actionTools", followUp ? Actions.Text : "", original?.ActionTools);
+    }
+
+    private static void SetFunctions(JsonObject patch, string key, string value, string[]? previous)
+    {
+        var names = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToArray();
+        if (!names.SequenceEqual(previous ?? [])) patch[key] = JsonSerializer.SerializeToNode(names);
+    }
+
+    private void SaveClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Instruction.Text) || string.IsNullOrWhiteSpace(Source.Text))
+                throw new FormatException("Enter the condition and an observation source.");
+
+            var isEvent = Kind.SelectedIndex == 1;
+            var observation = new JsonObject { ["kind"] = isEvent ? "device_event" : "tool" };
+            if (isEvent)
+            {
+                if (string.IsNullOrWhiteSpace(Device.Text)) throw new FormatException("Enter a device ID.");
+                observation["deviceId"] = Device.Text.Trim();
+                observation["eventType"] = Source.Text.Trim();
+                if (!string.IsNullOrWhiteSpace(StreamKey.Text)) observation["streamKey"] = StreamKey.Text.Trim();
+            }
+            else
+            {
+                observation["function"] = Source.Text.Trim();
+                observation["arguments"] = JsonNode.Parse(Arguments.Text) as JsonObject
+                    ?? throw new FormatException("Enter a JSON object for function arguments.");
+            }
+
+            var before = original?.Observe.DeepClone().AsObject();
+            before?.Remove("toolId");
+            var patch = new JsonObject();
+            if (!JsonNode.DeepEquals(before, observation)) patch["observe"] = observation;
+            if (WatcherName.Text.Trim() is { Length: > 0 } name && original?.Name != name) patch["name"] = name;
+            if (original?.Instruction != Instruction.Text.Trim()) patch["instruction"] = Instruction.Text.Trim();
+            var repeat = Ongoing.IsChecked == true ? "ongoing" : "once";
+            if (original?.Repeat != repeat) patch["repeat"] = repeat;
+
+            if (!string.IsNullOrWhiteSpace(Calendar.Text))
+            {
+                var schedule = new JsonObject { ["recurrenceRule"] = Calendar.Text.Trim(), ["timezone"] = Zone.Text.Trim() };
+                if (!JsonNode.DeepEquals(original?.Schedule, schedule)) patch["schedule"] = schedule;
+            }
+            else if (original is null || original.Schedule?["recurrenceRule"] is not null || Cadence.Text != (original.Schedule?["intervalSeconds"]?.ToString() ?? "") ||
+                original.Observe["kind"]?.ToString() != observation["kind"]?.ToString())
+            {
+                if (int.TryParse(Cadence.Text, out var seconds) && seconds > 0)
+                    patch["schedule"] = new JsonObject { ["intervalSeconds"] = seconds };
+                else if (isEvent && string.IsNullOrWhiteSpace(Cadence.Text))
+                {
+                    if (original?.Schedule is not null) patch["schedule"] = null;
+                }
+                else throw new FormatException("Enter a positive interval in seconds.");
+            }
+            AddMatchSettings(patch);
+            Body = patch;
+        }
+        catch (Exception error) when (error is FormatException or System.Text.Json.JsonException)
+        {
+            args.Cancel = true;
+            Validation.Text = error is FormatException ? error.Message : "Enter a valid JSON object for function arguments.";
+        }
+    }
+}

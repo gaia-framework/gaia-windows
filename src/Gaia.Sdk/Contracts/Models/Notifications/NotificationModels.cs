@@ -9,6 +9,7 @@ namespace Gaia.Sdk.Contracts.Models.Notifications
         public const string AccountRecovery = "account_recovery";
         public const string Integrations = "integrations";
         public const string ConversationResponses = "conversation_responses";
+        public const string Watchers = "watchers";
         public const string DeviceRules = "device_rules";
 
         public static readonly string[] All =
@@ -19,6 +20,7 @@ namespace Gaia.Sdk.Contracts.Models.Notifications
             Integrations,
             ConversationResponses,
             DeviceRules,
+            Watchers,
         };
     }
 

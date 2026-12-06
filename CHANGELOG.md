@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Manage watchers and inspect their observation and delivery history from the navigation pane.
+
 ## 1.3.0 - 2026-12-05
 
 - Watch the [Friday rehearsal walkthrough](docs/windows-demo.md) from the README.

@@ -54,6 +54,12 @@ namespace GaiaDesktop.Services.WinUI.Notification
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
 
+            if (target.Kind == "watcher" && !string.IsNullOrWhiteSpace(target.TargetId))
+            {
+                page = NavigationPageKeys.WatchersPage;
+                parameter = target.TargetId;
+            }
+
             if (string.Equals(target.Kind, "conversation", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(target.TargetId))
             {
