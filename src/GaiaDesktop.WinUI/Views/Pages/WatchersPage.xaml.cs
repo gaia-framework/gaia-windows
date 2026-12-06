@@ -58,7 +58,7 @@ public sealed partial class WatchersPage : Page, IDisposable
 
     private void ModelChanged(object? sender, PropertyChangedEventArgs args)
     {
-        Actions.IsEnabled = !model.Busy;
+        NewWatcherButton.IsEnabled = RefreshButton.IsEnabled = !model.Busy;
         WatcherList.IsEnabled = !model.Busy;
         Empty.Visibility = !model.Busy && model.Items.Count == 0 && model.Feedback.Length == 0
             ? Visibility.Visible : Visibility.Collapsed;
@@ -84,6 +84,7 @@ public sealed partial class WatchersPage : Page, IDisposable
     {
         token.ThrowIfCancellationRequested();
         next.XamlRoot = XamlRoot;
+        next.Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"];
         dialog = next;
         try
         {

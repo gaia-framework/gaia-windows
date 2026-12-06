@@ -29,8 +29,10 @@ namespace GaiaDesktop.Shared.Models.Notifications
                 return ParsePushPayload(arguments);
             }
 
+            // AppNotificationBuilder uses semicolons; ToArguments uses the URI query convention.
+            var separator = arguments.Contains(';') ? ';' : '&';
             var values = arguments
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Split(separator, StringSplitOptions.RemoveEmptyEntries)
                 .Select(part => part.Split('=', 2))
                 .Where(parts => parts.Length == 2)
                 .ToDictionary(

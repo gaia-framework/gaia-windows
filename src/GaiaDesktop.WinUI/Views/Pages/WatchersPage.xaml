@@ -11,10 +11,10 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <TextBlock Text="Watchers" Style="{ThemeResource TitleTextBlockStyle}" />
-        <CommandBar x:Name="Actions" Grid.Row="1" DefaultLabelPosition="Right" HorizontalContentAlignment="Left">
-            <AppBarButton Icon="Add" Label="New watcher" Click="NewClick" />
-            <AppBarButton Icon="Refresh" Label="Refresh" Click="RefreshClick" />
-        </CommandBar>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left">
+            <Button x:Name="NewWatcherButton" Content="New watcher" Style="{ThemeResource AccentButtonStyle}" Click="NewClick" />
+            <Button x:Name="RefreshButton" Content="Refresh" Click="RefreshClick" />
+        </StackPanel>
         <StackPanel Grid.Row="2" Spacing="8">
             <TextBox PlaceholderText="Search watchers" AutomationProperties.Name="Search watchers"
                 Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -24,13 +24,22 @@
         <Grid Grid.Row="3">
             <TextBlock x:Name="Empty" Text="No matching watchers" HorizontalAlignment="Center" Margin="16" />
             <ListView x:Name="WatcherList" ItemsSource="{Binding Items}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="ItemClick">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Margin" Value="0,0,0,6" />
+                        <Setter Property="Padding" Value="0" />
+                    </Style>
+                </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:Watcher">
-                        <StackPanel Padding="12" Spacing="4">
+                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="16" Padding="16,12">
+                            <StackPanel Spacing="4">
                             <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" Style="{ThemeResource SubtitleTextBlockStyle}" />
                             <TextBlock Text="{x:Bind Source}" TextWrapping="Wrap" />
                             <TextBlock Text="{x:Bind StatusLabel}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>

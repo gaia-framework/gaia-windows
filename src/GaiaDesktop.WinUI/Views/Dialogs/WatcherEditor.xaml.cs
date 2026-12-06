@@ -22,9 +22,9 @@ public sealed partial class WatcherEditor : ContentDialog
         WatcherName.Text = item?.Name ?? "";
         Instruction.Text = item?.Instruction ?? "";
         Kind.SelectedIndex = item?.Observe["kind"]?.ToString() == "device_event" ? 1 : 0;
-        Source.Text = (item?.Observe["function"] ?? item?.Observe["eventType"])?.ToString() ?? "";
+
         Arguments.Text = item?.Observe["arguments"]?.ToJsonString() ?? "{}";
-        Device.Text = item?.Observe["deviceId"]?.ToString() ?? "";
+
         StreamKey.Text = item?.Observe["streamKey"]?.ToString() ?? "";
         Cadence.Text = item is null ? "300" : item.Schedule?["intervalSeconds"]?.ToString() ?? "";
         Ongoing.IsChecked = item?.Repeat != "once";
@@ -41,15 +41,24 @@ public sealed partial class WatcherEditor : ContentDialog
         Zone.Text = item?.Schedule?["timezone"]?.ToString() ?? "UTC";
         Comparison.Text = item?.Comparison?.ToJsonString() ?? "";
         ModelName.Text = item?.Model ?? "";
+        Opened += async (_, _) => await LoadSourceCatalogAsync();
     }
 
     private void KindChanged(object sender, SelectionChangedEventArgs args)
     {
         if (Source is null) return;
         var isEvent = Kind.SelectedIndex == 1;
-        Source.Header = isEvent ? "Event name" : "Function name";
+        Source.Visibility = isEvent ? Visibility.Visible : Visibility.Collapsed;
+        FunctionSearch.Visibility = isEvent ? Visibility.Collapsed : Visibility.Visible;
+        Source.PlaceholderText = isEvent ? "Choose an event" : "Choose a function";
         Device.Visibility = StreamKey.Visibility = isEvent ? Visibility.Visible : Visibility.Collapsed;
-        Arguments.Visibility = isEvent ? Visibility.Collapsed : Visibility.Visible;
+        if (catalogStarted)
+        {
+            StreamKey.Text = "";
+            Cadence.Text = isEvent ? "" : "300";
+            Arguments.Text = "{}";
+            RefreshSources("");
+        }
         Cadence.Header = isEvent ? "Window in seconds (empty for each event)" : "Check interval in seconds";
     }
 
@@ -82,23 +91,27 @@ public sealed partial class WatcherEditor : ContentDialog
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(Instruction.Text) || string.IsNullOrWhiteSpace(Source.Text))
+            if (string.IsNullOrWhiteSpace(Instruction.Text) || string.IsNullOrWhiteSpace(Kind.SelectedIndex == 1 ? Choice(Source) : FunctionSearch.Text))
                 throw new FormatException("Enter the condition and an observation source.");
 
             var isEvent = Kind.SelectedIndex == 1;
             var observation = new JsonObject { ["kind"] = isEvent ? "device_event" : "tool" };
             if (isEvent)
             {
-                if (string.IsNullOrWhiteSpace(Device.Text)) throw new FormatException("Enter a device ID.");
-                observation["deviceId"] = Device.Text.Trim();
-                observation["eventType"] = Source.Text.Trim();
+                if (string.IsNullOrWhiteSpace(Choice(Device))) throw new FormatException("Enter a device ID.");
+                observation["deviceId"] = Choice(Device);
+                observation["eventType"] = Choice(Source);
                 if (!string.IsNullOrWhiteSpace(StreamKey.Text)) observation["streamKey"] = StreamKey.Text.Trim();
             }
             else
             {
-                observation["function"] = Source.Text.Trim();
-                observation["arguments"] = JsonNode.Parse(Arguments.Text) as JsonObject
-                    ?? throw new FormatException("Enter a JSON object for function arguments.");
+                if (FunctionSearch.Text.Trim() != selectedName)
+                {
+                    if (functions.Any(f => f.Name == FunctionSearch.Text.Trim())) SetFunction(FunctionSearch.Text.Trim());
+                    else throw new FormatException("Choose a function from the catalog.");
+                }
+                observation["function"] = selectedName;
+                observation["arguments"] = ReadArguments();
             }
 
             var before = original?.Observe.DeepClone().AsObject();

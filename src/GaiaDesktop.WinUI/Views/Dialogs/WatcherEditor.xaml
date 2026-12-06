@@ -1,8 +1,11 @@
 <ContentDialog x:Class="GaiaDesktop.WinUI.Views.Dialogs.WatcherEditor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    Style="{StaticResource DefaultContentDialogStyle}" DefaultButton="Primary"
+    layout:DialogViewportBehavior.ContentWidth="476" layout:DialogViewportBehavior.ContentHeight="600"
     PrimaryButtonText="Save" CloseButtonText="Cancel" PrimaryButtonClick="SaveClick">
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <StackPanel Spacing="12" MinWidth="280">
             <TextBox x:Name="WatcherName" Header="Name" />
             <TextBox x:Name="Instruction" Header="What should GAIA watch for?" AcceptsReturn="True" TextWrapping="Wrap" />
@@ -10,10 +13,16 @@
                 <ComboBoxItem Content="Tool" />
                 <ComboBoxItem Content="Device event" />
             </ComboBox>
-            <TextBox x:Name="Source" Header="Function name" />
+            <ComboBox x:Name="Device" Header="Device" PlaceholderText="Choose a device" HorizontalAlignment="Stretch" SelectionChanged="DeviceChanged" />
+            <AutoSuggestBox x:Name="FunctionSearch" Header="Function name" PlaceholderText="Search functions" QueryIcon="Find"
+                TextChanged="FunctionSearchChanged" SuggestionChosen="FunctionChosen" QuerySubmitted="FunctionSubmitted" GotFocus="FunctionFocused" />
+            <ComboBox x:Name="Source" Header="Advertised event" PlaceholderText="Choose a function" HorizontalAlignment="Stretch" SelectionChanged="SourceChanged" />
+            <TextBlock x:Name="SourceHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel x:Name="ArgumentFields" Spacing="8" />
+            <CheckBox x:Name="Raw" Content="Edit arguments as JSON" Click="RawClick" />
             <TextBox x:Name="Arguments" Header="Function arguments (JSON)" AcceptsReturn="True" TextWrapping="Wrap" />
-            <TextBox x:Name="Device" Header="Device ID" />
-            <TextBox x:Name="StreamKey" Header="Stream key (optional)" />
+            <Button x:Name="InsertRequired" Content="Insert missing required keys" Click="InsertRequiredClick" Visibility="Collapsed" />
+            <TextBox x:Name="StreamKey" Header="Stream key (optional)" PlaceholderText="All streams" Description="Leave blank for all streams of this event. For example, bench follows the Pi workbench sensor." />
             <TextBox x:Name="Cadence" Header="Check interval in seconds" />
             <CheckBox x:Name="Ongoing" Content="Keep watching after a match" />
             <Expander Header="Match settings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
