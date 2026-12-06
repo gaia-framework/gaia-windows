@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace GaiaDesktop.Shared.Models.Notifications
 {
     public sealed record AppNotificationTarget(string Kind, string? TargetId = null)
@@ -22,6 +24,11 @@ namespace GaiaDesktop.Shared.Models.Notifications
                 return NotificationsFeed;
             }
 
+            if (arguments.StartsWith('{'))
+            {
+                return ParsePushPayload(arguments);
+            }
+
             var values = arguments
                 .Split('&', StringSplitOptions.RemoveEmptyEntries)
                 .Select(part => part.Split('=', 2))
@@ -34,6 +41,28 @@ namespace GaiaDesktop.Shared.Models.Notifications
             return new AppNotificationTarget(
                 values.GetValueOrDefault("kind") ?? NotificationsFeed.Kind,
                 values.GetValueOrDefault("targetId"));
+        }
+
+        private static AppNotificationTarget ParsePushPayload(string arguments)
+        {
+            const string prefix = "/watchers?watcher=";
+            try
+            {
+                using var payload = JsonDocument.Parse(arguments);
+                if (!payload.RootElement.TryGetProperty("url", out var value) ||
+                    value.ValueKind != JsonValueKind.String || value.GetString() is not { } url ||
+                    !url.StartsWith(prefix, StringComparison.Ordinal)) return NotificationsFeed;
+
+                var id = url[prefix.Length..];
+                if (id.Length is > 0 and <= 160 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
+                    return new AppNotificationTarget("watcher", id);
+            }
+            catch (JsonException)
+            {
+                return NotificationsFeed;
+            }
+
+            return NotificationsFeed;
         }
     }
 }

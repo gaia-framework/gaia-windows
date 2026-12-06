@@ -1,0 +1,41 @@
+<ContentDialog x:Class="GaiaDesktop.WinUI.Views.Dialogs.WatcherEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    PrimaryButtonText="Save" CloseButtonText="Cancel" PrimaryButtonClick="SaveClick">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" MinWidth="280">
+            <TextBox x:Name="WatcherName" Header="Name" />
+            <TextBox x:Name="Instruction" Header="What should GAIA watch for?" AcceptsReturn="True" TextWrapping="Wrap" />
+            <ComboBox x:Name="Kind" Header="Observation" SelectionChanged="KindChanged" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="Tool" />
+                <ComboBoxItem Content="Device event" />
+            </ComboBox>
+            <TextBox x:Name="Source" Header="Function name" />
+            <TextBox x:Name="Arguments" Header="Function arguments (JSON)" AcceptsReturn="True" TextWrapping="Wrap" />
+            <TextBox x:Name="Device" Header="Device ID" />
+            <TextBox x:Name="StreamKey" Header="Stream key (optional)" />
+            <TextBox x:Name="Cadence" Header="Check interval in seconds" />
+            <CheckBox x:Name="Ongoing" Content="Keep watching after a match" />
+            <Expander Header="Match settings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="10">
+                    <ComboBox x:Name="Behavior" Header="Match policy" HorizontalAlignment="Stretch">
+                        <ComboBoxItem Content="Whenever it matches" Tag="condition" />
+                        <ComboBoxItem Content="When it starts matching" Tag="transition" />
+                        <ComboBoxItem Content="New matching items" Tag="new_match" />
+                    </ComboBox>
+                    <CheckBox x:Name="Baseline" Content="Use the first check as a baseline" />
+                    <CheckBox x:Name="FollowUp" Content="Start a Run on match" />
+                    <TextBox x:Name="Conversation" Header="Conversation ID for Runs" />
+                    <TextBox x:Name="Lookups" Header="Lookup functions, comma-separated" />
+                    <TextBox x:Name="Actions" Header="Action functions, comma-separated" />
+                    <TextBox x:Name="Cooldown" Header="Cooldown in seconds" />
+                    <TextBox x:Name="Calendar" Header="Calendar schedule (cron)" />
+                    <TextBox x:Name="Zone" Header="Time zone" />
+                    <TextBox x:Name="Comparison" Header="Exact comparison (optional JSON)" AcceptsReturn="True" TextWrapping="Wrap" />
+                    <TextBox x:Name="ModelName" Header="Model (optional)" />
+                </StackPanel>
+            </Expander>
+            <TextBlock x:Name="Validation" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

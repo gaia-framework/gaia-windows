@@ -322,6 +322,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
             }
 
+            if (notification.WatcherId is { } watcherId)
+            {
+                _navigationService.NavigateTo(NavigationPageKeys.WatchersPage, watcherId);
+                RequestClose?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             var conversationId = notification.TargetConversationId;
             if (!string.IsNullOrWhiteSpace(conversationId))
             {
@@ -358,6 +365,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 NotificationPreferenceCategories.Integrations => "Integrations",
                 NotificationPreferenceCategories.ConversationResponses => "Conversation responses",
                 NotificationPreferenceCategories.DeviceRules => "Device rules",
+                NotificationPreferenceCategories.Watchers => "Watchers",
                 _ => category,
             };
         }
@@ -366,6 +374,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             return category switch
             {
+                NotificationPreferenceCategories.Watchers => "Alerts when your watcher conditions match.",
                 NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and other deferred work finishing or failing.",
                 NotificationPreferenceCategories.Security => "Password changes, passkeys, TOTP, and other security-sensitive account activity.",
                 NotificationPreferenceCategories.AccountRecovery => "Account recovery requests, approvals, and access restoration outcomes.",
@@ -396,8 +405,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string CreatedAtLabel => _notification.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
         public string? ActionType => _notification.Action?.Type;
         public string? Href => _notification.Action?.Href;
-        public string? TargetConversationId => _notification.Action?.TargetId ?? _notification.SourceId;
-        public bool CanOpen => !string.IsNullOrWhiteSpace(TargetConversationId)
+        public string? WatcherId => ActionType == "open_watcher" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
+        public string? TargetConversationId => WatcherId is null ? _notification.Action?.TargetId ?? _notification.SourceId : null;
+        public bool CanOpen => !string.IsNullOrWhiteSpace(WatcherId)
+            || !string.IsNullOrWhiteSpace(TargetConversationId)
             || string.Equals(ActionType, "open_settings", StringComparison.Ordinal)
             || (!string.IsNullOrWhiteSpace(Href) && Href.Contains("settings", StringComparison.OrdinalIgnoreCase));
 
