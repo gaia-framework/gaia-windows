@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Choose **Watch again** on a completed watcher to start a separate watcher with a fresh baseline and preserve the original history.
+- Opening a watcher alert can launch the signed-in Windows app directly into its check history.
 
 - Manage watchers, search function descriptions and edit completed watchers from the navigation pane.
 

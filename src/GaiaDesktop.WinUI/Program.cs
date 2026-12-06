@@ -38,29 +38,21 @@ namespace GaiaDesktop.WinUI
 
         private static bool DecideRedirection()
         {
-            bool isRedirect = false;
-            AppActivationArguments args = AppInstance.GetCurrent().GetActivatedEventArgs();
-            var launchIntent = AppLaunchIntent.FromActivation(args);
-            if (!launchIntent.HasAnyIntent)
-            {
-                launchIntent = InitialLaunchIntent;
-            }
-
-            ExtendedActivationKind kind = args.Kind;
             AppInstance keyInstance = AppInstance.FindOrRegisterForKey(Services.ServiceConfiguration.UsesReleaseProtocol()
                 ? "GaiaDesktopInstance" : "GaiaDesktopSelfHostedInstance");
 
             if (keyInstance.IsCurrent)
             {
                 keyInstance.Activated += OnActivated;
-            }
-            else
-            {
-                isRedirect = true;
-                RedirectActivationTo(args, keyInstance, launchIntent);
+                // A cold toast launch must start the UI and register its COM callback
+                // before Windows App SDK can supply notification activation data.
+                return false;
             }
 
-            return isRedirect;
+            var args = AppInstance.GetCurrent().GetActivatedEventArgs();
+            var launchIntent = AppLaunchIntent.FromActivation(args);
+            RedirectActivationTo(args, keyInstance, launchIntent.HasAnyIntent ? launchIntent : InitialLaunchIntent);
+            return true;
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

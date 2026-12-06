@@ -1,6 +1,8 @@
 ﻿using GaiaDesktop.Shared.Services.Common;
 using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppLifecycle;
+using GaiaDesktop.Shared.Services.Authentication;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,6 +25,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
         private readonly INavigationService _navigationService;
         private readonly IConversationService _conversationService;
         private readonly IDispatcherService _dispatcherService;
+        private readonly ITokenStorageService _tokens;
 
         private bool _isInitialized;
 
@@ -31,13 +34,15 @@ namespace GaiaDesktop.Services.WinUI.Notification
             IWindowManagerService windowManagerService,
             INavigationService navigationService,
             IConversationService conversationService,
-            IDispatcherService dispatcherService)
+            IDispatcherService dispatcherService,
+            ITokenStorageService tokens)
         {
             _windowHandleService = windowHandleService;
             _windowManagerService = windowManagerService;
             _navigationService = navigationService;
             _conversationService = conversationService;
             _dispatcherService = dispatcherService;
+            _tokens = tokens;
             _isInitialized = false;
 
             AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
@@ -50,6 +55,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
 
         private async Task HandleNotificationInvokedAsync(AppNotificationActivatedEventArgs args)
         {
+            if (_tokens.IsTokenExpired()) return;
             var target = AppNotificationTarget.Parse(args.Argument);
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
@@ -112,6 +118,11 @@ namespace GaiaDesktop.Services.WinUI.Notification
             }
 
             _isInitialized = true;
+            var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+            if (activation.Kind == ExtendedActivationKind.AppNotification && activation.Data is AppNotificationActivatedEventArgs notification)
+            {
+                _ = HandleNotificationInvokedAsync(notification);
+            }
         }
 
         /// <summary>
