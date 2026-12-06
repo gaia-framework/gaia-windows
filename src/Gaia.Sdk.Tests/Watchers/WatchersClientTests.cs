@@ -7,6 +7,22 @@ namespace Gaia.Sdk.Tests.Watchers;
 
 public sealed class WatchersClientTests
 {
+    [Fact]
+    public void RunReadsExposeWatcherProvenanceOnBothSdkSurfaces()
+    {
+        const string body = """
+            {"id":"run","conversationId":"chat","triggerMessageId":"message","userId":"owner",
+             "status":"completed","engineType":"native","createdAt":"2026-12-06T16:00:00Z","updatedAt":"2026-12-06T16:00:01Z",
+             "origin":"watcher","watcherId":"watch","watcherCheckId":"check"}
+            """;
+        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        var native = System.Text.Json.JsonSerializer.Deserialize<Gaia.Sdk.Contracts.Dto.Chat.RunDto>(body, options)!;
+        var wire = System.Text.Json.JsonSerializer.Deserialize<Gaia.Sdk.Protocol.Models.CoreRun>(body, options)!;
+
+        Assert.Equal(("watcher", "watch", "check"), (native.Origin, native.WatcherId, native.WatcherCheckId));
+        Assert.Equal(("watcher", "watch", "check"), (wire.Origin.Value, wire.WatcherId.Value, wire.WatcherCheckId.Value));
+    }
+
     [Theory]
     [InlineData("list", "GET", "/watchers")]
     [InlineData("get", "GET", "/watchers/source%20id")]

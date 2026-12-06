@@ -4932,6 +4932,12 @@ public sealed record CoreRun
     [JsonPropertyName("origin")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> Origin { get; init; }
+    [JsonPropertyName("watcherId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WatcherId { get; init; }
+    [JsonPropertyName("watcherCheckId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WatcherCheckId { get; init; }
     [JsonPropertyName("taskDefinitionId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> TaskDefinitionId { get; init; }
