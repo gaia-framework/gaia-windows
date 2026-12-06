@@ -107,70 +107,43 @@ public sealed partial class WatchersPage : Page, IDisposable
         await model.RefreshAsync(token);
     }
 
-    private static TextBlock Line(string value) => new() { Text = value, TextWrapping = TextWrapping.Wrap };
-
     private async Task DetailsAsync(Watcher item, CancellationToken token)
     {
         var checks = await model.HistoryAsync(item.Id, token);
         token.ThrowIfCancellationRequested();
-        var body = new StackPanel { Spacing = 10 };
-        body.Children.Add(Line(item.Instruction));
-        body.Children.Add(Line($"{item.Source} · {item.StatusLabel}"));
-        if (item.NextCheckAt is { } next) body.Children.Add(Line($"Next check {next.ToLocalTime():g}"));
-        if (!string.IsNullOrWhiteSpace(item.LastError)) body.Children.Add(Line(item.LastError));
-        string? action = null;
-        var details = new ContentDialog { Title = item.Title, CloseButtonText = "Close" };
-
-        void AddAction(string label)
-        {
-            var button = new Button { Content = label };
-            button.Click += (_, _) =>
-            {
-                action = label;
-                details.Hide();
-            };
-            body.Children.Add(button);
-        }
-
-        var deviceRule = item.Observe["kind"]?.ToString() == "device_rule";
-        if (item.Status == "completed" && !deviceRule) AddAction("Watch again");
-        AddAction(deviceRule ? "Device rules" : "Edit");
-        if (item.Status != "completed")
-        {
-            AddAction(item.Status == "active" ? "Pause" : "Resume");
-        }
-        AddAction("Delete");
-        body.Children.Add(Line("Check history"));
-        if (checks.Count == 0) body.Children.Add(Line("No checks recorded yet."));
-        foreach (var check in checks)
-        {
-            body.Children.Add(Line($"{(check.Decision ?? check.Status).Replace('_', ' ')} · {check.ScheduledAt.ToLocalTime():g}"));
-            if (!string.IsNullOrEmpty(check.Summary)) body.Children.Add(Line(check.Summary));
-            if (check.GapStartedAt is { } start && check.GapEndedAt is { } end)
-                body.Children.Add(Line($"Observation gap from {start.ToLocalTime():g} to {end.ToLocalTime():g}"));
-            if (check.DeliveryStatus is { } delivery) body.Children.Add(Line($"Delivery · {delivery}"));
-        }
-        details.Content = new ScrollViewer { Content = body };
+        var details = new WatcherDetailsDialog(item, checks);
         await ShowAsync(details, token);
 
-        if (action == "Edit") await EditAsync(item, token);
-        if (action == "Watch again") await EditAsync(item, token, watchAgain: true);
-        if (action == "Device rules") Frame.Navigate(typeof(ConnectedDevicesPage));
-        if (action is "Pause" or "Resume")
+        switch (details.Action)
         {
-            await model.ToggleAsync(item, token);
-            await model.RefreshAsync(token);
+            case WatcherDetailsDialog.WatcherAction.Edit:
+                await EditAsync(item, token);
+                break;
+            case WatcherDetailsDialog.WatcherAction.WatchAgain:
+                await EditAsync(item, token, watchAgain: true);
+                break;
+            case WatcherDetailsDialog.WatcherAction.DeviceRules:
+                Frame.Navigate(typeof(ConnectedDevicesPage));
+                break;
+            case WatcherDetailsDialog.WatcherAction.Toggle:
+                await model.ToggleAsync(item, token);
+                await model.RefreshAsync(token);
+                break;
+            case WatcherDetailsDialog.WatcherAction.Delete:
+                await ConfirmDeleteAsync(item, token);
+                break;
         }
-        if (action == "Delete")
-        {
-            var confirmation = new ContentDialog {
-                Title = "Delete watcher?", Content = $"Delete {item.Title} and its check history?",
-                PrimaryButtonText = "Delete", CloseButtonText = "Keep watcher",
-                DefaultButton = ContentDialogButton.Close
-            };
-            if (await ShowAsync(confirmation, token) != ContentDialogResult.Primary) return;
-            await model.DeleteAsync(item, token);
-            await model.RefreshAsync(token);
-        }
+    }
+
+    private async Task ConfirmDeleteAsync(Watcher item, CancellationToken token)
+    {
+        var confirmation = new ContentDialog {
+            Title = "Delete watcher?", Content = $"Delete {item.Title} and its check history?",
+            PrimaryButtonText = "Delete", CloseButtonText = "Keep watcher",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await ShowAsync(confirmation, token) != ContentDialogResult.Primary) return;
+        await model.DeleteAsync(item, token);
+        await model.RefreshAsync(token);
     }
 }
