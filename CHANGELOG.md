@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose **Watch again** on a completed watcher to start a separate watcher with a fresh baseline and preserve the original history.
+
 - Manage watchers, search function descriptions and edit completed watchers from the navigation pane.
 
 ## 1.3.0 - 2026-12-05

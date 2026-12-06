@@ -98,11 +98,12 @@ public sealed partial class WatchersPage : Page, IDisposable
         }
     }
 
-    private async Task EditAsync(Watcher? item, CancellationToken token)
+    private async Task EditAsync(Watcher? item, CancellationToken token, bool watchAgain = false)
     {
-        var editor = new WatcherEditor(item);
+        var editor = new WatcherEditor(item, watchAgain);
         if (await ShowAsync(editor, token) != ContentDialogResult.Primary) return;
-        await model.SaveAsync(item, editor.Body, token);
+
+        await model.SaveAsync(watchAgain ? null : item, editor.Body, token);
         await model.RefreshAsync(token);
     }
 
@@ -131,7 +132,9 @@ public sealed partial class WatchersPage : Page, IDisposable
             body.Children.Add(button);
         }
 
-        AddAction(item.Observe["kind"]?.ToString() == "device_rule" ? "Device rules" : "Edit");
+        var deviceRule = item.Observe["kind"]?.ToString() == "device_rule";
+        if (item.Status == "completed" && !deviceRule) AddAction("Watch again");
+        AddAction(deviceRule ? "Device rules" : "Edit");
         if (item.Status != "completed")
         {
             AddAction(item.Status == "active" ? "Pause" : "Resume");
@@ -151,6 +154,7 @@ public sealed partial class WatchersPage : Page, IDisposable
         await ShowAsync(details, token);
 
         if (action == "Edit") await EditAsync(item, token);
+        if (action == "Watch again") await EditAsync(item, token, watchAgain: true);
         if (action == "Device rules") Frame.Navigate(typeof(ConnectedDevicesPage));
         if (action is "Pause" or "Resume")
         {

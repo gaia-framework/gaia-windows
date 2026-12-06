@@ -11,14 +11,21 @@ namespace GaiaDesktop.WinUI.Views.Dialogs;
 public sealed partial class WatcherEditor : ContentDialog
 {
     private readonly Watcher? original;
+    private readonly Watcher? seed;
 
     public JsonObject Body { get; private set; } = new();
 
-    public WatcherEditor(Watcher? item)
+    public WatcherEditor(Watcher? item, bool watchAgain = false)
     {
-        original = item;
+        original = watchAgain ? null : item;
+        seed = item;
         InitializeComponent();
-        Title = item is null ? "New watcher" : "Edit watcher";
+        Title = watchAgain ? "Watch again" : item is null ? "New watcher" : "Edit watcher";
+        if (watchAgain)
+        {
+            PrimaryButtonText = "Create watcher";
+            CompletedNotice.Text = "The new watcher starts with a quiet baseline. The original keeps its history.";
+        }
         CompletedNotice.Visibility = item?.Status == "completed" ? Visibility.Visible : Visibility.Collapsed;
         WatcherName.Text = item?.Name ?? "";
         Instruction.Text = item?.Instruction ?? "";
@@ -30,11 +37,12 @@ public sealed partial class WatcherEditor : ContentDialog
         Cadence.Text = item is null ? "300" : item.Schedule?["intervalSeconds"]?.ToString() ?? "";
         Ongoing.IsChecked = item?.Repeat != "once";
         Behavior.SelectedIndex = item?.MatchBehavior switch { "transition" => 1, "new_match" => 2, _ => 0 };
-        Baseline.IsChecked = item?.FirstCheck == "baseline";
-        Behavior.SelectionChanged += (_, _) => Baseline.IsChecked = Behavior.SelectedIndex > 0;
+        Baseline.IsChecked = watchAgain || item?.FirstCheck == "baseline";
+        Baseline.IsEnabled = !watchAgain;
+        Behavior.SelectionChanged += (_, _) => Baseline.IsChecked = watchAgain || Behavior.SelectedIndex > 0;
         FollowUp.IsChecked = item?.OnMatch == "run";
         Conversation.Text = item?.ConversationId ?? "";
-        Conversation.IsReadOnly = item is not null;
+        Conversation.IsReadOnly = original is not null;
         Lookups.Text = string.Join(", ", item?.LookupTools ?? []);
         Actions.Text = string.Join(", ", item?.ActionTools ?? []);
         Cooldown.Text = (item?.CooldownSeconds ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);

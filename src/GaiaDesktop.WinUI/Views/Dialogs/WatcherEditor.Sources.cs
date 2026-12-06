@@ -67,10 +67,10 @@ public sealed partial class WatcherEditor
         await Task.WhenAll(LoadTools(), LoadDevices());
         populating = true;
         Populate(Device, devices.Where(d => d.Status != "revoked").Select(d => (d.Id, d.Label ?? d.DeviceName ?? d.Id)),
-            original?.Observe["deviceId"]?.ToString() ?? "");
+            seed?.Observe["deviceId"]?.ToString() ?? "");
         populating = false;
         catalogStarted = true;
-        RefreshSources((original?.Observe[Kind.SelectedIndex == 1 ? "eventType" : "function"])?.ToString() ?? "");
+        RefreshSources((seed?.Observe[Kind.SelectedIndex == 1 ? "eventType" : "function"])?.ToString() ?? "");
     }
 
     private void DeviceChanged(object sender, SelectionChangedEventArgs args)
