@@ -19,6 +19,7 @@ public sealed partial class WatcherEditor : ContentDialog
         original = item;
         InitializeComponent();
         Title = item is null ? "New watcher" : "Edit watcher";
+        CompletedNotice.Visibility = item?.Status == "completed" ? Visibility.Visible : Visibility.Collapsed;
         WatcherName.Text = item?.Name ?? "";
         Instruction.Text = item?.Instruction ?? "";
         Kind.SelectedIndex = item?.Observe["kind"]?.ToString() == "device_event" ? 1 : 0;

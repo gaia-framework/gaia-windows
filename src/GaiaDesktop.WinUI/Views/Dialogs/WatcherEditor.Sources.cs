@@ -96,7 +96,7 @@ public sealed partial class WatcherEditor
         {
             selectedName = selected;
             FunctionSearch.Text = selected;
-            FunctionSearch.ItemsSource = functions.Select(fn => fn.Name).ToList();
+            FunctionSearch.ItemsSource = functions;
         }
         populating = false;
         ShowFields();
@@ -112,19 +112,20 @@ public sealed partial class WatcherEditor
     private void FunctionSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-        sender.ItemsSource = functions.Where(f => f.Name.Contains(sender.Text.Trim(), StringComparison.OrdinalIgnoreCase))
-            .Select(f => f.Name).ToList();
+        var query = sender.Text.Trim();
+        sender.ItemsSource = functions.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || f.Description?.Contains(query, StringComparison.OrdinalIgnoreCase) == true).ToList();
         sender.IsSuggestionListOpen = true;
     }
 
     private void FunctionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
     {
-        if (args.SelectedItem is string name) SetFunction(name);
+        if (args.SelectedItem is FunctionToolSchema function) SetFunction(function.Name);
     }
 
     private void FunctionSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        if (args.ChosenSuggestion is string name) SetFunction(name);
+        if (args.ChosenSuggestion is FunctionToolSchema function) SetFunction(function.Name);
         else if (functions.Any(f => f.Name == args.QueryText.Trim())) SetFunction(args.QueryText.Trim());
     }
 

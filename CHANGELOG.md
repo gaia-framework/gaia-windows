@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Manage watchers and inspect their observation and delivery history from the navigation pane.
+- Manage watchers, search function descriptions and edit completed watchers from the navigation pane.
 
 ## 1.3.0 - 2026-12-05
 

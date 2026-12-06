@@ -7,6 +7,7 @@
     PrimaryButtonText="Save" CloseButtonText="Cancel" PrimaryButtonClick="SaveClick">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <StackPanel Spacing="12" MinWidth="280">
+            <TextBlock x:Name="CompletedNotice" Visibility="Collapsed" Text="Edits keep this watcher completed." TextWrapping="Wrap" />
             <TextBox x:Name="WatcherName" Header="Name" />
             <TextBox x:Name="Instruction" Header="What should GAIA watch for?" AcceptsReturn="True" TextWrapping="Wrap" />
             <ComboBox x:Name="Kind" Header="Observation" SelectionChanged="KindChanged" HorizontalAlignment="Stretch">
@@ -15,7 +16,17 @@
             </ComboBox>
             <ComboBox x:Name="Device" Header="Device" PlaceholderText="Choose a device" HorizontalAlignment="Stretch" SelectionChanged="DeviceChanged" />
             <AutoSuggestBox x:Name="FunctionSearch" Header="Function name" PlaceholderText="Search functions" QueryIcon="Find"
-                TextChanged="FunctionSearchChanged" SuggestionChosen="FunctionChosen" QuerySubmitted="FunctionSubmitted" GotFocus="FunctionFocused" />
+                TextChanged="FunctionSearchChanged" SuggestionChosen="FunctionChosen" QuerySubmitted="FunctionSubmitted" GotFocus="FunctionFocused" TextMemberPath="Name">
+                <AutoSuggestBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Spacing="2" Padding="0,4" HorizontalAlignment="Stretch" MaxWidth="420">
+                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Description}" FontSize="12" TextWrapping="Wrap" MaxLines="2"
+                                TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </AutoSuggestBox.ItemTemplate>
+            </AutoSuggestBox>
             <ComboBox x:Name="Source" Header="Advertised event" PlaceholderText="Choose a function" HorizontalAlignment="Stretch" SelectionChanged="SourceChanged" />
             <TextBlock x:Name="SourceHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <StackPanel x:Name="ArgumentFields" Spacing="8" />

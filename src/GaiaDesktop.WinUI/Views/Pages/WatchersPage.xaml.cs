@@ -131,9 +131,9 @@ public sealed partial class WatchersPage : Page, IDisposable
             body.Children.Add(button);
         }
 
+        AddAction(item.Observe["kind"]?.ToString() == "device_rule" ? "Device rules" : "Edit");
         if (item.Status != "completed")
         {
-            AddAction(item.Observe["kind"]?.ToString() == "device_rule" ? "Device rules" : "Edit");
             AddAction(item.Status == "active" ? "Pause" : "Resume");
         }
         AddAction("Delete");
