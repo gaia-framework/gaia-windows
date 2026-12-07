@@ -115,7 +115,9 @@ public sealed partial class WorkflowsPage
         if (model.Conflict is not { } latest) return;
         var diff = model.ConflictChanges(latest);
         var choice = await Show("Review saved revision " + latest.Revision, ReadText(diff), "Use saved revision", "Keep my draft", token);
-        if (choice != ContentDialogResult.None) model.UseRevision(choice == ContentDialogResult.Secondary);
+        if (choice == ContentDialogResult.None) return;
+        model.UseRevision(choice == ContentDialogResult.Secondary);
+        await model.ReloadVersionsAsync(token);
     });
 
     private async void RetireBindingClick(object sender, RoutedEventArgs e) => await Act(async token =>

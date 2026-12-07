@@ -152,7 +152,9 @@ public sealed partial class WorkflowsPage
                 var events = descriptor == "event";
                 string? Label(string option) => events
                     ? device.EventDescriptors?.Find(item => item.Event == option)?.Label
-                    : device.ActionDescriptors?.Find(item => item.Action == option)?.Label;
+                        ?? device.LatestConnection?.EventDescriptors?.Find(item => item.Event == option)?.Label
+                    : device.ActionDescriptors?.Find(item => item.Action == option)?.Label
+                        ?? device.LatestConnection?.ActionDescriptors?.Find(item => item.Action == option)?.Label;
                 return WorkflowSourceCatalog.Advertised(device, events)
                     .Select(option => new WorkflowChoice(option, Label(option) is { Length: > 0 } label ? label : option)).ToArray();
             }, value => fields[descriptor].Text = value);

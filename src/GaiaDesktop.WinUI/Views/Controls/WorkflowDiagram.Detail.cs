@@ -125,8 +125,8 @@ public sealed partial class WorkflowDiagram
         findStep.QuerySubmitted += (sender, args) =>
         {
             var suggestion = args.ChosenSuggestion as WorkflowGraphNode;
-            var chosen = suggestion is not null ? nodesById.GetValueOrDefault(suggestion.Id) :
-                graph.Nodes.FirstOrDefault(n => n.Id.Equals(args.QueryText, StringComparison.OrdinalIgnoreCase));
+            var requestedId = suggestion?.Id ?? args.QueryText;
+            var chosen = searchableNodes.FirstOrDefault(n => n.Id.Equals(requestedId, StringComparison.OrdinalIgnoreCase));
             if (chosen is null)
             {
                 var matches = FindSuggestions(args.QueryText);
@@ -138,20 +138,33 @@ public sealed partial class WorkflowDiagram
                 }
                 chosen = matches[0];
             }
-            selected = chosen.Id;
-            Selection();
-            FocusSelected();
+            RevealSearchResult(chosen.Id);
             sender.Text = string.Empty;
             sender.ItemsSource = Array.Empty<WorkflowGraphNode>();
             sender.IsSuggestionListOpen = false;
         };
     }
 
+    private void RevealSearchResult(string id)
+    {
+        selected = id;
+        if (hiddenByGroups.TryGetValue(id, out var parents))
+        {
+            foreach (var group in parents) viewedGroups[group] = false;
+            focusAfterLayout = id;
+            Draw(force: true);
+            QueueFit();
+            return;
+        }
+        Selection();
+        FocusSelected();
+    }
+
     private static bool MatchesSearch(WorkflowGraphNode node, string text) =>
         node.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || node.Id.Contains(text, StringComparison.OrdinalIgnoreCase);
 
     private WorkflowGraphNode[] FindSuggestions(string text) => string.IsNullOrWhiteSpace(text)
-        ? [] : graph.Nodes.Where(node => MatchesSearch(node, text)).Take(30).ToArray();
+        ? [] : searchableNodes.Where(node => MatchesSearch(node, text)).Take(30).ToArray();
 
     private void ResetDetail()
     {
@@ -163,7 +176,8 @@ public sealed partial class WorkflowDiagram
         nodesById.Clear();
         foreach (var node in graph.Nodes) nodesById[node.Id] = node;
         findStep.ItemsSource = FindSuggestions(findStep.Text);
-        findStep.Visibility = LargeGraph ? Visibility.Visible : Visibility.Collapsed;
+        findStep.Visibility = searchableNodes.Count > VirtualizationThreshold || hiddenByGroups.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         if (!LargeGraph)
         {
             detailLayer.Visibility = Visibility.Visible;

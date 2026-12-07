@@ -284,10 +284,15 @@ public sealed class WorkflowCatalogTests
         {
             Trusted = true, Status = "offline", SupportedActions = ["door.lock"],
             ActionDescriptors = [new() { Action = "door.open" }, new() { Action = "door.lock" }],
-            SupportedEvents = ["door.open"], EventDescriptors = [new() { Event = "door.closed" }, new() { Event = "door.open" }]
+            SupportedEvents = ["door.open"], EventDescriptors = [new() { Event = "door.closed" }, new() { Event = "door.open" }],
+            LatestConnection = new()
+            {
+                SupportedEvents = ["bell.rang", "door.open"],
+                EventDescriptors = [new() { Event = "door.jammed" }]
+            }
         };
         Assert.Equal(["door.lock", "door.open"], WorkflowSourceCatalog.Advertised(device, false));
-        Assert.Equal(["door.closed", "door.open"], WorkflowSourceCatalog.Advertised(device, true));
+        Assert.Equal(["bell.rang", "door.closed", "door.jammed", "door.open"], WorkflowSourceCatalog.Advertised(device, true));
         device.Status = "revoked";
         Assert.Empty(WorkflowSourceCatalog.Advertised(device, true));
         device.Status = "offline";

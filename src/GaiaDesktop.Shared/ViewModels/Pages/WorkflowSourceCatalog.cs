@@ -12,7 +12,9 @@ public static class WorkflowSourceCatalog
     {
         if (!IsTrusted(device)) return [];
         IEnumerable<string> names = events
-            ? (device.SupportedEvents ?? []).Concat((device.EventDescriptors ?? []).Select(item => item.Event))
+            ? (device.SupportedEvents ?? []).Concat(device.LatestConnection?.SupportedEvents ?? [])
+                .Concat((device.EventDescriptors ?? []).Select(item => item.Event))
+                .Concat((device.LatestConnection?.EventDescriptors ?? []).Select(item => item.Event))
             : (device.SupportedActions ?? []).Concat(device.LatestConnection?.SupportedActions ?? [])
                 .Concat((device.ActionDescriptors ?? []).Select(item => item.Action))
                 .Concat((device.LatestConnection?.ActionDescriptors ?? []).Select(item => item.Action));

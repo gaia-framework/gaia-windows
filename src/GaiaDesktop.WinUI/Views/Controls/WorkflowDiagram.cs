@@ -37,10 +37,13 @@ public sealed partial class WorkflowDiagram : Grid
     private readonly Button inspect = Command("Inspect", "\uE70F");
     private readonly Button groups = Command("Groups", "\uE8F1");
     private readonly Dictionary<string, bool> viewedGroups = [];
+    private readonly Dictionary<string, List<string>> hiddenByGroups = [];
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly Dictionary<string, Grid> cards = [];
     private readonly Dictionary<string, Point> positions = [];
     private WorkflowGraphProjection graph = new([], []);
+    private IReadOnlyList<WorkflowGraphNode> searchableNodes = [];
+    private string? focusAfterLayout;
     private WorkflowsPageViewModel? model;
     private WorkflowsPageViewModel? renderedModel;
     private string? renderedDraft;
@@ -163,6 +166,8 @@ public sealed partial class WorkflowDiagram : Grid
         if (changedWorkflow)
         {
             selected = null;
+            focusAfterLayout = null;
+            viewedGroups.Clear();
             findStep.Text = string.Empty;
             viewGeneration++;
         }
@@ -174,11 +179,12 @@ public sealed partial class WorkflowDiagram : Grid
         try { definition = WorkflowDraftEditor.Parse(model.Draft); }
         catch (Exception) { definition = new(); }
         graph = WorkflowGraphProjection.Read(definition);
-        var hidden = ConfigureGroups(definition);
-        if (hidden.Count > 0)
+        searchableNodes = graph.Nodes;
+        ConfigureGroups(definition);
+        if (hiddenByGroups.Count > 0)
         {
-            graph = new(graph.Nodes.Where(n => !hidden.Contains(n.Id)).ToList(),
-                graph.Edges.Where(edge => !hidden.Contains(edge.From) && !hidden.Contains(edge.To)).ToList());
+            graph = new(graph.Nodes.Where(n => !hiddenByGroups.ContainsKey(n.Id)).ToList(),
+                graph.Edges.Where(edge => !hiddenByGroups.ContainsKey(edge.From) && !hiddenByGroups.ContainsKey(edge.To)).ToList());
         }
         if (changedWorkflow || changedAccess || !model.CanEdit ||
             !graph.Nodes.Any(n => n.Id == from && n.Outcomes.Contains(outcome)))
@@ -214,9 +220,9 @@ public sealed partial class WorkflowDiagram : Grid
         else UpdateDetail();
     }
 
-    private HashSet<string> ConfigureGroups(JsonObject definition)
+    private void ConfigureGroups(JsonObject definition)
     {
-        var hidden = new HashSet<string>();
+        hiddenByGroups.Clear();
         var menu = new MenuFlyout();
         foreach (var group in (definition["groups"] as JsonArray ?? []).OfType<JsonObject>())
         {
@@ -227,8 +233,11 @@ public sealed partial class WorkflowDiagram : Grid
             {
                 if (model?.CanEdit == true)
                 {
+                    viewedGroups.Remove(id);
                     group["collapsed"] = !collapsed;
-                    model.Draft = WorkflowDraftEditor.Show(definition);
+                    var draft = WorkflowDraftEditor.Show(definition);
+                    if (model.Draft == draft) Draw(force: true);
+                    else model.Draft = draft;
                 }
                 else
                 {
@@ -238,11 +247,16 @@ public sealed partial class WorkflowDiagram : Grid
             };
             menu.Items.Add(item);
             if (collapsed && group["nodeIds"] is JsonArray ids)
-                hidden.UnionWith(ids.OfType<JsonValue>().Select(value => value.ToString()));
+            {
+                foreach (var nodeId in ids.OfType<JsonValue>().Select(value => value.ToString()))
+                {
+                    if (!hiddenByGroups.TryGetValue(nodeId, out var parents)) hiddenByGroups[nodeId] = parents = [];
+                    parents.Add(id);
+                }
+            }
         }
         groups.Visibility = menu.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         groups.Flyout = menu;
-        return hidden;
     }
 
     private Grid CreateCard(WorkflowGraphNode node, bool entry)
@@ -515,7 +529,11 @@ public sealed partial class WorkflowDiagram : Grid
         fitQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             fitQueued = false;
-            if (IsLoaded && Visibility == Visibility.Visible && viewport.ActualWidth > 0 && viewport.ActualHeight > 0) Fit();
+            if (!IsLoaded || Visibility != Visibility.Visible || viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return;
+            var target = focusAfterLayout;
+            focusAfterLayout = null;
+            if (target is not null && target == selected) FocusSelected();
+            else Fit();
         });
     }
 
