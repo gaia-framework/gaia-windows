@@ -269,6 +269,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         var graph = WorkflowDraftEditor.Parse(Draft);
         if (string.IsNullOrWhiteSpace(Name)) throw new InvalidOperationException("Enter a workflow name.");
         var name = Name.Trim();
+        var bindings = WorkflowDraftEditor.Parse(ResourceBindings);
         if (Current is null)
             Current = await service.CreateAsync(name, graph, token);
         else
@@ -283,7 +284,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
                 }
             }
         }
-        await PersistDraftAsync(graph, WorkflowDraftEditor.Parse(ResourceBindings), token);
+        await PersistDraftAsync(graph, bindings, token);
         await RefreshActiveCatalogAsync(token);
         Feedback = $"Saved draft revision {Current.Revision}.";
     }

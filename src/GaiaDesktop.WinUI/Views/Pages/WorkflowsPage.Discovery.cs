@@ -70,6 +70,12 @@ public sealed partial class WorkflowsPage
         };
         var choose = new WorkflowChoicePicker("Choose connected resource", () => kind.SelectedItem as string == "device"
             ? TrustedDevices(token) : DiscoverAccounts(((WorkflowChoice)provider.SelectedItem).Id, token), id => resource.Text = id);
+        kind.SelectionChanged += (_, _) => choose.InvalidateChoices();
+        provider.SelectionChanged += (_, _) =>
+        {
+            choose.InvalidateChoices();
+            resource.Text = "";
+        };
         var panel = new StackPanel { Spacing = 8 };
         if (bindings.Count > 0) panel.Children.Add(existing);
         foreach (var field in new UIElement[] { slot, kind, provider, resource, choose }) panel.Children.Add(field);
@@ -135,7 +141,7 @@ public sealed partial class WorkflowsPage
                 WorkflowChoicePicker.AddSlots(panel, slots, "device", PickDevice);
             }
 
-            panel.Children.Add(new WorkflowChoicePicker("Choose advertised " + descriptor, async () =>
+            var descriptorPicker = new WorkflowChoicePicker("Choose advertised " + descriptor, async () =>
             {
                 var devices = await Services.GetRequiredService<IConnectedDevicesClient>().ListDevicesAsync(token);
                 var id = fields[key].Text;
@@ -149,7 +155,13 @@ public sealed partial class WorkflowsPage
                     : device.ActionDescriptors?.Find(item => item.Action == option)?.Label;
                 return WorkflowSourceCatalog.Advertised(device, events)
                     .Select(option => new WorkflowChoice(option, Label(option) is { Length: > 0 } label ? label : option)).ToArray();
-            }, value => fields[descriptor].Text = value));
+            }, value => fields[descriptor].Text = value);
+            fields[key].TextChanged += (_, _) =>
+            {
+                descriptorPicker.InvalidateChoices();
+                fields[descriptor].Text = "";
+            };
+            panel.Children.Add(descriptorPicker);
         }
         if (kind == "watcher")
             panel.Children.Add(new WorkflowChoicePicker("Choose watcher", async () =>

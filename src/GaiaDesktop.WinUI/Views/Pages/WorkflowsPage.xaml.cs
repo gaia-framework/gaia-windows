@@ -27,6 +27,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
     private CancellationTokenSource? lifetime;
     private string? initialExecution;
     private ContentDialog? dialog;
+    private TaskCompletionSource? dialogClosed;
     private bool leavingDraft;
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
@@ -468,15 +469,24 @@ public sealed partial class WorkflowsPage : Page, IDisposable
 
     private async Task<ContentDialogResult> Show(string title, UIElement body, string? accept, string? reject, CancellationToken token, string close = "Close")
     {
+        while (dialogClosed is { } pending) await pending.Task.WaitAsync(token);
         token.ThrowIfCancellationRequested();
-        dialog = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = body, PrimaryButtonText = accept ?? "",
+        var next = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = body, PrimaryButtonText = accept ?? "",
             SecondaryButtonText = reject ?? "", CloseButtonText = close, DefaultButton = ContentDialogButton.Close };
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialogClosed = closed;
+        dialog = next;
         try
         {
-            var result = await dialog.ShowAsync();
+            var result = await next.ShowAsync();
             token.ThrowIfCancellationRequested();
             return result;
         }
-        finally { dialog = null; }
+        finally
+        {
+            dialog = null;
+            dialogClosed = null;
+            closed.SetResult();
+        }
     }
 }

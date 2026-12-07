@@ -15,6 +15,22 @@ public sealed class WorkflowCatalogTests
 {
     private static readonly WorkflowCapabilities Capabilities = new([new("native", "native")], "native", ["output", "tool"]);
 
+    [Fact]
+    public async Task InvalidLocalBindingsFailBeforeCreatingTheWorkflow()
+    {
+        using var http = new HttpClient(new PagesHandler());
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()))
+        {
+            Name = "Review",
+            Draft = WorkflowDraftEditor.Show(WorkflowDraftEditor.NewGraph()),
+            ResourceBindings = "{"
+        };
+
+        await Assert.ThrowsAnyAsync<JsonException>(() => model.SaveAsync(CancellationToken.None));
+        Assert.Null(model.Current);
+        Assert.Equal("{", model.ResourceBindings);
+    }
+
     [Theory]
     [InlineData("", "{ }", false)]
     [InlineData("Release check", "{}", true)]
