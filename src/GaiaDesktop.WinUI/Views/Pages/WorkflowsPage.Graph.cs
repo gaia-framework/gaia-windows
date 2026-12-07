@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Text.Json.Nodes;
 using Gaia.Sdk.Workflows;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.WinUI.Views.Dialogs;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -14,6 +16,36 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class WorkflowsPage
 {
+    private async void EditGroup(string? id, IReadOnlyList<WorkflowGraphNode> nodes) => await Act(async token =>
+    {
+        if (!model.CanEdit) return;
+        var workflowId = model.Current?.Id;
+        var snapshot = model.Draft;
+        var definition = WorkflowDraftEditor.Parse(snapshot);
+        var group = WorkflowStepGroups.Read(definition).FirstOrDefault(item => item["id"]?.ToString() == id);
+        if (id is not null && group is null) return;
+
+        var occupied = WorkflowStepGroups.Occupied(definition, id);
+        var choices = nodes.Where(node => !occupied.Contains(node.Id))
+            .Select(node => new WorkflowMemberChoice(node.Id, node.Name)).ToArray();
+        var members = group is null ? [] : WorkflowStepGroups.Members(group);
+        members.IntersectWith(choices.Select(choice => choice.Id));
+
+        var editor = new WorkflowStepGroupDialog(id is null, group?["label"]?.ToString() ?? "", members, choices)
+        {
+            RequestedTheme = ActualTheme,
+            SecondaryButtonText = id is null ? "" : "Ungroup steps"
+        };
+        var result = await Show(editor, token);
+        if (result == ContentDialogResult.None || !model.CanEdit || model.Current?.Id != workflowId) return;
+        if (model.Draft != snapshot) throw new InvalidOperationException("The draft changed. Reopen the group to edit its current steps.");
+
+        var changed = result == ContentDialogResult.Primary
+            ? WorkflowStepGroups.Save(definition, id, editor.Label, editor.MemberIds)
+            : id is not null && WorkflowStepGroups.Remove(definition, id);
+        if (changed) model.Draft = WorkflowDraftEditor.Show(definition);
+    });
+
     private void ExpandDesigner(object sender, RoutedEventArgs e)
     {
         InlineDiagramHost.Children.Remove(Diagram);

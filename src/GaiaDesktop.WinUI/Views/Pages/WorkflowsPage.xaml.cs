@@ -40,6 +40,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         Diagram.InspectRequested += InspectNode;
         Diagram.AddRequested += InsertNode;
         Diagram.RemoveRequested += RemoveNode;
+        Diagram.EditGroupRequested += EditGroup;
         KeyDown += DesignerKeyDown;
         refreshTimer.Tick += RefreshRunning;
     }
@@ -467,12 +468,15 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         return string.Join(Environment.NewLine, lines);
     }
 
-    private async Task<ContentDialogResult> Show(string title, UIElement body, string? accept, string? reject, CancellationToken token, string close = "Close")
+    private Task<ContentDialogResult> Show(string title, UIElement body, string? accept, string? reject, CancellationToken token, string close = "Close") =>
+        Show(new ContentDialog { Title = title, Content = body, PrimaryButtonText = accept ?? "",
+            SecondaryButtonText = reject ?? "", CloseButtonText = close, DefaultButton = ContentDialogButton.Close }, token);
+
+    private async Task<ContentDialogResult> Show(ContentDialog next, CancellationToken token)
     {
         while (dialogClosed is { } pending) await pending.Task.WaitAsync(token);
         token.ThrowIfCancellationRequested();
-        var next = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = body, PrimaryButtonText = accept ?? "",
-            SecondaryButtonText = reject ?? "", CloseButtonText = close, DefaultButton = ContentDialogButton.Close };
+        next.XamlRoot = XamlRoot;
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         dialogClosed = closed;
         dialog = next;

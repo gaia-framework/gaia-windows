@@ -187,6 +187,12 @@ public sealed partial class WorkflowsPageViewModel
         foreach (var edge in edges.OfType<JsonObject>().Where(edge => edge["from"]?.ToString() == id || edge["to"]?.ToString() == id).ToList())
             edges.Remove(edge);
         nodes.Remove(nodes.OfType<JsonObject>().Single(node => node["id"]?.ToString() == id));
+        foreach (var group in WorkflowStepGroups.Read(graph))
+        {
+            if (group["nodeIds"] is not JsonArray members) continue;
+            foreach (var member in members.Where(value => value?.ToString() == id).ToArray())
+                members.Remove(member);
+        }
         (graph["layout"] as JsonObject)?.Remove(id);
         if (graph["entry"]?.ToString() == id) graph["entry"] = nodes.FirstOrDefault()?["id"]?.ToString() ?? "";
         Draft = WorkflowDraftEditor.Show(graph);

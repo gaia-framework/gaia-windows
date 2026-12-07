@@ -8,6 +8,23 @@ namespace GaiaDesktop.Tests.Workflows;
 public sealed class WorkflowDraftEditorTests
 {
     [Fact]
+    public void RemovingAGroupedStepKeepsItsGroupEditable()
+    {
+        var model = new WorkflowsPageViewModel(null!)
+        {
+            Draft = """
+                {"entry":"first","nodes":[{"id":"first"},{"id":"last"}],"edges":[],
+                 "groups":[{"id":"dispatch","label":"Dispatch","nodeIds":["first","last"],"collapsed":true}]}
+                """
+        };
+        model.RemoveStep("first");
+        var draft = WorkflowDraftEditor.Parse(model.Draft);
+        var group = WorkflowStepGroups.Read(draft)[0];
+        Assert.Equal("""["last"]""", group["nodeIds"]!.ToJsonString());
+        Assert.True(WorkflowStepGroups.Save(draft, "dispatch", "Last step", WorkflowStepGroups.Members(group)));
+    }
+
+    [Fact]
     public void EditingAndRemovingGroupsPreservesTheExecutableGraph()
     {
         var graph = WorkflowDraftEditor.Parse("""
