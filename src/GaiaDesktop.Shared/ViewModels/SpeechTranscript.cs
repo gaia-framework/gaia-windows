@@ -49,6 +49,17 @@ public sealed class SpeechTranscript
         return timing + (string.IsNullOrEmpty(speaker) ? "" : $"Speaker {speaker}: ") + text;
     }
 
+    public sealed record TimedWord(string Text, string Range);
+
+    public static TimedWord[] WordTimings(Transcript? result) => result?.Words?
+        .Where(word => word.StartSeconds.HasValue || word.EndSeconds.HasValue)
+        .Select(word => new TimedWord(word.Text, (word.StartSeconds, word.EndSeconds) switch
+        {
+            (double start, double end) => $"{start:F2}–{end:F2} s",
+            (double start, _) => $"From {start:F2} s",
+            (_, var end) => $"Until {end:F2} s"
+        })).ToArray() ?? [];
+
     public static string FormatFile(Transcript result) => result.Segments is { Length: > 0 } segments
         ? string.Join(Environment.NewLine, segments.Where(s => s.Text.Length > 0).Select(s => FormatSegment(s.Text, s.Speaker, s.StartSeconds, s.EndSeconds)))
         : result.Text;
