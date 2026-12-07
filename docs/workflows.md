@@ -1,5 +1,7 @@
 # Workflows
 
+Open **Groups → Create group** in the designer, enter a name, and select the steps to include. Search by step name or ID. Selections carry across searches. Use **Groups → Edit group** to rename it, change its members, or choose **Ungroup steps**. Save the draft to share the change across clients. Grouping changes how the canvas displays the steps. The executable graph keeps the same connections.
+
 In execution history, **Open originating Watcher check** opens the check that admitted the execution, including for archived workflows. When an older per-item delivery has no recorded check ID, **Open originating Watcher** opens recent history and explains the missing link.
 
 The **Designer** opens inline and can expand to fill the page. Select a card to inspect it. To connect steps, choose an outcome and then its destination. Drag the card’s handle or focus the card and use the arrow keys to reposition it. Right-drag the canvas to pan at any zoom. **Auto arrange** lays the graph out from its entry. **Fit** centers all visible steps. **Step outline and graph definition** provides keyboard-accessible editing. Unknown definitions remain available for inspection.

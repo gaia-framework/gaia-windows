@@ -8,6 +8,26 @@ namespace GaiaDesktop.Tests.Workflows;
 public sealed class WorkflowDraftEditorTests
 {
     [Fact]
+    public void EditingAndRemovingGroupsPreservesTheExecutableGraph()
+    {
+        var graph = WorkflowDraftEditor.Parse("""
+            {"entry":"input","nodes":[{"id":"input"},{"id":"check"},{"id":"done"}],"edges":[{"from":"input","to":"check"}],
+             "groups":[{"id":"existing","label":"Checks","nodeIds":["check"],"collapsed":true}]}
+            """);
+        var original = graph.DeepClone().AsObject();
+        Assert.True(WorkflowStepGroups.Save(graph, null, " Dispatch ", new HashSet<string> { "done", "input" }));
+        var added = WorkflowStepGroups.Read(graph)[^1];
+        var id = added["id"]!.ToString();
+        Assert.Equal("Dispatch", added["label"]!.ToString());
+        Assert.Equal("""["input","done"]""", added["nodeIds"]!.ToJsonString());
+        Assert.False(WorkflowStepGroups.Save(graph, id, "Overlap", new HashSet<string> { "check" }));
+        Assert.False(WorkflowStepGroups.Save(graph, id, "Missing", new HashSet<string> { "removed" }));
+        Assert.True(WorkflowStepGroups.Save(graph, id, "Deliver", new HashSet<string> { "done" }));
+        Assert.True(WorkflowStepGroups.Remove(graph, id));
+        Assert.True(JsonNode.DeepEquals(original, graph));
+    }
+
+    [Fact]
     public void TerminalHeadersOccupyTheWholeCardAndRoutedHeadersLeaveRoomForPorts()
     {
         Assert.Equal(WorkflowDiagramLayout.CardHeight(0), WorkflowDiagramLayout.CardHeaderHeight(0));

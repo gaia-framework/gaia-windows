@@ -224,7 +224,9 @@ public sealed partial class WorkflowDiagram : Grid
     {
         hiddenByGroups.Clear();
         var menu = new MenuFlyout();
-        foreach (var group in (definition["groups"] as JsonArray ?? []).OfType<JsonObject>())
+        var existing = WorkflowStepGroups.Read(definition);
+        if (model?.CanEdit == true && definition["nodes"] is JsonArray) AddGroupCommands(menu, existing);
+        foreach (var group in existing)
         {
             if (group["id"]?.ToString() is not { } id) continue;
             var collapsed = viewedGroups.GetValueOrDefault(id, group["collapsed"]?.GetValue<bool>() ?? false);
