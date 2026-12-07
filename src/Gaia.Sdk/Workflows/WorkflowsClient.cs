@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Gaia.Sdk.Core;
 
 namespace Gaia.Sdk.Workflows;
@@ -34,6 +35,10 @@ public sealed class WorkflowsClient(HttpClient http, IGaiaEndpointProvider endpo
     private sealed record VersionResponse(WorkflowVersion Version);
     private sealed record VersionList(List<WorkflowVersion> Versions);
     private sealed record ExecutionResponse(WorkflowExecution Execution);
+    private sealed record StartRequest(
+        int Version,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] JsonNode? Input,
+        string? RuntimeProfile);
     private sealed record ExecutionList(List<WorkflowExecution> Executions);
     private sealed record StepList(List<WorkflowStep> Steps);
     private sealed record ApprovalResponse(WorkflowApproval Approval);
@@ -114,7 +119,7 @@ public sealed class WorkflowsClient(HttpClient http, IGaiaEndpointProvider endpo
         (await GetJsonAsync<VersionList>(WorkflowPath(id) + "/versions", token)).Versions;
 
     public async Task<WorkflowExecution> StartAsync(string id, int version, JsonNode? input, string? runtimeProfile, string key, CancellationToken token) =>
-        (await MutateAsync<ExecutionResponse>(HttpMethod.Post, WorkflowPath(id) + "/executions", new { version, input, runtimeProfile }, token, key)).Execution;
+        (await MutateAsync<ExecutionResponse>(HttpMethod.Post, WorkflowPath(id) + "/executions", new StartRequest(version, input, runtimeProfile), token, key)).Execution;
 
     public async Task<IReadOnlyList<WorkflowExecution>> ExecutionsAsync(string id, CancellationToken token) =>
         (await GetJsonAsync<ExecutionList>(WorkflowPath(id) + "/executions", token)).Executions;

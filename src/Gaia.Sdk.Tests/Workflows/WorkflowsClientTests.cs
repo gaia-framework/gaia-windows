@@ -10,6 +10,31 @@ namespace Gaia.Sdk.Tests.Workflows;
 public sealed class WorkflowsClientTests
 {
     [Fact]
+    public async Task StartSendsAnExplicitNullInputWithTheDefaultRuntime()
+    {
+        using var http = new HttpClient(new NullInputHandler());
+        var client = new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh());
+        var run = await client.StartAsync("workflow", 1, null, null, "test-start", CancellationToken.None);
+        Assert.Equal("run", run.Id);
+    }
+
+    private sealed class NullInputHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var body = await request.Content!.ReadFromJsonAsync<JsonObject>(token);
+            Assert.NotNull(body);
+            Assert.True(body.ContainsKey("input"));
+            Assert.Null(body["input"]);
+            Assert.False(body.ContainsKey("runtimeProfile"));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"execution":{"id":"run","workflowId":"workflow","version":1,"status":"pending","runtimeProfile":"native","createdAt":"2026-12-07T00:00:00Z","sequence":0}}""")
+            };
+        }
+    }
+
+    [Fact]
     public async Task GithubTriggerPickerReadsBothInstallationShapesAndTheSelectedRepositoryCatalog()
     {
         using var http = new HttpClient(new GithubCatalogHandler());

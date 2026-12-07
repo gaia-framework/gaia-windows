@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Entering `null` as the workflow run input sends that exact JSON value.
+
 - Find canvas steps by name or ID. Workflow history keeps loaded child runs and updates in the background while you edit. Leaving a draft with unsaved changes asks for confirmation.
 
 - Open the originating Watcher check from workflow history, including the exact check behind an individual matched item.
