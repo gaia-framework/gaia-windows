@@ -52,8 +52,12 @@ namespace GaiaDesktop.Shared.Models.Notifications
             {
                 using var payload = JsonDocument.Parse(arguments);
                 if (!payload.RootElement.TryGetProperty("url", out var value) ||
-                    value.ValueKind != JsonValueKind.String || value.GetString() is not { } url ||
-                    !url.StartsWith(prefix, StringComparison.Ordinal)) return NotificationsFeed;
+                    value.ValueKind != JsonValueKind.String || value.GetString() is not { } url) return NotificationsFeed;
+
+                const string workflowPrefix = "/workflow-executions/";
+                if (url.StartsWith(workflowPrefix, StringComparison.Ordinal) && Guid.TryParseExact(url[workflowPrefix.Length..], "D", out var runId))
+                    return new AppNotificationTarget("workflow_run", runId.ToString());
+                if (!url.StartsWith(prefix, StringComparison.Ordinal)) return NotificationsFeed;
 
                 var id = url[prefix.Length..];
                 if (id.Length is > 0 and <= 160 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))

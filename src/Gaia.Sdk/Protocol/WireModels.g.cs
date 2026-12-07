@@ -213,6 +213,17 @@ public sealed record AdminCreateUserBody
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
 
+public sealed record AdminGetCredentialVerificationResponse
+{
+    [JsonPropertyName("requiredLevel")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? RequiredLevel { get; init; }
+    [JsonPropertyName("satisfied")]
+    public required bool Satisfied { get; init; }
+    [JsonPropertyName("maxAgeMinutes")]
+    public required double MaxAgeMinutes { get; init; }
+}
+
 public sealed record AdminGetOperationsStatusResponse
 {
     [JsonPropertyName("version")]
@@ -778,9 +789,11 @@ public sealed record AuthCompleteMicrosoftIdentityLinkResponse
     [JsonPropertyName("linked")]
     public required bool Linked { get; init; }
     [JsonPropertyName("provider")]
-    public required string Provider { get; init; }
+    public string Provider { get; } = "msentra";
     [JsonPropertyName("returnUri")]
     public string? ReturnUri { get; init; }
+    [JsonPropertyName("outcome")]
+    public string? Outcome { get; init; }
 }
 
 public sealed record AuthCompleteMicrosoftSelfServiceVerificationBody
@@ -1701,6 +1714,14 @@ public sealed record CancelVoiceRequestResponse
     public required PendingVoiceRequest Request { get; init; }
 }
 
+public sealed record CancelWorkflowExecutionResponse
+{
+    [JsonPropertyName("command")]
+    public required WorkflowCommand Command { get; init; }
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
+}
+
 public sealed record CaptureRealtimeMediaSnapshotResponse
 {
     [JsonPropertyName("mediaId")]
@@ -1779,7 +1800,7 @@ public sealed record CheckInEmbeddedDeviceResponseCommandsItem
     public required string Action { get; init; }
     [JsonPropertyName("payload")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Schema11?> Payload { get; init; }
+    public OptionalField<Schema24?> Payload { get; init; }
     [JsonPropertyName("expiresAt")]
     public required string ExpiresAt { get; init; }
 }
@@ -1819,7 +1840,7 @@ public sealed record CloneSpeechVoiceAudioAliasResponse
     [JsonPropertyName("description")]
     public string? Description { get; init; }
     [JsonPropertyName("metadata")]
-    public Dictionary<string, Schema8?>? Metadata { get; init; }
+    public Dictionary<string, Schema21?>? Metadata { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("updatedAt")]
@@ -1841,7 +1862,7 @@ public sealed record CloneSpeechVoiceResponse
     [JsonPropertyName("description")]
     public string? Description { get; init; }
     [JsonPropertyName("metadata")]
-    public Dictionary<string, Schema8?>? Metadata { get; init; }
+    public Dictionary<string, Schema21?>? Metadata { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("updatedAt")]
@@ -3511,7 +3532,7 @@ public sealed record ConnectedDeviceConnection
     [JsonPropertyName("permissions")]
     public required ConnectedDeviceConnectionPermissions Permissions { get; init; }
     [JsonPropertyName("metadata")]
-    public Dictionary<string, Schema9?>? Metadata { get; init; }
+    public Dictionary<string, Schema22?>? Metadata { get; init; }
     [JsonPropertyName("components")]
     public List<ConnectedDeviceConnectionComponentsItem>? Components { get; init; }
     [JsonPropertyName("supportedActions")]
@@ -3723,7 +3744,7 @@ public sealed record ConnectedDeviceEvent
     public required string IngressTransport { get; init; }
     [JsonPropertyName("payload")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Schema12?> Payload { get; init; }
+    public OptionalField<Schema25?> Payload { get; init; }
     [JsonPropertyName("severity")]
     public required string Severity { get; init; }
     [JsonPropertyName("occurredAt")]
@@ -4020,7 +4041,7 @@ public sealed record CoreConversation
     public bool? HasUnread { get; init; }
     [JsonPropertyName("settings")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Schema5?> Settings { get; init; }
+    public OptionalField<Schema13?> Settings { get; init; }
     [JsonPropertyName("instructions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> Instructions { get; init; }
@@ -4057,14 +4078,14 @@ public sealed record CoreDeliveredMessageContentOutputFile
 {
     [JsonPropertyName("contentItemId")]
     public string? ContentItemId { get; init; }
-    [JsonPropertyName("type")]
-    public string Type { get; } = "file";
     [JsonPropertyName("mediaId")]
     public required string MediaId { get; init; }
     [JsonPropertyName("url")]
     public required string Url { get; init; }
     [JsonPropertyName("urlExpiresAt")]
     public required string UrlExpiresAt { get; init; }
+    [JsonPropertyName("type")]
+    public string Type { get; } = "file";
     [JsonPropertyName("fileName")]
     public required string FileName { get; init; }
     [JsonPropertyName("mimeType")]
@@ -4932,6 +4953,15 @@ public sealed record CoreRun
     [JsonPropertyName("origin")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> Origin { get; init; }
+    [JsonPropertyName("workflowRunId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WorkflowRunId { get; init; }
+    [JsonPropertyName("workflowStepId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WorkflowStepId { get; init; }
+    [JsonPropertyName("workflowOperationId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WorkflowOperationId { get; init; }
     [JsonPropertyName("watcherId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> WatcherId { get; init; }
@@ -5121,10 +5151,10 @@ public sealed record CoreRunToolResult
     public required string ExecutionStatus { get; init; }
     [JsonPropertyName("output")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Schema6?> Output { get; init; }
+    public OptionalField<Schema14?> Output { get; init; }
     [JsonPropertyName("error")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Schema7?> Error { get; init; }
+    public OptionalField<Schema15?> Error { get; init; }
 }
 
 public sealed record CoreSharedExecutionBudgetOutput
@@ -5973,6 +6003,64 @@ public sealed record CreateWatcherResponse
     public required WatcherDefinition Watcher { get; init; }
 }
 
+public sealed record CreateWorkflowBindingBody
+{
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("source")]
+    public required Dictionary<string, JsonElement> Source { get; init; }
+    [JsonPropertyName("runtimeProfile")]
+    public string? RuntimeProfile { get; init; }
+    [JsonPropertyName("mapping")]
+    public Dictionary<string, List<string>>? Mapping { get; init; }
+}
+
+public sealed record CreateWorkflowBindingResponse
+{
+    [JsonPropertyName("binding")]
+    public required WorkflowTriggerBinding Binding { get; init; }
+}
+
+public sealed record CreateWorkflowBody
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("draft")]
+    public WorkflowEditableGraphV1? Draft { get; init; }
+    [JsonPropertyName("resourceBindings")]
+    public Dictionary<string, CreateWorkflowBodyResourceBindingsValue>? ResourceBindings { get; init; }
+}
+
+public sealed record CreateWorkflowBodyResourceBindingsValue
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("resourceId")]
+    public required string ResourceId { get; init; }
+}
+
+public sealed record CreateWorkflowResponse
+{
+    [JsonPropertyName("workflow")]
+    public required WorkflowDefinitionResource Workflow { get; init; }
+}
+
+public sealed record DecideToolOperationApprovalBody
+{
+    [JsonPropertyName("decision")]
+    public required string Decision { get; init; }
+    [JsonPropertyName("requestHash")]
+    public required string RequestHash { get; init; }
+}
+
+public sealed record DecideToolOperationApprovalResponse
+{
+    [JsonPropertyName("approval")]
+    public required WorkflowOperationApproval Approval { get; init; }
+}
+
 public sealed record DeleteAssistantResponse
 {
     [JsonPropertyName("message")]
@@ -5995,6 +6083,12 @@ public sealed record DeletePromptResponse
 {
     [JsonPropertyName("message")]
     public required string Message { get; init; }
+}
+
+public sealed record DeliverWorkflowWebhookResponse
+{
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
 }
 
 public sealed record EditImagesBody
@@ -6102,6 +6196,12 @@ public sealed record ExecutionsListRunsByTriggerResponse
 {
     [JsonPropertyName("runs")]
     public required List<ExecutionsExecutionRun> Runs { get; init; }
+}
+
+public sealed record ExportWorkflowTemplateResponse
+{
+    [JsonPropertyName("template")]
+    public required PortableWorkflowTemplateOutput Template { get; init; }
 }
 
 public sealed record ExtendRunExecutionPolicyBody
@@ -6372,12 +6472,20 @@ public sealed record GetRealtimeMediaCapabilitiesResponse
     public string? Reason { get; init; }
 }
 
+public sealed record GetToolOperationApprovalResponse
+{
+    [JsonPropertyName("approval")]
+    public required WorkflowOperationApproval Approval { get; init; }
+}
+
 public sealed record GetVoiceCloningCapabilitiesAudioAliasResponse
 {
     [JsonPropertyName("available")]
     public required bool Available { get; init; }
     [JsonPropertyName("provider")]
     public string Provider { get; } = "elevenlabs";
+    [JsonPropertyName("providers")]
+    public List<string>? Providers { get; init; }
     [JsonPropertyName("reason")]
     public string? Reason { get; init; }
 }
@@ -6388,6 +6496,8 @@ public sealed record GetVoiceCloningCapabilitiesResponse
     public required bool Available { get; init; }
     [JsonPropertyName("provider")]
     public string Provider { get; } = "elevenlabs";
+    [JsonPropertyName("providers")]
+    public List<string>? Providers { get; init; }
     [JsonPropertyName("reason")]
     public string? Reason { get; init; }
 }
@@ -6492,6 +6602,8 @@ public sealed record GetVoiceSessionResponseEntriesItem
     public required string Id { get; init; }
     [JsonPropertyName("messageId")]
     public required string MessageId { get; init; }
+    [JsonPropertyName("messageSequence")]
+    public long? MessageSequence { get; init; }
     [JsonPropertyName("sessionId")]
     public required string SessionId { get; init; }
     [JsonPropertyName("epoch")]
@@ -6536,10 +6648,117 @@ public sealed record GetVoiceSessionResponseTasksItem
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
 
+public sealed record GetWatcherCheckResponse
+{
+    [JsonPropertyName("check")]
+    public required WatcherCheck Check { get; init; }
+}
+
 public sealed record GetWatcherResponse
 {
     [JsonPropertyName("watcher")]
     public required WatcherDefinition Watcher { get; init; }
+}
+
+public sealed record GetWorkflowBindingResponse
+{
+    [JsonPropertyName("binding")]
+    public required WorkflowTriggerBinding Binding { get; init; }
+}
+
+public sealed record GetWorkflowCapabilitiesResponse
+{
+    [JsonPropertyName("schemaVersions")]
+    public required List<long> SchemaVersions { get; init; }
+    [JsonPropertyName("nodeKinds")]
+    public required List<string> NodeKinds { get; init; }
+    [JsonPropertyName("defaultProfile")]
+    public required string DefaultProfile { get; init; }
+    [JsonPropertyName("runtimeProfiles")]
+    public required List<GetWorkflowCapabilitiesResponseRuntimeProfilesItem> RuntimeProfiles { get; init; }
+    [JsonPropertyName("nextCursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> NextCursor { get; init; }
+    [JsonPropertyName("discovery")]
+    public GetWorkflowCapabilitiesResponseDiscovery? Discovery { get; init; }
+    [JsonPropertyName("functions")]
+    public required List<GetWorkflowCapabilitiesResponseFunctionsItem> Functions { get; init; }
+}
+
+public sealed record GetWorkflowCapabilitiesResponseDiscovery
+{
+    [JsonPropertyName("devices")]
+    public required string Devices { get; init; }
+    [JsonPropertyName("githubInstallations")]
+    public string? GithubInstallations { get; init; }
+    [JsonPropertyName("spotifyAccounts")]
+    public string? SpotifyAccounts { get; init; }
+    [JsonPropertyName("mcpConnections")]
+    public string? McpConnections { get; init; }
+}
+
+public sealed record GetWorkflowCapabilitiesResponseFunctionsItem
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
+    [JsonPropertyName("parameters")]
+    public Dictionary<string, Schema20?>? Parameters { get; init; }
+    [JsonPropertyName("outputSchema")]
+    public Dictionary<string, Schema20?>? OutputSchema { get; init; }
+    [JsonPropertyName("registrationId")]
+    public string? RegistrationId { get; init; }
+    [JsonPropertyName("accountSource")]
+    public string? AccountSource { get; init; }
+    [JsonPropertyName("approvalMode")]
+    public string? ApprovalMode { get; init; }
+}
+
+public sealed record GetWorkflowCapabilitiesResponseRuntimeProfilesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("engine")]
+    public required string Engine { get; init; }
+    [JsonPropertyName("acceptingNewExecutions")]
+    public bool? AcceptingNewExecutions { get; init; }
+}
+
+public sealed record GetWorkflowDraftResponse
+{
+    [JsonPropertyName("draft")]
+    public required WorkflowEditableGraphV1Output Draft { get; init; }
+    [JsonPropertyName("resourceBindings")]
+    public Dictionary<string, GetWorkflowDraftResponseResourceBindingsValue>? ResourceBindings { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+}
+
+public sealed record GetWorkflowDraftResponseResourceBindingsValue
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("resourceId")]
+    public required string ResourceId { get; init; }
+}
+
+public sealed record GetWorkflowExecutionResponse
+{
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
+}
+
+public sealed record GetWorkflowResponse
+{
+    [JsonPropertyName("workflow")]
+    public required WorkflowDefinitionResource Workflow { get; init; }
+}
+
+public sealed record GetWorkflowVersionResponse
+{
+    [JsonPropertyName("version")]
+    public required WorkflowPublishedVersion Version { get; init; }
 }
 
 public sealed record GoogleIntegrationAccount
@@ -6612,6 +6831,10 @@ public sealed record GoogleIntegrationsListCalendarsResponse
     public string? PreferredCalendarId { get; init; }
     [JsonPropertyName("nextPageToken")]
     public string? NextPageToken { get; init; }
+    [JsonPropertyName("incomplete")]
+    public bool? Incomplete { get; init; }
+    [JsonPropertyName("notice")]
+    public string? Notice { get; init; }
 }
 
 public sealed record GoogleIntegrationsSetCapabilitiesBody
@@ -6666,6 +6889,24 @@ public sealed record GoogleIntegrationsStartOAuthResponse
     public required string TxnId { get; init; }
     [JsonPropertyName("url")]
     public required string Url { get; init; }
+}
+
+public sealed record ImportWorkflowTemplateBody
+{
+    [JsonPropertyName("template")]
+    public required PortableWorkflowTemplate Template { get; init; }
+    [JsonPropertyName("bindings")]
+    public required Dictionary<string, Schema3?> Bindings { get; init; }
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+}
+
+public sealed record ImportWorkflowTemplateResponse
+{
+    [JsonPropertyName("workflow")]
+    public required WorkflowDefinitionResource Workflow { get; init; }
 }
 
 public sealed record IntegrationCalendarSummary
@@ -6850,19 +7091,33 @@ public sealed record IntegrationsListGithubAppInstallationsResponse
 public sealed record IntegrationsListGithubAppInstallationsResponseInstallationsItem
 {
     [JsonPropertyName("id")]
-    public required double Id { get; init; }
+    public required JsonElement Id { get; init; }
     [JsonPropertyName("accountLogin")]
     public string? AccountLogin { get; init; }
     [JsonPropertyName("accountType")]
     public string? AccountType { get; init; }
     [JsonPropertyName("accountId")]
-    public double? AccountId { get; init; }
+    public JsonElement? AccountId { get; init; }
     [JsonPropertyName("permissions")]
     public Dictionary<string, string>? Permissions { get; init; }
     [JsonPropertyName("appId")]
     public double? AppId { get; init; }
     [JsonPropertyName("targetType")]
     public string? TargetType { get; init; }
+}
+
+public sealed record IntegrationsListGithubAppRepositoriesResponse
+{
+    [JsonPropertyName("repositories")]
+    public required List<IntegrationsListGithubAppRepositoriesResponseRepositoriesItem> Repositories { get; init; }
+}
+
+public sealed record IntegrationsListGithubAppRepositoriesResponseRepositoriesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("fullName")]
+    public required string FullName { get; init; }
 }
 
 public sealed record IntegrationsListMcpEndpointsResponse
@@ -7170,6 +7425,15 @@ public sealed record ListDeviceRuntimesResponseRuntimesItem
     public string? MqttProvider { get; init; }
 }
 
+public sealed record ListExecutionsForWorkflowResponse
+{
+    [JsonPropertyName("executions")]
+    public required List<WorkflowExecution> Executions { get; init; }
+    [JsonPropertyName("nextCursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? NextCursor { get; init; }
+}
+
 public sealed record ListFleetDeviceCommandsResponse
 {
     [JsonPropertyName("commands")]
@@ -7229,14 +7493,6 @@ public sealed record ListMemoriesResponseVariant2
     public required List<CoreMemory> Memories { get; init; }
 }
 
-public sealed record ListModelsResponse
-{
-    [JsonPropertyName("models")]
-    public required List<Dictionary<string, JsonElement>> Models { get; init; }
-    [JsonPropertyName("defaultModel")]
-    public required string DefaultModel { get; init; }
-}
-
 public sealed record ListOwnedSpeechVoicesAudioAliasResponse
 {
     [JsonPropertyName("voices")]
@@ -7260,7 +7516,7 @@ public sealed record ListOwnedSpeechVoicesAudioAliasResponseVoicesItem
     public OptionalField<string?> Description { get; init; }
     [JsonPropertyName("metadata")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Dictionary<string, Schema8?>?> Metadata { get; init; }
+    public OptionalField<Dictionary<string, Schema21?>?> Metadata { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("updatedAt")]
@@ -7291,7 +7547,7 @@ public sealed record ListOwnedSpeechVoicesResponseVoicesItem
     public OptionalField<string?> Description { get; init; }
     [JsonPropertyName("metadata")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Dictionary<string, Schema8?>?> Metadata { get; init; }
+    public OptionalField<Dictionary<string, Schema21?>?> Metadata { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("updatedAt")]
@@ -7404,7 +7660,7 @@ public sealed record ListSpeechVoicesAudioAliasResponsePlatformsItemVoicesItem
     [JsonPropertyName("language")]
     public required string Language { get; init; }
     [JsonPropertyName("metatadata")]
-    public Dictionary<string, Schema8?>? Metatadata { get; init; }
+    public Dictionary<string, Schema21?>? Metatadata { get; init; }
 }
 
 public sealed record ListSpeechVoicesResponse
@@ -7430,7 +7686,7 @@ public sealed record ListSpeechVoicesResponsePlatformsItemVoicesItem
     [JsonPropertyName("language")]
     public required string Language { get; init; }
     [JsonPropertyName("metatadata")]
-    public Dictionary<string, Schema8?>? Metatadata { get; init; }
+    public Dictionary<string, Schema21?>? Metatadata { get; init; }
 }
 
 public sealed record ListSubagentRunsResponse
@@ -7595,6 +7851,42 @@ public sealed record ListWatchersResponse
     public required List<WatcherDefinition> Watchers { get; init; }
 }
 
+public sealed record ListWorkflowBindingsResponse
+{
+    [JsonPropertyName("bindings")]
+    public required List<WorkflowTriggerBinding> Bindings { get; init; }
+}
+
+public sealed record ListWorkflowExecutionsResponse
+{
+    [JsonPropertyName("executions")]
+    public required List<WorkflowExecution> Executions { get; init; }
+    [JsonPropertyName("nextCursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? NextCursor { get; init; }
+}
+
+public sealed record ListWorkflowStepsResponse
+{
+    [JsonPropertyName("steps")]
+    public required List<WorkflowStep> Steps { get; init; }
+}
+
+public sealed record ListWorkflowVersionsResponse
+{
+    [JsonPropertyName("versions")]
+    public required List<WorkflowPublishedVersion> Versions { get; init; }
+}
+
+public sealed record ListWorkflowsResponse
+{
+    [JsonPropertyName("workflows")]
+    public required List<WorkflowDefinitionResource> Workflows { get; init; }
+    [JsonPropertyName("nextCursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? NextCursor { get; init; }
+}
+
 public sealed record MachineEnrollment
 {
     [JsonPropertyName("id")]
@@ -7698,7 +7990,7 @@ public sealed record Media
     public required double FileSize { get; init; }
     [JsonPropertyName("metadata")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<Dictionary<string, Schema8?>?> Metadata { get; init; }
+    public OptionalField<Dictionary<string, Schema21?>?> Metadata { get; init; }
     [JsonPropertyName("origin")]
     public required string Origin { get; init; }
     [JsonPropertyName("listedAt")]
@@ -7798,6 +8090,10 @@ public sealed record MicrosoftIntegrationsListCalendarsResponse
     public string? PreferredCalendarId { get; init; }
     [JsonPropertyName("nextPageToken")]
     public string? NextPageToken { get; init; }
+    [JsonPropertyName("incomplete")]
+    public bool? Incomplete { get; init; }
+    [JsonPropertyName("notice")]
+    public string? Notice { get; init; }
 }
 
 public sealed record MicrosoftIntegrationsSetCapabilitiesBody
@@ -7907,6 +8203,8 @@ public sealed record NotificationPreferencesCategories
     public required NotificationPreferencesCategoriesDeviceRules DeviceRules { get; init; }
     [JsonPropertyName("watchers")]
     public required NotificationPreferencesCategoriesWatchers Watchers { get; init; }
+    [JsonPropertyName("workflows")]
+    public required NotificationPreferencesCategoriesWorkflows Workflows { get; init; }
 }
 
 public sealed record NotificationPreferencesCategoriesAccountRecovery
@@ -7966,6 +8264,14 @@ public sealed record NotificationPreferencesCategoriesToolApprovals
 }
 
 public sealed record NotificationPreferencesCategoriesWatchers
+{
+    [JsonPropertyName("toast")]
+    public required bool Toast { get; init; }
+    [JsonPropertyName("push")]
+    public required bool Push { get; init; }
+}
+
+public sealed record NotificationPreferencesCategoriesWorkflows
 {
     [JsonPropertyName("toast")]
     public required bool Toast { get; init; }
@@ -8332,6 +8638,8 @@ public sealed record NotificationsUpdatePreferencesBodyCategories
     public NotificationsUpdatePreferencesBodyCategoriesDeviceRules? DeviceRules { get; init; }
     [JsonPropertyName("watchers")]
     public NotificationsUpdatePreferencesBodyCategoriesWatchers? Watchers { get; init; }
+    [JsonPropertyName("workflows")]
+    public NotificationsUpdatePreferencesBodyCategoriesWorkflows? Workflows { get; init; }
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
@@ -8407,6 +8715,16 @@ public sealed record NotificationsUpdatePreferencesBodyCategoriesToolApprovals
 }
 
 public sealed record NotificationsUpdatePreferencesBodyCategoriesWatchers
+{
+    [JsonPropertyName("toast")]
+    public bool? Toast { get; init; }
+    [JsonPropertyName("push")]
+    public bool? Push { get; init; }
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record NotificationsUpdatePreferencesBodyCategoriesWorkflows
 {
     [JsonPropertyName("toast")]
     public bool? Toast { get; init; }
@@ -8600,6 +8918,70 @@ public sealed record PendingVoiceRequestQuestion
     public string? MessageId { get; init; }
 }
 
+public sealed record PortableWorkflowTemplate
+{
+    [JsonPropertyName("format")]
+    public string Format { get; } = "gaia.workflow.template";
+    [JsonPropertyName("formatVersion")]
+    public required double FormatVersion { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("definition")]
+    public required WorkflowGraphV1 Definition { get; init; }
+    [JsonPropertyName("slots")]
+    public required List<PortableWorkflowTemplateSlotsItem> Slots { get; init; }
+}
+
+public sealed record PortableWorkflowTemplateOutput
+{
+    [JsonPropertyName("format")]
+    public string Format { get; } = "gaia.workflow.template";
+    [JsonPropertyName("formatVersion")]
+    public required double FormatVersion { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("definition")]
+    public required WorkflowGraphV1Output Definition { get; init; }
+    [JsonPropertyName("slots")]
+    public required List<PortableWorkflowTemplateOutputSlotsItem> Slots { get; init; }
+}
+
+public sealed record PortableWorkflowTemplateOutputSlotsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+    [JsonPropertyName("path")]
+    public required List<string> Path { get; init; }
+}
+
+public sealed record PortableWorkflowTemplateSlotsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+    [JsonPropertyName("path")]
+    public required List<string> Path { get; init; }
+}
+
+public sealed record PublishWorkflowBody
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+}
+
+public sealed record PublishWorkflowResponse
+{
+    [JsonPropertyName("version")]
+    public required WorkflowPublishedVersion Version { get; init; }
+}
+
 public sealed record RealtimeMediaAnalysis
 {
     [JsonPropertyName("id")]
@@ -8692,6 +9074,42 @@ public sealed record RealtimeMediaSession
     public required string UpdatedAt { get; init; }
 }
 
+public sealed record RealtimeTranslationCapabilities
+{
+    [JsonPropertyName("providers")]
+    public required List<RealtimeTranslationCapabilitiesProvidersItem> Providers { get; init; }
+}
+
+public sealed record RealtimeTranslationCapabilitiesProvidersItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("configured")]
+    public required bool Configured { get; init; }
+    [JsonPropertyName("models")]
+    public required List<RealtimeTranslationCapabilitiesProvidersItemModelsItem> Models { get; init; }
+    [JsonPropertyName("targetLanguages")]
+    public required List<RealtimeTranslationCapabilitiesProvidersItemTargetLanguagesItem> TargetLanguages { get; init; }
+    [JsonPropertyName("supportsNoiseReduction")]
+    public required bool SupportsNoiseReduction { get; init; }
+}
+
+public sealed record RealtimeTranslationCapabilitiesProvidersItemModelsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+}
+
+public sealed record RealtimeTranslationCapabilitiesProvidersItemTargetLanguagesItem
+{
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+}
+
 public sealed record RedeemDeviceEnrollmentBody
 {
     [JsonPropertyName("code")]
@@ -8754,6 +9172,67 @@ public sealed record RejectRunToolCallsResponse
     public string Status { get; } = "rejected";
 }
 
+public sealed record ReplaceWorkflowDraftBodyVariant2
+{
+    [JsonPropertyName("definition")]
+    public required WorkflowEditableGraphV1 Definition { get; init; }
+    [JsonPropertyName("resourceBindings")]
+    public required Dictionary<string, ReplaceWorkflowDraftBodyVariant2ResourceBindingsValue> ResourceBindings { get; init; }
+}
+
+public sealed record ReplaceWorkflowDraftBodyVariant2ResourceBindingsValue
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("resourceId")]
+    public required string ResourceId { get; init; }
+}
+
+public sealed record ReplaceWorkflowDraftResponse
+{
+    [JsonPropertyName("workflow")]
+    public required WorkflowDefinitionResource Workflow { get; init; }
+}
+
+public sealed record RerunWorkflowExecutionResponse
+{
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
+}
+
+public sealed record ResolveWorkflowStepBodyRepeat
+{
+    [JsonPropertyName("stepId")]
+    public required string StepId { get; init; }
+    [JsonPropertyName("outcome")]
+    public string Outcome { get; } = "repeat";
+    [JsonPropertyName("evidence")]
+    public required string Evidence { get; init; }
+    [JsonPropertyName("acknowledgeDuplicateRisk")]
+    public required bool AcknowledgeDuplicateRisk { get; init; }
+}
+
+public sealed record ResolveWorkflowStepBodyVariant1
+{
+    [JsonPropertyName("stepId")]
+    public required string StepId { get; init; }
+    [JsonPropertyName("outcome")]
+    public required string Outcome { get; init; }
+    [JsonPropertyName("evidence")]
+    public required string Evidence { get; init; }
+    [JsonPropertyName("output")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<Schema7?> Output { get; init; }
+}
+
+public sealed record ResolveWorkflowStepResponse
+{
+    [JsonPropertyName("command")]
+    public required WorkflowCommand Command { get; init; }
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
+}
+
 public sealed record ResumeWatcherResponse
 {
     [JsonPropertyName("watcher")]
@@ -8792,6 +9271,30 @@ public sealed record RotateDeviceCredentialWithKeyBodyMqttCertificateProof
     public required string Signature { get; init; }
 }
 
+public sealed record Schema18
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+    [JsonPropertyName("properties")]
+    public Dictionary<string, Schema18>? Properties { get; init; }
+    [JsonPropertyName("required")]
+    public List<string>? Required { get; init; }
+    [JsonPropertyName("items")]
+    public Schema18? Items { get; init; }
+}
+
+public sealed record Schema2
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+    [JsonPropertyName("properties")]
+    public Dictionary<string, Schema2>? Properties { get; init; }
+    [JsonPropertyName("required")]
+    public List<string>? Required { get; init; }
+    [JsonPropertyName("items")]
+    public Schema2? Items { get; init; }
+}
+
 public sealed record SearchEmbeddingsBody
 {
     [JsonPropertyName("query")]
@@ -8822,6 +9325,34 @@ public sealed record SearchEmbeddingsResponseItem
     public string? ChunkGroupId { get; init; }
 }
 
+public sealed record SetWorkflowBindingStateBody
+{
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+}
+
+public sealed record SetWorkflowBindingStateResponse
+{
+    [JsonPropertyName("binding")]
+    public required WorkflowTriggerBinding Binding { get; init; }
+}
+
+public sealed record SignalWorkflowExecutionBody
+{
+    [JsonPropertyName("stepId")]
+    public required string StepId { get; init; }
+    [JsonPropertyName("decision")]
+    public required string Decision { get; init; }
+}
+
+public sealed record SignalWorkflowExecutionResponse
+{
+    [JsonPropertyName("command")]
+    public required WorkflowCommand Command { get; init; }
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
+}
+
 public sealed record SpawnSubagentBody
 {
     [JsonPropertyName("name")]
@@ -8836,6 +9367,25 @@ public sealed record StartRealtimeMediaRecordingBody
 {
     [JsonPropertyName("durationSeconds")]
     public long? DurationSeconds { get; init; }
+}
+
+public sealed record StartWorkflowExecutionBody
+{
+    [JsonPropertyName("version")]
+    public long? Version { get; init; }
+    [JsonPropertyName("input")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<Schema6?> Input { get; init; }
+    [JsonPropertyName("runtimeProfile")]
+    public string? RuntimeProfile { get; init; }
+    [JsonPropertyName("conversationId")]
+    public string? ConversationId { get; init; }
+}
+
+public sealed record StartWorkflowExecutionResponse
+{
+    [JsonPropertyName("execution")]
+    public required WorkflowExecution Execution { get; init; }
 }
 
 public sealed record SynthesizeSpeechAudioAliasBody
@@ -8940,6 +9490,10 @@ public sealed record TranscriptionCapabilitiesProvidersItemModelsItem
     public bool? DiarizationRequiresTimestamps { get; init; }
     [JsonPropertyName("annotationExcludesKeywords")]
     public bool? AnnotationExcludesKeywords { get; init; }
+    [JsonPropertyName("annotationsWithSmart")]
+    public bool? AnnotationsWithSmart { get; init; }
+    [JsonPropertyName("annotationsRequireCompletedFile")]
+    public bool? AnnotationsRequireCompletedFile { get; init; }
     [JsonPropertyName("timestampGranularity")]
     public string? TimestampGranularity { get; init; }
     [JsonPropertyName("supportedLanguages")]
@@ -9266,6 +9820,20 @@ public sealed record UpdateWatcherResponse
 {
     [JsonPropertyName("watcher")]
     public required WatcherDefinition Watcher { get; init; }
+}
+
+public sealed record UpdateWorkflowBody
+{
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+    [JsonPropertyName("status")]
+    public string? Status { get; init; }
+}
+
+public sealed record UpdateWorkflowResponse
+{
+    [JsonPropertyName("workflow")]
+    public required WorkflowDefinitionResource Workflow { get; init; }
 }
 
 public sealed record UploadDeviceMediaResponse
@@ -9730,6 +10298,41 @@ public sealed record UsersUpdateProfileBody
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
 
+public sealed record ValidateWorkflowBody
+{
+    [JsonPropertyName("draft")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required Schema5? Draft { get; init; }
+    [JsonPropertyName("resourceBindings")]
+    public Dictionary<string, ValidateWorkflowBodyResourceBindingsValue>? ResourceBindings { get; init; }
+}
+
+public sealed record ValidateWorkflowBodyResourceBindingsValue
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("resourceId")]
+    public required string ResourceId { get; init; }
+}
+
+public sealed record ValidateWorkflowResponse
+{
+    [JsonPropertyName("valid")]
+    public required bool Valid { get; init; }
+    [JsonPropertyName("diagnostics")]
+    public required List<ValidateWorkflowResponseDiagnosticsItem> Diagnostics { get; init; }
+}
+
+public sealed record ValidateWorkflowResponseDiagnosticsItem
+{
+    [JsonPropertyName("path")]
+    public required string Path { get; init; }
+    [JsonPropertyName("nodeId")]
+    public string? NodeId { get; init; }
+    [JsonPropertyName("message")]
+    public required string Message { get; init; }
+}
+
 public sealed record VerifyLocalAgentSessionBody
 {
     [JsonPropertyName("sessionId")]
@@ -10031,6 +10634,8 @@ public sealed record WatcherDefinition
     public List<string>? LookupTools { get; init; }
     [JsonPropertyName("actionTools")]
     public List<string>? ActionTools { get; init; }
+    [JsonPropertyName("contextScope")]
+    public WatcherDefinitionContextScope? ContextScope { get; init; }
     [JsonPropertyName("engine")]
     public string? Engine { get; init; }
     [JsonPropertyName("id")]
@@ -10071,6 +10676,17 @@ public sealed record WatcherDefinitionComparison
     public required JsonElement Value { get; init; }
     [JsonPropertyName("unit")]
     public string? Unit { get; init; }
+}
+
+public sealed record WatcherDefinitionContextScope
+{
+    [JsonPropertyName("version")]
+    public required double Version { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ProjectId { get; init; }
+    [JsonPropertyName("mode")]
+    public required string Mode { get; init; }
 }
 
 public sealed record WatcherDefinitionScheduleVariant1
@@ -10129,6 +10745,533 @@ public sealed record WebhooksReceiveGithubBodySender
     public required string Login { get; init; }
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record WorkflowCommand
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("executionId")]
+    public required string ExecutionId { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("payload")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required Schema20? Payload { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+}
+
+public sealed record WorkflowDefinitionResource
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("userId")]
+    public required string UserId { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ProjectId { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("draft")]
+    public required WorkflowEditableGraphV1Output Draft { get; init; }
+    [JsonPropertyName("resourceBindings")]
+    public Dictionary<string, WorkflowDefinitionResourceResourceBindingsValue>? ResourceBindings { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("publishedVersion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required long? PublishedVersion { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+}
+
+public sealed record WorkflowDefinitionResourceResourceBindingsValue
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("resourceId")]
+    public required string ResourceId { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1
+{
+    [JsonPropertyName("schemaVersion")]
+    public required double SchemaVersion { get; init; }
+    [JsonPropertyName("entry")]
+    public required string Entry { get; init; }
+    [JsonPropertyName("nodes")]
+    public required List<WorkflowEditableGraphV1NodesItem> Nodes { get; init; }
+    [JsonPropertyName("edges")]
+    public required List<WorkflowEditableGraphV1EdgesItem> Edges { get; init; }
+    [JsonPropertyName("groups")]
+    public List<WorkflowEditableGraphV1GroupsItem>? Groups { get; init; }
+    [JsonPropertyName("layout")]
+    public Dictionary<string, WorkflowEditableGraphV1LayoutValue>? Layout { get; init; }
+    [JsonPropertyName("inputSchema")]
+    public Schema2? InputSchema { get; init; }
+    [JsonPropertyName("outputSchema")]
+    public Schema2? OutputSchema { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1EdgesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("from")]
+    public required string From { get; init; }
+    [JsonPropertyName("outcome")]
+    public required string Outcome { get; init; }
+    [JsonPropertyName("to")]
+    public required string To { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1GroupsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("nodeIds")]
+    public required List<string> NodeIds { get; init; }
+    [JsonPropertyName("collapsed")]
+    public bool? Collapsed { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1LayoutValue
+{
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1NodesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1Output
+{
+    [JsonPropertyName("schemaVersion")]
+    public required double SchemaVersion { get; init; }
+    [JsonPropertyName("entry")]
+    public required string Entry { get; init; }
+    [JsonPropertyName("nodes")]
+    public required List<WorkflowEditableGraphV1OutputNodesItem> Nodes { get; init; }
+    [JsonPropertyName("edges")]
+    public required List<WorkflowEditableGraphV1OutputEdgesItem> Edges { get; init; }
+    [JsonPropertyName("groups")]
+    public List<WorkflowEditableGraphV1OutputGroupsItem>? Groups { get; init; }
+    [JsonPropertyName("layout")]
+    public Dictionary<string, WorkflowEditableGraphV1OutputLayoutValue>? Layout { get; init; }
+    [JsonPropertyName("inputSchema")]
+    public Schema18? InputSchema { get; init; }
+    [JsonPropertyName("outputSchema")]
+    public Schema18? OutputSchema { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1OutputEdgesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("from")]
+    public required string From { get; init; }
+    [JsonPropertyName("outcome")]
+    public required string Outcome { get; init; }
+    [JsonPropertyName("to")]
+    public required string To { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1OutputGroupsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("nodeIds")]
+    public required List<string> NodeIds { get; init; }
+    [JsonPropertyName("collapsed")]
+    public bool? Collapsed { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1OutputLayoutValue
+{
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+}
+
+public sealed record WorkflowEditableGraphV1OutputNodesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record WorkflowExecution
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("workflowId")]
+    public required string WorkflowId { get; init; }
+    [JsonPropertyName("userId")]
+    public required string UserId { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ProjectId { get; init; }
+    [JsonPropertyName("conversationId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ConversationId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("runtimeProfile")]
+    public required string RuntimeProfile { get; init; }
+    [JsonPropertyName("runtimeKind")]
+    public required string RuntimeKind { get; init; }
+    [JsonPropertyName("runtimeDeploymentId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? RuntimeDeploymentId { get; init; }
+    [JsonPropertyName("interpreterVersion")]
+    public required double InterpreterVersion { get; init; }
+    [JsonPropertyName("rerunOfExecutionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> RerunOfExecutionId { get; init; }
+    [JsonPropertyName("parentExecutionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> ParentExecutionId { get; init; }
+    [JsonPropertyName("parentStepId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> ParentStepId { get; init; }
+    [JsonPropertyName("rootExecutionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> RootExecutionId { get; init; }
+    [JsonPropertyName("branchKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> BranchKey { get; init; }
+    [JsonPropertyName("depth")]
+    public long? Depth { get; init; }
+    [JsonPropertyName("runtimeHold")]
+    public bool? RuntimeHold { get; init; }
+    [JsonPropertyName("historyPrunedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> HistoryPrunedAt { get; init; }
+    [JsonPropertyName("firstAvailableSequence")]
+    public long? FirstAvailableSequence { get; init; }
+    [JsonPropertyName("binding")]
+    public WorkflowExecutionBinding? Binding { get; init; }
+    [JsonPropertyName("input")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required Schema20? Input { get; init; }
+    [JsonPropertyName("output")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required Schema20? Output { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? Reason { get; init; }
+    [JsonPropertyName("currentNodeId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? CurrentNodeId { get; init; }
+    [JsonPropertyName("cancelRequested")]
+    public required bool CancelRequested { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+    [JsonPropertyName("deadline")]
+    public required string Deadline { get; init; }
+    [JsonPropertyName("sequence")]
+    public required long Sequence { get; init; }
+    [JsonPropertyName("contextScope")]
+    public required WorkflowExecutionContextScope ContextScope { get; init; }
+}
+
+public sealed record WorkflowExecutionBinding
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("generation")]
+    public required long Generation { get; init; }
+    [JsonPropertyName("sourceId")]
+    public required string SourceId { get; init; }
+    [JsonPropertyName("eventId")]
+    public required string EventId { get; init; }
+    [JsonPropertyName("watcherCheckId")]
+    public string? WatcherCheckId { get; init; }
+}
+
+public sealed record WorkflowExecutionContextScope
+{
+    [JsonPropertyName("version")]
+    public required double Version { get; init; }
+    [JsonPropertyName("projectId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ProjectId { get; init; }
+    [JsonPropertyName("mode")]
+    public required string Mode { get; init; }
+}
+
+public sealed record WorkflowGraphV1
+{
+    [JsonPropertyName("schemaVersion")]
+    public required double SchemaVersion { get; init; }
+    [JsonPropertyName("entry")]
+    public required string Entry { get; init; }
+    [JsonPropertyName("nodes")]
+    public required List<Dictionary<string, JsonElement>> Nodes { get; init; }
+    [JsonPropertyName("edges")]
+    public required List<WorkflowGraphV1EdgesItem> Edges { get; init; }
+    [JsonPropertyName("groups")]
+    public List<WorkflowGraphV1GroupsItem>? Groups { get; init; }
+    [JsonPropertyName("layout")]
+    public Dictionary<string, WorkflowGraphV1LayoutValue>? Layout { get; init; }
+    [JsonPropertyName("inputSchema")]
+    public Schema2? InputSchema { get; init; }
+    [JsonPropertyName("outputSchema")]
+    public Schema2? OutputSchema { get; init; }
+}
+
+public sealed record WorkflowGraphV1EdgesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("from")]
+    public required string From { get; init; }
+    [JsonPropertyName("outcome")]
+    public required string Outcome { get; init; }
+    [JsonPropertyName("to")]
+    public required string To { get; init; }
+}
+
+public sealed record WorkflowGraphV1GroupsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("nodeIds")]
+    public required List<string> NodeIds { get; init; }
+    [JsonPropertyName("collapsed")]
+    public bool? Collapsed { get; init; }
+}
+
+public sealed record WorkflowGraphV1LayoutValue
+{
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+}
+
+public sealed record WorkflowGraphV1Output
+{
+    [JsonPropertyName("schemaVersion")]
+    public required double SchemaVersion { get; init; }
+    [JsonPropertyName("entry")]
+    public required string Entry { get; init; }
+    [JsonPropertyName("nodes")]
+    public required List<Dictionary<string, JsonElement>> Nodes { get; init; }
+    [JsonPropertyName("edges")]
+    public required List<WorkflowGraphV1OutputEdgesItem> Edges { get; init; }
+    [JsonPropertyName("groups")]
+    public List<WorkflowGraphV1OutputGroupsItem>? Groups { get; init; }
+    [JsonPropertyName("layout")]
+    public Dictionary<string, WorkflowGraphV1OutputLayoutValue>? Layout { get; init; }
+    [JsonPropertyName("inputSchema")]
+    public Schema18? InputSchema { get; init; }
+    [JsonPropertyName("outputSchema")]
+    public Schema18? OutputSchema { get; init; }
+}
+
+public sealed record WorkflowGraphV1OutputEdgesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("from")]
+    public required string From { get; init; }
+    [JsonPropertyName("outcome")]
+    public required string Outcome { get; init; }
+    [JsonPropertyName("to")]
+    public required string To { get; init; }
+}
+
+public sealed record WorkflowGraphV1OutputGroupsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("nodeIds")]
+    public required List<string> NodeIds { get; init; }
+    [JsonPropertyName("collapsed")]
+    public bool? Collapsed { get; init; }
+}
+
+public sealed record WorkflowGraphV1OutputLayoutValue
+{
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+}
+
+public sealed record WorkflowOperationApproval
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("workflowRunId")]
+    public required string WorkflowRunId { get; init; }
+    [JsonPropertyName("stepId")]
+    public required string StepId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("argumentsPreview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required Schema20? ArgumentsPreview { get; init; }
+    [JsonPropertyName("requestHash")]
+    public required string RequestHash { get; init; }
+    [JsonPropertyName("expiresAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> ExpiresAt { get; init; }
+    [JsonPropertyName("decisionReceiptId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> DecisionReceiptId { get; init; }
+    [JsonPropertyName("target")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<WorkflowOperationApprovalTarget?> Target { get; init; }
+}
+
+public sealed record WorkflowOperationApprovalTarget
+{
+    [JsonPropertyName("registrationId")]
+    public required string RegistrationId { get; init; }
+    [JsonPropertyName("accountId")]
+    public string? AccountId { get; init; }
+    [JsonPropertyName("deviceId")]
+    public string? DeviceId { get; init; }
+    [JsonPropertyName("grantFingerprint")]
+    public string? GrantFingerprint { get; init; }
+}
+
+public sealed record WorkflowPublishedVersion
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("workflowId")]
+    public required string WorkflowId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("definition")]
+    public required WorkflowGraphV1Output Definition { get; init; }
+    [JsonPropertyName("resourceBindings")]
+    public Dictionary<string, WorkflowPublishedVersionResourceBindingsValue>? ResourceBindings { get; init; }
+    [JsonPropertyName("semanticHash")]
+    public required string SemanticHash { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+}
+
+public sealed record WorkflowPublishedVersionResourceBindingsValue
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("resourceId")]
+    public required string ResourceId { get; init; }
+}
+
+public sealed record WorkflowStep
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("executionId")]
+    public required string ExecutionId { get; init; }
+    [JsonPropertyName("nodeId")]
+    public required string NodeId { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("mappedInput")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<Schema20?> MappedInput { get; init; }
+    [JsonPropertyName("output")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required Schema20? Output { get; init; }
+    [JsonPropertyName("operationId")]
+    public required string OperationId { get; init; }
+    [JsonPropertyName("occurrence")]
+    public long? Occurrence { get; init; }
+    [JsonPropertyName("supersedesOccurrenceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> SupersedesOccurrenceId { get; init; }
+    [JsonPropertyName("supersededByOccurrenceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> SupersededByOccurrenceId { get; init; }
+    [JsonPropertyName("effectPhase")]
+    public required string EffectPhase { get; init; }
+    [JsonPropertyName("attempts")]
+    public required long Attempts { get; init; }
+    [JsonPropertyName("reference")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? Reference { get; init; }
+    [JsonPropertyName("dueAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? DueAt { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+}
+
+public sealed record WorkflowTriggerBinding
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("workflowId")]
+    public required string WorkflowId { get; init; }
+    [JsonPropertyName("userId")]
+    public required string UserId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("source")]
+    public required Dictionary<string, JsonElement> Source { get; init; }
+    [JsonPropertyName("mapping")]
+    public required Dictionary<string, List<string>> Mapping { get; init; }
+    [JsonPropertyName("runtimeProfile")]
+    public required string RuntimeProfile { get; init; }
+    [JsonPropertyName("generation")]
+    public required long Generation { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("cursor")]
+    public required long Cursor { get; init; }
+    [JsonPropertyName("readyAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ReadyAt { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+    [JsonPropertyName("lastError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? LastError { get; init; }
 }
 
 public sealed record WorkspaceExecutionPlacement
@@ -11202,36 +12345,168 @@ public readonly record struct ListVoiceModelsResponseModelsItemProtocolVersion(J
     public static ListVoiceModelsResponseModelsItemProtocolVersion FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
-[JsonConverter(typeof(WireChoiceConverter<Schema11>))]
-public readonly record struct Schema11(JsonElement Value) : IWireChoice<Schema11>
+[JsonConverter(typeof(WireChoiceConverter<ReplaceWorkflowDraftBody>))]
+public readonly record struct ReplaceWorkflowDraftBody(JsonElement Value) : IWireChoice<ReplaceWorkflowDraftBody>
 {
-    public static Schema11 FromJson(JsonElement value) => new(value);
-    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
-    public static Schema11 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
-    public static Schema11 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
-    public static Schema11 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public List<Schema11?> AsVariant4() => Value.Deserialize<List<Schema11?>>(GaiaJson.Options)!;
-    public static Schema11 FromVariant4(List<Schema11?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public Dictionary<string, Schema11?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema11?>>(GaiaJson.Options)!;
-    public static Schema11 FromVariant5(Dictionary<string, Schema11?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public static ReplaceWorkflowDraftBody FromJson(JsonElement value) => new(value);
+    public WorkflowEditableGraphV1 AsWorkflowEditableGraphV1() => Value.Deserialize<WorkflowEditableGraphV1>(GaiaJson.Options)!;
+    public static ReplaceWorkflowDraftBody FromWorkflowEditableGraphV1(WorkflowEditableGraphV1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public ReplaceWorkflowDraftBodyVariant2 AsVariant2() => Value.Deserialize<ReplaceWorkflowDraftBodyVariant2>(GaiaJson.Options)!;
+    public static ReplaceWorkflowDraftBody FromVariant2(ReplaceWorkflowDraftBodyVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
-[JsonConverter(typeof(WireChoiceConverter<Schema12>))]
-public readonly record struct Schema12(JsonElement Value) : IWireChoice<Schema12>
+[JsonConverter(typeof(WireChoiceConverter<ResolveWorkflowStepBody>))]
+public readonly record struct ResolveWorkflowStepBody(JsonElement Value) : IWireChoice<ResolveWorkflowStepBody>
 {
-    public static Schema12 FromJson(JsonElement value) => new(value);
+    public static ResolveWorkflowStepBody FromJson(JsonElement value) => new(value);
+    public ResolveWorkflowStepBodyVariant1 AsVariant1() => Value.Deserialize<ResolveWorkflowStepBodyVariant1>(GaiaJson.Options)!;
+    public static ResolveWorkflowStepBody FromVariant1(ResolveWorkflowStepBodyVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public ResolveWorkflowStepBodyRepeat AsRepeat() => WireChoice.ReadTagged<ResolveWorkflowStepBodyRepeat>(Value, "outcome", "repeat");
+    public static ResolveWorkflowStepBody FromRepeat(ResolveWorkflowStepBodyRepeat value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema13>))]
+public readonly record struct Schema13(JsonElement Value) : IWireChoice<Schema13>
+{
+    public static Schema13 FromJson(JsonElement value) => new(value);
     public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
-    public static Schema12 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public static Schema13 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
-    public static Schema12 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public static Schema13 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
-    public static Schema12 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public List<Schema12?> AsVariant4() => Value.Deserialize<List<Schema12?>>(GaiaJson.Options)!;
-    public static Schema12 FromVariant4(List<Schema12?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public Dictionary<string, Schema12?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema12?>>(GaiaJson.Options)!;
-    public static Schema12 FromVariant5(Dictionary<string, Schema12?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public static Schema13 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema13?> AsVariant4() => Value.Deserialize<List<Schema13?>>(GaiaJson.Options)!;
+    public static Schema13 FromVariant4(List<Schema13?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema13?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema13?>>(GaiaJson.Options)!;
+    public static Schema13 FromVariant5(Dictionary<string, Schema13?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema14>))]
+public readonly record struct Schema14(JsonElement Value) : IWireChoice<Schema14>
+{
+    public static Schema14 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema14 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema14 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema14 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema14?> AsVariant4() => Value.Deserialize<List<Schema14?>>(GaiaJson.Options)!;
+    public static Schema14 FromVariant4(List<Schema14?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema14?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema14?>>(GaiaJson.Options)!;
+    public static Schema14 FromVariant5(Dictionary<string, Schema14?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema15>))]
+public readonly record struct Schema15(JsonElement Value) : IWireChoice<Schema15>
+{
+    public static Schema15 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema15 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema15 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema15 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema15?> AsVariant4() => Value.Deserialize<List<Schema15?>>(GaiaJson.Options)!;
+    public static Schema15 FromVariant4(List<Schema15?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema15?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema15?>>(GaiaJson.Options)!;
+    public static Schema15 FromVariant5(Dictionary<string, Schema15?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema20>))]
+public readonly record struct Schema20(JsonElement Value) : IWireChoice<Schema20>
+{
+    public static Schema20 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema20 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema20 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema20 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema20?> AsVariant4() => Value.Deserialize<List<Schema20?>>(GaiaJson.Options)!;
+    public static Schema20 FromVariant4(List<Schema20?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema20?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema20?>>(GaiaJson.Options)!;
+    public static Schema20 FromVariant5(Dictionary<string, Schema20?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema21>))]
+public readonly record struct Schema21(JsonElement Value) : IWireChoice<Schema21>
+{
+    public static Schema21 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema21 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema21 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema21 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema21?> AsVariant4() => Value.Deserialize<List<Schema21?>>(GaiaJson.Options)!;
+    public static Schema21 FromVariant4(List<Schema21?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema21?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema21?>>(GaiaJson.Options)!;
+    public static Schema21 FromVariant5(Dictionary<string, Schema21?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema22>))]
+public readonly record struct Schema22(JsonElement Value) : IWireChoice<Schema22>
+{
+    public static Schema22 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema22 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema22 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema22 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema22?> AsVariant4() => Value.Deserialize<List<Schema22?>>(GaiaJson.Options)!;
+    public static Schema22 FromVariant4(List<Schema22?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema22?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema22?>>(GaiaJson.Options)!;
+    public static Schema22 FromVariant5(Dictionary<string, Schema22?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema24>))]
+public readonly record struct Schema24(JsonElement Value) : IWireChoice<Schema24>
+{
+    public static Schema24 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema24 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema24 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema24 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema24?> AsVariant4() => Value.Deserialize<List<Schema24?>>(GaiaJson.Options)!;
+    public static Schema24 FromVariant4(List<Schema24?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema24?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema24?>>(GaiaJson.Options)!;
+    public static Schema24 FromVariant5(Dictionary<string, Schema24?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema25>))]
+public readonly record struct Schema25(JsonElement Value) : IWireChoice<Schema25>
+{
+    public static Schema25 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema25 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema25 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema25 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema25?> AsVariant4() => Value.Deserialize<List<Schema25?>>(GaiaJson.Options)!;
+    public static Schema25 FromVariant4(List<Schema25?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema25?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema25?>>(GaiaJson.Options)!;
+    public static Schema25 FromVariant5(Dictionary<string, Schema25?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<Schema3>))]
+public readonly record struct Schema3(JsonElement Value) : IWireChoice<Schema3>
+{
+    public static Schema3 FromJson(JsonElement value) => new(value);
+    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
+    public static Schema3 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static Schema3 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
+    public static Schema3 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public List<Schema3?> AsVariant4() => Value.Deserialize<List<Schema3?>>(GaiaJson.Options)!;
+    public static Schema3 FromVariant4(List<Schema3?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public Dictionary<string, Schema3?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema3?>>(GaiaJson.Options)!;
+    public static Schema3 FromVariant5(Dictionary<string, Schema3?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<Schema5>))]
@@ -11280,38 +12555,6 @@ public readonly record struct Schema7(JsonElement Value) : IWireChoice<Schema7>
     public static Schema7 FromVariant4(List<Schema7?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public Dictionary<string, Schema7?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema7?>>(GaiaJson.Options)!;
     public static Schema7 FromVariant5(Dictionary<string, Schema7?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-}
-
-[JsonConverter(typeof(WireChoiceConverter<Schema8>))]
-public readonly record struct Schema8(JsonElement Value) : IWireChoice<Schema8>
-{
-    public static Schema8 FromJson(JsonElement value) => new(value);
-    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
-    public static Schema8 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
-    public static Schema8 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
-    public static Schema8 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public List<Schema8?> AsVariant4() => Value.Deserialize<List<Schema8?>>(GaiaJson.Options)!;
-    public static Schema8 FromVariant4(List<Schema8?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public Dictionary<string, Schema8?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema8?>>(GaiaJson.Options)!;
-    public static Schema8 FromVariant5(Dictionary<string, Schema8?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-}
-
-[JsonConverter(typeof(WireChoiceConverter<Schema9>))]
-public readonly record struct Schema9(JsonElement Value) : IWireChoice<Schema9>
-{
-    public static Schema9 FromJson(JsonElement value) => new(value);
-    public string AsVariant1() => Value.Deserialize<string>(GaiaJson.Options)!;
-    public static Schema9 FromVariant1(string value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
-    public static Schema9 FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public bool AsVariant3() => Value.Deserialize<bool>(GaiaJson.Options)!;
-    public static Schema9 FromVariant3(bool value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public List<Schema9?> AsVariant4() => Value.Deserialize<List<Schema9?>>(GaiaJson.Options)!;
-    public static Schema9 FromVariant4(List<Schema9?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
-    public Dictionary<string, Schema9?> AsVariant5() => Value.Deserialize<Dictionary<string, Schema9?>>(GaiaJson.Options)!;
-    public static Schema9 FromVariant5(Dictionary<string, Schema9?> value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<UpdateTaskBodyScheduleDueAt>))]

@@ -1,0 +1,96 @@
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Workflows;
+using Gaia.Sdk.Integrations;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+
+namespace Gaia.Sdk.Tests.Workflows;
+
+public sealed class WorkflowsClientTests
+{
+    [Fact]
+    public async Task GithubTriggerPickerReadsBothInstallationShapesAndTheSelectedRepositoryCatalog()
+    {
+        using var http = new HttpClient(new GithubCatalogHandler());
+        var integrations = new IntegrationsClient(http, new Endpoint(), new Token(), new Refresh());
+        var installations = await integrations.GetLinkedGithubAppInstallationsAsync();
+        Assert.Equal([15L, 22L], installations.Select(item => item.Id));
+        var repo = Assert.Single(await integrations.GetGithubAppRepositoriesAsync("15"));
+        Assert.Equal("113", repo.Id);
+        Assert.Equal("team/project", repo.FullName);
+    }
+
+    private sealed class GithubCatalogHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var payload = request.RequestUri!.PathAndQuery switch
+            {
+                "/api/v1/integrations/github/app/installations?scope=linked" =>
+                    """{"installations":[{"id":15,"accountLogin":"team"},{"installationId":"22","accountLogin":"legacy"}]}""",
+                "/api/v1/integrations/github/app/installations/15/repositories" =>
+                    """{"repositories":[{"id":"113","fullName":"team/project"}]}""",
+                _ => throw new InvalidOperationException("Unexpected GitHub catalog route.")
+            };
+            Assert.NotNull(request.Headers.Authorization);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload) });
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConditionalDraftAndExactApprovalHeadersSurviveAuthenticationRefresh(bool save)
+    {
+        using var handler = new Handler(save);
+        using var http = new HttpClient(handler);
+        var client = new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh());
+        if (save)
+        {
+            var item = await client.SaveDraftAsync("definition", new JsonObject { ["schemaVersion"] = 1 }, 7, CancellationToken.None);
+            Assert.Equal(8, item.Revision);
+        }
+        else
+        {
+            var item = await client.DecideToolAsync("operation", true, "hash", "decision-key", CancellationToken.None);
+            Assert.Equal("approved", item.Status);
+        }
+        Assert.Equal(2, handler.Calls);
+    }
+
+    private sealed class Handler(bool save) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Calls++;
+            Assert.Equal(Calls == 1 ? "old-token" : "new-token", request.Headers.Authorization?.Parameter);
+            var data = await request.Content!.ReadFromJsonAsync<JsonObject>(token);
+            if (save)
+            {
+                Assert.Equal("/api/v1/workflows/definition/draft", request.RequestUri?.AbsolutePath);
+                Assert.Equal("\"7\"", request.Headers.IfMatch.Single().Tag);
+                Assert.Equal(1, data!["schemaVersion"]!.GetValue<int>());
+            }
+            else
+            {
+                Assert.Equal("/api/v1/tool-operations/operation/approval/decisions", request.RequestUri?.AbsolutePath);
+                Assert.Equal("decision-key", request.Headers.GetValues("Idempotency-Key").Single());
+                Assert.Equal("hash", data!["requestHash"]!.ToString());
+            }
+            var response = save
+                ? """{"workflow":{"id":"definition","name":"Flow","revision":8,"draft":{},"status":"active"}}"""
+                : """{"approval":{"id":"operation","name":"tool","requestHash":"hash","status":"approved"}}""";
+            return new HttpResponseMessage(Calls == 1 ? HttpStatusCode.Unauthorized : HttpStatusCode.OK) { Content = new StringContent(response) };
+        }
+    }
+
+    private sealed class Endpoint : IGaiaEndpointProvider { public string ApiBaseUrl => "https://gaia.test/api/v1"; }
+    private sealed class Token : IGaiaTokenProvider { public string GetAccessToken() => "old-token"; }
+    private sealed class Refresh : IGaiaAuthRefreshHandler
+    {
+        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>("new-token");
+    }
+}

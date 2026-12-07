@@ -19,11 +19,13 @@ public sealed partial class WatchersPage : Page, IDisposable
     private CancellationTokenSource? lifetime;
     private ContentDialog? dialog;
     private string? requestedId;
+    private WorkflowWatcherSource? requestedSource;
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
         requestedId = e.Parameter as string;
+        requestedSource = e.Parameter as WorkflowWatcherSource;
     }
 
     public WatchersPage()
@@ -40,6 +42,11 @@ public sealed partial class WatchersPage : Page, IDisposable
         model.PropertyChanged += ModelChanged;
         var token = lifetime.Token;
         await model.ExecuteAsync(model.RefreshAsync, token);
+        if (requestedSource is { } source)
+        {
+            requestedSource = null;
+            await model.ExecuteAsync(active => OpenSourceAsync(source, active), token);
+        }
         if (requestedId is { } id && model.Items.FirstOrDefault(item => item.Id == id) is { } watcher)
             await model.ExecuteAsync(active => DetailsAsync(watcher, active), token);
         requestedId = null;
@@ -105,6 +112,14 @@ public sealed partial class WatchersPage : Page, IDisposable
         if (await ShowAsync(editor, token) != ContentDialogResult.Primary) return;
 
         await model.RefreshAsync(token);
+    }
+
+    private async Task OpenSourceAsync(WorkflowWatcherSource source, CancellationToken token)
+    {
+        var evidence = await model.ReadSourceAsync(source, token);
+        var details = new WatcherDetailsDialog(evidence.Watcher, evidence.Checks);
+        details.ShowWorkflowSource(source.CheckId, evidence.Notice);
+        await ShowAsync(details, token);
     }
 
     private async Task DetailsAsync(Watcher item, CancellationToken token)

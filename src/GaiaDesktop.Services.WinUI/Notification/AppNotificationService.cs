@@ -77,6 +77,11 @@ namespace GaiaDesktop.Services.WinUI.Notification
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
 
+            if (target.Kind == "workflow_run" && Guid.TryParse(target.TargetId, out _))
+            {
+                page = NavigationPageKeys.WorkflowsPage;
+                parameter = target.TargetId;
+            }
             if (target.Kind == "watcher" && !string.IsNullOrWhiteSpace(target.TargetId))
             {
                 page = NavigationPageKeys.WatchersPage;

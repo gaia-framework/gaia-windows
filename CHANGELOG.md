@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+- Open the originating Watcher check from workflow history, including the exact check behind an individual matched item.
+
 - Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.
 
 - Watcher details group the condition, status, and check history. The footer offers the next action and the management menu keeps deletion separate.
+
+- Create and connect steps on the native workflow canvas, pan with the right mouse button and choose published child workflows by name and version. Manage versions, triggers, runs and history from the workflow page. Review decisions and execution notifications, filter the library by status and archive completed definitions while keeping their history and templates.
 
 - Choose **Watch again** on a completed watcher to start a separate watcher with a fresh baseline and preserve the original history.
 - Opening a watcher alert can launch the signed-in Windows app directly into its check history.

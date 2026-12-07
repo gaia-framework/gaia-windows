@@ -25,6 +25,10 @@ Use `ComputersClient` for inventory, paging, placement details, personal Compute
 
 The Computers additions and generated protocol client were checked against the backend document from Framework PR #2966. Both domain clients are registered by the SDK's dependency-injection extension.
 
+## Workflows
+
+`WorkflowsClient` provides draft, version, execution, trigger, approval and history operations. Use `ListPageAsync` and `ExecutionPageAsync` for cursor-based listings. The wire-level `GaiaProtocolClient` and `WorkflowsRequests` provide the corresponding versioned HTTP operations. The workflow GitHub picker uses `GetLinkedGithubAppInstallationsAsync` and `GetGithubAppRepositoriesAsync` on `IntegrationsClient`.
+
 ## HTTP methods
 
 <details>

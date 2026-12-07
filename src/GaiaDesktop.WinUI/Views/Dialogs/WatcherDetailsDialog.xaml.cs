@@ -59,6 +59,17 @@ public sealed partial class WatcherDetailsDialog : ContentDialog
         EmptyHistory.Visibility = checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    public void ShowWorkflowSource(string? checkId, string? notice)
+    {
+        PrimaryButtonText = string.Empty;
+        DefaultButton = ContentDialogButton.Close;
+        ManageWatcher.Visibility = Visibility.Collapsed;
+        HistoryHeading.Text = checkId is null ? "Recent checks" : "Originating check";
+        SourceNotice.Text = notice ?? checkId;
+        SourceNotice.Visibility = Visibility.Visible;
+        if (checkId is not null) EmptyHistory.Visibility = Visibility.Collapsed;
+    }
+
     private void EditClick(object sender, RoutedEventArgs args) => Choose((WatcherAction)EditItem.Tag);
     private void ToggleClick(object sender, RoutedEventArgs args) => Choose(WatcherAction.Toggle);
     private void DeleteClick(object sender, RoutedEventArgs args) => Choose(WatcherAction.Delete);
