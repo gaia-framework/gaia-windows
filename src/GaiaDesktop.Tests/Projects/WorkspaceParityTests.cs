@@ -47,6 +47,23 @@ public sealed class WorkspaceParityTests
     }
 
     [Fact]
+    public void WordTimingsUseOnlyReturnedOffsets()
+    {
+        var plain = new Transcript("Hello world", null, null, null);
+        Assert.Empty(SpeechTranscript.WordTimings(plain));
+
+        var annotated = plain with { Words = [
+            new("Hello", null, 0, 0.24),
+            new("there", null, null, null),
+            new("world", null, 1.04, null)
+        ] };
+        var rows = SpeechTranscript.WordTimings(annotated);
+        Assert.Collection(rows,
+            first => Assert.Equal(new SpeechTranscript.TimedWord("Hello", $"{0:F2}–{0.24:F2} s"), first),
+            last => Assert.Equal(new SpeechTranscript.TimedWord("world", $"From {1.04:F2} s"), last));
+    }
+
+    [Fact]
     public void TranscriptDownloadUsesSpeakerAndTimingWhenAvailable()
     {
         var plain = new Transcript("Notebook", null, null, null);

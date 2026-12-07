@@ -10,7 +10,11 @@
         <ComboBoxItem Content="Live translation"/><ComboBoxItem Content="My voices"/>
     </ComboBox>
     <ComboBox x:Name="Model" Header="Transcription model" DisplayMemberPath="DisplayName" SelectionChanged="ModelChanged"/>
+    <CheckBox x:Name="IncludeTimestamps" Content="Include word timestamps" Visibility="Collapsed"
+              Checked="TimingOptionChanged" Unchecked="TimingOptionChanged"/>
     <CheckBox x:Name="StreamFile" Content="Show text as it processes" Visibility="Collapsed"/>
+    <TextBlock x:Name="TimingOutputHint" Text="Timings appear with the completed transcript."
+               TextWrapping="Wrap" Visibility="Collapsed"/>
     <ComboBox x:Name="Turn" Header="End of phrase" Visibility="Collapsed"/>
     <ComboBox x:Name="TargetLanguage" Header="Translate into" Visibility="Collapsed" DisplayMemberPath="Name"/>
     <Button x:Name="Start" Content="Choose audio file" Click="Start_Click" Style="{ThemeResource AccentButtonStyle}"/>
@@ -24,6 +28,20 @@
     <TextBox x:Name="Transcript" Header="Transcript" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100"/>
     <TextBox x:Name="TranslatedText" Header="Translation" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100"/>
     </Grid>
+    <Expander x:Name="WordTimings" Header="Word timings" Visibility="Collapsed" HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch">
+        <ListView x:Name="TimedWords" MaxHeight="320" SelectionMode="None"
+                  AutomationProperties.Name="Word timings in seconds">
+            <ListView.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,4">
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Range}" Style="{ThemeResource CaptionTextBlockStyle}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+    </Expander>
     <Button x:Name="DownloadTranscript" Content="Download transcript&#x2026;" IsEnabled="False" Click="DownloadTranscript_Click"/>
     <StackPanel x:Name="Voices" Visibility="Collapsed" Spacing="12">
         <Button Content="Refresh voices" Click="Voices_Click"/>

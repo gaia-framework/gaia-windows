@@ -95,6 +95,7 @@ public sealed partial class SpeechPage : Page, IDisposable
         Voices.Visibility = mode == 3 ? Visibility.Visible : Visibility.Collapsed;
         Transcript.Visibility = Start.Visibility = mode == 3 ? Visibility.Collapsed : Visibility.Visible;
         DownloadTranscript.Visibility = mode < 2 ? Visibility.Visible : Visibility.Collapsed;
+        ShowWordTimings();
         UpdateDownload();
         LayoutTranscripts();
         Start.Content = mode == 0 ? "Choose audio file" : "Start microphone";
@@ -117,8 +118,25 @@ public sealed partial class SpeechPage : Page, IDisposable
         Turn.Visibility = Mode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
         Turn.ItemsSource = Selected?.TurnDetections ?? ["manual"];
         Turn.SelectedIndex = 0;
-        StreamFile.Visibility = Mode.SelectedIndex == 0 && Selected?.Modes.Contains("file-stream") == true ? Visibility.Visible : Visibility.Collapsed;
+        IncludeTimestamps.IsChecked = false;
+        IncludeTimestamps.Content = Selected?.TimestampGranularity == "turn" ? "Include turn timestamps" : "Include word timestamps";
+        IncludeTimestamps.Visibility = Mode.SelectedIndex == 0 && Selected?.Settings.Contains("timestamps") == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        UpdateOutputOptions();
         Start.IsEnabled = Mode.SelectedIndex >= 2 || Selected != null;
+    }
+
+    private void TimingOptionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateOutputOptions();
+    }
+
+    private void UpdateOutputOptions()
+    {
+        var canStream = Mode.SelectedIndex == 0 && Selected?.Modes.Contains("file-stream") == true;
+        var timed = IncludeTimestamps.IsChecked == true;
+        StreamFile.Visibility = canStream && !timed ? Visibility.Visible : Visibility.Collapsed;
+        TimingOutputHint.Visibility = canStream && timed ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Message(string text, bool error)
@@ -133,6 +151,7 @@ public sealed partial class SpeechPage : Page, IDisposable
         if (_busy || _lifetime is null) return;
         var ct = _lifetime.Token;
         _busy = true;
+        IncludeTimestamps.IsEnabled = StreamFile.IsEnabled = false;
         Mode.IsEnabled = Model.IsEnabled = Turn.IsEnabled = TargetLanguage.IsEnabled = Start.IsEnabled = Voices.IsHitTestVisible = false;
         Notice.IsOpen = false;
         try { await action(ct); }
@@ -141,6 +160,7 @@ public sealed partial class SpeechPage : Page, IDisposable
         finally
         {
             _busy = false;
+            IncludeTimestamps.IsEnabled = StreamFile.IsEnabled = true;
             Mode.IsEnabled = Model.IsEnabled = Turn.IsEnabled = TargetLanguage.IsEnabled = Voices.IsHitTestVisible = true;
             Start.IsEnabled = Mode.SelectedIndex >= 2 || Selected != null;
             Stop.Visibility = Commit.Visibility = Visibility.Collapsed;
@@ -171,11 +191,13 @@ public sealed partial class SpeechPage : Page, IDisposable
             if (model.MaxUploadBytes is { } max && (await file.GetBasicPropertiesAsync()).Size > max)
                 throw new InvalidOperationException("This file exceeds the selected model’s upload limit.");
             var provider = _capabilities!.Providers.First(p => p.Models.Contains(model));
-            var options = new TranscriptionOptions(provider.Id, model.Id);
+            var timestamps = model.Settings.Contains("timestamps") && IncludeTimestamps.IsChecked == true;
+            var options = new TranscriptionOptions(provider.Id, model.Id, Timestamps: timestamps ? true : null);
             _fileResult = null;
+            ShowWordTimings();
             UpdateDownload();
             Transcript.Text = "";
-            if (StreamFile.IsChecked == true && model.Modes.Contains("file-stream"))
+            if (!timestamps && StreamFile.IsChecked == true && model.Modes.Contains("file-stream"))
             {
                 await foreach (var update in _api.StreamTranscriptionAsync(Upload(file), options, ct))
                 {
@@ -245,8 +267,17 @@ public sealed partial class SpeechPage : Page, IDisposable
     private void SetFileResult(Transcript result)
     {
         _fileResult = result;
+        ShowWordTimings();
         Transcript.Text = SpeechTranscript.FormatFile(result);
         UpdateDownload();
+    }
+
+    private void ShowWordTimings()
+    {
+        var rows = SpeechTranscript.WordTimings(Mode.SelectedIndex == 0 ? _fileResult : null);
+        TimedWords.ItemsSource = rows;
+        WordTimings.Visibility = rows.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (rows.Length == 0) WordTimings.IsExpanded = false;
     }
 
     private void UpdateDownload()
