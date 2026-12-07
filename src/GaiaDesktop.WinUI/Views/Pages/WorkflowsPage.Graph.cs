@@ -113,7 +113,7 @@ public sealed partial class WorkflowsPage
     private async void ConflictClick(object sender, RoutedEventArgs e) => await Act(async token =>
     {
         if (model.Conflict is not { } latest) return;
-        var diff = WorkflowsPageViewModel.Changes(latest.Draft, WorkflowDraftEditor.Parse(model.Draft));
+        var diff = model.ConflictChanges(latest);
         var choice = await Show("Review saved revision " + latest.Revision, ReadText(diff), "Use saved revision", "Keep my draft", token);
         if (choice != ContentDialogResult.None) model.UseRevision(choice == ContentDialogResult.Secondary);
     });

@@ -247,13 +247,51 @@ public sealed partial class WorkflowsPageViewModel
         (graph["nodes"] as JsonArray ?? []).OfType<JsonObject>().Where(node => node["id"] is not null)
             .DistinctBy(node => node["id"]!.ToString()).ToDictionary(node => node["id"]!.ToString());
 
+    public string ConflictChanges(Workflow saved)
+    {
+        var changes = new List<string>();
+        if (saved.Name != Name)
+            changes.Add($"Saved name: {saved.Name}{Environment.NewLine}Draft name: {Name}");
+
+        var savedBindings = saved.ResourceBindings ?? new JsonObject();
+        try
+        {
+            var local = WorkflowDraftEditor.Parse(ResourceBindings);
+            foreach (var key in savedBindings.Select(p => p.Key).Union(local.Select(p => p.Key)).Order())
+            {
+                if (savedBindings.ContainsKey(key) != local.ContainsKey(key) || !JsonNode.DeepEquals(savedBindings[key], local[key]))
+                    changes.Add("Resource binding changed: " + key);
+            }
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or FormatException)
+        {
+            changes.Add("Draft resource bindings contain invalid JSON.");
+        }
+
+        try
+        {
+            var graph = WorkflowDraftEditor.Parse(Draft);
+            if (!JsonNode.DeepEquals(saved.Draft, graph)) changes.Add(Changes(saved.Draft, graph));
+        }
+        catch (Exception error) when (error is System.Text.Json.JsonException or FormatException)
+        {
+            changes.Add("Draft definition contains invalid JSON.");
+        }
+
+        return changes.Count == 0 ? "The saved revision matches your draft." : string.Join(Environment.NewLine, changes);
+    }
+
     public void UseRevision(bool keepLocalDraft)
     {
         if (Conflict is not { } latest) return;
         Current = latest;
         Conflict = null;
         UnknownDefinition = !SupportsGraph(latest.Draft);
-        if (keepLocalDraft && !IsArchived && !UnknownDefinition) return;
+        if (keepLocalDraft)
+        {
+            if (!CanEdit) Feedback = "Your local changes are preserved. This saved revision is read-only.";
+            return;
+        }
         Name = latest.Name;
         Draft = WorkflowDraftEditor.Show(latest.Draft);
         ResourceBindings = WorkflowDraftEditor.Show(latest.ResourceBindings ?? new JsonObject());

@@ -59,6 +59,25 @@ public sealed class WorkflowDraftEditorTests
     }
 
     [Theory]
+    [InlineData(20)]
+    [InlineData(1)]
+    public void CloseCardsKeepTheirConnectionInsideTheAvailableGap(double gap)
+    {
+        var source = new WorkflowCardBounds(0, 0, 224, 100);
+        var target = new WorkflowCardBounds(source.Right + gap, 0, 224, 100);
+        var start = new WorkflowPoint(source.Right, 78);
+        var end = new WorkflowPoint(target.X, 31);
+        WorkflowCardBounds[] cards = [source, target];
+
+        var path = WorkflowWireRouter.Route(start, end, cards);
+
+        Assert.Equal(start, path[0]);
+        Assert.Equal(end, path[^1]);
+        for (var i = 1; i < path.Count; i++)
+            Assert.DoesNotContain(cards, card => WorkflowWireRouter.Intersects(path[i - 1], path[i], card));
+    }
+
+    [Theory]
     [InlineData(60, 760)]
     [InlineData(760, 60)]
     public void ConnectorsAvoidEveryCardIncludingBackwardRoutes(double sourceX, double targetX)

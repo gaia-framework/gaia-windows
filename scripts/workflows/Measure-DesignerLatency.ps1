@@ -45,6 +45,7 @@ public static class GaiaDesignerTiming
 {
     private static volatile bool active;
     private static Thread thread;
+    private static int failedProbes;
     private static readonly List<double> samples = new List<double>();
 
     [StructLayout(LayoutKind.Sequential)]
@@ -60,14 +61,16 @@ public static class GaiaDesignerTiming
     public static void Start(IntPtr window)
     {
         samples.Clear();
+        failedProbes = 0;
         active = true;
         thread = new Thread(() =>
         {
             while (active)
             {
                 var timer = Stopwatch.StartNew();
-                SendMessageTimeout(window, 0, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out _);
-                samples.Add(timer.Elapsed.TotalMilliseconds);
+                var delivered = SendMessageTimeout(window, 0, UIntPtr.Zero, IntPtr.Zero, 2, 5000, out _);
+                if (delivered == IntPtr.Zero) failedProbes++;
+                else samples.Add(timer.Elapsed.TotalMilliseconds);
                 Thread.Sleep(16);
             }
         });
@@ -79,6 +82,7 @@ public static class GaiaDesignerTiming
     {
         active = false;
         if (!thread.Join(5500)) throw new TimeoutException("The UI-thread sampler did not stop.");
+        if (failedProbes > 0) throw new InvalidOperationException(failedProbes + " UI probes failed to reach the window.");
         return samples.ToArray();
     }
 

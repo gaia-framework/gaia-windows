@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resolving a workflow conflict shows name and resource binding changes. Keeping the local draft preserves edits even if the saved workflow has become read-only. Connections stay visible between closely spaced cards, and background updates keep the selected execution in view.
+
 - Gaia.Sdk targets 3.0.0 for Workflows. Implementations of `IIntegrationsClient` must support linked GitHub installations and repository discovery. Generated protocol callers can pass `cancellationToken` by name when listing installations. Their installation and account IDs now use `JsonElement` to preserve both numeric and string IDs.
 
 - The protocol SDK keeps the typed model catalog and its provider-specific fields when the server offers the expanded catalog format.
@@ -31,7 +33,7 @@
 
 - The event filter for media attachments aligns with the device, event type, and severity fields.
 
-- Scheduled task cards use the Windows theme’s card fill and native selection states.
+- Scheduled task cards use the Windows themeâ€™s card fill and native selection states.
 
 ## 1.2.0 - 2026-12-05
 

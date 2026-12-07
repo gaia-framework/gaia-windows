@@ -9,6 +9,9 @@ public readonly record struct WorkflowCardBounds(double X, double Y, double Widt
     public double Right => X + Width;
     public double Bottom => Y + Height;
 
+    public bool ContainsInterior(WorkflowPoint point) =>
+        point.X > X && point.X < Right && point.Y > Y && point.Y < Bottom;
+
     public WorkflowCardBounds Inflate(double amount) => new(X - amount, Y - amount, Width + 2 * amount, Height + 2 * amount);
 }
 
@@ -72,6 +75,7 @@ public static class WorkflowDiagramLayout
 public sealed class WorkflowWireRouter(IReadOnlyList<WorkflowCardBounds> cards)
 {
     private const double Clearance = 12;
+    private readonly WorkflowCardBounds[] cardBounds = cards.ToArray();
     private readonly WorkflowCardBounds[] obstacles = cards.Select(card => card.Inflate(Clearance)).ToArray();
 
     public static IReadOnlyList<WorkflowPoint> Route(WorkflowPoint output, WorkflowPoint input, IReadOnlyList<WorkflowCardBounds> cards, int lane = 0) =>
@@ -79,14 +83,25 @@ public sealed class WorkflowWireRouter(IReadOnlyList<WorkflowCardBounds> cards)
 
     public IReadOnlyList<WorkflowPoint> Route(WorkflowPoint output, WorkflowPoint input, int lane = 0)
     {
-        var start = output with { X = output.X + Clearance + 6 + 4 * lane };
-        var end = input with { X = input.X - Clearance - 6 - 4 * lane };
+        var route = FindPath(output, input, Clearance + 6 + 4 * lane, obstacles);
+        return route.Count > 0 ? route : FindPath(output, input, 0, cardBounds);
+    }
+
+    private List<WorkflowPoint> FindPath(
+        WorkflowPoint output, WorkflowPoint input, double offset, WorkflowCardBounds[] barriers)
+    {
+        var start = output with { X = output.X + offset };
+        var end = input with { X = input.X - offset };
+        if (offset > 0 && cardBounds.Any(card => Intersects(output, start, card) || Intersects(end, input, card)))
+            return [];
+
         var middle = (start.X + end.X) / 2;
         WorkflowPoint[] direct = [start, new(middle, start.Y), new(middle, end.Y), end];
-        if (start.X <= end.X && Clear(direct, obstacles))
+        if (start.X <= end.X && Clear(direct, barriers))
             return Simplify([output, .. direct, input]);
 
-        var path = Search(start, end, obstacles);
+        if (barriers.Any(rect => rect.ContainsInterior(start) || rect.ContainsInterior(end))) return [];
+        var path = Search(start, end, barriers);
         // When two saved cards physically overlap there may be no exit from a port.
         // Keep the unrouteable connection out of card text until the cards are moved.
         return path.Count == 0 ? [] : Simplify([output, .. path, input]);

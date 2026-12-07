@@ -128,13 +128,47 @@ public sealed class WorkflowCatalogTests
         Assert.Equal("", model.VersionLoadError);
     }
 
+    [Theory]
+    [InlineData("archived", 1)]
+    [InlineData("active", 2)]
+    public async Task KeepingAConflictingDraftPreservesAllFieldsOnReadOnlyRevisions(string status, int schema)
+    {
+        using var history = new VersionHistory { Fail = false };
+        using var http = new HttpClient(history);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()));
+        await model.OpenAsync("flow", CancellationToken.None);
+        var localGraph = model.Draft;
+        model.Name = "My review";
+        model.ResourceBindings = """{"account":"local"}""";
+        var graph = WorkflowDraftEditor.NewGraph();
+        graph["schemaVersion"] = schema;
+        history.Replacement = new Workflow("flow", "Saved review", 4, 2, status, graph, new JsonObject { ["account"] = "saved" });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => model.SaveAsync(CancellationToken.None));
+        var diff = model.ConflictChanges(Assert.IsType<Workflow>(model.Conflict));
+        Assert.Contains("Saved review", diff);
+        Assert.Contains("My review", diff);
+        Assert.Contains("Resource binding changed: account", diff);
+        model.UseRevision(keepLocalDraft: true);
+
+        Assert.True(model.ReadOnly);
+        Assert.True(model.HasUnsavedChanges());
+        Assert.Equal("My review", model.Name);
+        Assert.Equal(localGraph, model.Draft);
+        Assert.Equal("""{"account":"local"}""", model.ResourceBindings);
+        Assert.Equal(4, model.Current?.Revision);
+    }
+
     private sealed class VersionHistory : HttpMessageHandler
     {
         public bool Fail { get; set; } = true;
+        public Workflow? Replacement { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Patch && Replacement is not null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PreconditionFailed));
             if (path.EndsWith("/versions", StringComparison.Ordinal) && Fail)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             var graph = WorkflowDraftEditor.NewGraph();
@@ -143,7 +177,7 @@ public sealed class WorkflowCatalogTests
             object response = path switch
             {
                 "/api/v1/workflow-capabilities" => Capabilities,
-                "/api/v1/workflows/flow" => new { workflow = new Workflow("flow", "Review", 3, 2, "active", graph) },
+                "/api/v1/workflows/flow" => new { workflow = Replacement ?? new Workflow("flow", "Review", 3, 2, "active", graph) },
                 "/api/v1/workflows/flow/versions" => new { versions = new[] { new WorkflowVersion(1, v1), new WorkflowVersion(2, graph) } },
                 "/api/v1/workflows/flow/versions/1" => new { version = new WorkflowVersion(1, v1) },
                 "/api/v1/workflows/flow/bindings" => new { bindings = Array.Empty<WorkflowBinding>() },

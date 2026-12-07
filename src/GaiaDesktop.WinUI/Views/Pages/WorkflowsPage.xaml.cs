@@ -108,7 +108,9 @@ public sealed partial class WorkflowsPage : Page, IDisposable
 
     private async void RefreshRunning(object? sender, object e)
     {
-        if (lifetime is not null && dialog is null) await model.PollAsync(lifetime.Token);
+        if (lifetime is not { } session || dialog is not null) return;
+        await model.PollAsync(session.Token);
+        if (session == lifetime && !model.Busy) SyncExecutionSelection();
     }
 
     private async Task Act(Func<CancellationToken, Task> action)
@@ -126,6 +128,11 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         if (!Equals(CatalogFilter.SelectedItem, model.Filter)) CatalogFilter.SelectedItem = model.Filter;
         var selected = model.Items.FirstOrDefault(item => item.Id == model.Current?.Id);
         if (!Equals(WorkflowPicker.SelectedValue, selected?.Id)) WorkflowPicker.SelectedValue = selected?.Id;
+        SyncExecutionSelection();
+    }
+
+    private void SyncExecutionSelection()
+    {
         if (!Equals(ExecutionPicker.SelectedValue, model.Active?.Id)) ExecutionPicker.SelectedValue = model.Active?.Id;
     }
 
