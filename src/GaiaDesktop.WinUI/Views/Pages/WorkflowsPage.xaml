@@ -6,6 +6,7 @@
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
     Loaded="OnLoaded" Unloaded="OnUnloaded">
     <Page.Resources>
+        <converters:InvertBooleanConverter x:Key="WhenIdle"/>
         <converters:BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:StringNullOrEmptyToVisibilityConverter x:Key="TextToVisibility"/>
         <converters:NullToVisibilityConverter x:Key="SelectionToVisibility"/>
@@ -15,7 +16,8 @@
         </DataTemplate>
     </Page.Resources>
     <Grid>
-        <ScrollViewer x:Name="WorkflowScroll" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="WorkflowScroll" IsEnabled="{Binding Busy, Converter={StaticResource WhenIdle}}"
+                      HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Padding="20" Spacing="12" HorizontalAlignment="Stretch">
                 <TextBlock Text="Workflows" Style="{ThemeResource TitleTextBlockStyle}"/>
                 <AutoSuggestBox x:Name="WorkflowSearch" Header="Search workflows" PlaceholderText="Find a workflow by name" QueryIcon="Find"
@@ -202,7 +204,10 @@
             </Grid>
             <TextBlock Grid.Row="1" Margin="0,8,0,0" Text="{Binding Feedback}" TextWrapping="Wrap"
                        Visibility="{Binding Feedback, Converter={StaticResource TextToVisibility}}" AutomationProperties.LiveSetting="Polite"/>
-            <Grid x:Name="FocusedDiagramHost" Grid.Row="2" Margin="0,12,0,0"/>
+            <ContentControl Grid.Row="2" Margin="0,12,0,0" IsEnabled="{Binding Busy, Converter={StaticResource WhenIdle}}"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Grid x:Name="FocusedDiagramHost"/>
+            </ContentControl>
         </Grid>
     </Grid>
 </Page>
