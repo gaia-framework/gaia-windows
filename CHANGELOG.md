@@ -18,6 +18,8 @@
 
 - Create and connect steps on the native workflow canvas, pan with the right mouse button and choose published child workflows by name and version. Manage versions, triggers, runs and history from the workflow page. Review decisions and execution notifications, filter the library by status and archive completed definitions while keeping their history and templates.
 
+- File transcription can request timestamps on supported models and display returned word timings.
+
 ## v1.5.0 - 2026-12-06
 
 - Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.
