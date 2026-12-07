@@ -168,15 +168,9 @@ public sealed partial class WorkflowsPage
         if (kind == "github_webhook")
         {
             panel.Children.Add(new WorkflowChoicePicker("Choose GitHub installation",
-                () => DiscoverAccounts("github-installation", token), value =>
-                {
-                    if (fields["installationId"].Text == value) return;
-                    fields["installationId"].Text = value;
-                    fields["repositoryId"].Text = "";
-                    fields["repository"].Text = "";
-                }));
+                () => DiscoverAccounts("github-installation", token), value => fields["installationId"].Text = value));
             var names = new Dictionary<string, string>();
-            panel.Children.Add(new WorkflowChoicePicker("Choose repository", async () =>
+            var repositoriesPicker = new WorkflowChoicePicker("Choose repository", async () =>
             {
                 var installation = fields["installationId"].Text;
                 if (installation.Length == 0) throw new InvalidOperationException("Choose a GitHub installation first.");
@@ -187,7 +181,14 @@ public sealed partial class WorkflowsPage
             {
                 fields["repositoryId"].Text = id;
                 fields["repository"].Text = names[id];
-            }));
+            });
+            fields["installationId"].TextChanged += (_, _) =>
+            {
+                repositoriesPicker.InvalidateChoices();
+                fields["repositoryId"].Text = "";
+                fields["repository"].Text = "";
+            };
+            panel.Children.Add(repositoriesPicker);
         }
     }
 }
