@@ -24,7 +24,13 @@ public sealed partial class WorkflowDiagram
     private readonly Dictionary<string, WorkflowGraphNode> nodesById = [];
     private readonly Dictionary<string, Grid> detachedCards = [];
     private readonly Dictionary<string, List<(IReadOnlyList<WorkflowPoint> Route, Brush Color)>> routed = [];
-    private readonly AutoSuggestBox findStep = new() { PlaceholderText = "Find step", Width = 146 };
+    private readonly AutoSuggestBox findStep = new()
+    {
+        Header = "Find a step",
+        PlaceholderText = "Step name or ID",
+        QueryIcon = new SymbolIcon(Symbol.Find),
+        Width = 210
+    };
     private Rect? realizedArea;
     private string? entryId;
     private bool refreshQueued;
@@ -119,14 +125,25 @@ public sealed partial class WorkflowDiagram
         findStep.QuerySubmitted += (sender, args) =>
         {
             var suggestion = args.ChosenSuggestion as WorkflowGraphNode;
-            var chosen = suggestion is not null && nodesById.TryGetValue(suggestion.Id, out var current) ? current :
-                graph.Nodes.FirstOrDefault(n => n.Id.Equals(args.QueryText, StringComparison.OrdinalIgnoreCase) ||
-                    n.Name.Equals(args.QueryText, StringComparison.OrdinalIgnoreCase));
-            if (chosen is null && FindSuggestions(args.QueryText) is { Length: 1 } only) chosen = only[0];
-            if (chosen is null) return;
+            var chosen = suggestion is not null ? nodesById.GetValueOrDefault(suggestion.Id) :
+                graph.Nodes.FirstOrDefault(n => n.Id.Equals(args.QueryText, StringComparison.OrdinalIgnoreCase));
+            if (chosen is null)
+            {
+                var matches = FindSuggestions(args.QueryText);
+                if (matches.Length != 1)
+                {
+                    sender.ItemsSource = matches;
+                    sender.IsSuggestionListOpen = matches.Length > 0;
+                    return;
+                }
+                chosen = matches[0];
+            }
             selected = chosen.Id;
             Selection();
             FocusSelected();
+            sender.Text = string.Empty;
+            sender.ItemsSource = Array.Empty<WorkflowGraphNode>();
+            sender.IsSuggestionListOpen = false;
         };
     }
 

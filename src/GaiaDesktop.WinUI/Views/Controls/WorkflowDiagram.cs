@@ -63,8 +63,8 @@ public sealed partial class WorkflowDiagram : Grid
         RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         var toolbar = new WrapPanel { HorizontalSpacing = 8, VerticalSpacing = 4, Margin = new Thickness(0, 0, 0, 6) };
-        var editing = new WrapPanel { HorizontalSpacing = 2, VerticalSpacing = 4 };
-        var navigation = new WrapPanel { HorizontalSpacing = 2, VerticalSpacing = 4 };
+        var editing = new WrapPanel { HorizontalSpacing = 2, VerticalSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        var navigation = new WrapPanel { HorizontalSpacing = 2, VerticalSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(toolbar, "Workflow designer commands");
         var add = Command("Add step", "\uE710");
         add.Click += (_, _) =>
@@ -91,8 +91,8 @@ public sealed partial class WorkflowDiagram : Grid
         navigation.Children.Add(Tool("Zoom out", "Zoom out", "\uE71F", () => Zoom(EffectiveZoom / 1.25)));
         navigation.Children.Add(Tool("Zoom in", "Zoom in", "\uE8A3", () => Zoom(EffectiveZoom * 1.25)));
         navigation.Children.Add(Tool("100%", "Show selected step at 100%", "\uE9A6", FocusSelected));
-        navigation.Children.Add(findStep);
         toolbar.Children.Add(navigation);
+        toolbar.Children.Add(findStep);
         navigation.LayoutUpdated += (_, _) =>
         {
             if (!toolbar.IsLoaded || !navigation.IsLoaded) return;
