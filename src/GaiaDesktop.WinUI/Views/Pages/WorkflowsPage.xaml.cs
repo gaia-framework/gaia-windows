@@ -459,11 +459,11 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         return string.Join(Environment.NewLine, lines);
     }
 
-    private async Task<ContentDialogResult> Show(string title, UIElement body, string? accept, string? reject, CancellationToken token)
+    private async Task<ContentDialogResult> Show(string title, UIElement body, string? accept, string? reject, CancellationToken token, string close = "Close")
     {
         token.ThrowIfCancellationRequested();
         dialog = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = body, PrimaryButtonText = accept ?? "",
-            SecondaryButtonText = reject ?? "", CloseButtonText = "Close", DefaultButton = ContentDialogButton.Close };
+            SecondaryButtonText = reject ?? "", CloseButtonText = close, DefaultButton = ContentDialogButton.Close };
         try
         {
             var result = await dialog.ShowAsync();

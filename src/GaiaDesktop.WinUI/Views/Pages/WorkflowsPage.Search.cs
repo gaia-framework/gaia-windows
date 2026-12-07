@@ -25,7 +25,7 @@ public sealed partial class WorkflowsPage
     {
         if (!model.HasUnsavedChanges()) return true;
         var body = new TextBlock { Text = "The current draft has unsaved changes.", TextWrapping = TextWrapping.Wrap };
-        return await Show("Leave this draft?", body, "Discard changes", null, token) == ContentDialogResult.Primary;
+        return await Show("Leave this draft?", body, "Discard changes", null, token, "Keep editing") == ContentDialogResult.Primary;
     }
 
     private void SearchStatus(string text)
