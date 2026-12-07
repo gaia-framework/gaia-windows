@@ -5,7 +5,7 @@
     Style="{StaticResource DefaultContentDialogStyle}" DefaultButton="Primary"
     layout:DialogViewportBehavior.ContentWidth="476" layout:DialogViewportBehavior.ContentHeight="600"
     PrimaryButtonText="Save" CloseButtonText="Cancel" PrimaryButtonClick="SaveClick">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+    <ScrollViewer x:Name="Fields" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <StackPanel Spacing="12" MinWidth="280">
             <TextBlock x:Name="CompletedNotice" Visibility="Collapsed" Text="Edits keep this watcher completed." TextWrapping="Wrap" />
             <TextBox x:Name="WatcherName" Header="Name" />

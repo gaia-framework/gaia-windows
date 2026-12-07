@@ -22,7 +22,7 @@
             <ProgressBar IsIndeterminate="{Binding Busy}" Height="2" />
         </StackPanel>
         <Grid Grid.Row="3">
-            <TextBlock x:Name="Empty" Text="No matching watchers" HorizontalAlignment="Center" Margin="16" />
+            <TextBlock x:Name="Empty" Visibility="Collapsed" HorizontalAlignment="Center" Margin="16" />
             <ListView x:Name="WatcherList" ItemsSource="{Binding Items}" SelectionMode="None" IsItemClickEnabled="True" ItemClick="ItemClick">
                 <ListView.ItemContainerStyle>
                     <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">

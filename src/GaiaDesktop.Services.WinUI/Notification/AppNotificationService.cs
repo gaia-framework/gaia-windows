@@ -3,6 +3,7 @@ using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppLifecycle;
 using GaiaDesktop.Shared.Services.Authentication;
+using GaiaDesktop.Shared.Services.Auth;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +27,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
         private readonly IConversationService _conversationService;
         private readonly IDispatcherService _dispatcherService;
         private readonly ITokenStorageService _tokens;
+        private readonly IAuthService _auth;
 
         private bool _isInitialized;
 
@@ -35,7 +37,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
             INavigationService navigationService,
             IConversationService conversationService,
             IDispatcherService dispatcherService,
-            ITokenStorageService tokens)
+            ITokenStorageService tokens, IAuthService auth)
         {
             _windowHandleService = windowHandleService;
             _windowManagerService = windowManagerService;
@@ -43,6 +45,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
             _conversationService = conversationService;
             _dispatcherService = dispatcherService;
             _tokens = tokens;
+            _auth = auth;
             _isInitialized = false;
 
             AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
@@ -55,7 +58,21 @@ namespace GaiaDesktop.Services.WinUI.Notification
 
         private async Task HandleNotificationInvokedAsync(AppNotificationActivatedEventArgs args)
         {
-            if (_tokens.IsTokenExpired()) return;
+            if (_tokens.IsTokenExpired())
+            {
+                var refreshed = false;
+                try { refreshed = !string.IsNullOrEmpty(await _auth.RefreshTokenAsync()); }
+                catch (Exception) { /* A failed refresh requires sign-in. */ }
+                if (!refreshed)
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        _windowManagerService.BringToForeground();
+                        _navigationService.NavigateTo(NavigationPageKeys.LoginPage);
+                    });
+                    return;
+                }
+            }
             var target = AppNotificationTarget.Parse(args.Argument);
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;

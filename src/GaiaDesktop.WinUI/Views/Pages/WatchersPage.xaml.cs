@@ -60,6 +60,7 @@ public sealed partial class WatchersPage : Page, IDisposable
     {
         NewWatcherButton.IsEnabled = RefreshButton.IsEnabled = !model.Busy;
         WatcherList.IsEnabled = !model.Busy;
+        Empty.Text = string.IsNullOrWhiteSpace(model.Search) ? "No watchers yet" : "No matching watchers";
         Empty.Visibility = !model.Busy && model.Items.Count == 0 && model.Feedback.Length == 0
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -100,10 +101,9 @@ public sealed partial class WatchersPage : Page, IDisposable
 
     private async Task EditAsync(Watcher? item, CancellationToken token, bool watchAgain = false)
     {
-        var editor = new WatcherEditor(item, watchAgain);
+        var editor = new WatcherEditor(item, watchAgain, body => model.SaveAsync(watchAgain ? null : item, body, token));
         if (await ShowAsync(editor, token) != ContentDialogResult.Primary) return;
 
-        await model.SaveAsync(watchAgain ? null : item, editor.Body, token);
         await model.RefreshAsync(token);
     }
 

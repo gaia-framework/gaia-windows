@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.
+
 - Watcher details group the condition, status, and check history. The footer offers the next action and the management menu keeps deletion separate.
 
 - Choose **Watch again** on a completed watcher to start a separate watcher with a fresh baseline and preserve the original history.

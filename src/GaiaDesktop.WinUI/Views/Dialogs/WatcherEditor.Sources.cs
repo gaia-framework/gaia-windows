@@ -129,11 +129,11 @@ public sealed partial class WatcherEditor
         else if (functions.Any(f => f.Name == args.QueryText.Trim())) SetFunction(args.QueryText.Trim());
     }
 
-    private void SetFunction(string name)
+    private void SetFunction(string name, bool preserveArguments = false)
     {
         if (selectedName == name) return;
         selectedName = FunctionSearch.Text = name;
-        Arguments.Text = "{}";
+        if (!preserveArguments) Arguments.Text = "{}";
         Raw.IsChecked = false;
         ShowFields();
     }
@@ -156,15 +156,19 @@ public sealed partial class WatcherEditor
         SourceHelp.Text = isEvent ? deviceError ?? "" : toolError ?? fn?.Description ?? "";
         SourceHelp.Visibility = SourceHelp.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var schema = fn?.Parameters;
-        var values = JsonNode.Parse(Arguments.Text) as JsonObject ?? new();
+        JsonObject? values = null;
+        try { values = JsonNode.Parse(Arguments.Text) as JsonObject; }
+        catch (JsonException) { /* Keep the raw draft editable while its JSON is incomplete. */ }
+        if (!isEvent && values is null) Validation.Text = "Enter a JSON object for function arguments.";
         var simple = schema?.Properties.Count > 0 && schema.Properties.All(p =>
-            p.Value.Type is "string" or "integer" or "number" or "boolean") && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue);
+            p.Value.Type is "string" or "integer" or "number" or "boolean") && values is not null
+            && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue && p.Value.ToString().Length > 0);
         Raw.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
         var fields = simple && Raw.IsChecked != true;
         Arguments.Visibility = !isEvent && !fields ? Visibility.Visible : Visibility.Collapsed;
         ArgumentFields.Visibility = fields ? Visibility.Visible : Visibility.Collapsed;
         InsertRequired.Visibility = !isEvent && !fields && schema?.Required.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (!fields || schema is null) return;
+        if (!fields || schema is null || values is null) return;
 
         foreach (var (key, field) in schema.Properties)
         {
@@ -206,8 +210,30 @@ public sealed partial class WatcherEditor
                 catch (JsonException) { throw new FormatException($"Enter a valid {schema.Properties[key].Type} for {key}."); }
             }
         }
-        if (validate && schema?.Required.FirstOrDefault(key => !result.ContainsKey(key)) is string missing)
-            throw new FormatException($"Enter a value for {missing}.");
+        if (validate && schema is not null)
+        {
+            if (schema.Required.FirstOrDefault(key => !result.ContainsKey(key)) is string missing)
+                throw new FormatException($"Enter a value for {missing}.");
+
+            foreach (var (key, value) in result)
+            {
+                if (!schema.Properties.TryGetValue(key, out var field)) continue;
+                var kind = value?.GetValueKind() ?? JsonValueKind.Null;
+                var valid = field.Type switch
+                {
+                    "string" => kind == JsonValueKind.String,
+                    "boolean" => kind is JsonValueKind.True or JsonValueKind.False,
+                    "number" => kind == JsonValueKind.Number,
+                    "integer" => kind == JsonValueKind.Number && decimal.TryParse(value!.ToJsonString(),
+                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                        out var number) && decimal.Truncate(number) == number,
+                    "array" => kind == JsonValueKind.Array,
+                    "object" => kind == JsonValueKind.Object,
+                    _ => true
+                };
+                if (!valid) throw new FormatException($"Enter a valid {field.Type} for {key}.");
+            }
+        }
         return result;
     }
 
