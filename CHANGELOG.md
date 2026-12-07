@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.5.0 - 2026-12-06
 
 - Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.
 
