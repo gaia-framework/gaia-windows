@@ -25,7 +25,8 @@
                     <ComboBox x:Name="CatalogFilter" Header="Status" ItemsSource="{Binding Filters}"
                               SelectedItem="{Binding Filter, Mode=OneWay}" SelectionChanged="CatalogFilterChanged"/>
                     <ComboBox x:Name="WorkflowPicker" Header="Saved workflows" ItemsSource="{Binding Items}" DisplayMemberPath="Name"
-                              SelectedValuePath="Id" PlaceholderText="Select a workflow" Width="220" SelectionChanged="WorkflowChanged"/>
+                              SelectedValuePath="Id" PlaceholderText="Select a workflow" MinWidth="220" MaxWidth="380" ToolTipService.ToolTip="{Binding SelectedItem.Name, ElementName=WorkflowPicker}"
+                              SelectionChanged="WorkflowChanged"/>
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6" VerticalAlignment="Bottom">
                         <Button Content="Load more workflows" Visibility="{Binding HasMoreWorkflows, Converter={StaticResource BoolToVisibility}}" Click="MoreWorkflows"/>
                         <Button Content="New workflow" Click="NewClick"/>
@@ -42,7 +43,7 @@
                     <SelectorBarItem x:Name="HistoryTab" Text="History"/>
                 </SelectorBar>
                 <StackPanel x:Name="DesignerSection" Spacing="12">
-                    <TextBox Header="Name" IsReadOnly="{Binding ReadOnly}" Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Header="Workflow name" IsReadOnly="{Binding ReadOnly}" Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Text="Designer" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center"/>
                         <Button Grid.Column="1" Content="Expand designer" Click="ExpandDesigner"/>
@@ -50,16 +51,16 @@
                     <Grid x:Name="InlineDiagramHost" Height="380"><controls:WorkflowDiagram x:Name="Diagram"/></Grid>
                     <Expander Header="Step outline and graph definition" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="12">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                                 <ComboBox x:Name="Kind" Header="Step type" SelectedIndex="0" ItemsSource="{Binding AllowedKinds}" IsEnabled="{Binding CanEdit}"/>
                                 <ComboBox x:Name="Target" Header="Insert before" ItemsSource="{Binding Targets}" SelectedIndex="0" IsEnabled="{Binding CanEdit}"/>
                                 <Button Content="Add step" Click="AddClick" VerticalAlignment="Bottom" IsEnabled="{Binding CanEdit}"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            </toolkit:WrapPanel>
+                            <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                                 <ComboBox x:Name="Edge" Header="Connection" ItemsSource="{Binding Connections}" DisplayMemberPath="Label" IsEnabled="{Binding CanEdit}"/>
                                 <ComboBox x:Name="Destination" Header="Destination step" ItemsSource="{Binding Targets}" IsEnabled="{Binding CanEdit}"/>
                                 <Button Content="Connect" Click="ConnectClick" VerticalAlignment="Bottom" IsEnabled="{Binding CanEdit}"/>
-                            </StackPanel>
+                            </toolkit:WrapPanel>
                             <TextBox Text="{Binding Draft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" IsReadOnly="{Binding ReadOnly}"
                                      TextWrapping="Wrap" MinHeight="150" MaxHeight="300" ScrollViewer.VerticalScrollBarVisibility="Auto"
                                      FontFamily="Consolas" AutomationProperties.Name="Workflow graph JSON"/>
@@ -105,14 +106,14 @@
                     </toolkit:WrapPanel>
                     <Expander Header="Workflow templates" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="8">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                                 <Button Content="Export saved draft" Click="ExportDraftClick" IsEnabled="{Binding HasSavedDraft}"/>
                                 <Button Content="Export published version" Click="ExportClick" IsEnabled="{Binding HasPublishedVersion}"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            </toolkit:WrapPanel>
+                            <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                                 <Button Content="Open JSON file" Click="OpenTemplateFileClick"/>
                                 <Button Content="Save JSON file" Click="SaveTemplateFileClick"/>
-                            </StackPanel>
+                            </toolkit:WrapPanel>
                             <TextBox Header="Template JSON" Text="{Binding Template, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="190"/>
                             <Button Content="Import as a new draft" Click="ImportClick"/>
@@ -125,7 +126,7 @@
                         <Button Content="View publication options" Click="OpenVersionsClick"/>
                     </StackPanel>
                     <StackPanel Spacing="12" Visibility="{Binding HasPublishedVersion, Converter={StaticResource BoolToVisibility}}">
-                        <ComboBox Header="Published version" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion, Mode=TwoWay}"/>
+                        <ComboBox Header="Published version" ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource WorkflowChoice}" SelectedItem="{Binding SelectedVersion, Mode=TwoWay}"/>
                         <ComboBox Header="Trigger runtime" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Profile, Mode=TwoWay}" IsEnabled="{Binding CanStartOrBind}"/>
                         <ComboBox x:Name="BindingKind" Header="Trigger source" SelectedIndex="0" IsEnabled="{Binding CanStartOrBind}">
                             <ComboBoxItem Content="Watcher" Tag="watcher"/>
@@ -146,7 +147,7 @@
                         <Button Content="View publication options" Click="OpenVersionsClick"/>
                     </StackPanel>
                     <StackPanel Spacing="12" Visibility="{Binding HasPublishedVersion, Converter={StaticResource BoolToVisibility}}">
-                        <ComboBox Header="Published version" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion, Mode=TwoWay}"/>
+                        <ComboBox Header="Published version" ItemsSource="{Binding Versions}" ItemTemplate="{StaticResource WorkflowChoice}" SelectedItem="{Binding SelectedVersion, Mode=TwoWay}"/>
                         <ComboBox Header="Runtime" ItemsSource="{Binding Profiles}" SelectedItem="{Binding Profile, Mode=TwoWay}" IsEnabled="{Binding CanEdit}"/>
                         <TextBox Header="Input JSON" Text="{Binding Input, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" IsReadOnly="{Binding IsArchived}"/>
                         <Button Content="Run published version" Click="RunClick" Style="{ThemeResource AccentButtonStyle}" IsEnabled="{Binding CanStartOrBind}"/>
