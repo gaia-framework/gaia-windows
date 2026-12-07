@@ -157,11 +157,32 @@ public sealed class WorkflowCatalogTests
         Assert.Equal("Resolve step", model.StepActionLabel);
     }
 
+    [Fact]
+    public async Task PollingAppendsEventsAndPreservesLoadedChildPages()
+    {
+        using var handler = new UncertainHistory();
+        using var http = new HttpClient(handler);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()));
+        await model.InspectAsync("run", CancellationToken.None);
+        await model.LoadChildPageAsync(true, CancellationToken.None);
+        handler.Sequence = 2;
+        await model.PollAsync(CancellationToken.None);
+
+        Assert.Equal(["?after=0", "?after=1"], handler.EventQueries);
+        Assert.Equal(["child1", "child2"], model.Children.Select(child => child.Id));
+        Assert.Equal("third", model.ChildCursor);
+        Assert.Contains("1 · progress", model.Timeline);
+        Assert.Contains("2 · progress", model.Timeline);
+    }
+
     private sealed class UncertainHistory : HttpMessageHandler
     {
+        public int Sequence { get; set; } = 1;
+        public List<string> EventQueries { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var run = new WorkflowExecution("run", "workflow", 1, "needs_attention", "native", null, null, DateTimeOffset.UnixEpoch, 1);
+            var run = new WorkflowExecution("run", "workflow", 1, "needs_attention", "native", null, null, DateTimeOffset.UnixEpoch, Sequence);
             var current = new WorkflowStep("current", "send", "tool", "needs_attention", "operation", null, null);
             var earlier = current with { Id = "earlier", SupersededByOccurrenceId = current.Id };
             var path = request.RequestUri!.AbsolutePath;
@@ -170,13 +191,21 @@ public sealed class WorkflowCatalogTests
                 "/api/v1/workflow-capabilities" => Capabilities,
                 "/api/v1/workflows/workflow" => new { workflow = new Workflow("workflow", "Review", 1, null, "active", WorkflowDraftEditor.NewGraph()) },
                 "/api/v1/workflows/workflow/bindings" => new { bindings = Array.Empty<WorkflowBinding>() },
-                "/api/v1/workflow-executions" => new WorkflowExecutionPage(request.RequestUri.Query.Contains("parentExecutionId") ? [] : [run], null),
+                "/api/v1/workflow-executions" when request.RequestUri.Query.Contains("cursor=second") => new WorkflowExecutionPage([run with { Id = "child2" }], "third"),
+                "/api/v1/workflow-executions" when request.RequestUri.Query.Contains("parentExecutionId") => new WorkflowExecutionPage([run with { Id = "child1" }], "second"),
+                "/api/v1/workflow-executions" => new WorkflowExecutionPage([run], null),
                 "/api/v1/workflow-executions/run" => new { execution = run },
                 "/api/v1/workflow-executions/run/steps" => new { steps = new[] { earlier, current } },
-                "/api/v1/workflow-executions/run/events" => new { events = Array.Empty<WorkflowEvent>(), nextCursor = 0, highWater = 0 },
+                "/api/v1/workflow-executions/run/events" => ReadEvents(request.RequestUri),
                 _ => throw new InvalidOperationException(path)
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
+        }
+
+        private WorkflowEventPage ReadEvents(Uri uri)
+        {
+            EventQueries.Add(uri.Query);
+            return new([new(Sequence, "progress", DateTimeOffset.UnixEpoch, null)], Sequence, Sequence);
         }
     }
 
@@ -186,15 +215,28 @@ public sealed class WorkflowCatalogTests
         var device = new ConnectedDevice
         {
             Trusted = true, Status = "offline", SupportedActions = ["door.lock"],
+            ActionDescriptors = [new() { Action = "door.open" }, new() { Action = "door.lock" }],
             SupportedEvents = ["door.open"], EventDescriptors = [new() { Event = "door.closed" }, new() { Event = "door.open" }]
         };
-        Assert.Equal(["door.lock"], WorkflowSourceCatalog.Advertised(device, false));
+        Assert.Equal(["door.lock", "door.open"], WorkflowSourceCatalog.Advertised(device, false));
         Assert.Equal(["door.closed", "door.open"], WorkflowSourceCatalog.Advertised(device, true));
         device.Status = "revoked";
         Assert.Empty(WorkflowSourceCatalog.Advertised(device, true));
         device.Status = "offline";
         device.RevokedAt = DateTimeOffset.UtcNow;
         Assert.False(WorkflowSourceCatalog.IsTrusted(device));
+    }
+
+    [Fact]
+    public void SchemaFieldsWithDotsRemainDistinctFromNestedFields()
+    {
+        var schema = JsonNode.Parse("""{"properties":{"release.version":{},"release":{"properties":{"version":{}}}}}""")!.AsObject();
+        var paths = WorkflowMappings.FieldPaths(schema);
+        Assert.Contains("release.version", paths);
+        var literal = WorkflowMappings.DisplayPath(["release.version"]);
+        Assert.Contains(literal, paths);
+        Assert.Equal(["release.version"], WorkflowMappings.ParsePath(literal));
+        Assert.Equal(["release", "version"], WorkflowMappings.ParsePath("release.version"));
     }
 
     [Fact]

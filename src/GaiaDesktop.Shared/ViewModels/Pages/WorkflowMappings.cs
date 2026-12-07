@@ -1,4 +1,5 @@
 using Gaia.Sdk.Workflows;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages;
@@ -34,18 +35,32 @@ public static class WorkflowMappings
     public static IReadOnlyList<string> FieldPaths(JsonObject? schema)
     {
         var paths = new List<string>();
-        AddProperties(schema, "", 0, paths);
+        AddProperties(schema, [], paths);
         return paths;
     }
 
-    private static void AddProperties(JsonObject? schema, string parent, int depth, List<string> paths)
+    public static string DisplayPath(string[] segments) =>
+        segments.Any(part => part.Length == 0 || part.Contains('.') || part.StartsWith('['))
+            ? JsonSerializer.Serialize(segments)
+            : string.Join(".", segments);
+
+    public static string[] ParsePath(string text)
     {
-        if (depth >= 8 || schema?["properties"] is not JsonObject fields) return;
+        if (text.Length == 0) return [];
+        if (!text.StartsWith('[')) return text.Split('.');
+        var parts = JsonSerializer.Deserialize<string[]>(text);
+        if (parts is null || parts.Any(part => part is null)) throw new FormatException("Enter an array of field names.");
+        return parts;
+    }
+
+    private static void AddProperties(JsonObject? schema, string[] parent, List<string> paths)
+    {
+        if (parent.Length >= 8 || schema?["properties"] is not JsonObject fields) return;
         foreach (var (name, field) in fields.OrderBy(field => field.Key))
         {
-            var path = parent.Length > 0 ? parent + "." + name : name;
-            paths.Add(path);
-            AddProperties(field as JsonObject, path, depth + 1, paths);
+            string[] path = [.. parent, name];
+            paths.Add(DisplayPath(path));
+            AddProperties(field as JsonObject, path, paths);
         }
     }
 }

@@ -13,7 +13,9 @@ public static class WorkflowSourceCatalog
         if (!IsTrusted(device)) return [];
         IEnumerable<string> names = events
             ? (device.SupportedEvents ?? []).Concat((device.EventDescriptors ?? []).Select(item => item.Event))
-            : device.SupportedActions ?? [];
+            : (device.SupportedActions ?? []).Concat(device.LatestConnection?.SupportedActions ?? [])
+                .Concat((device.ActionDescriptors ?? []).Select(item => item.Action))
+                .Concat((device.LatestConnection?.ActionDescriptors ?? []).Select(item => item.Action));
         return names.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.Ordinal).Order();
     }
 

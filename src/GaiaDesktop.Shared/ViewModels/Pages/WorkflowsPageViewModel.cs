@@ -7,6 +7,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : ObservableObject
 {
     private readonly Dictionary<string, string> pendingKeys = [];
+    private CancellationTokenSource? poll;
+    private string? historyRunId;
+    private int eventCursor;
+    private List<WorkflowEvent> events = [];
     private string search = "";
     private string? cursor;
     private string? capabilityProject;
@@ -92,6 +96,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     {
         if (Busy || token.IsCancellationRequested) return;
         Busy = true;
+        poll?.Cancel();
         Feedback = "";
         try { await action(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -228,6 +233,9 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         Children = [];
         ChildCursor = null;
         Active = null;
+        historyRunId = null;
+        eventCursor = 0;
+        events = [];
         Timeline = "";
     }
 
@@ -327,8 +335,22 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         var id = Current.Id;
         var input = JsonNode.Parse(Input);
         var run = await CommandAsync($"start:{id}:{version}:{Profile}:{Input}", key => service.StartAsync(id, version, input, Profile, key, token));
-        await LoadExecutionPageAsync(false, token);
-        await InspectAsync(run.Id, token);
+        await ShowAcceptedRunAsync(run, token);
+    }
+
+    private async Task ShowAcceptedRunAsync(WorkflowExecution run, CancellationToken token)
+    {
+        ClearExecutionDetails();
+        SelectExecution(run);
+        Timeline = $"Execution {run.Id} was accepted.";
+        try
+        {
+            await InspectAsync(run, token);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            Feedback = $"Execution {run.Id} was accepted. Choose Refresh history to reload its details. {error.Message}";
+        }
     }
 
     public async Task InspectAsync(string id, CancellationToken token, Func<CancellationToken, Task<bool>>? canLeaveDraft = null)
@@ -340,41 +362,80 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
 
     public async Task PollAsync(CancellationToken token)
     {
-        if (Active is not { } active || active.Status is "failed" or "cancelled" or "completed") return;
-        var latest = await service.ExecutionAsync(active.Id, token);
-        if (latest.Sequence != active.Sequence || latest.Status != active.Status) await InspectAsync(latest, token);
+        if (Busy || poll is not null || Active is not { } active || active.Status is "failed" or "cancelled" or "completed") return;
+        using var refresh = CancellationTokenSource.CreateLinkedTokenSource(token);
+        poll = refresh;
+        try
+        {
+            var latest = await service.ExecutionAsync(active.Id, refresh.Token);
+            refresh.Token.ThrowIfCancellationRequested();
+            if (historyRunId != latest.Id || latest.Sequence != active.Sequence || latest.Status != active.Status ||
+                latest.FirstAvailableSequence != active.FirstAvailableSequence) await InspectAsync(latest, refresh.Token);
+        }
+        catch (OperationCanceledException) when (refresh.IsCancellationRequested) { }
+        catch (Exception error) { if (!refresh.IsCancellationRequested) Feedback = error.Message; }
+        finally { poll = null; }
     }
 
     private async Task InspectAsync(WorkflowExecution run, CancellationToken token)
     {
         var id = run.Id;
         if (Current?.Id != run.WorkflowId) await OpenAsync(run.WorkflowId, token);
-        var selectedStepId = Active?.Id == run.Id ? SelectedStep?.Id : null;
-        var children = await service.ExecutionPageAsync(null, id, null, token);
+        var children = await RefreshChildrenAsync(id, token);
         var steps = await service.StepsAsync(id, token);
-        var history = new List<WorkflowEvent>();
-        var cursor = Math.Max(0, (run.FirstAvailableSequence ?? 1) - 1);
+        var first = run.FirstAvailableSequence ?? 1;
+        var sameHistory = historyRunId == id;
+        var cursor = Math.Max(first - 1, sameHistory ? eventCursor : 0);
+        var additions = new List<WorkflowEvent>();
         WorkflowEventPage page;
         do
         {
             page = await service.EventsAsync(id, cursor, token);
-            history.AddRange(page.Events);
+            additions.AddRange(page.Events);
             if (page.NextCursor <= cursor) break;
             cursor = page.NextCursor;
         } while (cursor < page.HighWater);
-        Active = run;
-        Executions = Executions.Any(item => item.Id == id)
-            ? Executions.Select(item => item.Id == id ? run : item).ToArray()
-            : Executions.Prepend(run).ToArray();
+        token.ThrowIfCancellationRequested();
+        if (!sameHistory) events = [];
+        else if (events.Count > 0 && events[0].Sequence < first) events.RemoveAll(item => item.Sequence < first);
+        events.AddRange(additions);
+        eventCursor = cursor;
+        historyRunId = id;
+        var selectedStepId = Active?.Id == id ? SelectedStep?.Id : null;
+        SelectExecution(run);
         Children = children.Executions;
         ChildCursor = children.NextCursor;
         Steps = steps;
         SelectedStep = steps.FirstOrDefault(step => step.Id == selectedStepId);
-        var lines = history.Select(item => $"{item.Sequence} · {item.Type.Replace('.', ' ').Replace('_', ' ')}");
+        var lines = events.Select(item => $"{item.Sequence} · {item.Type.Replace('.', ' ').Replace('_', ' ')}");
         var origin = run.Binding is { } source ? $"Trigger {source.SourceId} · delivery {source.EventId} · generation {source.Generation}\n" : "";
         var retention = run.HistoryPrunedAt.HasValue ? "Earlier history expired.\n" : "";
         var lineage = run.RerunOfExecutionId is { } original ? $"Rerun of {original}\n" : "";
         Timeline = $"{run.Status} · {run.RuntimeProfile} · Version {run.Version}\n{origin}{lineage}{retention}{run.Reason}\n{string.Join("\n", lines)}\nInput: {WorkflowDraftEditor.Show(run.Input)}\nOutput: {WorkflowDraftEditor.Show(run.Output)}";
+    }
+
+    private void SelectExecution(WorkflowExecution run)
+    {
+        Active = run;
+        Executions = Executions.Any(item => item.Id == run.Id)
+            ? Executions.Select(item => item.Id == run.Id ? run : item).ToArray()
+            : Executions.Prepend(run).ToArray();
+    }
+
+    private async Task<WorkflowExecutionPage> RefreshChildrenAsync(string id, CancellationToken token)
+    {
+        var page = await service.ExecutionPageAsync(null, id, null, token);
+        if (Active?.Id != id || Children.Count == 0 || page.NextCursor is null) return page;
+        var previousIds = Children.Select(child => child.Id).ToHashSet();
+        var refreshed = page.Executions.ToList();
+        while (page.NextCursor is { } next && !page.Executions.Any(child => previousIds.Contains(child.Id)))
+        {
+            page = await service.ExecutionPageAsync(null, id, next, token);
+            refreshed.AddRange(page.Executions);
+            if (page.NextCursor == next) throw new InvalidOperationException("Repeated child execution cursor.");
+        }
+        if (page.NextCursor is null) return new(refreshed, null);
+        return new(refreshed.Concat(Children).DistinctBy(child => child.Id).ToList(), ChildCursor);
     }
 
     public async Task CancelAsync(CancellationToken token)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find canvas steps by name or ID. Workflow history keeps loaded child runs and updates in the background while you edit. Leaving a draft with unsaved changes asks for confirmation.
+
 - Open the originating Watcher check from workflow history, including the exact check behind an individual matched item.
 
 - Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.

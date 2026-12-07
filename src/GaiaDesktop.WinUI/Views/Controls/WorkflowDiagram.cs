@@ -272,7 +272,7 @@ public sealed partial class WorkflowDiagram : Grid
         {
             var entryCommand = new MenuFlyoutItem { Text = "Set as entry" };
             entryCommand.Click += (_, _) => model?.SetEntry(node.Id);
-            var remove = new MenuFlyoutItem { Text = "Remove step" };
+            var remove = new MenuFlyoutItem { Text = "Remove step", IsEnabled = model?.Targets.Count > 1 };
             remove.Click += (_, _) => RemoveRequested?.Invoke(node.Id);
             menu.Items.Add(entryCommand);
             menu.Items.Add(remove);

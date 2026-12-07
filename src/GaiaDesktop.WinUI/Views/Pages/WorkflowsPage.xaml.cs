@@ -27,6 +27,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
     private CancellationTokenSource? lifetime;
     private string? initialExecution;
     private ContentDialog? dialog;
+    private bool leavingDraft;
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
     public WorkflowsPage()
@@ -46,6 +47,34 @@ public sealed partial class WorkflowsPage : Page, IDisposable
     {
         base.OnNavigatedTo(e);
         initialExecution = e.Parameter as string;
+    }
+
+    protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+    {
+        base.OnNavigatingFrom(e);
+        if (e.Cancel || leavingDraft || lifetime is null || !model.HasUnsavedChanges()) return;
+        e.Cancel = true;
+        if (dialog is not null) return;
+
+        var frame = Frame;
+        var target = e.SourcePageType;
+        var parameter = e.Parameter;
+        var mode = e.NavigationMode;
+        var token = lifetime.Token;
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (dialog is not null || token.IsCancellationRequested || !ReferenceEquals(frame.Content, this)) return;
+            try
+            {
+                if (!await CanLeaveDraftAsync(token)) return;
+                leavingDraft = true;
+                if (mode == NavigationMode.Back) frame.GoBack();
+                else if (mode == NavigationMode.Forward) frame.GoForward();
+                else frame.Navigate(target, parameter);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { leavingDraft = false; }
+        });
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -79,8 +108,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
 
     private async void RefreshRunning(object? sender, object e)
     {
-        if (model.Active is { Status: not ("failed" or "cancelled" or "completed") } && dialog is null && !model.Busy)
-            await Act(model.PollAsync);
+        if (lifetime is not null && dialog is null) await model.PollAsync(lifetime.Token);
     }
 
     private async Task Act(Func<CancellationToken, Task> action)

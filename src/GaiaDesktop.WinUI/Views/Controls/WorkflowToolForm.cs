@@ -55,8 +55,19 @@ public sealed class WorkflowToolForm : StackPanel
             {
                 currentName = name;
                 arguments = new();
+                account.Text = "";
                 Render();
             }
+        };
+        function.TextSubmitted += (_, args) =>
+        {
+            var name = args.Text.Trim();
+            args.Handled = true;
+            if (name.Length == 0) return;
+            if (!function.Items.Contains(name))
+                function.ItemsSource = functions.Select(item => item.Name).Append(name).Distinct().Order().ToList();
+            function.SelectedItem = name;
+            function.Text = name;
         };
         Render();
     }
@@ -97,9 +108,10 @@ public sealed class WorkflowToolForm : StackPanel
 
     public void Commit()
     {
-        var chosen = function.SelectedItem as string;
-        var name = string.IsNullOrWhiteSpace(function.Text) ? chosen : function.Text.Trim();
+        var name = function.SelectedItem as string;
         if (string.IsNullOrEmpty(name)) throw new FormatException("Choose a registered function.");
+        if (name != currentName || function.Text.Trim() != name)
+            throw new FormatException("Press Enter to select the function before configuring its arguments.");
         var args = new JsonObject();
         foreach (var (key, editor) in values)
             if (editor.Value() is { } value) args[key] = value;
@@ -148,7 +160,7 @@ public sealed class WorkflowExpressionForm : StackPanel
         boolean.IsChecked = supplied is JsonValue scalar && scalar.TryGetValue<bool>(out var flag) && flag;
         choices.ItemsSource = allowed.Select(item => item?.ToString() ?? "null").ToList();
         choices.SelectedIndex = allowed.FindIndex(item => JsonNode.DeepEquals(item, supplied));
-        path.Text = string.Join(".", (value?["path"] as JsonArray ?? []).Select(item => item?.ToString()));
+        path.Text = WorkflowMappings.DisplayPath((value?["path"] as JsonArray ?? []).Select(item => item?.ToString() ?? "").ToArray());
         advanced.Text = value?.ToJsonString() ?? "{}";
         mode.SelectedIndex = value?["from"]?.ToString() switch { "input" => 1, "step" => 2, _ when value?["op"] is not null => 3, _ => 0 };
         Children.Add(include);
@@ -206,7 +218,7 @@ public sealed class WorkflowExpressionForm : StackPanel
         {
             var result = new JsonObject { ["from"] = mode.SelectedIndex == 1 ? "input" : "step" };
             if (mode.SelectedIndex == 2) result["nodeId"] = step.SelectedItem?.ToString() ?? throw new FormatException("Choose a prior step for " + name + ".");
-            if (path.Text.Length > 0) result["path"] = new JsonArray(path.Text.Split('.').Select(segment => (JsonNode?)JsonValue.Create(segment)).ToArray());
+            if (path.Text.Length > 0) result["path"] = new JsonArray(WorkflowMappings.ParsePath(path.Text).Select(segment => (JsonNode?)JsonValue.Create(segment)).ToArray());
             return result;
         }
         if (allowed.Count == 0) return WorkflowDraftEditor.LiteralExpression(type, literal.Text, boolean.IsChecked == true);

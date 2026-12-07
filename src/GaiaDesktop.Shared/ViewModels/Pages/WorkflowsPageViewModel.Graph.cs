@@ -180,6 +180,7 @@ public sealed partial class WorkflowsPageViewModel
         EnsureEditable();
         var graph = WorkflowDraftEditor.Parse(Draft);
         var nodes = graph["nodes"]!.AsArray();
+        if (nodes.Count == 1) throw new InvalidOperationException("Add another step before removing the last step.");
         var edges = graph["edges"]!.AsArray();
         foreach (var edge in edges.OfType<JsonObject>().Where(edge => edge["from"]?.ToString() == id || edge["to"]?.ToString() == id).ToList())
             edges.Remove(edge);
@@ -290,7 +291,7 @@ public sealed partial class WorkflowsPageViewModel
     {
         if (Active is not { } run) return;
         var rerun = await CommandAsync("rerun:" + run.Id, key => service.RerunAsync(run.Id, key, token));
-        await InspectAsync(rerun, token);
+        await ShowAcceptedRunAsync(rerun, token);
     }
 
     public async Task RepeatAsync(WorkflowStep step, string evidence, CancellationToken token)
