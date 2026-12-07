@@ -9,6 +9,8 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     private readonly Dictionary<string, string> pendingKeys = [];
     private string search = "";
     private string? cursor;
+    private string? capabilityProject;
+    private bool capabilitiesLoaded;
     [ObservableProperty] public partial bool HasMoreWorkflows { get; private set; }
     [ObservableProperty] public partial WorkflowCatalogFilter Filter { get; private set; }
     public IReadOnlyList<WorkflowCatalogFilter> Filters { get; } = Enum.GetValues<WorkflowCatalogFilter>();
@@ -104,7 +106,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         if (query.Trim().Length > 160) throw new ArgumentException("Use 160 characters or fewer to search workflows.");
         var page = await service.ListPageAsync(query, null, filter, token);
         if (filter != Filter && Current is not null && filter != WorkflowCatalogFilter.All
-            && IsArchived != (filter == WorkflowCatalogFilter.Archived)) New();
+            && IsArchived != (filter == WorkflowCatalogFilter.Archived)) await NewAsync(token);
         Filter = filter;
         search = query.Trim();
         Items = page.Workflows;
@@ -134,7 +136,6 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     private async Task LoadCapabilitiesAsync(string? projectId, CancellationToken token)
     {
         var capabilities = await service.CapabilityPageAsync(null, null, token, projectId);
-        Profiles = capabilities.RuntimeProfiles.Select(item => item.Id).ToArray();
         var functions = new List<WorkflowFunction>(capabilities.Functions ?? []);
         var cursor = capabilities.NextCursor;
         while (cursor is not null)
@@ -145,15 +146,25 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             cursor = page.NextCursor;
         }
         Functions = functions;
+        Profiles = capabilities.RuntimeProfiles.Select(item => item.Id).ToArray();
         AllowedKinds = WorkflowDraftEditor.KnownKinds.Intersect(capabilities.NodeKinds).ToArray();
         schemaVersions = capabilities.SchemaVersions ?? [1];
-        Profile ??= capabilities.DefaultProfile;
-        if (Current is null && Draft.Length == 0) New();
+        if (Profile is null || !Profiles.Contains(Profile)) Profile = capabilities.DefaultProfile;
+        capabilityProject = projectId;
+        capabilitiesLoaded = true;
+        if (Current is null && Draft.Length == 0) ResetEditor();
     }
 
-    public void New()
+    public async Task NewAsync(CancellationToken token)
+    {
+        if (!capabilitiesLoaded || capabilityProject is not null) await LoadCapabilitiesAsync(null, token);
+        ResetEditor();
+    }
+
+    private void ResetEditor()
     {
         Current = null;
+        Conflict = null;
         UnknownDefinition = false;
         ResourceBindings = "{}";
         Versions = [];
@@ -186,8 +197,8 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
 
     public async Task OpenAsync(string id, CancellationToken token)
     {
-        var previousProject = Current?.ProjectId;
         var workflow = await service.GetAsync(id, token);
+        if (!capabilitiesLoaded || capabilityProject != workflow.ProjectId) await LoadCapabilitiesAsync(workflow.ProjectId, token);
         if (Current?.Id != workflow.Id)
         {
             HistoryLoaded = false;
@@ -205,7 +216,6 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         Name = Current.Name;
         Draft = WorkflowDraftEditor.Show(Current.Draft);
         await ReloadVersionsAsync(token);
-        if (previousProject != Current.ProjectId) await LoadCapabilitiesAsync(Current.ProjectId, token);
         await LoadExecutionPageAsync(false, token);
         Bindings = await service.BindingsAsync(id, token);
         Template = "";
@@ -285,6 +295,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             throw new InvalidOperationException("Reopen the workflow to review its current revision before archiving.");
 
         Current = await service.ArchiveAsync(confirmed.Id, confirmed.Revision, token);
+        ResourceBindings = WorkflowDraftEditor.Show(Current.ResourceBindings ?? new JsonObject());
         Name = Current.Name;
         Draft = WorkflowDraftEditor.Show(Current.Draft);
         await FilterAsync(Filter == WorkflowCatalogFilter.Active ? WorkflowCatalogFilter.Archived : Filter, search, token);
@@ -299,7 +310,10 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         var validation = await service.ValidateAsync(item.Id, item.Draft, item.ResourceBindings ?? new JsonObject(), token);
         if (!validation.Valid) throw new InvalidOperationException(string.Join(Environment.NewLine, validation.Diagnostics.Select(x => x.Path + " " + x.Message)));
         var version = await CommandAsync($"publish:{item.Id}:{item.Revision}", key => service.PublishAsync(item.Id, item.Revision, key, token));
-        await OpenAsync(item.Id, token);
+        Current = item with { PublishedVersion = version.Version };
+        SelectedVersion = version.Version;
+        await ReloadVersionsAsync(token);
+        await RefreshActiveCatalogAsync(token);
         Feedback = $"Published version {version.Version}.";
     }
 
@@ -317,9 +331,10 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         await InspectAsync(run.Id, token);
     }
 
-    public async Task InspectAsync(string id, CancellationToken token)
+    public async Task InspectAsync(string id, CancellationToken token, Func<CancellationToken, Task<bool>>? canLeaveDraft = null)
     {
         var run = await service.ExecutionAsync(id, token);
+        if (run.WorkflowId != Current?.Id && canLeaveDraft is not null && !await canLeaveDraft(token)) return;
         await InspectAsync(run, token);
     }
 
@@ -334,13 +349,9 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     {
         var id = run.Id;
         if (Current?.Id != run.WorkflowId) await OpenAsync(run.WorkflowId, token);
-        if (!Executions.Any(item => item.Id == id)) Executions = Executions.Prepend(run).ToArray();
         var selectedStepId = Active?.Id == run.Id ? SelectedStep?.Id : null;
-        if (Active?.Id != run.Id) ClearExecutionDetails();
-        Active = run;
-        await LoadChildPageAsync(false, token);
-        Steps = await service.StepsAsync(id, token);
-        SelectedStep = Steps.FirstOrDefault(step => step.Id == selectedStepId);
+        var children = await service.ExecutionPageAsync(null, id, null, token);
+        var steps = await service.StepsAsync(id, token);
         var history = new List<WorkflowEvent>();
         var cursor = Math.Max(0, (run.FirstAvailableSequence ?? 1) - 1);
         WorkflowEventPage page;
@@ -351,6 +362,14 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             if (page.NextCursor <= cursor) break;
             cursor = page.NextCursor;
         } while (cursor < page.HighWater);
+        Active = run;
+        Executions = Executions.Any(item => item.Id == id)
+            ? Executions.Select(item => item.Id == id ? run : item).ToArray()
+            : Executions.Prepend(run).ToArray();
+        Children = children.Executions;
+        ChildCursor = children.NextCursor;
+        Steps = steps;
+        SelectedStep = steps.FirstOrDefault(step => step.Id == selectedStepId);
         var lines = history.Select(item => $"{item.Sequence} · {item.Type.Replace('.', ' ').Replace('_', ' ')}");
         var origin = run.Binding is { } source ? $"Trigger {source.SourceId} · delivery {source.EventId} · generation {source.Generation}\n" : "";
         var retention = run.HistoryPrunedAt.HasValue ? "Earlier history expired.\n" : "";

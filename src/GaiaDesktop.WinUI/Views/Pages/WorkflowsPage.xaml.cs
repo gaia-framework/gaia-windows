@@ -88,6 +88,13 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         if (lifetime is null) return;
         await model.PerformAsync(action, lifetime.Token);
         if (lifetime is null || model.Busy) return;
+        if (clearSearchPending)
+        {
+            clearSearchPending = false;
+            if (string.IsNullOrWhiteSpace(WorkflowSearch.Text))
+                await model.PerformAsync(ClearSubmittedSearchAsync, lifetime.Token);
+        }
+        if (lifetime is null) return;
         if (!Equals(CatalogFilter.SelectedItem, model.Filter)) CatalogFilter.SelectedItem = model.Filter;
         var selected = model.Items.FirstOrDefault(item => item.Id == model.Current?.Id);
         if (!Equals(WorkflowPicker.SelectedValue, selected?.Id)) WorkflowPicker.SelectedValue = selected?.Id;
@@ -124,7 +131,8 @@ public sealed partial class WorkflowsPage : Page, IDisposable
 
     private async void ExecutionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ExecutionPicker.SelectedItem is WorkflowExecution item) await Act(token => model.InspectAsync(item.Id, token));
+        if (ExecutionPicker.SelectedItem is WorkflowExecution item && item.Id != model.Active?.Id)
+            await Act(token => model.InspectAsync(item.Id, token, CanLeaveDraftAsync));
     }
 
     private async void NewClick(object sender, RoutedEventArgs e)
@@ -133,7 +141,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         {
             if (!await CanLeaveDraftAsync(token)) return;
             WorkflowPicker.SelectedItem = null;
-            model.New();
+            await model.NewAsync(token);
             WorkflowSections.SelectedItem = DesignerTab;
         });
     }
@@ -283,6 +291,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         await Act(async token =>
         {
             var template = WorkflowDraftEditor.Parse(model.Template);
+            if (!await CanLeaveDraftAsync(token)) return;
             var bindings = new JsonObject();
             foreach (var slot in template["slots"]?.AsArray() ?? new JsonArray())
             {

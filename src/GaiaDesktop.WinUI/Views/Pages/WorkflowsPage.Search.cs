@@ -13,6 +13,13 @@ public sealed partial class WorkflowsPage
 {
     private CancellationTokenSource? searchLookup;
     private string submittedSearch = "";
+    private bool clearSearchPending;
+
+    private async Task ClearSubmittedSearchAsync(CancellationToken token)
+    {
+        await model.SearchAsync("", token);
+        submittedSearch = "";
+    }
 
     private async Task<bool> CanLeaveDraftAsync(CancellationToken token)
     {
@@ -36,8 +43,8 @@ public sealed partial class WorkflowsPage
         sender.ItemsSource = null;
         if (text.Length == 0)
         {
-            if (submittedSearch.Length > 0) await Act(token => model.SearchAsync("", token));
-            submittedSearch = "";
+            if (model.Busy) clearSearchPending = true;
+            else if (submittedSearch.Length > 0) await Act(ClearSubmittedSearchAsync);
             return;
         }
         if (text.Length > 160)

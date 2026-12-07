@@ -13,6 +13,8 @@ namespace GaiaDesktop.Tests.Workflows;
 
 public sealed class WorkflowCatalogTests
 {
+    private static readonly WorkflowCapabilities Capabilities = new([new("native", "native")], "native", ["output", "tool"]);
+
     [Theory]
     [InlineData("watcher", "per-item", "check", "check")]
     [InlineData("watcher", "per-item", null, null)]
@@ -122,6 +124,7 @@ public sealed class WorkflowCatalogTests
             v1["nodes"]![0]!["label"] = "Original result";
             object response = path switch
             {
+                "/api/v1/workflow-capabilities" => Capabilities,
                 "/api/v1/workflows/flow" => new { workflow = new Workflow("flow", "Review", 3, 2, "active", graph) },
                 "/api/v1/workflows/flow/versions" => new { versions = new[] { new WorkflowVersion(1, v1), new WorkflowVersion(2, graph) } },
                 "/api/v1/workflows/flow/versions/1" => new { version = new WorkflowVersion(1, v1) },
@@ -164,6 +167,7 @@ public sealed class WorkflowCatalogTests
             var path = request.RequestUri!.AbsolutePath;
             object result = path switch
             {
+                "/api/v1/workflow-capabilities" => Capabilities,
                 "/api/v1/workflows/workflow" => new { workflow = new Workflow("workflow", "Review", 1, null, "active", WorkflowDraftEditor.NewGraph()) },
                 "/api/v1/workflows/workflow/bindings" => new { bindings = Array.Empty<WorkflowBinding>() },
                 "/api/v1/workflow-executions" => new WorkflowExecutionPage(request.RequestUri.Query.Contains("parentExecutionId") ? [] : [run], null),
@@ -308,7 +312,9 @@ public sealed class WorkflowCatalogTests
         var selected = Assert.IsType<Workflow>(model.Current);
         await Assert.ThrowsAsync<InvalidOperationException>(() => model.ArchiveAsync(selected with { Revision = 6 }, token));
         Assert.Equal(0, handler.Archives);
+        model.ResourceBindings = """{"unpublished":"change"}""";
         await model.ArchiveAsync(selected, token);
+        Assert.False(model.HasUnsavedChanges());
 
         Assert.Equal(1, handler.Archives);
         Assert.Equal(WorkflowCatalogFilter.Archived, model.Filter);
@@ -382,6 +388,8 @@ public sealed class WorkflowCatalogTests
             Assert.Equal(HttpMethod.Get, request.Method);
             switch (uri.AbsolutePath)
             {
+                case "/api/v1/workflow-capabilities":
+                    return Json(Capabilities);
                 case "/api/v1/workflows":
                     Queries.Add(uri.Query);
                     Workflow[] workflows = uri.Query.Contains("status=" + workflow.Status) ? [workflow] : [];

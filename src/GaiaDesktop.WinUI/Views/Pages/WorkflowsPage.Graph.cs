@@ -170,16 +170,16 @@ public sealed partial class WorkflowsPage
 
     private async void ParentClick(object sender, RoutedEventArgs e)
     {
-        if (model.Active?.ParentExecutionId is { } id) await Act(token => model.InspectAsync(id, token));
+        if (model.Active?.ParentExecutionId is { } id) await Act(token => model.InspectAsync(id, token, CanLeaveDraftAsync));
     }
 
     private async void OriginalClick(object sender, RoutedEventArgs e)
     {
-        if (model.Active?.RerunOfExecutionId is { } id) await Act(token => model.InspectAsync(id, token));
+        if (model.Active?.RerunOfExecutionId is { } id) await Act(token => model.InspectAsync(id, token, CanLeaveDraftAsync));
     }
 
     private async void ChildClick(object sender, RoutedEventArgs e)
     {
-        if (ChildExecution.SelectedItem is WorkflowExecution child) await Act(token => model.InspectAsync(child.Id, token));
+        if (ChildExecution.SelectedItem is WorkflowExecution child) await Act(token => model.InspectAsync(child.Id, token, CanLeaveDraftAsync));
     }
 }
