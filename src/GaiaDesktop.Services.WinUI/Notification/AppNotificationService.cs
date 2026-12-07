@@ -1,6 +1,9 @@
 ﻿using GaiaDesktop.Shared.Services.Common;
 using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.AppLifecycle;
+using GaiaDesktop.Shared.Services.Authentication;
+using GaiaDesktop.Shared.Services.Auth;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,6 +26,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
         private readonly INavigationService _navigationService;
         private readonly IConversationService _conversationService;
         private readonly IDispatcherService _dispatcherService;
+        private readonly ITokenStorageService _tokens;
+        private readonly IAuthService _auth;
 
         private bool _isInitialized;
 
@@ -31,13 +36,16 @@ namespace GaiaDesktop.Services.WinUI.Notification
             IWindowManagerService windowManagerService,
             INavigationService navigationService,
             IConversationService conversationService,
-            IDispatcherService dispatcherService)
+            IDispatcherService dispatcherService,
+            ITokenStorageService tokens, IAuthService auth)
         {
             _windowHandleService = windowHandleService;
             _windowManagerService = windowManagerService;
             _navigationService = navigationService;
             _conversationService = conversationService;
             _dispatcherService = dispatcherService;
+            _tokens = tokens;
+            _auth = auth;
             _isInitialized = false;
 
             AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
@@ -50,9 +58,30 @@ namespace GaiaDesktop.Services.WinUI.Notification
 
         private async Task HandleNotificationInvokedAsync(AppNotificationActivatedEventArgs args)
         {
+            if (_tokens.IsTokenExpired())
+            {
+                var refreshed = false;
+                try { refreshed = !string.IsNullOrEmpty(await _auth.RefreshTokenAsync()); }
+                catch (Exception) { /* A failed refresh requires sign-in. */ }
+                if (!refreshed)
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        _windowManagerService.BringToForeground();
+                        _navigationService.NavigateTo(NavigationPageKeys.LoginPage);
+                    });
+                    return;
+                }
+            }
             var target = AppNotificationTarget.Parse(args.Argument);
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
+
+            if (target.Kind == "watcher" && !string.IsNullOrWhiteSpace(target.TargetId))
+            {
+                page = NavigationPageKeys.WatchersPage;
+                parameter = target.TargetId;
+            }
 
             if (string.Equals(target.Kind, "conversation", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(target.TargetId))
@@ -106,6 +135,11 @@ namespace GaiaDesktop.Services.WinUI.Notification
             }
 
             _isInitialized = true;
+            var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+            if (activation.Kind == ExtendedActivationKind.AppNotification && activation.Data is AppNotificationActivatedEventArgs notification)
+            {
+                _ = HandleNotificationInvokedAsync(notification);
+            }
         }
 
         /// <summary>

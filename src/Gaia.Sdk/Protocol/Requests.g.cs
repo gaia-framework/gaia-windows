@@ -2812,6 +2812,59 @@ public static class VoicesRequests
     }
 }
 
+public static class WatchersRequests
+{
+    /// <summary>Builds POST /api/v1/watchers.</summary>
+    public static HttpRequestMessage CreateWatcher(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "watchers") { Content = content };
+    }
+
+    /// <summary>Builds DELETE /api/v1/watchers/{id}.</summary>
+    public static HttpRequestMessage DeleteWatcher(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, $"watchers/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/watchers/{id}.</summary>
+    public static HttpRequestMessage GetWatcher(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"watchers/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/watchers/{id}/checks.</summary>
+    public static HttpRequestMessage ListWatcherChecks(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"watchers/{Segment(id)}/checks");
+    }
+
+    /// <summary>Builds GET /api/v1/watchers.</summary>
+    public static HttpRequestMessage ListWatchers()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "watchers");
+    }
+
+    /// <summary>Builds POST /api/v1/watchers/{id}/pause.</summary>
+    public static HttpRequestMessage PauseWatcher(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Post, $"watchers/{Segment(id)}/pause");
+    }
+
+    /// <summary>Builds POST /api/v1/watchers/{id}/resume.</summary>
+    public static HttpRequestMessage ResumeWatcher(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Post, $"watchers/{Segment(id)}/resume");
+    }
+
+    /// <summary>Builds PATCH /api/v1/watchers/{id}.</summary>
+    public static HttpRequestMessage UpdateWatcher(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Patch, $"watchers/{Segment(id)}") { Content = content };
+    }
+}
+
 public static class WebhooksRequests
 {
     /// <summary>Builds POST /api/v1/webhooks/github.</summary>

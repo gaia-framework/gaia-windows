@@ -35,6 +35,19 @@ public sealed class ChatAndPromptTests
         Assert.Equal("Hello {{name}}.", PromptTemplate.Reconstruct(content));
     }
 
+    [Theory]
+    [InlineData("""{"url":"/watchers?watcher=watch-42"}""", "watcher", "watch-42")]
+    [InlineData("""{"url":"https://example.org/watchers?watcher=x"}""", "notifications", null)]
+    [InlineData("""{"url":"/watchers?watcher="}""", "notifications", null)]
+    [InlineData("kind=watcher;targetId=watch-42", "watcher", "watch-42")]
+    [InlineData("kind=conversation;targetId=chat%3B1", "conversation", "chat;1")]
+    [InlineData("kind=watcher&targetId=watch-42", "watcher", "watch-42")]
+    [InlineData("{", "notifications", null)]
+    public void NotificationTarget_ParsesWindowsPush(string arguments, string kind, string? id)
+    {
+        Assert.Equal(new AppNotificationTarget(kind, id), AppNotificationTarget.Parse(arguments));
+    }
+
     [Fact]
     public void NotificationTarget_RoundTripsConversationRoute()
     {

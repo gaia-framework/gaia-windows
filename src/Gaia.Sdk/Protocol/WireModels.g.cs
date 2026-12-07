@@ -4932,6 +4932,12 @@ public sealed record CoreRun
     [JsonPropertyName("origin")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> Origin { get; init; }
+    [JsonPropertyName("watcherId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WatcherId { get; init; }
+    [JsonPropertyName("watcherCheckId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> WatcherCheckId { get; init; }
     [JsonPropertyName("taskDefinitionId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> TaskDefinitionId { get; init; }
@@ -5903,6 +5909,70 @@ public sealed record CreateTaskBodyScheduleRelative
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
 
+public sealed record CreateWatcherBody
+{
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+    [JsonPropertyName("observe")]
+    public required Dictionary<string, JsonElement> Observe { get; init; }
+    [JsonPropertyName("schedule")]
+    public CreateWatcherBodySchedule? Schedule { get; init; }
+    [JsonPropertyName("instruction")]
+    public required string Instruction { get; init; }
+    [JsonPropertyName("repeat")]
+    public string? Repeat { get; init; }
+    [JsonPropertyName("cooldownSeconds")]
+    public long? CooldownSeconds { get; init; }
+    [JsonPropertyName("matchBehavior")]
+    public string? MatchBehavior { get; init; }
+    [JsonPropertyName("firstCheck")]
+    public string? FirstCheck { get; init; }
+    [JsonPropertyName("comparison")]
+    public CreateWatcherBodyComparison? Comparison { get; init; }
+    [JsonPropertyName("onMatch")]
+    public string? OnMatch { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("lookupTools")]
+    public List<string>? LookupTools { get; init; }
+    [JsonPropertyName("actionTools")]
+    public List<string>? ActionTools { get; init; }
+    [JsonPropertyName("conversationId")]
+    public string? ConversationId { get; init; }
+}
+
+public sealed record CreateWatcherBodyComparison
+{
+    [JsonPropertyName("field")]
+    public required string Field { get; init; }
+    [JsonPropertyName("operator")]
+    public required string Operator { get; init; }
+    [JsonPropertyName("value")]
+    public required JsonElement Value { get; init; }
+    [JsonPropertyName("unit")]
+    public string? Unit { get; init; }
+}
+
+public sealed record CreateWatcherBodyScheduleVariant1
+{
+    [JsonPropertyName("intervalSeconds")]
+    public required long IntervalSeconds { get; init; }
+}
+
+public sealed record CreateWatcherBodyScheduleVariant2
+{
+    [JsonPropertyName("recurrenceRule")]
+    public required string RecurrenceRule { get; init; }
+    [JsonPropertyName("timezone")]
+    public required string Timezone { get; init; }
+}
+
+public sealed record CreateWatcherResponse
+{
+    [JsonPropertyName("watcher")]
+    public required WatcherDefinition Watcher { get; init; }
+}
+
 public sealed record DeleteAssistantResponse
 {
     [JsonPropertyName("message")]
@@ -6464,6 +6534,12 @@ public sealed record GetVoiceSessionResponseTasksItem
     public required double ContextRevision { get; init; }
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record GetWatcherResponse
+{
+    [JsonPropertyName("watcher")]
+    public required WatcherDefinition Watcher { get; init; }
 }
 
 public sealed record GoogleIntegrationAccount
@@ -7507,6 +7583,18 @@ public sealed record ListVoiceSessionsResponseSessionsItem
     public required string RecordingStatus { get; init; }
 }
 
+public sealed record ListWatcherChecksResponse
+{
+    [JsonPropertyName("checks")]
+    public required List<WatcherCheck> Checks { get; init; }
+}
+
+public sealed record ListWatchersResponse
+{
+    [JsonPropertyName("watchers")]
+    public required List<WatcherDefinition> Watchers { get; init; }
+}
+
 public sealed record MachineEnrollment
 {
     [JsonPropertyName("id")]
@@ -7817,6 +7905,8 @@ public sealed record NotificationPreferencesCategories
     public required NotificationPreferencesCategoriesToolApprovals ToolApprovals { get; init; }
     [JsonPropertyName("device_rules")]
     public required NotificationPreferencesCategoriesDeviceRules DeviceRules { get; init; }
+    [JsonPropertyName("watchers")]
+    public required NotificationPreferencesCategoriesWatchers Watchers { get; init; }
 }
 
 public sealed record NotificationPreferencesCategoriesAccountRecovery
@@ -7868,6 +7958,14 @@ public sealed record NotificationPreferencesCategoriesSecurity
 }
 
 public sealed record NotificationPreferencesCategoriesToolApprovals
+{
+    [JsonPropertyName("toast")]
+    public required bool Toast { get; init; }
+    [JsonPropertyName("push")]
+    public required bool Push { get; init; }
+}
+
+public sealed record NotificationPreferencesCategoriesWatchers
 {
     [JsonPropertyName("toast")]
     public required bool Toast { get; init; }
@@ -8232,6 +8330,8 @@ public sealed record NotificationsUpdatePreferencesBodyCategories
     public NotificationsUpdatePreferencesBodyCategoriesToolApprovals? ToolApprovals { get; init; }
     [JsonPropertyName("device_rules")]
     public NotificationsUpdatePreferencesBodyCategoriesDeviceRules? DeviceRules { get; init; }
+    [JsonPropertyName("watchers")]
+    public NotificationsUpdatePreferencesBodyCategoriesWatchers? Watchers { get; init; }
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
@@ -8297,6 +8397,16 @@ public sealed record NotificationsUpdatePreferencesBodyCategoriesSecurity
 }
 
 public sealed record NotificationsUpdatePreferencesBodyCategoriesToolApprovals
+{
+    [JsonPropertyName("toast")]
+    public bool? Toast { get; init; }
+    [JsonPropertyName("push")]
+    public bool? Push { get; init; }
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record NotificationsUpdatePreferencesBodyCategoriesWatchers
 {
     [JsonPropertyName("toast")]
     public bool? Toast { get; init; }
@@ -8450,6 +8560,12 @@ public sealed record OauthStartOperationAuthorizationResponse
     public required string AuthorizationUrl { get; init; }
     [JsonPropertyName("expiresIn")]
     public required double ExpiresIn { get; init; }
+}
+
+public sealed record PauseWatcherResponse
+{
+    [JsonPropertyName("watcher")]
+    public required WatcherDefinition Watcher { get; init; }
 }
 
 public sealed record PendingVoiceRequest
@@ -8636,6 +8752,12 @@ public sealed record RejectRunToolCallsResponse
 {
     [JsonPropertyName("status")]
     public string Status { get; } = "rejected";
+}
+
+public sealed record ResumeWatcherResponse
+{
+    [JsonPropertyName("watcher")]
+    public required WatcherDefinition Watcher { get; init; }
 }
 
 public sealed record RetryKnowledgeDocumentResponse
@@ -9080,6 +9202,70 @@ public sealed record UpdateTaskBodyScheduleRelative
     public required string Unit { get; init; }
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record UpdateWatcherBody
+{
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+    [JsonPropertyName("observe")]
+    public Dictionary<string, JsonElement>? Observe { get; init; }
+    [JsonPropertyName("schedule")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<UpdateWatcherBodySchedule?> Schedule { get; init; }
+    [JsonPropertyName("instruction")]
+    public string? Instruction { get; init; }
+    [JsonPropertyName("repeat")]
+    public string? Repeat { get; init; }
+    [JsonPropertyName("cooldownSeconds")]
+    public long? CooldownSeconds { get; init; }
+    [JsonPropertyName("matchBehavior")]
+    public string? MatchBehavior { get; init; }
+    [JsonPropertyName("firstCheck")]
+    public string? FirstCheck { get; init; }
+    [JsonPropertyName("comparison")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<UpdateWatcherBodyComparison?> Comparison { get; init; }
+    [JsonPropertyName("onMatch")]
+    public string? OnMatch { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("lookupTools")]
+    public List<string>? LookupTools { get; init; }
+    [JsonPropertyName("actionTools")]
+    public List<string>? ActionTools { get; init; }
+}
+
+public sealed record UpdateWatcherBodyComparison
+{
+    [JsonPropertyName("field")]
+    public required string Field { get; init; }
+    [JsonPropertyName("operator")]
+    public required string Operator { get; init; }
+    [JsonPropertyName("value")]
+    public required JsonElement Value { get; init; }
+    [JsonPropertyName("unit")]
+    public string? Unit { get; init; }
+}
+
+public sealed record UpdateWatcherBodyScheduleVariant1
+{
+    [JsonPropertyName("intervalSeconds")]
+    public required long IntervalSeconds { get; init; }
+}
+
+public sealed record UpdateWatcherBodyScheduleVariant2
+{
+    [JsonPropertyName("recurrenceRule")]
+    public required string RecurrenceRule { get; init; }
+    [JsonPropertyName("timezone")]
+    public required string Timezone { get; init; }
+}
+
+public sealed record UpdateWatcherResponse
+{
+    [JsonPropertyName("watcher")]
+    public required WatcherDefinition Watcher { get; init; }
 }
 
 public sealed record UploadDeviceMediaResponse
@@ -9774,6 +9960,131 @@ public sealed record VoiceSessionUsageByEpochValue
     public required double Seconds { get; init; }
     [JsonPropertyName("complete")]
     public required bool Complete { get; init; }
+}
+
+public sealed record WatcherCheck
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("watcherId")]
+    public required string WatcherId { get; init; }
+    [JsonPropertyName("revision")]
+    public required double Revision { get; init; }
+    [JsonPropertyName("scheduledAt")]
+    public required string ScheduledAt { get; init; }
+    [JsonPropertyName("observedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ObservedAt { get; init; }
+    [JsonPropertyName("gapStartedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? GapStartedAt { get; init; }
+    [JsonPropertyName("gapEndedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? GapEndedAt { get; init; }
+    [JsonPropertyName("priorCheckId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? PriorCheckId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("decision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? Decision { get; init; }
+    [JsonPropertyName("summary")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? Summary { get; init; }
+    [JsonPropertyName("deliveryStatus")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? DeliveryStatus { get; init; }
+    [JsonPropertyName("deliveryId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? DeliveryId { get; init; }
+    [JsonPropertyName("completedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? CompletedAt { get; init; }
+}
+
+public sealed record WatcherDefinition
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("observe")]
+    public required Dictionary<string, JsonElement> Observe { get; init; }
+    [JsonPropertyName("schedule")]
+    public WatcherDefinitionSchedule? Schedule { get; init; }
+    [JsonPropertyName("instruction")]
+    public required string Instruction { get; init; }
+    [JsonPropertyName("repeat")]
+    public string? Repeat { get; init; }
+    [JsonPropertyName("cooldownSeconds")]
+    public long? CooldownSeconds { get; init; }
+    [JsonPropertyName("matchBehavior")]
+    public string? MatchBehavior { get; init; }
+    [JsonPropertyName("firstCheck")]
+    public string? FirstCheck { get; init; }
+    [JsonPropertyName("comparison")]
+    public WatcherDefinitionComparison? Comparison { get; init; }
+    [JsonPropertyName("onMatch")]
+    public string? OnMatch { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("lookupTools")]
+    public List<string>? LookupTools { get; init; }
+    [JsonPropertyName("actionTools")]
+    public List<string>? ActionTools { get; init; }
+    [JsonPropertyName("engine")]
+    public string? Engine { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("userId")]
+    public required string UserId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("conversationId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? ConversationId { get; init; }
+    [JsonPropertyName("lastGoodCheckId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? LastGoodCheckId { get; init; }
+    [JsonPropertyName("nextCheckAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? NextCheckAt { get; init; }
+    [JsonPropertyName("lastError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? LastError { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record WatcherDefinitionComparison
+{
+    [JsonPropertyName("field")]
+    public required string Field { get; init; }
+    [JsonPropertyName("operator")]
+    public required string Operator { get; init; }
+    [JsonPropertyName("value")]
+    public required JsonElement Value { get; init; }
+    [JsonPropertyName("unit")]
+    public string? Unit { get; init; }
+}
+
+public sealed record WatcherDefinitionScheduleVariant1
+{
+    [JsonPropertyName("intervalSeconds")]
+    public required long IntervalSeconds { get; init; }
+}
+
+public sealed record WatcherDefinitionScheduleVariant2
+{
+    [JsonPropertyName("recurrenceRule")]
+    public required string RecurrenceRule { get; init; }
+    [JsonPropertyName("timezone")]
+    public required string Timezone { get; init; }
 }
 
 public sealed record WebhooksReceiveGithubBody
@@ -10839,6 +11150,16 @@ public readonly record struct CreateTaskBodyScheduleDueAt(JsonElement Value) : I
     public static CreateTaskBodyScheduleDueAt FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
+[JsonConverter(typeof(WireChoiceConverter<CreateWatcherBodySchedule>))]
+public readonly record struct CreateWatcherBodySchedule(JsonElement Value) : IWireChoice<CreateWatcherBodySchedule>
+{
+    public static CreateWatcherBodySchedule FromJson(JsonElement value) => new(value);
+    public CreateWatcherBodyScheduleVariant1 AsVariant1() => Value.Deserialize<CreateWatcherBodyScheduleVariant1>(GaiaJson.Options)!;
+    public static CreateWatcherBodySchedule FromVariant1(CreateWatcherBodyScheduleVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public CreateWatcherBodyScheduleVariant2 AsVariant2() => Value.Deserialize<CreateWatcherBodyScheduleVariant2>(GaiaJson.Options)!;
+    public static CreateWatcherBodySchedule FromVariant2(CreateWatcherBodyScheduleVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
 [JsonConverter(typeof(WireChoiceConverter<GetVoiceEntryReplayResponse>))]
 public readonly record struct GetVoiceEntryReplayResponse(JsonElement Value) : IWireChoice<GetVoiceEntryReplayResponse>
 {
@@ -11003,6 +11324,16 @@ public readonly record struct UpdateTaskBodyScheduleDueAt(JsonElement Value) : I
     public static UpdateTaskBodyScheduleDueAt FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
+[JsonConverter(typeof(WireChoiceConverter<UpdateWatcherBodySchedule>))]
+public readonly record struct UpdateWatcherBodySchedule(JsonElement Value) : IWireChoice<UpdateWatcherBodySchedule>
+{
+    public static UpdateWatcherBodySchedule FromJson(JsonElement value) => new(value);
+    public UpdateWatcherBodyScheduleVariant1 AsVariant1() => Value.Deserialize<UpdateWatcherBodyScheduleVariant1>(GaiaJson.Options)!;
+    public static UpdateWatcherBodySchedule FromVariant1(UpdateWatcherBodyScheduleVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateWatcherBodyScheduleVariant2 AsVariant2() => Value.Deserialize<UpdateWatcherBodyScheduleVariant2>(GaiaJson.Options)!;
+    public static UpdateWatcherBodySchedule FromVariant2(UpdateWatcherBodyScheduleVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
 [JsonConverter(typeof(WireChoiceConverter<UsersCurrentUserAuthenticatorsItemBackedUp>))]
 public readonly record struct UsersCurrentUserAuthenticatorsItemBackedUp(JsonElement Value) : IWireChoice<UsersCurrentUserAuthenticatorsItemBackedUp>
 {
@@ -11023,6 +11354,16 @@ public readonly record struct VoiceRecordingSegmentChannels(JsonElement Value) :
     public static VoiceRecordingSegmentChannels FromVariant1(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
     public static VoiceRecordingSegmentChannels FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<WatcherDefinitionSchedule>))]
+public readonly record struct WatcherDefinitionSchedule(JsonElement Value) : IWireChoice<WatcherDefinitionSchedule>
+{
+    public static WatcherDefinitionSchedule FromJson(JsonElement value) => new(value);
+    public WatcherDefinitionScheduleVariant1 AsVariant1() => Value.Deserialize<WatcherDefinitionScheduleVariant1>(GaiaJson.Options)!;
+    public static WatcherDefinitionSchedule FromVariant1(WatcherDefinitionScheduleVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public WatcherDefinitionScheduleVariant2 AsVariant2() => Value.Deserialize<WatcherDefinitionScheduleVariant2>(GaiaJson.Options)!;
+    public static WatcherDefinitionSchedule FromVariant2(WatcherDefinitionScheduleVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<WorkspacesAuthorizeIsolatedCloneResponse>))]

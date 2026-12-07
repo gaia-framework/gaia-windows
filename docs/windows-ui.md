@@ -20,6 +20,10 @@ Voice Chat chooses its layout from the available page width, after accounting fo
 navigation. Its visual states belong to the page's root Grid. When stacking cards,
 assign each card a separate row and span the available columns.
 
+## Watchers
+
+Open **Watchers** in the navigation pane to create, search, pause and resume standing observations. Select an item to read its latest decisions, delivery status and observation gaps. The editor supports tool and device-event sources. Select **Device rules** to manage a delegated native rule in Connected Devices. A watcher notification opens the corresponding history.
+
 ## Card grids and page actions
 
 Let `StaggeredPanel` own column widths and row/column spacing. Its item containers

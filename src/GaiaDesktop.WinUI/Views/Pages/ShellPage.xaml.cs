@@ -92,6 +92,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(SpeechPage) => "Speech",
                 nameof(ComputersPage) => "Computers",
                 nameof(ProjectsPage) => "Projects",
+                nameof(WatchersPage) => "Watchers",
                 nameof(TasksPage) => "Tasks",
                 nameof(ConnectedDevicesPage) => "ConnectedDevices",
                 nameof(NotificationsPage) => "Notifications",
