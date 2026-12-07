@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Gaia.Sdk targets 3.0.0 for Workflows. Implementations of `IIntegrationsClient` must support linked GitHub installations and repository discovery. Generated protocol callers can pass `cancellationToken` by name when listing installations. Their installation and account IDs now use `JsonElement` to preserve both numeric and string IDs.
+
 - The protocol SDK keeps the typed model catalog and its provider-specific fields when the server offers the expanded catalog format.
 
 - Entering `null` as the workflow run input sends that exact JSON value.
@@ -10,11 +12,13 @@
 
 - Open the originating Watcher check from workflow history, including the exact check behind an individual matched item.
 
+- Create and connect steps on the native workflow canvas, pan with the right mouse button and choose published child workflows by name and version. Manage versions, triggers, runs and history from the workflow page. Review decisions and execution notifications, filter the library by status and archive completed definitions while keeping their history and templates.
+
+## v1.5.0 - 2026-12-06
+
 - Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.
 
 - Watcher details group the condition, status, and check history. The footer offers the next action and the management menu keeps deletion separate.
-
-- Create and connect steps on the native workflow canvas, pan with the right mouse button and choose published child workflows by name and version. Manage versions, triggers, runs and history from the workflow page. Review decisions and execution notifications, filter the library by status and archive completed definitions while keeping their history and templates.
 
 - Choose **Watch again** on a completed watcher to start a separate watcher with a fresh baseline and preserve the original history.
 - Opening a watcher alert can launch the signed-in Windows app directly into its check history.
@@ -27,7 +31,7 @@
 
 - The event filter for media attachments aligns with the device, event type, and severity fields.
 
-- Scheduled task cards use the Windows themeâ€™s card fill and native selection states.
+- Scheduled task cards use the Windows theme’s card fill and native selection states.
 
 ## 1.2.0 - 2026-12-05
 

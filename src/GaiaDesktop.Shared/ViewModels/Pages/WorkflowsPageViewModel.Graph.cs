@@ -83,12 +83,14 @@ public sealed partial class WorkflowsPageViewModel
 
     public bool HasUnsavedChanges()
     {
-        if (Current is null && Draft.Length == 0) return false;
         if (Name.Trim() != (Current?.Name ?? "")) return true;
         try
         {
-            return !JsonNode.DeepEquals(WorkflowDraftEditor.Parse(Draft), Current?.Draft ?? WorkflowDraftEditor.NewGraph())
-                || !JsonNode.DeepEquals(WorkflowDraftEditor.Parse(ResourceBindings), Current?.ResourceBindings ?? new JsonObject());
+            if (!JsonNode.DeepEquals(WorkflowDraftEditor.Parse(ResourceBindings), Current?.ResourceBindings ?? new JsonObject()))
+                return true;
+
+            if (Current is null && Draft.Length == 0) return false;
+            return !JsonNode.DeepEquals(WorkflowDraftEditor.Parse(Draft), Current?.Draft ?? WorkflowDraftEditor.NewGraph());
         }
         catch (System.Text.Json.JsonException) { return true; }
         catch (FormatException) { return true; }

@@ -16,6 +16,24 @@ public sealed class WorkflowCatalogTests
     private static readonly WorkflowCapabilities Capabilities = new([new("native", "native")], "native", ["output", "tool"]);
 
     [Theory]
+    [InlineData("", "{ }", false)]
+    [InlineData("Release check", "{}", true)]
+    [InlineData("", "{\"service\":\"linked\"}", true)]
+    [InlineData("", "{", true)]
+    public void BlankGraphPreservesOtherUnsavedDraftFields(string name, string bindings, bool expected)
+    {
+        using var http = new HttpClient();
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()))
+        {
+            Name = name,
+            ResourceBindings = bindings,
+            Draft = ""
+        };
+
+        Assert.Equal(expected, model.HasUnsavedChanges());
+    }
+
+    [Theory]
     [InlineData("watcher", "per-item", "check", "check")]
     [InlineData("watcher", "per-item", null, null)]
     [InlineData("watcher", null, null, "delivery")]
