@@ -822,8 +822,8 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.ListMemoriesResponse> ListMemoriesAsync(string? query = null, long? limit = null, string? cursor = null, string? projectId = null, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListMemoriesResponse>(() => MemoriesRequests.ListMemories(query, limit, cursor, projectId), cancellationToken: cancellationToken);
 
-    public Task<HttpResponseMessage> ListModelsAsync(string? type = null, CancellationToken cancellationToken = default) =>
-        SendResponseAsync(() => ModelsRequests.ListModels(type), cancellationToken: cancellationToken);
+    public Task<Wire.ListModelsResponse> ListModelsAsync(string? type = null, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ListModelsResponse>(() => ModelsRequests.ListModels(type), cancellationToken: cancellationToken);
 
     public Task<Wire.ListOwnedSpeechVoicesResponse> ListOwnedSpeechVoicesAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListOwnedSpeechVoicesResponse>(() => VoicesRequests.ListOwnedSpeechVoices(), cancellationToken: cancellationToken);

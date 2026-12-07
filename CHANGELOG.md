@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The protocol SDK keeps the typed model catalog and its provider-specific fields when the server offers the expanded catalog format.
+
 - Entering `null` as the workflow run input sends that exact JSON value.
 
 - Find canvas steps by name or ID. Workflow history keeps loaded child runs and updates in the background while you edit. Leaving a draft with unsaved changes asks for confirmation.

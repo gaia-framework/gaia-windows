@@ -7493,6 +7493,14 @@ public sealed record ListMemoriesResponseVariant2
     public required List<CoreMemory> Memories { get; init; }
 }
 
+public sealed record ListModelsResponse
+{
+    [JsonPropertyName("models")]
+    public required List<Dictionary<string, JsonElement>> Models { get; init; }
+    [JsonPropertyName("defaultModel")]
+    public required string DefaultModel { get; init; }
+}
+
 public sealed record ListOwnedSpeechVoicesAudioAliasResponse
 {
     [JsonPropertyName("voices")]
