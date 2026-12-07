@@ -49,6 +49,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INotificationsClient, NotificationsClient>();
         services.AddSingleton<IPromptsClient, PromptsClient>();
         services.AddSingleton<Gaia.Sdk.Projects.ProjectsClient>();
+        services.AddSingleton<Gaia.Sdk.Watchers.IWatchersService, Gaia.Sdk.Watchers.WatchersClient>();
         services.AddSingleton<Gaia.Sdk.Contracts.Services.Tasks.IScheduledTasksService, Gaia.Sdk.Tasks.ScheduledTasksClient>();
         services.AddSingleton<IRealtimeClient, RealtimeClient>();
         services.AddSingleton<IVoiceClient, VoiceClient>();

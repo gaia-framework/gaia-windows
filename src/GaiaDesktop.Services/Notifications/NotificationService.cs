@@ -511,6 +511,9 @@ namespace GaiaDesktop.Services.Notifications
             var target = string.IsNullOrWhiteSpace(conversationId)
                 ? AppNotificationTarget.NotificationsFeed
                 : AppNotificationTarget.Conversation(conversationId);
+            if (notification.Action?.Type == "open_watcher" && (notification.Action.TargetId ?? notification.SourceId) is { } watcherId)
+                target = new AppNotificationTarget("watcher", watcherId);
+
             _appNotificationService.ShowNotification(
                 notification.Title,
                 string.IsNullOrWhiteSpace(notification.Preview) ? notification.Title : notification.Preview,
@@ -538,6 +541,8 @@ namespace GaiaDesktop.Services.Notifications
 
         private static string? GetNotificationPreferenceCategory(string notificationType)
         {
+            if (notificationType.StartsWith("watcher.", StringComparison.Ordinal)) return NotificationPreferenceCategories.Watchers;
+
             if (notificationType.StartsWith("scheduled_task.", StringComparison.Ordinal))
             {
                 return NotificationPreferenceCategories.ScheduledTasks;

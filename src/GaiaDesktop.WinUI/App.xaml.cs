@@ -55,6 +55,7 @@ namespace GaiaDesktop.WinUI
                 }
 
                 (MainWindow as MainWindow)?.NavigateToInitialPage();
+                InitializeNotifications();
                 await ApplyLaunchIntentSafelyAsync(launchIntent);
             }
             catch (Exception ex)
@@ -134,7 +135,10 @@ namespace GaiaDesktop.WinUI
 
             var authService = ServiceHost.Services.GetRequiredService<IAuthService>();
             await authService.InitializeAsync();
+        }
 
+        private void InitializeNotifications()
+        {
             try
             {
                 ServiceHost.Services.GetRequiredService<IAppNotificationService>().Initialize();

@@ -21,6 +21,7 @@ namespace GaiaDesktop.Shared.Enums
         MainPage,
         LoginPage,
         TasksPage,
+        WatchersPage,
         ComputersPage,
         ProjectsPage,
         KnowledgePage,

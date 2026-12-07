@@ -59,6 +59,9 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
     public class RunDto
     {
+        public string? Origin { get; set; }
+        public string? WatcherId { get; set; }
+        public string? WatcherCheckId { get; set; }
         public string? ParentRunId { get; set; }
         public string? RootRunId { get; set; }
         public string? SubagentId { get; set; }

@@ -123,6 +123,7 @@
                     <muxc:NavigationViewItem Content="Speech" Tag="Speech" Icon="Microphone" />
                     <muxc:NavigationViewItem Content="Computers" Tag="Computers" Icon="Manage"/>
                     <muxc:NavigationViewItem Content="Projects" Tag="Projects" Icon="Folder" />
+                    <muxc:NavigationViewItem Content="Watchers" Tag="Watchers" Icon="View" ToolTipService.ToolTip="Watchers and check history" />
                     <muxc:NavigationViewItem Content="Tasks" Tag="Tasks" Icon="Calendar" ToolTipService.ToolTip="Scheduled tasks" />
 
                     <muxc:NavigationViewItemHeader Content="Assistants" />

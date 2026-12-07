@@ -1,0 +1,61 @@
+<ContentDialog x:Class="GaiaDesktop.WinUI.Views.Dialogs.WatcherEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    Style="{StaticResource DefaultContentDialogStyle}" DefaultButton="Primary"
+    layout:DialogViewportBehavior.ContentWidth="476" layout:DialogViewportBehavior.ContentHeight="600"
+    PrimaryButtonText="Save" CloseButtonText="Cancel" PrimaryButtonClick="SaveClick">
+    <ScrollViewer x:Name="Fields" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+        <StackPanel Spacing="12" MinWidth="280">
+            <TextBlock x:Name="CompletedNotice" Visibility="Collapsed" Text="Edits keep this watcher completed." TextWrapping="Wrap" />
+            <TextBox x:Name="WatcherName" Header="Name" />
+            <TextBox x:Name="Instruction" Header="What should GAIA watch for?" AcceptsReturn="True" TextWrapping="Wrap" />
+            <ComboBox x:Name="Kind" Header="Observation" SelectionChanged="KindChanged" HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="Tool" />
+                <ComboBoxItem Content="Device event" />
+            </ComboBox>
+            <ComboBox x:Name="Device" Header="Device" PlaceholderText="Choose a device" HorizontalAlignment="Stretch" SelectionChanged="DeviceChanged" />
+            <AutoSuggestBox x:Name="FunctionSearch" Header="Function name" PlaceholderText="Search functions" QueryIcon="Find"
+                TextChanged="FunctionSearchChanged" SuggestionChosen="FunctionChosen" QuerySubmitted="FunctionSubmitted" GotFocus="FunctionFocused" TextMemberPath="Name">
+                <AutoSuggestBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Spacing="2" Padding="0,4" HorizontalAlignment="Stretch" MaxWidth="420">
+                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Description}" FontSize="12" TextWrapping="Wrap" MaxLines="2"
+                                TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </AutoSuggestBox.ItemTemplate>
+            </AutoSuggestBox>
+            <ComboBox x:Name="Source" Header="Advertised event" PlaceholderText="Choose a function" HorizontalAlignment="Stretch" SelectionChanged="SourceChanged" />
+            <TextBlock x:Name="SourceHelp" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel x:Name="ArgumentFields" Spacing="8" />
+            <CheckBox x:Name="Raw" Content="Edit arguments as JSON" Click="RawClick" />
+            <TextBox x:Name="Arguments" Header="Function arguments (JSON)" AcceptsReturn="True" TextWrapping="Wrap" />
+            <Button x:Name="InsertRequired" Content="Insert missing required keys" Click="InsertRequiredClick" Visibility="Collapsed" />
+            <TextBox x:Name="StreamKey" Header="Stream key (optional)" PlaceholderText="All streams" Description="Leave blank for all streams of this event. For example, bench follows the Pi workbench sensor." />
+            <TextBox x:Name="Cadence" Header="Check interval in seconds" />
+            <CheckBox x:Name="Ongoing" Content="Keep watching after a match" />
+            <Expander Header="Match settings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="10">
+                    <ComboBox x:Name="Behavior" Header="Match policy" HorizontalAlignment="Stretch">
+                        <ComboBoxItem Content="Whenever it matches" Tag="condition" />
+                        <ComboBoxItem Content="When it starts matching" Tag="transition" />
+                        <ComboBoxItem Content="New matching items" Tag="new_match" />
+                    </ComboBox>
+                    <CheckBox x:Name="Baseline" Content="Use the first check as a baseline" />
+                    <CheckBox x:Name="FollowUp" Content="Start a Run on match" />
+                    <TextBox x:Name="Conversation" Header="Conversation ID for Runs" />
+                    <TextBox x:Name="Lookups" Header="Lookup functions, comma-separated" />
+                    <TextBox x:Name="Actions" Header="Action functions, comma-separated" />
+                    <TextBox x:Name="Cooldown" Header="Cooldown in seconds" />
+                    <TextBox x:Name="Calendar" Header="Calendar schedule (cron)" />
+                    <TextBox x:Name="Zone" Header="Time zone" />
+                    <TextBox x:Name="Comparison" Header="Exact comparison (optional JSON)" AcceptsReturn="True" TextWrapping="Wrap" />
+                    <TextBox x:Name="ModelName" Header="Model (optional)" />
+                </StackPanel>
+            </Expander>
+            <TextBlock x:Name="Validation" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>
