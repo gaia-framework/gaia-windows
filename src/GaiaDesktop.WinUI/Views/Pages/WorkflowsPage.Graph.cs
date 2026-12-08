@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Text.Json.Nodes;
 using Gaia.Sdk.Workflows;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.WinUI.Views.Controls;
 using GaiaDesktop.WinUI.Views.Dialogs;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,9 +17,11 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class WorkflowsPage
 {
-    private async void EditGroup(string? id, IReadOnlyList<WorkflowGraphNode> nodes) => await Act(async token =>
+    private async void EditGroup(object? sender, WorkflowDiagramRequest<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) => await Act(async token =>
     {
         if (!model.CanEdit) return;
+
+        var (id, nodes) = selection.Value;
         var workflowId = model.Current?.Id;
         var snapshot = model.Draft;
         var definition = WorkflowDraftEditor.Parse(snapshot);
@@ -73,8 +76,9 @@ public sealed partial class WorkflowsPage
         e.Handled = true;
     }
 
-    private async void InspectNode(string id) => await Act(async token =>
+    private async void InspectNode(object? sender, WorkflowDiagramRequest<string> selection) => await Act(async token =>
     {
+        var id = selection.Value;
         var node = model.Node(id);
         if (!model.CanEdit)
         {
@@ -85,16 +89,17 @@ public sealed partial class WorkflowsPage
         if (await EditNodeFields(node, "Save step", token)) model.UpdateNode(id, node);
     });
 
-    private async void InsertNode(string kind, string? selected) => await Act(async token =>
+    private async void InsertNode(object? sender, WorkflowDiagramRequest<(string Kind, string? Selected)> request) => await Act(async token =>
     {
-        var node = WorkflowDraftEditor.NewStep(kind);
-        var target = selected ?? (model.Targets.Count > 0 ? model.Targets[0] : null);
+        var node = WorkflowDraftEditor.NewStep(request.Value.Kind);
+        var target = request.Value.Selected ?? (model.Targets.Count > 0 ? model.Targets[0] : null);
         if (target is null) throw new InvalidOperationException("Choose a target step in the outline.");
         if (await EditNodeFields(node, "Insert step", token, target)) model.Insert(node.ToJsonString(), target);
     });
 
-    private async void RemoveNode(string id) => await Act(async token =>
+    private async void RemoveNode(object? sender, WorkflowDiagramRequest<string> selection) => await Act(async token =>
     {
+        var id = selection.Value;
         if (await Show("Remove step?", ReadText("Remove " + id + " and its connections from this draft?"), "Remove step", null, token) == ContentDialogResult.Primary)
             model.RemoveStep(id);
     });

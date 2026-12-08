@@ -96,9 +96,13 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     {
         if (Busy || token.IsCancellationRequested) return;
         Busy = true;
-        poll?.Cancel();
         Feedback = "";
-        try { await action(token); }
+
+        try
+        {
+            if (poll is { } refresh) await refresh.CancelAsync();
+            await action(token);
+        }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { Feedback = error.Message; }
         finally { Busy = false; }

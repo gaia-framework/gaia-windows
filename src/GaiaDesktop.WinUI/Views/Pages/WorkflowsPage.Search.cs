@@ -14,6 +14,15 @@ public sealed partial class WorkflowsPage
     private CancellationTokenSource? searchLookup;
     private string submittedSearch = "";
     private bool clearSearchPending;
+    private long searchGeneration;
+
+    private async Task<bool> CancelSearchLookupAsync()
+    {
+        var generation = ++searchGeneration;
+        if (searchLookup is { } request) await request.CancelAsync();
+
+        return generation == searchGeneration;
+    }
 
     private async Task ClearSubmittedSearchAsync(CancellationToken token)
     {
@@ -36,8 +45,9 @@ public sealed partial class WorkflowsPage
 
     private async void WorkflowSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput || lifetime is null) return;
-        searchLookup?.Cancel();
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput || lifetime is not { } session) return;
+        if (!await CancelSearchLookupAsync() || session != lifetime) return;
+
         var text = sender.Text.Trim();
         SearchStatus("");
         sender.ItemsSource = null;
@@ -53,7 +63,7 @@ public sealed partial class WorkflowsPage
             return;
         }
 
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
         searchLookup = request;
         try
         {
@@ -79,7 +89,8 @@ public sealed partial class WorkflowsPage
 
     private async void SearchWorkflows(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        searchLookup?.Cancel();
+        if (!await CancelSearchLookupAsync()) return;
+
         sender.IsSuggestionListOpen = false;
         var query = args.QueryText.Trim();
         await Act(async token =>

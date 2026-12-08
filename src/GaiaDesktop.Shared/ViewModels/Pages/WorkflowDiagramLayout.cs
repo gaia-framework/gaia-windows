@@ -20,6 +20,9 @@ public static class WorkflowDiagramLayout
     public const double CardWidth = 224;
     public const double PortSpacing = 28;
     public const double HeaderHeight = 63;
+    private const double CoordinateTolerance = 0.0001;
+
+    public static bool SameCoordinate(double first, double second) => Math.Abs(first - second) < CoordinateTolerance;
 
     public static double PortY(int index) => HeaderHeight + 15 + index * PortSpacing;
 
@@ -164,7 +167,7 @@ public sealed class WorkflowWireRouter(IReadOnlyList<WorkflowCardBounds> cards)
     }
 
     public static bool Intersects(WorkflowPoint a, WorkflowPoint b, WorkflowCardBounds rect) =>
-        a.X == b.X
+        WorkflowDiagramLayout.SameCoordinate(a.X, b.X)
             ? a.X > rect.X && a.X < rect.Right && Math.Max(a.Y, b.Y) > rect.Y && Math.Min(a.Y, b.Y) < rect.Bottom
             : a.Y > rect.Y && a.Y < rect.Bottom && Math.Max(a.X, b.X) > rect.X && Math.Min(a.X, b.X) < rect.Right;
 
@@ -176,8 +179,8 @@ public sealed class WorkflowWireRouter(IReadOnlyList<WorkflowCardBounds> cards)
         foreach (var point in points)
         {
             if (result.Count > 0 && result[^1] == point) continue;
-            if (result.Count > 1 && ((result[^2].X == point.X && result[^1].X == point.X) ||
-                (result[^2].Y == point.Y && result[^1].Y == point.Y))) result.RemoveAt(result.Count - 1);
+            if (result.Count > 1 && ((WorkflowDiagramLayout.SameCoordinate(result[^2].X, point.X) && WorkflowDiagramLayout.SameCoordinate(result[^1].X, point.X)) ||
+                (WorkflowDiagramLayout.SameCoordinate(result[^2].Y, point.Y) && WorkflowDiagramLayout.SameCoordinate(result[^1].Y, point.Y)))) result.RemoveAt(result.Count - 1);
             result.Add(point);
         }
         return result;
