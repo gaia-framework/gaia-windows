@@ -223,6 +223,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<PromptsPageViewModel>();
             services.AddTransient<TasksPageViewModel>();
             services.AddTransient<WatchersPageViewModel>();
+            services.AddTransient<WorkflowsPageViewModel>();
             services.AddTransient<LibraryPageViewModel>();
             services.AddTransient<NewImageDialogViewModel>();
             services.AddSingleton<VoiceChatViewModel>();

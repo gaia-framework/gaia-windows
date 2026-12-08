@@ -25,6 +25,7 @@ namespace GaiaDesktop.Shared.Enums
         ComputersPage,
         ProjectsPage,
         KnowledgePage,
-        SpeechPage
+        SpeechPage,
+        WorkflowsPage
     }
 }

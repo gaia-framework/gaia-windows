@@ -62,6 +62,9 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         public string? Origin { get; set; }
         public string? WatcherId { get; set; }
         public string? WatcherCheckId { get; set; }
+        public string? WorkflowRunId { get; set; }
+        public string? WorkflowStepId { get; set; }
+        public string? WorkflowOperationId { get; set; }
         public string? ParentRunId { get; set; }
         public string? RootRunId { get; set; }
         public string? SubagentId { get; set; }

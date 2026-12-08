@@ -100,6 +100,12 @@ public static class AdministrationRequests
         return request;
     }
 
+    /// <summary>Builds GET /api/v1/admin/credential-verification.</summary>
+    public static HttpRequestMessage AdminGetCredentialVerification()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "admin/credential-verification");
+    }
+
     /// <summary>Builds GET /api/v1/admin/operations/status.</summary>
     public static HttpRequestMessage AdminGetOperationsStatus()
     {
@@ -1453,9 +1459,17 @@ public static class IntegrationsRequests
     }
 
     /// <summary>Builds GET /api/v1/integrations/github/app/installations.</summary>
-    public static HttpRequestMessage IntegrationsListGithubAppInstallations()
+    public static HttpRequestMessage IntegrationsListGithubAppInstallations(string? scope = null)
     {
-        return new HttpRequestMessage(HttpMethod.Get, "integrations/github/app/installations");
+        var queryParts = new List<string>();
+        if (scope is not null) queryParts.Add("scope=" + Uri.EscapeDataString(scope));
+        return new HttpRequestMessage(HttpMethod.Get, "integrations/github/app/installations" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/integrations/github/app/installations/{installationId}/repositories.</summary>
+    public static HttpRequestMessage IntegrationsListGithubAppRepositories(string installationId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"integrations/github/app/installations/{Segment(installationId)}/repositories");
     }
 
     /// <summary>Builds GET /api/v1/integrations/mcp/endpoints.</summary>
@@ -2293,6 +2307,18 @@ public static class RunsRequests
 
 public static class SpeechRequests
 {
+    /// <summary>Builds GET /api/v1/speech/translation/capabilities.</summary>
+    public static HttpRequestMessage GetRealtimeTranslationCapabilities()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "speech/translation/capabilities");
+    }
+
+    /// <summary>Builds GET /api/v1/audio/speech/translation/capabilities.</summary>
+    public static HttpRequestMessage GetRealtimeTranslationCapabilitiesAudioAlias()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "audio/speech/translation/capabilities");
+    }
+
     /// <summary>Builds GET /api/v1/speech/stt/capabilities.</summary>
     public static HttpRequestMessage GetTranscriptionCapabilities()
     {
@@ -2833,6 +2859,12 @@ public static class WatchersRequests
         return new HttpRequestMessage(HttpMethod.Get, $"watchers/{Segment(id)}");
     }
 
+    /// <summary>Builds GET /api/v1/watchers/{id}/checks/{checkId}.</summary>
+    public static HttpRequestMessage GetWatcherCheck(string id, string checkId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"watchers/{Segment(id)}/checks/{Segment(checkId)}");
+    }
+
     /// <summary>Builds GET /api/v1/watchers/{id}/checks.</summary>
     public static HttpRequestMessage ListWatcherChecks(string id)
     {
@@ -2877,6 +2909,272 @@ public static class WebhooksRequests
         request.Headers.Add("x-github-event", xGithubEvent);
         request.Headers.Add("x-github-delivery", xGithubDelivery);
         return request;
+    }
+}
+
+public static class WorkflowsRequests
+{
+    /// <summary>Builds POST /api/v1/workflow-executions/{id}/cancellations.</summary>
+    public static HttpRequestMessage CancelWorkflowExecution(string id, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflow-executions/{Segment(id)}/cancellations");
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/workflows.</summary>
+    public static HttpRequestMessage CreateWorkflow(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "workflows") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/workflows/{id}/bindings.</summary>
+    public static HttpRequestMessage CreateWorkflowBinding(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"workflows/{Segment(id)}/bindings") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/tool-operations/{id}/approval/decisions.</summary>
+    public static HttpRequestMessage DecideToolOperationApproval(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"tool-operations/{Segment(id)}/approval/decisions") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/workflows/{id}/bindings/{bindingId}/deliveries.</summary>
+    public static HttpRequestMessage DeliverWorkflowWebhook(string id, string bindingId, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflows/{Segment(id)}/bindings/{Segment(bindingId)}/deliveries") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/template.</summary>
+    public static HttpRequestMessage ExportWorkflowTemplate(string id, string? version = null)
+    {
+        var queryParts = new List<string>();
+        if (version is not null) queryParts.Add("version=" + Uri.EscapeDataString(version));
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/template" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/tool-operations/{id}/approval.</summary>
+    public static HttpRequestMessage GetToolOperationApproval(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"tool-operations/{Segment(id)}/approval");
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}.</summary>
+    public static HttpRequestMessage GetWorkflow(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/bindings/{bindingId}.</summary>
+    public static HttpRequestMessage GetWorkflowBinding(string id, string bindingId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/bindings/{Segment(bindingId)}");
+    }
+
+    /// <summary>Builds GET /api/v1/workflow-capabilities.</summary>
+    public static HttpRequestMessage GetWorkflowCapabilities(string? conversationId = null, string? projectId = null, string? search = null, string? cursor = null, long? limit = null)
+    {
+        var queryParts = new List<string>();
+        if (conversationId is not null) queryParts.Add("conversationId=" + Uri.EscapeDataString(conversationId));
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (search is not null) queryParts.Add("search=" + Uri.EscapeDataString(search));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Get, "workflow-capabilities" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/draft.</summary>
+    public static HttpRequestMessage GetWorkflowDraft(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/draft");
+    }
+
+    /// <summary>Builds GET /api/v1/workflow-executions/{id}.</summary>
+    public static HttpRequestMessage GetWorkflowExecution(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflow-executions/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/versions/{version}.</summary>
+    public static HttpRequestMessage GetWorkflowVersion(string id, string version)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/versions/{Segment(version)}");
+    }
+
+    /// <summary>Builds POST /api/v1/workflows/imports.</summary>
+    public static HttpRequestMessage ImportWorkflowTemplate(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "workflows/imports") { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/executions.</summary>
+    public static HttpRequestMessage ListExecutionsForWorkflow(string id, long? limit = null, string? cursor = null, string? projectId = null, string? status = null, string? since = null, string? until = null, string? workflowId = null, string? parentExecutionId = null)
+    {
+        var queryParts = new List<string>();
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (status is not null) queryParts.Add("status=" + Uri.EscapeDataString(status));
+        if (since is not null) queryParts.Add("since=" + Uri.EscapeDataString(since));
+        if (until is not null) queryParts.Add("until=" + Uri.EscapeDataString(until));
+        if (workflowId is not null) queryParts.Add("workflowId=" + Uri.EscapeDataString(workflowId));
+        if (parentExecutionId is not null) queryParts.Add("parentExecutionId=" + Uri.EscapeDataString(parentExecutionId));
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/executions" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/bindings.</summary>
+    public static HttpRequestMessage ListWorkflowBindings(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/bindings");
+    }
+
+    /// <summary>Builds GET /api/v1/workflow-executions/{id}/events.</summary>
+    public static HttpRequestMessage ListWorkflowEvents(string id, string? after = null, string? limit = null, string? lastEventID = null)
+    {
+        var queryParts = new List<string>();
+        if (after is not null) queryParts.Add("after=" + Uri.EscapeDataString(after));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit));
+        var request = new HttpRequestMessage(HttpMethod.Get, $"workflow-executions/{Segment(id)}/events" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+        if (lastEventID is not null) request.Headers.Add("Last-Event-ID", lastEventID);
+        return request;
+    }
+
+    /// <summary>Builds GET /api/v1/workflow-executions.</summary>
+    public static HttpRequestMessage ListWorkflowExecutions(long? limit = null, string? cursor = null, string? projectId = null, string? status = null, string? since = null, string? until = null, string? workflowId = null, string? parentExecutionId = null)
+    {
+        var queryParts = new List<string>();
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (status is not null) queryParts.Add("status=" + Uri.EscapeDataString(status));
+        if (since is not null) queryParts.Add("since=" + Uri.EscapeDataString(since));
+        if (until is not null) queryParts.Add("until=" + Uri.EscapeDataString(until));
+        if (workflowId is not null) queryParts.Add("workflowId=" + Uri.EscapeDataString(workflowId));
+        if (parentExecutionId is not null) queryParts.Add("parentExecutionId=" + Uri.EscapeDataString(parentExecutionId));
+        return new HttpRequestMessage(HttpMethod.Get, "workflow-executions" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/workflow-executions/{id}/steps.</summary>
+    public static HttpRequestMessage ListWorkflowSteps(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflow-executions/{Segment(id)}/steps");
+    }
+
+    /// <summary>Builds GET /api/v1/workflows/{id}/versions.</summary>
+    public static HttpRequestMessage ListWorkflowVersions(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"workflows/{Segment(id)}/versions");
+    }
+
+    /// <summary>Builds GET /api/v1/workflows.</summary>
+    public static HttpRequestMessage ListWorkflows(long? limit = null, string? cursor = null, string? projectId = null, string? status = null, string? search = null)
+    {
+        var queryParts = new List<string>();
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (status is not null) queryParts.Add("status=" + Uri.EscapeDataString(status));
+        if (search is not null) queryParts.Add("search=" + Uri.EscapeDataString(search));
+        return new HttpRequestMessage(HttpMethod.Get, "workflows" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds POST /api/v1/workflows/{id}/versions.</summary>
+    public static HttpRequestMessage PublishWorkflow(string id, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflows/{Segment(id)}/versions") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds PUT /api/v1/workflows/{id}/draft.</summary>
+    public static HttpRequestMessage ReplaceWorkflowDraft(string id, HttpContent content, string ifMatch)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(ifMatch);
+        var request = new HttpRequestMessage(HttpMethod.Put, $"workflows/{Segment(id)}/draft") { Content = content };
+        request.Headers.Add("If-Match", ifMatch);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/workflow-executions/{id}/reruns.</summary>
+    public static HttpRequestMessage RerunWorkflowExecution(string id, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflow-executions/{Segment(id)}/reruns");
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/workflow-executions/{id}/resolutions.</summary>
+    public static HttpRequestMessage ResolveWorkflowStep(string id, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflow-executions/{Segment(id)}/resolutions") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds DELETE /api/v1/workflows/{id}/bindings/{bindingId}.</summary>
+    public static HttpRequestMessage RetireWorkflowBinding(string id, string bindingId)
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, $"workflows/{Segment(id)}/bindings/{Segment(bindingId)}");
+    }
+
+    /// <summary>Builds PATCH /api/v1/workflows/{id}/bindings/{bindingId}.</summary>
+    public static HttpRequestMessage SetWorkflowBindingState(string id, string bindingId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Patch, $"workflows/{Segment(id)}/bindings/{Segment(bindingId)}") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/workflow-executions/{id}/signals.</summary>
+    public static HttpRequestMessage SignalWorkflowExecution(string id, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflow-executions/{Segment(id)}/signals") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/workflows/{id}/executions.</summary>
+    public static HttpRequestMessage StartWorkflowExecution(string id, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"workflows/{Segment(id)}/executions") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds PATCH /api/v1/workflows/{id}.</summary>
+    public static HttpRequestMessage UpdateWorkflow(string id, HttpContent content, string ifMatch)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(ifMatch);
+        var request = new HttpRequestMessage(HttpMethod.Patch, $"workflows/{Segment(id)}") { Content = content };
+        request.Headers.Add("If-Match", ifMatch);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/workflows/{id}/validations.</summary>
+    public static HttpRequestMessage ValidateWorkflow(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"workflows/{Segment(id)}/validations") { Content = content };
     }
 }
 

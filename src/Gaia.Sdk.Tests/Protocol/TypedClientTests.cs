@@ -25,6 +25,24 @@ public sealed class TypedClientTests
         => new(status) { Content = new StringContent(text) };
 
     [Fact]
+    public async Task ListModelsKeepsTheTypedCatalogAndProviderFields()
+    {
+        const string json = """{"models":[{"id":"chat","custom":42}],"defaultModel":"chat"}""";
+        using var http = new HttpClient(new Handler(request =>
+        {
+            Assert.Equal("/custom/v1/models?type=llm", request.RequestUri!.PathAndQuery);
+            return Task.FromResult(Reply(json));
+        }));
+        var host = new Host();
+        var client = new GaiaProtocolClient(http, host, host, host);
+
+        ListModelsResponse result = await client.ListModelsAsync("llm");
+        Dictionary<string, JsonElement> model = Assert.Single(result.Models);
+        Assert.Equal("chat", result.DefaultModel);
+        Assert.Equal(42, model["custom"].GetInt32());
+    }
+
+    [Fact]
     public async Task PersonalMcpUsesSignedInTransportForAllSevenOperations()
     {
         const string id = "tasks /?";

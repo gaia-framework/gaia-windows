@@ -58,6 +58,9 @@ public interface IIntegrationsClient
     Task<string> GetGithubAppOAuthUrlAsync(string txnId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<GithubAppInstallation>> GetGithubAppInstallationsAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<GithubAppInstallation>> GetLinkedGithubAppInstallationsAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<GithubAppRepository>> GetGithubAppRepositoriesAsync(string installationId, CancellationToken cancellationToken = default);
 
     Task LinkGithubAppInstallationAsync(string installationId, string accountLogin, string? accountType, CancellationToken cancellationToken = default);
 }

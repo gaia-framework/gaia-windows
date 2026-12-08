@@ -109,6 +109,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (tag == "Computers") return NavigationPageKeys.ComputersPage;
             if (tag == "Projects") return NavigationPageKeys.ProjectsPage;
             if (tag == "Watchers") return NavigationPageKeys.WatchersPage;
+            if (tag == "Workflows") return NavigationPageKeys.WorkflowsPage;
             if (tag == "Tasks") return NavigationPageKeys.TasksPage;
             if (tag == "Library") return NavigationPageKeys.LibraryPage;
             if (tag == "ConnectedDevices") return NavigationPageKeys.ConnectedDevicesPage;

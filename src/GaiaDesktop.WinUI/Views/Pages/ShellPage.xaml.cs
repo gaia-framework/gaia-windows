@@ -81,8 +81,12 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void ContentFrame_Navigated(object sender, NavigationEventArgs e)
         {
             ViewModel.SetVoicePageActive(e.SourcePageType == typeof(VoiceChatPage));
+            SelectCurrentPage(e.SourcePageType);
+        }
 
-            var tag = e.SourcePageType.Name switch
+        private void SelectCurrentPage(Type pageType)
+        {
+            var tag = pageType.Name switch
             {
                 nameof(ChatsPage) => "Chats",
                 nameof(AssistantsPage) => "Assistants",
@@ -93,6 +97,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(ComputersPage) => "Computers",
                 nameof(ProjectsPage) => "Projects",
                 nameof(WatchersPage) => "Watchers",
+                nameof(WorkflowsPage) => "Workflows",
                 nameof(TasksPage) => "Tasks",
                 nameof(ConnectedDevicesPage) => "ConnectedDevices",
                 nameof(NotificationsPage) => "Notifications",
@@ -224,7 +229,16 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             if (tag != null)
             {
+                var previousPage = ContentFrame.Content;
                 ViewModel.NavigationViewItemInvokedCommand.Execute(tag);
+                if (previousPage is Page page && ReferenceEquals(ContentFrame.Content, previousPage) &&
+                    (args.IsSettingsInvoked || args.InvokedItemContainer is NavigationViewItem { SelectsOnInvoked: true }))
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (ReferenceEquals(ContentFrame.Content, page)) SelectCurrentPage(page.GetType());
+                    });
+                }
             }
 
             if (mainNav.DisplayMode != NavigationViewDisplayMode.Expanded

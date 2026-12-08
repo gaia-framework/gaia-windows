@@ -14,6 +14,9 @@ public sealed partial class GaiaProtocolClient : GaiaApiClient
         IGaiaTokenProvider? tokenProvider = null, IGaiaAuthRefreshHandler? refreshHandler = null)
         : base(httpClient, endpoint, tokenProvider, refreshHandler) { }
 
+    public Task<Models.IntegrationsListGithubAppInstallationsResponse> IntegrationsListGithubAppInstallationsAsync(CancellationToken cancellationToken) =>
+        IntegrationsListGithubAppInstallationsAsync(scope: null, cancellationToken: cancellationToken);
+
     // A factory creates fresh content for an authenticated retry, including uploads.
     private async Task<HttpResponseMessage> SendResponseAsync(Func<HttpRequestMessage> create, bool useBearer = true, int? redirectStatus = null, CancellationToken cancellationToken = default)
     {
