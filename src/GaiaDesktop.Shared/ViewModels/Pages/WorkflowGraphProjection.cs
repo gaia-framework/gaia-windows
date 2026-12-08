@@ -59,7 +59,7 @@ public sealed record WorkflowGraphProjection(IReadOnlyList<WorkflowGraphNode> No
         var node = Read(graph).Nodes.FirstOrDefault(candidate => candidate.Id == id);
         if (node is null) return false;
 
-        if (node.X == x && node.Y == y) return false;
+        if (WorkflowDiagramLayout.SameCoordinate(node.X, x) && WorkflowDiagramLayout.SameCoordinate(node.Y, y)) return false;
         if (graph["layout"] is not JsonObject layout)
         {
             layout = new JsonObject();

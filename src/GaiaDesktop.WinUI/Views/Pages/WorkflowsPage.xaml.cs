@@ -100,6 +100,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
 
     public void Dispose()
     {
+        searchGeneration++;
         searchLookup?.Cancel();
         refreshTimer.Stop();
         lifetime?.Cancel();
@@ -148,7 +149,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
                 var hidesDraft = model.Current is not null && filter != WorkflowCatalogFilter.All
                     && model.IsArchived != (filter == WorkflowCatalogFilter.Archived);
                 if (hidesDraft && !await CanLeaveDraftAsync(token)) return;
-                searchLookup?.Cancel();
+                await CancelSearchLookupAsync();
                 WorkflowSearch.IsSuggestionListOpen = false;
                 WorkflowSearch.ItemsSource = null;
                 await model.FilterAsync(filter, WorkflowSearch.Text ?? "", token);

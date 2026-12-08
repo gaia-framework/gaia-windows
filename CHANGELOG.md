@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.6.0 - 2026-12-08
 
 - Create and edit step groups directly on the workflow canvas. Find members by name or ID, or ungroup them while preserving their connections.
 

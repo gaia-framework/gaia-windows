@@ -8,12 +8,12 @@ namespace GaiaDesktop.WinUI.Views.Controls;
 
 public sealed partial class WorkflowDiagram
 {
-    public event Action<string?, IReadOnlyList<WorkflowGraphNode>>? EditGroupRequested;
+    internal event EventHandler<WorkflowDiagramRequest<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)>>? EditGroupRequested;
 
     private void AddGroupCommands(MenuFlyout menu, IReadOnlyList<JsonObject> existing)
     {
         var create = new MenuFlyoutItem { Text = "Create group", IsEnabled = existing.Count < WorkflowStepGroups.MaxGroups };
-        create.Click += (_, _) => EditGroupRequested?.Invoke(null, searchableNodes);
+        create.Click += (_, _) => EditGroupRequested?.Invoke(this, new((null, searchableNodes)));
         menu.Items.Add(create);
         if (existing.Count == 0) return;
 
@@ -22,7 +22,7 @@ public sealed partial class WorkflowDiagram
         {
             if (group["id"]?.ToString() is not { } id) continue;
             var choice = new MenuFlyoutItem { Text = group["label"]?.ToString() ?? id };
-            choice.Click += (_, _) => EditGroupRequested?.Invoke(id, searchableNodes);
+            choice.Click += (_, _) => EditGroupRequested?.Invoke(this, new((id, searchableNodes)));
             edit.Items.Add(choice);
         }
         menu.Items.Add(edit);

@@ -17,6 +17,11 @@ using WrapPanel = CommunityToolkit.WinUI.Controls.WrapPanel;
 
 namespace GaiaDesktop.WinUI.Views.Controls;
 
+internal sealed class WorkflowDiagramRequest<T>(T value) : EventArgs
+{
+    public T Value { get; } = value;
+}
+
 public sealed partial class WorkflowDiagram : Grid
 {
     private const double CardWidth = WorkflowDiagramLayout.CardWidth;
@@ -55,9 +60,9 @@ public sealed partial class WorkflowDiagram : Grid
     private string? outcome;
     private Point origin;
 
-    public event Action<string>? InspectRequested;
-    public event Action<string, string?>? AddRequested;
-    public event Action<string>? RemoveRequested;
+    internal event EventHandler<WorkflowDiagramRequest<string>>? InspectRequested;
+    internal event EventHandler<WorkflowDiagramRequest<(string Kind, string? Selected)>>? AddRequested;
+    internal event EventHandler<WorkflowDiagramRequest<string>>? RemoveRequested;
 
     public WorkflowDiagram()
     {
@@ -77,7 +82,7 @@ public sealed partial class WorkflowDiagram : Grid
             foreach (var kind in model.AllowedKinds)
             {
                 var entry = new MenuFlyoutItem { Text = kind };
-                entry.Click += (_, _) => AddRequested?.Invoke(kind, selected);
+                entry.Click += (_, _) => AddRequested?.Invoke(this, new((kind, selected)));
                 menu.Items.Add(entry);
             }
             menu.ShowAt(add);
@@ -100,8 +105,8 @@ public sealed partial class WorkflowDiagram : Grid
         {
             if (!toolbar.IsLoaded || !navigation.IsLoaded) return;
             var secondRow = navigation.TransformToVisual(toolbar).TransformPoint(new Point()).Y > 1;
-            var desiredOpacity = secondRow ? 0 : 1;
-            if (separator.Opacity != desiredOpacity) separator.Opacity = desiredOpacity;
+            var showSeparator = !secondRow;
+            if ((separator.Opacity > 0.5) != showSeparator) separator.Opacity = showSeparator ? 1 : 0;
         };
         arrange.Click += (_, _) => Arrange();
         Children.Add(toolbar);
@@ -115,7 +120,7 @@ public sealed partial class WorkflowDiagram : Grid
         AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         inspect.Click += (_, _) =>
         {
-            if (selected is { } id) InspectRequested?.Invoke(id);
+            if (selected is { } id) InspectRequested?.Invoke(this, new(id));
         };
         wire.Click += (_, _) => ChoosePort();
         Loaded += (_, _) => Attach(DataContext as WorkflowsPageViewModel);
@@ -283,14 +288,14 @@ public sealed partial class WorkflowDiagram : Grid
         select.Click += (_, _) => Choose(node.Id);
         var menu = new MenuFlyout();
         var edit = new MenuFlyoutItem { Text = "Inspect step" };
-        edit.Click += (_, _) => InspectRequested?.Invoke(node.Id);
+        edit.Click += (_, _) => InspectRequested?.Invoke(this, new(node.Id));
         menu.Items.Add(edit);
         if (model?.CanEdit == true)
         {
             var entryCommand = new MenuFlyoutItem { Text = "Set as entry" };
             entryCommand.Click += (_, _) => model?.SetEntry(node.Id);
             var remove = new MenuFlyoutItem { Text = "Remove step", IsEnabled = model?.Targets.Count > 1 };
-            remove.Click += (_, _) => RemoveRequested?.Invoke(node.Id);
+            remove.Click += (_, _) => RemoveRequested?.Invoke(this, new(node.Id));
             menu.Items.Add(entryCommand);
             menu.Items.Add(remove);
         }
@@ -566,7 +571,7 @@ public sealed partial class WorkflowDiagram : Grid
         var effective = Math.Clamp(scale, Math.Max(0.0001, Math.Min(viewport.MinZoomFactor, FitScale())), viewport.MaxZoomFactor);
         // The native ScrollViewer bottoms out at 10%. Scale only the overview to fit larger graphs.
         var nextScale = Math.Min(1, effective / viewport.MinZoomFactor);
-        var extentChanged = overview.ScaleX != nextScale;
+        var extentChanged = Math.Abs(overview.ScaleX - nextScale) > 0.000001;
         if (extentChanged)
         {
             overview.ScaleX = overview.ScaleY = nextScale;
