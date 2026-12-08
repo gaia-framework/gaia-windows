@@ -87,7 +87,9 @@ public sealed class WorkflowChildReferenceForm : StackPanel
             workflows.SelectedItem = choices.Find(row => row.Id == selectedId);
             selecting = false;
             more.Visibility = cursor is null ? Visibility.Collapsed : Visibility.Visible;
-            message.Text = choices.Count == 0 ? "No published workflows match in this project." : "";
+            message.Text = page.Workflows.Count == 0 && cursor is not null
+                ? "No matches on these pages. Load more workflows or refine your search."
+                : choices.Count == 0 ? "No published workflows match in this project." : "";
         }
         catch (OperationCanceledException) { }
         catch (Exception error)

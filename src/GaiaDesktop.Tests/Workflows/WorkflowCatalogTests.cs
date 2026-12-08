@@ -3,6 +3,7 @@ using Gaia.Sdk.Contracts.Models.ConnectedDevices;
 using Gaia.Sdk.Watchers;
 using Gaia.Sdk.Workflows;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -338,7 +339,25 @@ public sealed class WorkflowCatalogTests
         Assert.Equal(2, handler.Requests);
     }
 
-    private sealed class ChildPages(string? project) : HttpMessageHandler
+    [Fact]
+    public async Task ChildSelectorReturnsAContinuationBeforeScanningTheEntireOwnerCatalog()
+    {
+        using var handler = new ChildPages("workspace", matchingPage: 5);
+        using var http = new HttpClient(handler);
+        var catalog = new WorkflowChildCatalog(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()), "parent", "workspace");
+
+        var first = await catalog.FindAsync("child", null, CancellationToken.None);
+        Assert.Empty(first.Workflows);
+        Assert.NotNull(first.NextCursor);
+        Assert.Equal(3, handler.Requests);
+
+        var next = await catalog.FindAsync("child", first.NextCursor, CancellationToken.None);
+        Assert.Equal("allowed", Assert.Single(next.Workflows).Id);
+        Assert.Null(next.NextCursor);
+        Assert.Equal(5, handler.Requests);
+    }
+
+    private sealed class ChildPages(string? project, int matchingPage = 2) : HttpMessageHandler
     {
         public int Requests { get; private set; }
 
@@ -349,10 +368,13 @@ public sealed class WorkflowCatalogTests
             Assert.Contains("search=child", page);
             Requests++;
             var child = new Workflow("allowed", "Child", 2, 1, "active", [], ProjectId: project);
-            WorkflowPage result = page.Contains("cursor=next", StringComparison.Ordinal)
+            var cursor = System.Web.HttpUtility.ParseQueryString(page)["cursor"];
+            var pageNumber = cursor is null ? 1 : int.Parse(cursor, CultureInfo.InvariantCulture);
+            WorkflowPage result = pageNumber == matchingPage
                 ? new([child], null)
                 : new([child with { Id = "parent" }, child with { Id = "private", ProjectId = "another" },
-                    child with { Id = "archive", Status = "archived" }, child with { Id = "draft", PublishedVersion = null }], "next");
+                    child with { Id = "archive", Status = "archived" }, child with { Id = "draft", PublishedVersion = null }],
+                    (pageNumber + 1).ToString(CultureInfo.InvariantCulture));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
         }
     }
