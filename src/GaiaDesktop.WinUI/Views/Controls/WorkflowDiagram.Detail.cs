@@ -126,7 +126,7 @@ public sealed partial class WorkflowDiagram
         {
             var suggestion = args.ChosenSuggestion as WorkflowGraphNode;
             var requestedId = suggestion?.Id ?? args.QueryText;
-            var chosen = searchableNodes.FirstOrDefault(n => n.Id.Equals(requestedId, StringComparison.OrdinalIgnoreCase));
+            var chosen = FindStepById(requestedId);
             if (chosen is null)
             {
                 var matches = FindSuggestions(args.QueryText);
@@ -144,6 +144,10 @@ public sealed partial class WorkflowDiagram
             sender.IsSuggestionListOpen = false;
         };
     }
+
+    private WorkflowGraphNode? FindStepById(string id) =>
+        searchableNodes.FirstOrDefault(node => node.Id == id)
+        ?? searchableNodes.FirstOrDefault(node => node.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
     private void RevealSearchResult(string id)
     {
@@ -255,7 +259,13 @@ public sealed partial class WorkflowDiagram
 
     private void UpdateOverviewSelection()
     {
-        if (!LargeGraph || selected is null || !nodesById.TryGetValue(selected, out var node)) return;
+        if (!LargeGraph || selected is null || !nodesById.TryGetValue(selected, out var node))
+        {
+            overviewSelection.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        overviewSelection.Visibility = Visibility.Visible;
         var rect = NodeRectangle(node);
         Canvas.SetLeft(overviewSelection, rect.X);
         Canvas.SetTop(overviewSelection, rect.Y);

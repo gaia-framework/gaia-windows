@@ -193,7 +193,8 @@ public sealed partial class WorkflowDiagram : Grid
             outcome = null;
         }
         entryId = definition["entry"]?.ToString();
-        if (!graph.Nodes.Any(node => node.Id == selected)) selected = entryId;
+        if (!graph.Nodes.Any(node => node.Id == selected))
+            selected = graph.Nodes.FirstOrDefault(node => node.Id == entryId)?.Id;
         origin = new Point(Math.Min(0, graph.Nodes.Select(n => n.X).DefaultIfEmpty().Min()), Math.Min(0, graph.Nodes.Select(n => n.Y).DefaultIfEmpty().Min()));
         var fingerprint = model.Current?.Id + "|" + string.Join("|", graph.Nodes.Select(n => n.Id)) + "|" + string.Join("|", graph.Edges.Select(e => e.Label));
         var topologyChanged = fingerprint != topology;
