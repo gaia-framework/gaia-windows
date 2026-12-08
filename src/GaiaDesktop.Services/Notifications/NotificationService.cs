@@ -449,7 +449,10 @@ namespace GaiaDesktop.Services.Notifications
             {
                 if (!preferences.Categories.ContainsKey(category))
                 {
-                    preferences.Categories[category] = new NotificationChannelPreference();
+                    preferences.Categories[category] = new NotificationChannelPreference
+                    {
+                        Toast = category == NotificationPreferenceCategories.Workflows
+                    };
                 }
             }
 
@@ -513,6 +516,8 @@ namespace GaiaDesktop.Services.Notifications
                 : AppNotificationTarget.Conversation(conversationId);
             if (notification.Action?.Type == "open_watcher" && (notification.Action.TargetId ?? notification.SourceId) is { } watcherId)
                 target = new AppNotificationTarget("watcher", watcherId);
+            if (notification.Action?.Type == "open_workflow_run" && (notification.Action.TargetId ?? notification.SourceId) is { } runId)
+                target = new AppNotificationTarget("workflow_run", runId);
 
             _appNotificationService.ShowNotification(
                 notification.Title,
@@ -541,6 +546,7 @@ namespace GaiaDesktop.Services.Notifications
 
         private static string? GetNotificationPreferenceCategory(string notificationType)
         {
+            if (notificationType == "workflow.notification") return NotificationPreferenceCategories.Workflows;
             if (notificationType.StartsWith("watcher.", StringComparison.Ordinal)) return NotificationPreferenceCategories.Watchers;
 
             if (notificationType.StartsWith("scheduled_task.", StringComparison.Ordinal))

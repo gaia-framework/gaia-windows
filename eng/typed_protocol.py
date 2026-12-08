@@ -16,6 +16,9 @@ class Models:
         self.unions = {}
 
     def type_of(self, schema, name):
+        # SDK 2 exposes model rows as dictionaries so callers can read provider-specific fields.
+        if name == "ListModelsResponseModelsItem" and schema.get("$ref") == "#/components/schemas/CoreModelInfo":
+            return "Dictionary<string, JsonElement>"
         if "$ref" in schema:
             key = schema["$ref"].removeprefix("#/components/schemas/")
             return self.type_of(self.components[key], self.identifier(key))
@@ -156,10 +159,9 @@ def result_type(spec, name, models):
     successes = [r.get("content", {}) for status, r in spec["responses"].items() if status.startswith("2")]
     if successes and all(not response for response in successes):
         return "void"
-    # Workspace v2 is opt-in. Keep the default JSON methods source compatible
-    # when the server advertises the vendor representation alongside them.
-    workspace_versions = {"application/json", "application/vnd.gaia.workspace.v2+json"}
-    if successes and all("application/json" in response and set(response) <= workspace_versions for response in successes):
+    # Both vendor representations are opt-in. Typed methods read the default JSON contract.
+    json_formats = {"application/json", "application/vnd.gaia.workspace.v2+json", "application/vnd.gaia.model-catalog+json"}
+    if successes and all("application/json" in response and set(response) <= json_formats for response in successes):
         schemas = [response["application/json"]["schema"] for response in successes]
         if all(schema == schemas[0] for schema in schemas):
             return models.type_of(schemas[0], name + "Response")

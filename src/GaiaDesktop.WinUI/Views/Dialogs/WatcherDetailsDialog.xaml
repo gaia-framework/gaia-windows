@@ -20,7 +20,7 @@
                 <TextBlock x:Name="NextCheckText" TextWrapping="Wrap" Visibility="Collapsed"/>
                 <TextBlock x:Name="ErrorText" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" Visibility="Collapsed"/>
             </StackPanel>
-            <DropDownButton Content="Manage watcher" HorizontalAlignment="Left">
+            <DropDownButton x:Name="ManageWatcher" Content="Manage watcher" HorizontalAlignment="Left">
                 <DropDownButton.Flyout>
                     <MenuFlyout>
                         <MenuFlyoutItem x:Name="EditItem" Text="Edit watcher" Click="EditClick"/>
@@ -31,7 +31,8 @@
                 </DropDownButton.Flyout>
             </DropDownButton>
             <StackPanel Spacing="8">
-                <TextBlock Text="Check history" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
+                <TextBlock x:Name="HistoryHeading" Text="Check history" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
+                <TextBlock x:Name="SourceNotice" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                 <TextBlock x:Name="EmptyHistory" Text="No checks recorded yet." TextWrapping="Wrap"/>
                 <ItemsControl x:Name="History" HorizontalContentAlignment="Stretch">
                     <ItemsControl.ItemTemplate>

@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.6.0 - 2026-12-08
+
+- Create and edit step groups directly on the workflow canvas. Find members by name or ID, or ungroup them while preserving their connections.
+
+- Resolving a workflow conflict shows name and resource binding changes. Keeping the local draft preserves edits even if the saved workflow has become read-only. Connections stay visible between closely spaced cards, and background updates keep the selected execution in view.
+
+- Gaia.Sdk targets 3.0.0 for Workflows. Implementations of `IIntegrationsClient` must support linked GitHub installations and repository discovery. Generated protocol callers can pass `cancellationToken` by name when listing installations. Their installation and account IDs now use `JsonElement` to preserve both numeric and string IDs.
+
+- The protocol SDK keeps the typed model catalog and its provider-specific fields when the server offers the expanded catalog format.
+
+- Entering `null` as the workflow run input sends that exact JSON value.
+
+- Find canvas steps by name or ID. Workflow history keeps loaded child runs and updates in the background while you edit. Leaving a draft with unsaved changes asks for confirmation.
+
+- Open the originating Watcher check from workflow history, including the exact check behind an individual matched item.
+
+- Create and connect steps on the native workflow canvas, pan with the right mouse button and choose published child workflows by name and version. Manage versions, triggers, runs and history from the workflow page. Review decisions and execution notifications, filter the library by status and archive completed definitions while keeping their history and templates.
+
+- File transcription can request timestamps on supported models and display returned word timings.
+
 ## v1.5.0 - 2026-12-06
 
 - Gaia.Sdk targets 2.0.0. Callers constructing generated notification preferences must initialize the new required `Watchers` category. The SDK can now manage watchers and read their check history.

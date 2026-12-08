@@ -250,6 +250,18 @@ public sealed class IntegrationsClient : GaiaApiClient, IIntegrationsClient
         return parsed?.Installations?.ToArray() ?? Array.Empty<GithubAppInstallation>();
     }
 
+    public async Task<IReadOnlyList<GithubAppInstallation>> GetLinkedGithubAppInstallationsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await GetJsonAsync<GithubAppInstallationsResponse>("/integrations/github/app/installations?scope=linked", cancellationToken);
+        return result.Installations ?? [];
+    }
+
+    public async Task<IReadOnlyList<GithubAppRepository>> GetGithubAppRepositoriesAsync(string installationId, CancellationToken cancellationToken = default)
+    {
+        var path = "/integrations/github/app/installations/" + Uri.EscapeDataString(installationId) + "/repositories";
+        return (await GetJsonAsync<GithubAppRepositoriesResponse>(path, cancellationToken)).Repositories;
+    }
+
     public Task LinkGithubAppInstallationAsync(string installationId, string accountLogin, string? accountType, CancellationToken cancellationToken = default)
     {
         var body = new

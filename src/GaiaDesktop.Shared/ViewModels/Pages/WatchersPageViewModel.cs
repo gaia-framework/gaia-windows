@@ -1,5 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Gaia.Sdk.Core;
 using Gaia.Sdk.Watchers;
+using System.Net;
 using System.Text.Json.Nodes;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages;
@@ -66,6 +68,36 @@ public sealed partial class WatchersPageViewModel(IWatchersService service) : Ob
 
     public Task<IReadOnlyList<WatcherCheck>> HistoryAsync(string id, CancellationToken token) =>
         service.HistoryAsync(id, token);
+
+    public async Task<(Watcher Watcher, IReadOnlyList<WatcherCheck> Checks, string? Notice)> ReadSourceAsync(
+        WorkflowWatcherSource source, CancellationToken token)
+    {
+        Watcher watcher;
+        try
+        {
+            watcher = await service.GetAsync(source.WatcherId, token);
+        }
+        catch (GaiaApiException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+        {
+            throw new InvalidOperationException("The originating Watcher is unavailable for this account.", error);
+        }
+
+        if (source.CheckId is null)
+        {
+            var checks = await HistoryAsync(source.WatcherId, token);
+            return (watcher, checks, "This execution predates recorded check links. Recent checks are shown below.");
+        }
+
+        try
+        {
+            var check = await service.GetCheckAsync(source.WatcherId, source.CheckId, token);
+            return (watcher, [check], null);
+        }
+        catch (GaiaApiException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden)
+        {
+            return (watcher, [], "The originating check is unavailable in this Watcher’s history.");
+        }
+    }
 
     public Task SaveAsync(Watcher? original, JsonObject body, CancellationToken token) =>
         original is not null && body.Count == 0 ? Task.CompletedTask : service.SaveAsync(original?.Id, body, token);
