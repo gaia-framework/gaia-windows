@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.7.0 - 2026-12-10
+
 - Memory management now has native Preferences, Learned, and Saved sections. Learned memories appear in individual cards with a source action. Review the source and confirm before forgetting a learned memory.
 
 - Memory settings explain that opt-in learning includes caller speech in regular chats.
