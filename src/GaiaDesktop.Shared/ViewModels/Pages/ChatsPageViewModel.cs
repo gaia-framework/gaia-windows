@@ -258,7 +258,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     Instructions = updatedConversation.Instructions,
                     Title = updatedConversation.Title,
                     Model = updatedConversation.Model,
-                    Delegation = updatedConversation.Delegation
+                    Fresh = updatedConversation.FreshChanged ? updatedConversation.Fresh : null, Delegation = updatedConversation.Delegation
                 });
 
                 if (!updated)

@@ -139,6 +139,9 @@
                 </Grid>
                 <Grid Grid.Row="4">
                     <StackPanel Margin="0,8,8,8" Orientation="Vertical">
+                        <ComboBox Header="Memory" SelectedIndex="{x:Bind ViewModel.MemoryModeIndex, Mode=TwoWay}">
+                            <x:String>Use account default</x:String><x:String>Fresh chat</x:String><x:String>Use memory</x:String>
+                        </ComboBox>
                         <ToggleSwitch Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}"
                             Visibility="{x:Bind ViewModel.IsStandardConversation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <TextBlock Text="Subagent permission is inherited from the selected assistant."
