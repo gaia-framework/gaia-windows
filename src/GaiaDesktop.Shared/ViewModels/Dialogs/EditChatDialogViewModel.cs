@@ -68,6 +68,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             set
             {
                 SetProperty(ref _currentChat, value);
+                OnPropertyChanged(nameof(Fresh));
                 OnPropertyChanged(nameof(HasProject));
                 ProjectName = HasProject ? "Loading project name…" : string.Empty;
                 _inheritedDelegationEnabled = false;
@@ -75,6 +76,11 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 OnPropertyChanged(nameof(DelegationEnabled));
                 _ = LoadAssistantNameAsync();
             }
+        }
+        public bool Fresh
+        {
+            get => CurrentChat?.Fresh == true;
+            set { if (CurrentChat is not null && (CurrentChat.Fresh == true) != value) { CurrentChat.Fresh = value; CurrentChat.FreshChanged = true; } OnPropertyChanged(); }
         }
         public bool HasProject => !string.IsNullOrWhiteSpace(CurrentChat?.ProjectId);
         private string _projectName = string.Empty;

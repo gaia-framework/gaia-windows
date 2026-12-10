@@ -46,7 +46,7 @@ public sealed partial class MemorySettingsSection : UserControl
     {
         if (_managerOpen) return;
         _managerOpen = true;
-        var dialog = new MemoryManagementDialog(ViewModel)
+        var dialog = new MemoryManagementDialog(ViewModel, App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>())
         {
             XamlRoot = XamlRoot,
         };

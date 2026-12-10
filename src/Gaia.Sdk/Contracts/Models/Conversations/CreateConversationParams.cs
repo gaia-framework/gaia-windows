@@ -8,6 +8,8 @@ namespace Gaia.Sdk.Contracts.Models.Conversations
 {
     public class CreateConversationParams
     {
+        public bool? Fresh { get; set; }
+
         public DelegationSettings? Delegation { get; set; }
 
         public string? ProjectId { get; set; }

@@ -15,6 +15,8 @@ namespace Gaia.Sdk.Contracts.Models.Conversations
 
     public class Conversation
     {
+        public bool? Fresh { get; set; }
+
         public DelegationSettings? Delegation { get; set; }
         public Dto.Chat.ToolReference[]? Tools { get; set; }
         public string Id { get; set; } = string.Empty;
