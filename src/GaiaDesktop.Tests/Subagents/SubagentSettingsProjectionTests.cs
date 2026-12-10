@@ -14,6 +14,38 @@ namespace GaiaDesktop.Tests.Subagents;
 
 public sealed class SubagentSettingsProjectionTests
 {
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task NewChatSubmitsTheSelectedMemorySetting(int index, bool? expected)
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        vm.Title = "Memory settings test";
+        vm.SelectedModel = "model";
+        vm.Instructions = "Keep it brief.";
+        vm.MemoryModeIndex = index;
+        Assert.True(await vm.CreateChat());
+        Assert.NotNull(fixture.LastCreate);
+        Assert.Equal(expected, fixture.LastCreate.Fresh);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EditChatOnlySubmitsFreshAfterTheUserChangesIt(bool initial)
+    {
+        var vm = new Fixture().Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new() { Id = "chat", Fresh = initial };
+        Assert.Equal(initial, vm.Fresh);
+        vm.Fresh = initial;
+        Assert.False(vm.CurrentChat.FreshChanged);
+        vm.Fresh = !initial;
+        Assert.True(vm.CurrentChat.FreshChanged);
+        Assert.Equal(!initial, vm.CurrentChat.Fresh);
+    }
+
     [Fact]
     public async Task NewChatNavigationKeepsTheCreatedDelegationSetting()
     {

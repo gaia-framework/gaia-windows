@@ -12,6 +12,28 @@ public sealed class MemoryService : IMemoryService
 
     public MemoryService(IMemoriesClient client) => _client = client;
 
+    public Task<FreshChatDefault> GetChatDefaultAsync(CancellationToken cancellationToken = default) =>
+        _client.GetChatDefaultAsync(cancellationToken);
+
+    public Task<FreshChatDefault> SetChatDefaultAsync(bool fresh, CancellationToken cancellationToken = default) =>
+        _client.SetChatDefaultAsync(fresh, cancellationToken);
+
+    public Task<OrganizeMemoryReceipt> OrganizeAsync(string? projectId, CancellationToken cancellationToken = default) =>
+        _client.OrganizeAsync(projectId, cancellationToken);
+
+    public Task<MemoryLearningPreference> GetLearningAsync(CancellationToken cancellationToken = default) =>
+        _client.GetLearningAsync(cancellationToken);
+
+    public Task<MemoryLearningPreference> SetLearningAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        _client.SetLearningAsync(enabled, cancellationToken);
+
+    public Task<LearnedMemoryPage> ListLearnedAsync(string? cursor = null, CancellationToken cancellationToken = default) =>
+        _client.ListLearnedAsync(cursor, cancellationToken);
+
+    public Task<MemoryRevisionReceipt> ChangeLearnedAsync(string id, LearnedMemoryChange change, CancellationToken cancellationToken = default) => _client.ChangeLearnedAsync(id,change,cancellationToken);
+    public Task ForgetLearnedAsync(string id, CancellationToken cancellationToken = default) =>
+        _client.ForgetLearnedAsync(id, cancellationToken);
+
     public Task<MemoryPage> ListAsync(string? query = null, int limit = 50, string? cursor = null, CancellationToken cancellationToken = default) =>
         _client.ListAsync(query, limit, cursor, cancellationToken);
 

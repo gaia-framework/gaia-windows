@@ -104,6 +104,8 @@
             </Grid>
             <Grid Grid.Row="4">
                 <StackPanel Margin="0,8,0,8" Orientation="Vertical">
+                    <ToggleSwitch Header="Fresh chat" IsOn="{x:Bind ViewModel.Fresh, Mode=TwoWay}" />
+                    <TextBlock TextWrapping="Wrap" Text="Fresh keeps this transcript out of recall and background learning. Turning Fresh off lets recall index the transcript again." />
                     <ToggleSwitch Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditDelegation, Mode=OneWay}" />
                     <StackPanel Visibility="{x:Bind ViewModel.IsDelegationUnavailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" Spacing="8" Margin="0,0,0,8">
                         <TextBlock Text="Assistant subagent setting unavailable. Refresh before changing this setting." TextWrapping="Wrap" />

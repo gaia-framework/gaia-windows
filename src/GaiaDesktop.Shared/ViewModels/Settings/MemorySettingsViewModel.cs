@@ -201,6 +201,28 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         }
     }
 
+    public Task<FreshChatDefault> GetChatDefaultAsync(CancellationToken cancellationToken = default) =>
+        _memoryService.GetChatDefaultAsync(cancellationToken);
+
+    public Task<FreshChatDefault> SetChatDefaultAsync(bool fresh, CancellationToken cancellationToken = default) =>
+        _memoryService.SetChatDefaultAsync(fresh, cancellationToken);
+
+    public Task<OrganizeMemoryReceipt> OrganizeAsync(string? projectId, CancellationToken cancellationToken = default) =>
+        _memoryService.OrganizeAsync(projectId, cancellationToken);
+
+    public Task<MemoryLearningPreference> GetLearningAsync(CancellationToken cancellationToken = default) =>
+        _memoryService.GetLearningAsync(cancellationToken);
+
+    public Task<MemoryLearningPreference> SetLearningAsync(bool enabled, CancellationToken cancellationToken = default) =>
+        _memoryService.SetLearningAsync(enabled, cancellationToken);
+
+    public Task<LearnedMemoryPage> ListLearnedAsync(string? cursor = null, CancellationToken cancellationToken = default) =>
+        _memoryService.ListLearnedAsync(cursor, cancellationToken);
+
+    public Task<MemoryRevisionReceipt> ChangeLearnedAsync(string id, LearnedMemoryChange change, CancellationToken cancellationToken = default) => _memoryService.ChangeLearnedAsync(id,change,cancellationToken);
+    public Task ForgetLearnedAsync(string id, CancellationToken cancellationToken = default) =>
+        _memoryService.ForgetLearnedAsync(id, cancellationToken);
+
     public async Task PrepareForManagerAsync()
     {
         CancelSearch();

@@ -16,52 +16,22 @@
     Closed="OnClosed"
     Style="{StaticResource DefaultContentDialogStyle}">
     <ContentDialog.Resources>
+        <converters:StringNullOrEmptyToVisibilityConverter x:Key="TextVisible" />
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
         <converters:DateTimeOffsetToLocalTextConverter x:Key="LocalTimestamp" />
         <converters:InvertBooleanConverter x:Key="InvertBool" />
     </ContentDialog.Resources>
 
-    <Grid
-        HorizontalAlignment="Stretch"
-        MaxWidth="480"
-        MaxHeight="600"
-        RowSpacing="10">
+    <Grid MaxWidth="480" Height="405" MaxHeight="600" RowSpacing="6">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-
-        <Grid MinWidth="0" ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <AutoSuggestBox
-                MinWidth="0"
-                IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InvertBool}}"
-                PlaceholderText="Search memories"
-                QueryIcon="Find"
-                Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-            <Button
-                Grid.Column="1"
-                AutomationProperties.Name="Refresh memories"
-                Command="{x:Bind ViewModel.RefreshCommand}"
-                ToolTipService.ToolTip="Refresh memories">
-                <SymbolIcon Symbol="Refresh" />
-            </Button>
-        </Grid>
-
-        <InfoBar
-            Grid.Row="1"
-            IsClosable="False"
-            IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
-            Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
-            Severity="Error" />
-
-        <Grid Grid.Row="2">
+        <SelectorBar x:Name="MemorySections" AutomationProperties.Name="Memory sections" SelectionChanged="OnSectionChanged">
+            <SelectorBarItem x:Name="PreferencesTab" Text="Preferences" IsSelected="True"/>
+            <SelectorBarItem x:Name="LearnedTab" Text="Learned"/>
+            <SelectorBarItem x:Name="SavedTab" Text="Saved"/>
+        </SelectorBar>
+        <Grid Grid.Row="1">
             <Border
                 x:Name="EditPanel"
                 Padding="12"
@@ -100,11 +70,11 @@
                 CornerRadius="6"
                 Visibility="Collapsed">
                 <StackPanel Spacing="8">
-                    <TextBlock FontWeight="SemiBold" Text="Delete this memory?" />
-                    <TextBlock Text="This permanently removes the memory and its search index." TextWrapping="Wrap" />
+                    <TextBlock x:Name="DeleteTitle" FontWeight="SemiBold" Text="Delete this memory?" />
+                    <TextBlock x:Name="DeleteDescription" Text="This permanently removes the memory and its search index." TextWrapping="Wrap" />
                     <toolkit:WrapPanel HorizontalAlignment="Right" HorizontalSpacing="8" VerticalSpacing="8">
                         <Button Click="OnCancelInlineAction" Content="Cancel" />
-                        <Button Click="OnConfirmDeleteClicked" Content="Delete" />
+                        <Button x:Name="ConfirmRemoval" Click="OnConfirmDeleteClicked" Content="Delete" />
                     </toolkit:WrapPanel>
                 </StackPanel>
             </Border>
@@ -128,7 +98,122 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Row="3">
+        <StackPanel Grid.Row="2">
+        <InfoBar
+
+            IsClosable="False"
+            IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+            Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+            Severity="Error" />
+
+            <TextBlock Visibility="{Binding Text, ElementName=LearningError, Converter={StaticResource TextVisible}}" x:Name="LearningError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+        <ScrollViewer x:Name="PreferencesPane" Grid.Row="3" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16" Padding="0,4,8,12">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="Start new chats Fresh by default" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="Fresh chats don’t use or add memories. Existing chats keep their setting." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" x:Name="FreshDefaultToggle" AutomationProperties.Name="Start new chats Fresh by default"
+                        AutomationProperties.HelpText="Fresh chats don’t use or add memories. Existing chats keep their setting." MinWidth="0" OffContent="" OnContent=""
+                        VerticalAlignment="Center" IsEnabled="False" Toggled="OnFreshDefaultToggled" />
+                </Grid>
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="Learn from future conversations" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="Learn from regular text and voice chats. Fresh chats are excluded." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="1" x:Name="LearningToggle" AutomationProperties.Name="Learn from future conversations"
+                        AutomationProperties.HelpText="Learn from regular text and voice chats. Fresh chats are excluded." MinWidth="0" OffContent="" OnContent=""
+                        VerticalAlignment="Center" IsEnabled="False" Toggled="OnLearningToggled" />
+                </Grid>
+          <StackPanel x:Name="OrganizeControls" Visibility="Collapsed" Spacing="6">
+            <TextBlock Text="Organize memories" Style="{ThemeResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+            <TextBlock Text="Choose Personal for chats outside projects, or choose a project. GAIA will process pending memories there first." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <ComboBox x:Name="OrganizeScope" SelectionChanged="OnScopeChanged" AutomationProperties.Name="Memory scope" HorizontalAlignment="Stretch" DisplayMemberPath="Name" />
+              <Button Grid.Column="1" VerticalAlignment="Center" x:Name="OrganizeButton" Content="Organize now" Click="OnOrganize" />
+            </Grid>
+            <TextBlock x:Name="OrganizeStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+          </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer x:Name="LearnedPane" Grid.Row="3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="8" Padding="0,4,8,12">
+                <TextBlock Text="Learned memories" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+                <TextBlock Text="Review what GAIA learned from your conversations." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <TextBlock x:Name="NoLearned" Text="No learned memories yet." Visibility="Collapsed" TextWrapping="Wrap"/>
+              <ItemsControl x:Name="LearnedItems">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="memoryModels:LearnedMemory">
+                    <Border
+                        Margin="0,0,0,8"
+                        Padding="12"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{x:Bind Quote}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind Description}" Style="{ThemeResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind Verification}" Visibility="{x:Bind Verification, Converter={StaticResource TextVisible}}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ActionSummary}" Visibility="{x:Bind ActionSummary, Converter={StaticResource TextVisible}}" TextWrapping="Wrap" />
+                            <toolkit:WrapPanel HorizontalSpacing="6" VerticalSpacing="6" Margin="0,2,0,0">
+                                <Button IsEnabled="{x:Bind IsCurrent}" Content="{x:Bind PinLabel}" Tag="{x:Bind}" Click="OnPinLearned" />
+                                <Button Visibility="{x:Bind CanComplete, Converter={StaticResource BoolToVis}}" Content="Complete" Tag="{x:Bind}" Click="OnCompleteLearned" />
+                                <Button IsEnabled="{x:Bind IsCurrent}" Content="Correct" Tag="{x:Bind}" Click="OnEditLearned" />
+                                <Button Content="Forget" Tag="{x:Bind Id}" Click="OnForgetLearned" />
+                                <Button Content="View source" Style="{StaticResource SubtleButtonStyle}">
+                                    <Button.Flyout>
+                                        <Flyout>
+                                            <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                                                <StackPanel Spacing="6" MaxWidth="300">
+                                                    <TextBlock Text="Source conversation" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                                    <TextBlock Text="{x:Bind ConversationId}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                                    <TextBlock Text="{x:Bind EvidenceSummary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                                        Visibility="{x:Bind EvidenceSummary, Converter={StaticResource TextVisible}}" />
+                                                </StackPanel>
+                                            </ScrollViewer>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </toolkit:WrapPanel>
+                        </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button x:Name="OlderLearned" Content="Load older learned memories" Click="OnOlderLearned" Visibility="Collapsed" />
+            </StackPanel>
+        </ScrollViewer>
+        <Grid x:Name="SavedPane" Grid.Row="3" RowSpacing="8" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Text="Saved memories" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+        <Grid Grid.Row="1" MinWidth="0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <AutoSuggestBox
+                MinWidth="0"
+                IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay, Converter={StaticResource InvertBool}}"
+                PlaceholderText="Search memories"
+                QueryIcon="Find"
+                Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Button
+                Grid.Column="1"
+                AutomationProperties.Name="Refresh memories"
+                Command="{x:Bind ViewModel.RefreshCommand}"
+                ToolTipService.ToolTip="Refresh memories">
+                <SymbolIcon Symbol="Refresh" />
+            </Button>
+        </Grid>
+
+        <Grid Grid.Row="2">
             <ProgressRing
                 Width="28"
                 Height="28"
@@ -213,7 +298,7 @@
             </ListView>
         </Grid>
 
-        <Grid Grid.Row="4" ColumnSpacing="8">
+        <Grid Grid.Row="3" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -231,6 +316,7 @@
                 Click="OnClearClicked"
                 Content="Clear all"
                 IsEnabled="{x:Bind ViewModel.HasMemories, Mode=OneWay}" />
+        </Grid>
         </Grid>
     </Grid>
 </ContentDialog>

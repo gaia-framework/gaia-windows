@@ -73,6 +73,7 @@ public sealed class ConversationsClient : GaiaApiClient, IConversationsClient
             parameters.ProjectId,
             parameters.Source,
             parameters.SourceConversationId,
+            parameters.Fresh,
             parameters.Delegation,
         }, GaiaJson.Options)!.AsObject();
         if (parameters.HasAssistantId && parameters.AssistantId != string.Empty)
@@ -94,6 +95,7 @@ public sealed class ConversationsClient : GaiaApiClient, IConversationsClient
         if (parameters.Title is not null) body["title"] = parameters.Title;
         if (parameters.Model is not null) body["model"] = parameters.Model;
         if (parameters.HasInstructions) body["instructions"] = parameters.Instructions;
+        if (parameters.Fresh is bool fresh) body["fresh"] = fresh;
         if (parameters.HasDelegation) body["delegation"] = JsonSerializer.SerializeToNode(parameters.Delegation, GaiaJson.Options);
         await SendForSuccessAsync(HttpMethod.Put, $"/conversations/{Uri.EscapeDataString(parameters.Id)}", body, cancellationToken);
 

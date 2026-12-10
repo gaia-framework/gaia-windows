@@ -162,6 +162,17 @@ public sealed class ModernizationTests
         public Task DeleteAsync(string memoryId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<FreshChatDefault> GetChatDefaultAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<FreshChatDefault> SetChatDefaultAsync(bool fresh, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<OrganizeMemoryReceipt> OrganizeAsync(string? projectId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<MemoryLearningPreference> GetLearningAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MemoryLearningPreference> SetLearningAsync(bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<LearnedMemoryPage> ListLearnedAsync(string? cursor = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<MemoryRevisionReceipt> ChangeLearnedAsync(string id, LearnedMemoryChange change, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task ForgetLearnedAsync(string id, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ClearMemoriesResult> ClearAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }

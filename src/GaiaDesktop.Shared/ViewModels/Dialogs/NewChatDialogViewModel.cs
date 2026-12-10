@@ -75,6 +75,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public ICommand LoadedCommand { get; private set; }
 
         private bool _delegationEnabled;
+        public int MemoryModeIndex { get; set; }
         public bool DelegationEnabled { get => _delegationEnabled; set => SetProperty(ref _delegationEnabled, value); }
 
         private static readonly ChatProjectOption NoProject = new(null, "No project");
@@ -205,6 +206,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                     ProjectId = SelectedProject?.Id,
                     Model = SelectedModel,
                     Instructions = instructions,
+                    Fresh = MemoryModeIndex == 0 ? null : MemoryModeIndex == 1,
                     Delegation = IsStandardConversation ? new() { Enabled = DelegationEnabled } : null,
                     AssistantId = SelectedAssistant?.Id
                 });

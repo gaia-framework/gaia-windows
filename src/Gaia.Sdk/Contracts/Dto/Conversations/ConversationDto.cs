@@ -5,6 +5,10 @@ namespace Gaia.Sdk.Contracts.Dto.Conversations
 {
     public class ConversationDto
     {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool FreshChanged { get; set; }
+        public bool? Fresh { get; set; }
+
         private Gaia.Sdk.Contracts.DelegationSettings? _delegation;
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public Gaia.Sdk.Contracts.DelegationSettings? Delegation
@@ -63,6 +67,7 @@ namespace Gaia.Sdk.Contracts.Dto.Conversations
                 Model = conversation.Model,
                 AssistantId = conversation.AssistantId,
                 Instructions = conversation.Instructions,
+                Fresh = conversation.Fresh,
                 Delegation = conversation.Delegation,
                 Tools = conversation.Tools,
                 Source = conversation.Source,

@@ -3419,7 +3419,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = updatedConversation.Id, Instructions = updatedConversation.Instructions, Title = updatedConversation.Title, Model = updatedConversation.Model, Delegation = updatedConversation.Delegation });
+            var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = updatedConversation.Id, Instructions = updatedConversation.Instructions, Title = updatedConversation.Title, Model = updatedConversation.Model, Fresh = updatedConversation.FreshChanged ? updatedConversation.Fresh : null, Delegation = updatedConversation.Delegation });
 
             if (!updated)
             {
