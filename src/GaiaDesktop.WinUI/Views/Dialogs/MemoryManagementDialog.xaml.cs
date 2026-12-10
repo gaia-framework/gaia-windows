@@ -48,13 +48,23 @@ public sealed partial class MemoryManagementDialog : ContentDialog
     private async Task LoadScopesAsync()
     {
         var choices = new List<ScopeChoice> { new(null, "Personal") };
-        try {
+        var loadFailed = false;
+        try
+        {
             var projects = await _projects.ListAsync(default);
             choices.AddRange(projects.Select(project => new ScopeChoice(project.Id, project.Name)));
-        } catch { OrganizeStatus.Text = "Could not load projects."; }
+        }
+        catch
+        {
+            loadFailed = true;
+        }
+
         OrganizeScope.ItemsSource = choices;
         OrganizeScope.SelectedIndex = 0;
+        if (loadFailed)
+            OrganizeStatus.Text = "Could not load projects. Reopen Memory to try again.";
     }
+
     private void OnScopeChanged(object sender, SelectionChangedEventArgs args)
     {
         if (OrganizeStatus is not null) OrganizeStatus.Text = string.Empty;
