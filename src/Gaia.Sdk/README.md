@@ -51,6 +51,18 @@ The domain clients also accept an HTTP client, endpoint provider and, where need
 
 SDK data types live in `Gaia.Sdk.Contracts`. Desktop view models, navigation and presentation remain in the desktop projects.
 
+## Adaptive Identity
+
+Resolve `Gaia.Sdk.Identity.IdentityClient` from `AddGaiaSdk` to manage the signed-in user's built-in GAIA or a specific named assistant. Pass `null` for built-in GAIA. The same named assistant ID selects its journal across devices and models. The personal memory client manages a separate collection.
+
+Read `GetSettingsAsync` for the deployment's availability, learning availability, mode and revision. Pass that revision to `SetModeAsync` when the user changes modes. Off keeps the journal dormant. Use recalls eligible entries. Learn also allows new experiences and reflections. Fresh chats use the authored identity and contribute no entries.
+
+`ListAsync` supports journal search, kind, location and cursor pagination. An omitted location lists all entries the owner can manage. Pass `"personal"` for personal entries or a project ID for that project's entries. `GetProfileAsync` and `GetChangesAsync` without a project ID return the general profile and its history. A project ID selects that project's effective profile.
+
+For owner edits, pinning, retirement, forgetting and sharing, send the entry's current revision. If the server reports a conflict, reload the entry before asking the user to retry. Before calling `ShareLessonAsync`, show the exact lesson and destination to the owner. Sharing a named assistant's lesson preserves its project scope. `ReflectAsync` queues eligible existing source turns for later processing. Its receipt reports how many were queued.
+
+Use the settings response’s `Worker` property to display heartbeat status and the age of the oldest pending source when reported. Read `VoiceRoutes` for the transport capabilities before applying owner consent and Fresh chat restrictions. `GetImpactAsync` previews reset or entry removal. Display `AffectedTendencies` and indicate when `AffectedTendenciesTruncated` is true. Access to a cited chat message still requires authorization for that conversation.
+
 ## Local verification
 
 From the repository root, run the following commands with .NET 10 and PowerShell 7.

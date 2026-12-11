@@ -38,6 +38,212 @@ public static class APIReferenceRequests
     }
 }
 
+public static class AdaptiveIdentityRequests
+{
+    /// <summary>Builds PATCH /api/v1/assistants/{assistantId}/identity/journal/{id}.</summary>
+    public static HttpRequestMessage EditAssistantIdentityEntry(string assistantId, string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Patch, $"assistants/{Segment(assistantId)}/identity/journal/{Segment(id)}") { Content = content };
+    }
+
+    /// <summary>Builds PATCH /api/v1/me/identity/journal/{id}.</summary>
+    public static HttpRequestMessage EditGaiaIdentityEntry(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Patch, $"me/identity/journal/{Segment(id)}") { Content = content };
+    }
+
+    /// <summary>Builds DELETE /api/v1/assistants/{assistantId}/identity/journal/{id}.</summary>
+    public static HttpRequestMessage ForgetAssistantIdentityEntry(string assistantId, string id, long? revision = null)
+    {
+        var queryParts = new List<string>();
+        if (revision is not null) queryParts.Add("revision=" + Uri.EscapeDataString(revision.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Delete, $"assistants/{Segment(assistantId)}/identity/journal/{Segment(id)}" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds DELETE /api/v1/me/identity/journal/{id}.</summary>
+    public static HttpRequestMessage ForgetGaiaIdentityEntry(string id, long? revision = null)
+    {
+        var queryParts = new List<string>();
+        if (revision is not null) queryParts.Add("revision=" + Uri.EscapeDataString(revision.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Delete, $"me/identity/journal/{Segment(id)}" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity.</summary>
+    public static HttpRequestMessage GetAssistantIdentity(string assistantId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity");
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/journal/{id}.</summary>
+    public static HttpRequestMessage GetAssistantIdentityEntry(string assistantId, string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/journal/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/profile.</summary>
+    public static HttpRequestMessage GetAssistantIdentityProfile(string assistantId, string? projectId = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/profile" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity.</summary>
+    public static HttpRequestMessage GetGaiaIdentity()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/identity");
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/journal/{id}.</summary>
+    public static HttpRequestMessage GetGaiaIdentityEntry(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"me/identity/journal/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/profile.</summary>
+    public static HttpRequestMessage GetGaiaIdentityProfile(string? projectId = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        return new HttpRequestMessage(HttpMethod.Get, "me/identity/profile" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/changes.</summary>
+    public static HttpRequestMessage ListAssistantIdentityChanges(string assistantId, string? projectId = null, string? cursor = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/changes" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/journal.</summary>
+    public static HttpRequestMessage ListAssistantIdentityJournal(string assistantId, string? cursor = null, string? query = null, string? projectId = null, string? kind = null, string? author = null, string? @from = null, string? to = null, string? status = null, long? limit = null)
+    {
+        var queryParts = new List<string>();
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (query is not null) queryParts.Add("query=" + Uri.EscapeDataString(query));
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (kind is not null) queryParts.Add("kind=" + Uri.EscapeDataString(kind));
+        if (author is not null) queryParts.Add("author=" + Uri.EscapeDataString(author));
+        if (@from is not null) queryParts.Add("from=" + Uri.EscapeDataString(@from));
+        if (to is not null) queryParts.Add("to=" + Uri.EscapeDataString(to));
+        if (status is not null) queryParts.Add("status=" + Uri.EscapeDataString(status));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/journal" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/changes.</summary>
+    public static HttpRequestMessage ListGaiaIdentityChanges(string? projectId = null, string? cursor = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        return new HttpRequestMessage(HttpMethod.Get, "me/identity/changes" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/journal.</summary>
+    public static HttpRequestMessage ListGaiaIdentityJournal(string? cursor = null, string? query = null, string? projectId = null, string? kind = null, string? author = null, string? @from = null, string? to = null, string? status = null, long? limit = null)
+    {
+        var queryParts = new List<string>();
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (query is not null) queryParts.Add("query=" + Uri.EscapeDataString(query));
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (kind is not null) queryParts.Add("kind=" + Uri.EscapeDataString(kind));
+        if (author is not null) queryParts.Add("author=" + Uri.EscapeDataString(author));
+        if (@from is not null) queryParts.Add("from=" + Uri.EscapeDataString(@from));
+        if (to is not null) queryParts.Add("to=" + Uri.EscapeDataString(to));
+        if (status is not null) queryParts.Add("status=" + Uri.EscapeDataString(status));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Get, "me/identity/journal" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/journal/{id}/impact.</summary>
+    public static HttpRequestMessage PreviewAssistantIdentityForget(string assistantId, string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/journal/{Segment(id)}/impact");
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/journal/impact.</summary>
+    public static HttpRequestMessage PreviewAssistantIdentityReset(string assistantId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/journal/impact");
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/journal/{id}/impact.</summary>
+    public static HttpRequestMessage PreviewGaiaIdentityForget(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"me/identity/journal/{Segment(id)}/impact");
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/journal/impact.</summary>
+    public static HttpRequestMessage PreviewGaiaIdentityReset()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/identity/journal/impact");
+    }
+
+    /// <summary>Builds POST /api/v1/assistants/{assistantId}/identity/reflect.</summary>
+    public static HttpRequestMessage ReflectAssistantIdentity(string assistantId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"assistants/{Segment(assistantId)}/identity/reflect") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/identity/reflect.</summary>
+    public static HttpRequestMessage ReflectGaiaIdentity(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/identity/reflect") { Content = content };
+    }
+
+    /// <summary>Builds DELETE /api/v1/assistants/{assistantId}/identity/journal.</summary>
+    public static HttpRequestMessage ResetAssistantIdentityJournal(string assistantId)
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, $"assistants/{Segment(assistantId)}/identity/journal");
+    }
+
+    /// <summary>Builds DELETE /api/v1/me/identity/journal.</summary>
+    public static HttpRequestMessage ResetGaiaIdentityJournal()
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, "me/identity/journal");
+    }
+
+    /// <summary>Builds GET /api/v1/assistants/{assistantId}/identity/journal/{id}/revisions.</summary>
+    public static HttpRequestMessage ReviewAssistantIdentityRevisions(string assistantId, string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"assistants/{Segment(assistantId)}/identity/journal/{Segment(id)}/revisions");
+    }
+
+    /// <summary>Builds GET /api/v1/me/identity/journal/{id}/revisions.</summary>
+    public static HttpRequestMessage ReviewGaiaIdentityRevisions(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"me/identity/journal/{Segment(id)}/revisions");
+    }
+
+    /// <summary>Builds PUT /api/v1/assistants/{assistantId}/identity.</summary>
+    public static HttpRequestMessage SetAssistantIdentity(string assistantId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, $"assistants/{Segment(assistantId)}/identity") { Content = content };
+    }
+
+    /// <summary>Builds PUT /api/v1/me/identity.</summary>
+    public static HttpRequestMessage SetGaiaIdentity(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, "me/identity") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/assistants/{assistantId}/identity/journal/{id}/share.</summary>
+    public static HttpRequestMessage ShareAssistantIdentityLesson(string assistantId, string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"assistants/{Segment(assistantId)}/identity/journal/{Segment(id)}/share") { Content = content };
+    }
+}
+
 public static class AdministrationRequests
 {
     /// <summary>Builds POST /api/v1/admin/allowed-users.</summary>
@@ -1198,6 +1404,13 @@ public static class ExecutionsRequests
 
 public static class ImagesRequests
 {
+    /// <summary>Builds POST /api/v1/images/layer-documents.</summary>
+    public static HttpRequestMessage CreateImageLayerDocument(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "images/layer-documents") { Content = content };
+    }
+
     /// <summary>Builds POST /api/v1/images/edits.</summary>
     public static HttpRequestMessage EditImages(HttpContent content, string idempotencyKey)
     {
@@ -1781,6 +1994,35 @@ public static class MemoriesRequests
         return new HttpRequestMessage(HttpMethod.Delete, $"memories/{Segment(memoryId)}");
     }
 
+    /// <summary>Builds DELETE /api/v1/memories/learned/{memoryId}.</summary>
+    public static HttpRequestMessage ForgetLearnedMemory(string memoryId)
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, $"memories/learned/{Segment(memoryId)}");
+    }
+
+    /// <summary>Builds GET /api/v1/memories/chat-default.</summary>
+    public static HttpRequestMessage GetFreshChatDefault()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "memories/chat-default");
+    }
+
+    /// <summary>Builds GET /api/v1/memories/learning.</summary>
+    public static HttpRequestMessage GetMemoryLearningPreference()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "memories/learning");
+    }
+
+    /// <summary>Builds GET /api/v1/memories/learned.</summary>
+    public static HttpRequestMessage ListLearnedMemories(string? kind = null, string? query = null, long? limit = null, string? cursor = null)
+    {
+        var queryParts = new List<string>();
+        if (kind is not null) queryParts.Add("kind=" + Uri.EscapeDataString(kind));
+        if (query is not null) queryParts.Add("query=" + Uri.EscapeDataString(query));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        return new HttpRequestMessage(HttpMethod.Get, "memories/learned" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
     /// <summary>Builds GET /api/v1/memories.</summary>
     public static HttpRequestMessage ListMemories(string? query = null, long? limit = null, string? cursor = null, string? projectId = null)
     {
@@ -1792,11 +2034,45 @@ public static class MemoriesRequests
         return new HttpRequestMessage(HttpMethod.Get, "memories" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
     }
 
+    /// <summary>Builds GET /api/v1/memories/{memoryId}/revisions.</summary>
+    public static HttpRequestMessage ListMemoryRevisions(string memoryId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"memories/{Segment(memoryId)}/revisions");
+    }
+
+    /// <summary>Builds PATCH /api/v1/memories/learned/{memoryId}.</summary>
+    public static HttpRequestMessage ManageLearnedMemory(string memoryId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Patch, $"memories/learned/{Segment(memoryId)}") { Content = content };
+    }
+
     /// <summary>Builds PUT /api/v1/memories/{memoryId}/project.</summary>
     public static HttpRequestMessage MoveMemoryToProject(string memoryId, HttpContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
         return new HttpRequestMessage(HttpMethod.Put, $"memories/{Segment(memoryId)}/project") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/memories/organize.</summary>
+    public static HttpRequestMessage OrganizeMemories(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "memories/organize") { Content = content };
+    }
+
+    /// <summary>Builds PUT /api/v1/memories/chat-default.</summary>
+    public static HttpRequestMessage SetFreshChatDefault(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, "memories/chat-default") { Content = content };
+    }
+
+    /// <summary>Builds PUT /api/v1/memories/learning.</summary>
+    public static HttpRequestMessage SetMemoryLearningPreference(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, "memories/learning") { Content = content };
     }
 
     /// <summary>Builds PATCH /api/v1/memories/{memoryId}.</summary>

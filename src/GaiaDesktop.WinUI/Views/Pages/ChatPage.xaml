@@ -1005,6 +1005,10 @@
                         </AppBarButton>
                         <CommandBar.SecondaryCommands>
                             <AppBarButton
+                                Click="OpenIdentity_Click"
+                                Icon="Contact"
+                                Label="{x:Bind ChatViewModel.IdentityLabel, Mode=OneWay}" />
+                            <AppBarButton
                                 Click="OpenSubagentDetails_Click"
                                 Icon="People"
                                 Label="Subagents"
@@ -1126,6 +1130,9 @@
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <StackPanel>
+                            <TextBlock Text="Cited by identity" Style="{ThemeResource CaptionTextBlockStyle}" Margin="12,6,12,2"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                       Visibility="{Binding IsIdentityCitation, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <ContentControl Content="{Binding RunStatus}" ContentTemplate="{StaticResource RunStatusTemplate}"
                                 HorizontalContentAlignment="Stretch"
                                 Visibility="{Binding RunStatus, Converter={StaticResource NullToVisibilityConverter}}" />
@@ -1184,6 +1191,11 @@
         </Grid>
 
         <StackPanel Grid.Row="3" Margin="8,0,8,0">
+            <InfoBar x:Name="IdentityCitation" IsClosable="False" IsOpen="False" Title="Identity source" Severity="Informational">
+                <InfoBar.ActionButton>
+                    <Button Content="Return to identity" Click="OnReturnToIdentity" />
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar Margin="0,0,0,6" IsOpen="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay}"
                      Visibility="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                      IsClosable="False" Severity="Warning" Title="Subagent updates are unavailable"

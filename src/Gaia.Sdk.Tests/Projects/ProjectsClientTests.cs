@@ -41,6 +41,24 @@ public sealed class ProjectsClientTests
         Assert.Equal(message, error.Message);
     }
 
+    [Fact]
+    public async Task TighteningProjectIsolationSendsTheObservedRevisionAndCannotReverse()
+    {
+        using var handler = new CaptureHandler();
+        using var http = new HttpClient(handler);
+        var authority = new Authority();
+        var client = new ProjectsClient(http, authority, authority, authority);
+        var project = new GaiaProject("p", "Project", null, "default", 8, false, null);
+
+        await client.SaveAsync(project, project.Name, "", "project-only", null, CancellationToken.None);
+
+        Assert.Equal("/api/v1/projects/p", handler.Path);
+        Assert.Equal("project-only", handler.Body!["memoryMode"]!.GetValue<string>());
+        Assert.Equal(8, handler.Body["expectedRevision"]!.GetValue<int>());
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.SaveAsync(project with { MemoryMode = "project-only" }, project.Name, "", "default", null, CancellationToken.None));
+    }
+
     private sealed class DownloadFailureHandler(HttpStatusCode status) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>

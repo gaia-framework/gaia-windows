@@ -80,6 +80,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ContentFrame_Navigated(object sender, NavigationEventArgs e)
         {
+            // Sidebar destinations start a fresh visit. Journal and source excursions
+            // need their return chain without retaining unrelated top-level pages.
+            if (e.NavigationMode == NavigationMode.New && e.Parameter is not (IdentityPageVisit or IdentitySourceTarget))
+                ContentFrame.BackStack.Clear();
+
             ViewModel.SetVoicePageActive(e.SourcePageType == typeof(VoiceChatPage));
             SelectCurrentPage(e.SourcePageType);
         }
@@ -96,6 +101,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(SpeechPage) => "Speech",
                 nameof(ComputersPage) => "Computers",
                 nameof(ProjectsPage) => "Projects",
+                nameof(IdentityPage) => "Settings",
                 nameof(WatchersPage) => "Watchers",
                 nameof(WorkflowsPage) => "Workflows",
                 nameof(TasksPage) => "Tasks",

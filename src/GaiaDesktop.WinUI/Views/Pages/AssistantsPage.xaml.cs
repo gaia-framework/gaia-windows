@@ -67,6 +67,14 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
+        private void OnOpenAssistantIdentity(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel.SelectedAssistant is { } assistant)
+            {
+                IdentityPageVisit.Open(assistant.Id, assistant.Name);
+            }
+        }
+
         private void Button_Click(object sender, RoutedEventArgs e)
         {
             // Note: This is a workaround for the below WinUI issue: 

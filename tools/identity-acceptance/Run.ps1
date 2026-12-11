@@ -1,0 +1,22 @@
+param(
+    [Parameter(Mandatory)][string] $LoginFile,
+    [Parameter(Mandatory)][string] $EvidenceDirectory,
+    [string] $Api = 'http://127.0.0.1:3001/api/v1',
+    [string] $EntryId
+)
+$ErrorActionPreference = 'Stop'
+if (-not ([Uri]$Api).IsLoopback) { throw 'Use a disposable loopback server.' }
+$root = (Resolve-Path "$PSScriptRoot/../..").Path
+$tests = (Resolve-Path "$PSScriptRoot/IdentityAcceptance.targets").Path
+$env:GAIA_IDENTITY_TEST_API = $Api
+$env:GAIA_IDENTITY_EXPECTED_ENTRY = $EntryId
+$env:GAIA_IDENTITY_TEST_LOGIN = (Resolve-Path -LiteralPath $LoginFile).Path
+$env:GAIA_IDENTITY_CAPTURE_DIR = (New-Item -ItemType Directory -Path $EvidenceDirectory -Force).FullName
+$output = Join-Path $root 'src/GaiaDesktop.WinUI/bin/x64/IdentityAcceptance/net10.0-windows10.0.22621.0/win-x64'
+dotnet build "$root/src/GaiaDesktop.WinUI/GaiaDesktop.WinUI.csproj" -c IdentityAcceptance -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsPackageType=None -p:AppxPackageSigningEnabled=false -p:PublishReadyToRun=false "-p:CustomAfterMicrosoftCommonTargets=$tests" -warnaserror --verbosity quiet
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$exe = Join-Path $output 'GaiaDesktop.WinUI.exe'
+$p = Start-Process -FilePath $exe -WorkingDirectory $output -WindowStyle Hidden -PassThru
+if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'Local identity acceptance did not finish.' }
+Get-Content (Join-Path $env:GAIA_IDENTITY_CAPTURE_DIR 'receipt.txt') -Tail 12
+exit $p.ExitCode

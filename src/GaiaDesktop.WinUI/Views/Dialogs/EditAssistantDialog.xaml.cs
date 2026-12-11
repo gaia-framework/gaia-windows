@@ -13,6 +13,14 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
 
         public EditAssistantDialogViewModel ViewModel => (EditAssistantDialogViewModel)DataContext;
 
+        public bool IdentityRequested { get; private set; }
+
+        private void OnIdentity(object sender, RoutedEventArgs e)
+        {
+            IdentityRequested = true;
+            Hide();
+        }
+
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
             await ViewModel.LoadCatalogsAsync();

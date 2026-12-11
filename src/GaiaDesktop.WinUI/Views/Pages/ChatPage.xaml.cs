@@ -59,6 +59,12 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 && _runStatusWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         }
 
+        private void OpenIdentity_Click(object sender, RoutedEventArgs args)
+        {
+            var assistantId = ChatViewModel.IsAssistantChat ? ChatViewModel.CurrentConversation.AssistantId : null;
+            IdentityPageVisit.Open(assistantId, ChatViewModel.IdentityName, ChatViewModel.CurrentConversation?.ProjectId);
+        }
+
         private async void OpenSubagentDetails_Click(object sender, RoutedEventArgs args)
         {
             var activity = (sender as FrameworkElement)?.DataContext as GaiaDesktop.Shared.ViewModels.Subagents.SubagentActivityMessageViewModel;
@@ -391,8 +397,34 @@ namespace GaiaDesktop.WinUI.Views.Pages
             base.OnNavigatedTo(e);
 
             ChatViewModel.IsActiveViewModel = true;
-            _navigationParameter = e.Parameter;
+            _identityCitationId = (e.Parameter as IdentitySourceTarget)?.MessageId;
+            _navigationParameter = e.Parameter is IdentitySourceTarget target ? target.Conversation : e.Parameter;
             await LoadChatPageAsync();
+        }
+
+        private string? _identityCitationId;
+
+        private void OnReturnToIdentity(object sender, RoutedEventArgs e)
+        {
+            if (Frame.CanGoBack) Frame.GoBack();
+        }
+
+        private void RevealIdentityCitation(string id)
+        {
+            var cited = ChatViewModel.TimelineMessages.FirstOrDefault(message => message.Id == id);
+            IdentityCitation.IsOpen = true;
+            if (cited is null)
+            {
+                IdentityCitation.Message = "The cited message is no longer available in this conversation.";
+                return;
+            }
+            cited.IsIdentityCitation = true;
+            IdentityCitation.Message = "Showing the message cited by this journal entry.";
+            _pendingInitialScrollToBottom = false;
+            _viewportFollow.PauseFollowing();
+            ChatListView.ScrollIntoView(cited, ScrollIntoViewAlignment.Leading);
+            ChatListView.UpdateLayout();
+            if (ChatListView.ContainerFromItem(cited) is ListViewItem item) item.Focus(FocusState.Programmatic);
         }
 
         private async void RetryConversationLoad_Click(object sender, RoutedEventArgs e)
@@ -438,7 +470,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     ComposerHost.IsEnabled = true;
                     ChatCommands.IsEnabled = true;
                     AttachChatScrollViewer();
-                    ScheduleScrollToBottom();
+                    if (_identityCitationId is { } id) RevealIdentityCitation(id);
+                    else ScheduleScrollToBottom();
                     if (_navigationParameter is MessageContentItem { HasSavedImage: true })
                     {
                         InputTextBox.Focus(FocusState.Programmatic);
@@ -449,8 +482,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private async Task InitializeChatPageAsync()
         {
-            _pendingInitialScrollToBottom = true;
-            _viewportFollow.FollowLatest();
+            _pendingInitialScrollToBottom = _identityCitationId is null;
+            if (_identityCitationId is null) _viewportFollow.FollowLatest();
+            else _viewportFollow.PauseFollowing();
             try
             {
                 await ChatViewModel.RefreshModelCapabilitiesAsync();
@@ -842,6 +876,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ScheduleScrollToBottom()
         {
+            if (_identityCitationId is not null && _isInitializingChat) return;
             if (_isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
             if (_scrollScheduled) return;
             if (DispatcherQueue == null)

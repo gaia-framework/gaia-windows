@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'GaiaDesktop.WinUI'">
+    <StartupObject>GaiaDesktop.WinUI.Acceptance.IdentityPageSmoke</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'GaiaDesktop.WinUI'">
+    <Compile Include="$(MSBuildThisFileDirectory)IdentityPageSmoke.cs" />
+  </ItemGroup>
+</Project>
