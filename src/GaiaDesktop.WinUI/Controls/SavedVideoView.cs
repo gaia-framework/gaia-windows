@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Services.Media;
 using GaiaDesktop.Shared.Services.Files;
+using GaiaDesktop.Shared.Models.Files;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -41,7 +42,7 @@ public sealed class SavedVideoView : UserControl, IDisposable
                 var services = App.Current.ServiceHost.Services;
                 var media = await services.GetRequiredService<IMediaService>().GetAsync(_identity, token);
                 token.ThrowIfCancellationRequested();
-                await services.GetRequiredService<IFileDownloadService>().DownloadFilesToFolderAsync([new(media.SignedUrl, media.FileName, media.MimeType)]);
+                await services.GetRequiredService<IFileDownloadService>().DownloadFilesToFolderAsync(new FileDownloadRequest[] { new(media.SignedUrl, media.FileName, media.MimeType) });
             }
             catch (Exception) { if (!token.IsCancellationRequested) _status.Text = "Could not download this video."; }
             finally { download.IsEnabled = true; }

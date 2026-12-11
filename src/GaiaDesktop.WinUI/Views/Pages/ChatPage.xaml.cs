@@ -297,7 +297,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             dialog.Opened += async (_, _) => await LoadPage();
             more.Click += async (_, _) => await LoadPage();
             var result = await dialog.ShowAsync();
-            lifetime.Cancel();
+            await lifetime.CancelAsync();
             if (result != ContentDialogResult.Primary) return;
             foreach (var image in picker.SelectedItems.OfType<Gaia.Sdk.Contracts.Dto.Media.MediaDto>())
                 ImageUseForEdit(sender, new MessageContentItem { Type = "image", MediaId = image.Id, FileName = image.FileName,

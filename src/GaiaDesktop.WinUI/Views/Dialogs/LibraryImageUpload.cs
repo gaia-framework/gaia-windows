@@ -72,7 +72,7 @@ internal sealed class LibraryImageUpload
         var bytes = new byte[(int)output.Size];
         await reader.LoadAsync((uint)bytes.Length);
         reader.ReadBytes(bytes);
-        return [new("Clipboard image", ".png", null, bytes)];
+        return new LibraryImageUpload[] { new("Clipboard image", ".png", null, bytes) };
     }
 
     public async Task<MediaDto> UploadAsync(MediaCreationClient client, CancellationToken token)
@@ -188,7 +188,7 @@ internal sealed class LibraryImageUpload
         finally
         {
             events.LogoutRequested -= Logout;
-            lifetime.Cancel();
+            await lifetime.CancelAsync();
         }
     }
 }

@@ -102,6 +102,7 @@ public sealed class SavedImageView : UserControl
     private ImageEditPreview? _requestedSelection;
     private bool _selectionErrorVisible;
     private CancellationTokenSource? _maskLoading;
+    private CancellationTokenSource? _layerOpening;
     private CancellationTokenSource? _loading;
     private CancellationTokenSource? _exportCancellation;
     private string? _identity;
@@ -193,6 +194,7 @@ public sealed class SavedImageView : UserControl
         Unloaded += (_, _) =>
         {
             _loaded = false;
+            _layerOpening?.Cancel();
             _imageFlyout?.Hide();
             ObserveMedia();
             _loading?.Cancel();
@@ -204,21 +206,29 @@ public sealed class SavedImageView : UserControl
 
     private async void OpenLayers(object sender, RoutedEventArgs e)
     {
-        if (Media?.MediaId is not { } id) return;
+        if (!_loaded || Media?.MediaId is not { } id || _layerOpening != null) return;
+        using var cancellation = new CancellationTokenSource();
+        _layerOpening = cancellation;
         _layers.IsEnabled = false;
         try
         {
-            var media = await App.Current.ServiceHost.Services.GetRequiredService<IMediaService>().GetAsync(id);
-            if (!_loaded || Media?.MediaId != id) return;
+            var media = await App.Current.ServiceHost.Services.GetRequiredService<IMediaService>().GetAsync(id, cancellation.Token);
+            if (cancellation.IsCancellationRequested || !_loaded || Media?.MediaId != id) return;
             using var dialog = new Views.Dialogs.MediaLayerDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
             await dialog.ShowAsync();
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception)
         {
+            if (!_loaded || Media?.MediaId != id) return;
             _status.Text = "Could not open the layer editor.";
             _status.Visibility = Visibility.Visible;
         }
-        finally { _layers.IsEnabled = true; }
+        finally
+        {
+            _layerOpening = null;
+            _layers.IsEnabled = true;
+        }
     }
 
     private async Task UpdateLayerActionAsync(string? model, CancellationToken token)
@@ -235,6 +245,7 @@ public sealed class SavedImageView : UserControl
 
     private void ObserveMedia()
     {
+        if (!ReferenceEquals(_observedMedia, Media)) _layerOpening?.Cancel();
         if (_observedMedia != null)
             _observedMedia.PropertyChanged -= MediaChanged;
 

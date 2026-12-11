@@ -68,17 +68,19 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             }
         }
 
-        public async Task LoadSourceImagesAsync()
+        public async Task LoadSourceImagesAsync(CancellationToken cancellationToken = default)
         {
             if (_library == null || (SourceImages.Count > 0 && !HasMoreSources)) return;
             try
             {
-                var page = await _library.ListAsync(new() { Type = "image", Limit = 100, Cursor = _cursor });
+                var page = await _library.ListAsync(new() { Type = "image", Limit = 100, Cursor = _cursor }, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 foreach (var image in page.Items.Where(item => !SourceImages.Any(saved => saved.Id == item.Id)))
                     SourceImages.Add(image);
                 _cursor = page.NextCursor;
                 OnPropertyChanged(nameof(HasMoreSources));
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (Exception)
             {
                 ErrorMessage = "Could not load saved images.";

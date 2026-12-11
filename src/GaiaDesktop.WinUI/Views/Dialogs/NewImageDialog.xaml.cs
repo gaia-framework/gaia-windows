@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
@@ -17,8 +18,10 @@ using Microsoft.UI.Xaml.Navigation;
 
 namespace GaiaDesktop.WinUI.Views.Dialogs
 {
-    public sealed partial class NewImageDialog : ContentDialog
+    public sealed partial class NewImageDialog : ContentDialog, IDisposable
     {
+        private readonly CancellationTokenSource _sourceLifetime = new();
+        private bool _disposed;
         public NewImageDialogViewModel ViewModel => (NewImageDialogViewModel)DataContext;
 
         public NewImageDialog()
@@ -51,25 +54,32 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
             Hide();
         }
 
-        private void ContentDialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args)
+        private void ContentDialog_Closed(ContentDialog sender, ContentDialogClosedEventArgs args) => Dispose();
+
+        public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
             ViewModel.CancelGeneration();
             if (XamlRoot != null) XamlRoot.Changed -= RootChanged;
             ViewModel.GenerationSucceeded -= ViewModel_GenerationSucceeded;
+            _sourceLifetime.Cancel();
+            _sourceLifetime.Dispose();
         }
 
         private async void OperationChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (DataContext is NewImageDialogViewModel model && ((ComboBox)sender).SelectedItem is string operation
+            if (!_disposed && DataContext is NewImageDialogViewModel model && ((ComboBox)sender).SelectedItem is string operation
                 && operation != "Generate image" && model.SourceImages.Count == 0)
-                await model.LoadSourceImagesAsync();
+                await model.LoadSourceImagesAsync(_sourceLifetime.Token);
         }
 
         private async void MoreSources(object sender, RoutedEventArgs e)
         {
+            if (_disposed) return;
             var button = (Button)sender;
             button.IsEnabled = false;
-            try { await ViewModel.LoadSourceImagesAsync(); }
+            try { await ViewModel.LoadSourceImagesAsync(_sourceLifetime.Token); }
             finally { button.IsEnabled = true; }
         }
 

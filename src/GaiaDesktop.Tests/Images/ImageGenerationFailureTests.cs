@@ -2,6 +2,8 @@ using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Services.Image;
 using GaiaDesktop.Shared.Dto;
 using Gaia.Sdk.Contracts.Dto;
+using Gaia.Sdk.Contracts.Dto.Media;
+using GaiaDesktop.Shared.Services.Media;
 using GaiaDesktop.Shared.Events;
 using Gaia.Sdk.Contracts.Models.Image;
 using GaiaDesktop.Shared.Models.Image;
@@ -139,6 +141,40 @@ public sealed class ImageGenerationFailureTests
         Assert.False(viewModel.IsGenerating);
         Assert.Equal(0, completionCount);
         Assert.Equal(0, events.GeneratedImageCount);
+    }
+
+    [Fact]
+    public async Task ClosingSourcePickerDiscardsAResultAlreadyInFlight()
+    {
+        var library = new DelayedImageLibrary();
+        var viewModel = new NewImageDialogViewModel(new TestSettings(), new EmptyImageService(), new RecordingEventAggregator(),
+            new EmptyModelService(), new NullLogger(), library);
+        using var lifetime = new CancellationTokenSource();
+
+        var loading = viewModel.LoadSourceImagesAsync(lifetime.Token);
+        Assert.Equal(lifetime.Token, library.Token);
+        await lifetime.CancelAsync();
+        library.Page.SetResult(new() { Items = [new() { Id = "previous", Type = "image" }] });
+        await loading;
+
+        Assert.Empty(viewModel.SourceImages);
+        Assert.False(viewModel.HasError);
+    }
+
+    private sealed class DelayedImageLibrary : IMediaService
+    {
+        public TaskCompletionSource<MediaListResponseDto> Page { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken Token { get; private set; }
+
+        public Task<MediaListResponseDto> ListAsync(MediaListQuery query, CancellationToken cancellationToken)
+        {
+            Token = cancellationToken;
+            return Page.Task;
+        }
+
+        public Task<MediaDto> GetAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<MediaDto> RemoveFromLibraryAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task DeleteAsync(string id, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class EmptyGenerationService : IImageGenerationService

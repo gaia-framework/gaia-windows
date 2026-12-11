@@ -58,7 +58,7 @@ internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
         _next.Click += (_, _) => Move(1);
         bar.Children.Add(_prev);
         bar.Children.Add(_next);
-        Action("Zoom", (_, _) => _zoom.ChangeView(null, null, _zoom.ZoomFactor == 1 ? 2 : 1));
+        Action("Zoom", (_, _) => _zoom.ChangeView(null, null, _zoom.ZoomFactor <= _zoom.MinZoomFactor + 0.01f ? 2 : _zoom.MinZoomFactor));
         Action("Save original", async (_, _) => await Save());
         layout.Children.Add(bar);
         layout.Children.Add(_error);
