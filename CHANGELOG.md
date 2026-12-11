@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.8.0 - 2026-12-11
+
 - Switching identity locations clears the previous location’s entries before loading. An open Changes view also refreshes after a correction, forget, or reset.
 
 - Windows Identity entries now have separate Evidence and Revisions views. Inspect the cited message, related entries, individual tool calls, and what changed between versions in either Windows theme.
