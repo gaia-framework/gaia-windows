@@ -36,6 +36,13 @@ public sealed class ProjectsClient(HttpClient http, IGaiaEndpointProvider endpoi
 
         body["expectedRevision"] = project.Revision;
         body["defaultAssistantId"] = assistant;
+        if (mode != project.MemoryMode)
+        {
+            if (mode != "project-only" || project.MemoryMode != "default")
+                throw new ArgumentException("An existing project can only change from default to project-only.", nameof(mode));
+
+            body["memoryMode"] = mode;
+        }
         return SendJsonAsync<GaiaProject>(HttpMethod.Patch, ProjectPath(project), body, ct);
     }
 

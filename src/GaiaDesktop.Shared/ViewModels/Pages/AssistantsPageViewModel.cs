@@ -75,6 +75,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool IsAssistantsEmpty => Assistants.Count == 0;
 
+        public bool HasSelectedAssistant => SelectedAssistant is not null;
+
         public ObservableCollection<AssistantViewModel> Assistants
         {
             get => _assistants;
@@ -88,7 +90,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public AssistantViewModel? SelectedAssistant
         {
             get => _selectedAssistant;
-            set => SetProperty(ref _selectedAssistant, value);
+            set
+            {
+                if (SetProperty(ref _selectedAssistant, value))
+                {
+                    OnPropertyChanged(nameof(HasSelectedAssistant));
+                }
+            }
         }
 
         public ObservableCollection<AssistantViewModel> SelectedAssistants

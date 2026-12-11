@@ -9,6 +9,8 @@ public sealed class ChatViewportFollowPolicy
 
     public void FollowLatest() => IsFollowingLatest = true;
 
+    public void PauseFollowing() => IsFollowingLatest = false;
+
     public bool Observe(double offset, double scrollableHeight)
     {
         if (!double.IsFinite(offset) || !double.IsFinite(scrollableHeight)) return false;

@@ -87,10 +87,14 @@
                     MinHeight="160"
                     AcceptsReturn="True"
                     AutomationProperties.Name="Assistant instructions"
-                    Header="Instructions"
+                    Header="Authored instructions"
                     PlaceholderText="Describe how the assistant should behave"
                     Text="{x:Bind ViewModel.Instructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     TextWrapping="Wrap" />
+
+                <Button Content="View this assistant’s adaptive identity" Click="OnIdentity" />
+                <TextBlock Text="Manage learned experiences and preferences. Your unsaved edits stay here."
+                           Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
 
                 <Border
                     Padding="12"

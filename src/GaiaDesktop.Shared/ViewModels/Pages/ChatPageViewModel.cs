@@ -348,6 +348,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool IsAssistantChat { get => !string.IsNullOrWhiteSpace(CurrentConversation?.AssistantId); }
 
+        public string IdentityName => IsAssistantChat
+            ? string.IsNullOrWhiteSpace(CurrentConversation.AssistantName) ? "Assistant" : CurrentConversation.AssistantName
+            : "GAIA";
+
+        public string IdentityLabel => $"View {IdentityName}’s identity";
+
         public bool CurrentModelSupportsVision
         {
             get
@@ -388,6 +394,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _pausedRunId = null;
                 RunPauseMessage = "";
                 _currentConversation = value;
+                OnPropertyChanged(nameof(IdentityName));
+                OnPropertyChanged(nameof(IdentityLabel));
                 UpdateRunStatusActivity();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
                 NotifyPaintedAreaChanged();
