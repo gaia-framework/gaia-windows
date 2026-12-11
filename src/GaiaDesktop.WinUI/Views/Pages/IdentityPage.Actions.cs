@@ -46,12 +46,7 @@ public sealed partial class IdentityPage
         else await PreviewRemovalAsync(ConfirmationAction.Retire, row);
     }
 
-    private async void OnRevisions(object sender, RoutedEventArgs e)
-    {
-        if (_selected is null) return;
-        await ViewModel.LoadRevisionsAsync(_selected.Entry, _token);
-        History.ItemsSource = ViewModel.Revisions;
-    }
+
 
     private async void OnRequestReset(object sender, RoutedEventArgs e) =>
         await PreviewRemovalAsync(ConfirmationAction.Reset, null);

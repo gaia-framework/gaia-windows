@@ -1,16 +1,15 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
-using Gaia.Sdk.Identity;
-using GaiaDesktop.Shared.ViewModels.Settings;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Gaia.Sdk.Contracts.Dto.Conversations;
+using Gaia.Sdk.Identity;
 using GaiaDesktop.Shared.Enums;
 using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.Services.Conversations;
+using GaiaDesktop.Shared.ViewModels.Settings;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
 
@@ -171,7 +170,8 @@ public sealed partial class IdentityPage
         ShowEntry(ViewModel.Row(detail.Entry));
     }
 
-    private static IdentityEntryRef Snapshot(IdentityJournalEntry entry) => new(entry.Id, entry.Revision, entry.RecordedAt);
+    private IdentityEntryRef Snapshot(IdentityJournalEntry entry) =>
+        new(entry.Id, entry.Revision, entry.RecordedAt, CurrentDetailSection, DetailScroller.VerticalOffset);
 
     private IdentityJournalRow FindSnapshot(IdentityEntryRef snapshot, IdentityJournalEntry current) =>
         ViewModel.Changes.FirstOrDefault(row => row.Entry.Id == snapshot.Id && row.Entry.Revision == snapshot.Revision &&
@@ -193,8 +193,12 @@ public sealed partial class IdentityPage
         History.ItemsSource = null;
         DetailPane.Visibility = Visibility.Visible;
         Editor.Visibility = Visibility.Collapsed;
-        RelatedLinks.Children.Clear();
+        RelatedLinks.ItemsSource = ActionReceipts.ItemsSource = null;
+        SetDetailSection(IdentityDetailSection.Entry);
         ArrangeWorkspace();
+        EntryBack.Content = _visit.Parents.Count > 0 ? "Back to previous entry" :
+            Sections.SelectedItem == OverviewTab ? "Back to overview" :
+            Sections.SelectedItem == ChangesTab ? "Back to profile changes" : "Back to journal";
         DetailHeading.Text = row.Heading;
         DetailText.Text = row.Content;
         BeforeChange.Text = entry.PreviousContent is { } previous ? $"Previously: {previous}" : string.Empty;
@@ -202,7 +206,7 @@ public sealed partial class IdentityPage
         CauseButton.Visibility = VisibilityFor(entry.CauseEntryId is not null);
         DetailDates.Text = $"{row.Attribution} · Revision {entry.Revision}\nExperienced {entry.OccurredAt.ToLocalTime():g} · Recorded {entry.RecordedAt.ToLocalTime():g}";
         Evidence.Text = entry.Evidence;
-        RelatedEvidence.Visibility = Visibility.Collapsed;
+        LinksEmpty.Visibility = ReceiptsEmpty.Visibility = Visibility.Collapsed;
         OpenSourceButton.IsEnabled = !string.IsNullOrEmpty(entry.ConversationId);
         SourceError.Visibility = Visibility.Collapsed;
         ShareButton.Visibility = VisibilityFor(_assistantId is not null && entry.Kind == "lesson" && !entry.Retired);
@@ -211,30 +215,68 @@ public sealed partial class IdentityPage
         DetailScroller.ChangeView(null, 0, null, true);
     }
 
-    private async void OnDetails(object sender, RoutedEventArgs e)
+    private bool _switchingEntrySection;
+
+    private IdentityDetailSection CurrentDetailSection => EntrySections.SelectedItem == EvidenceTab
+        ? IdentityDetailSection.Evidence : EntrySections.SelectedItem == RevisionsTab
+        ? IdentityDetailSection.Revisions : IdentityDetailSection.Entry;
+
+    private void SetDetailSection(IdentityDetailSection section)
     {
-        if (_selected is not { } original) return;
-        await ViewModel.LoadDetailAsync(original.Entry.Id, _token);
-        if (_lifetime.IsCancellationRequested || _selected != original || ViewModel.Detail is not { } detail) return;
-        RenderLinks(detail);
+        DetailProblem.IsOpen = false;
+        _switchingEntrySection = true;
+        EntrySections.SelectedItem = section == IdentityDetailSection.Evidence ? EvidenceTab :
+            section == IdentityDetailSection.Revisions ? RevisionsTab : EntryTab;
+        EntrySection.Visibility = VisibilityFor(section == IdentityDetailSection.Entry);
+        EvidenceSection.Visibility = VisibilityFor(section == IdentityDetailSection.Evidence);
+        RevisionsSection.Visibility = VisibilityFor(section == IdentityDetailSection.Revisions);
+        _switchingEntrySection = false;
     }
 
-    private void RenderLinks(IdentityJournalDetail detail)
+    private async void OnEntrySectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        RelatedLinks.Children.Clear();
-        foreach (var related in detail.Related)
+        if (!_switchingEntrySection && _selected is not null)
+            await OpenDetailSectionAsync(CurrentDetailSection);
+    }
+
+    private async void OnRetryDetailSection(object sender, RoutedEventArgs args) =>
+        await OpenDetailSectionAsync(CurrentDetailSection);
+
+    private async Task OpenDetailSectionAsync(IdentityDetailSection section, IdentityJournalDetail? known = null)
+    {
+        if (_selected is not { } row) return;
+        SetDetailSection(section);
+        if (section == IdentityDetailSection.Evidence && RelatedLinks.ItemsSource is null)
         {
-            var text = $"{related.Relation.Replace('_', ' ')} · {related.Entry.Content}";
-            var link = new Button { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-            AutomationProperties.SetName(link, text);
-            link.Click += async (_, _) => await OpenLinkedAsync(related.Entry.Id);
-            RelatedLinks.Children.Add(link);
+            if (known is null) await ViewModel.LoadDetailAsync(row.Entry.Id, _token);
+            var detail = known ?? ViewModel.Detail;
+            if (_token.IsCancellationRequested || _selected != row) return;
+            if (detail?.Entry.Id != row.Entry.Id)
+            {
+                DetailProblem.IsOpen = CurrentDetailSection == section;
+                return;
+            }
+            RelatedLinks.ItemsSource = detail.Related.Select(item => new IdentityRelatedRow(ViewModel.Row(item.Entry), item.Relation)).ToArray();
+            ActionReceipts.ItemsSource = detail.Actions.Select((action, index) => new IdentityReceiptRow(action, index + 1)).ToArray();
+            LinksEmpty.Visibility = VisibilityFor(detail.Related.Count == 0);
+            ReceiptsEmpty.Visibility = VisibilityFor(detail.Actions.Count == 0);
         }
-        var actions = detail.Actions.Select(action => $"{action.FunctionName} · {action.Status}").ToArray();
-        RelatedEvidence.Text = actions.Length > 0 ? string.Join(Environment.NewLine, actions)
-            : detail.Related.Count > 0 ? string.Empty : "No related entries or recorded actions.";
-        RelatedEvidence.Visibility = VisibilityFor(RelatedEvidence.Text.Length > 0);
+        else if (section == IdentityDetailSection.Revisions && History.ItemsSource is null)
+        {
+            await ViewModel.LoadRevisionsAsync(row.Entry, _token);
+            if (_token.IsCancellationRequested || _selected != row) return;
+            var revisions = ViewModel.Revisions.Where(item => item.Entry.Id == row.Entry.Id).OrderByDescending(item => item.Entry.Revision).ToList();
+            if (revisions.Count > 0)
+                History.ItemsSource = revisions.Select((item, index) =>
+                    new IdentityRevisionRow(item, index == 0, revisions.ElementAtOrDefault(index + 1)?.Entry)).ToArray();
+            else DetailProblem.IsOpen = CurrentDetailSection == section;
+        }
+    }
+
+    private async void OnRelatedEntry(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: IdentityRelatedRow related })
+            await OpenLinkedAsync(related.Row.Entry.Id);
     }
 
     private async void OnOpenSource(object sender, RoutedEventArgs e)
@@ -275,7 +317,16 @@ public sealed partial class IdentityPage
         if (_visit.Parents.TryPop(out var parent))
         {
             await ViewModel.LoadDetailAsync(parent.Id, _token);
-            if (!_token.IsCancellationRequested && ViewModel.Detail is { } detail) ShowEntry(FindSnapshot(parent, detail.Entry));
+            if (!_token.IsCancellationRequested && ViewModel.Detail is { } detail)
+            {
+                ShowEntry(FindSnapshot(parent, detail.Entry));
+                await OpenDetailSectionAsync(parent.Section, detail);
+                if (!_token.IsCancellationRequested)
+                {
+                    DetailScroller.UpdateLayout();
+                    DetailScroller.ChangeView(null, parent.ScrollOffset, null, true);
+                }
+            }
         }
         else ShowList();
     }

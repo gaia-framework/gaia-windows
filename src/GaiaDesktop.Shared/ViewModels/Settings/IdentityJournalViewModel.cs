@@ -178,6 +178,7 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
 
     public Task LoadRevisionsAsync(IdentityJournalEntry entry, CancellationToken ct) => ExecuteAsync(async () =>
     {
+        Revisions = [];
         Revisions = Rows(await client.GetRevisionsAsync(_assistantId, entry.Id, ct));
     }, ct);
 

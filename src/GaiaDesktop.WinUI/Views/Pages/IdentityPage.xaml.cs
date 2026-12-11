@@ -89,13 +89,8 @@ public sealed partial class IdentityPage : Page, IDisposable
             if (ViewModel.Detail is { } detail)
             {
                 ShowEntry(FindSnapshot(selected, detail.Entry));
-                if (_visit.LinksOpen) RenderLinks(detail);
-                if (_visit.HistoryOpen)
-                {
-                    await ViewModel.LoadRevisionsAsync(detail.Entry, _token);
-                    if (_token.IsCancellationRequested) return;
-                    History.ItemsSource = ViewModel.Revisions;
-                }
+                await OpenDetailSectionAsync(selected.Section, detail);
+                if (_token.IsCancellationRequested) return;
                 if (_visit.Draft is not null && selected.Revision == detail.Entry.Revision)
                 {
                     Editor.Visibility = Visibility.Visible;
@@ -127,8 +122,7 @@ public sealed partial class IdentityPage : Page, IDisposable
         _visit.Rows = ViewModel.Entries.Count;
         _visit.Changes = ViewModel.Changes.Count;
         _visit.Selected = _selected is null ? null : Snapshot(_selected.Entry);
-        _visit.HistoryOpen = History.ItemsSource is not null;
-        _visit.LinksOpen = RelatedLinks.Children.Count > 0 || RelatedEvidence.Visibility == Visibility.Visible;
+
         _visit.Draft = Editor.Visibility == Visibility.Visible ? Correction.Text : null;
         _visit.Section = Sections.SelectedItem == ChangesTab ? "Changes" : Sections.SelectedItem == JournalTab ? "Journal" : "Overview";
         _visit.ListOffset = Scroller.Visibility == Visibility.Visible ? Scroller.VerticalOffset : _listOffset;

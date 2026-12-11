@@ -232,7 +232,7 @@ internal sealed class IdentityPageSmoke : App
         var expectedOffset = list.VerticalOffset;
         OpenRow(page, page.ViewModel.Entries[0].Entry.Id);
         await Until(() => list.Visibility == Visibility.Collapsed);
-        Invoke(Desc<Button>((FrameworkElement)page.FindName("DetailPane")).Single(b => b.Content as string == "Back"));
+        Invoke((Button)page.FindName("EntryBack"));
         await Until(() => list.Visibility == Visibility.Visible && Math.Abs(expectedOffset - list.VerticalOffset) < 2);
         Trace($"Restored the narrow journal at its prior {list.VerticalOffset:F0} DIP scroll offset.");
         window.AppWindow.Resize(new(1350, 850));
@@ -245,15 +245,19 @@ internal sealed class IdentityPageSmoke : App
         Require(linked is not null, "The fixture needs at least one linked reflection.");
         OpenRow(page, linked!.Entry.Id);
         await Task.Delay(200);
-        Invoke(Desc<Button>(page).Single(b => b.Content as string == "Show related entries and actions"));
-        var links = (StackPanel)page.FindName("RelatedLinks");
-        await Until(() => links.Children.Count > 0);
+        static void Section(IdentityPage view, string tab) =>
+            ((SelectorBar)view.FindName("EntrySections")).SelectedItem = (SelectorBarItem)view.FindName(tab);
+        Section(page, "EvidenceTab");
+        var links = (ItemsControl)page.FindName("RelatedLinks");
+        await Until(() => Desc<Button>(links).Any());
         var before = ((TextBlock)page.FindName("DetailText")).Text;
-        Invoke((Button)links.Children[0]);
+        await Shot(page, "related-evidence-dark.png");
+        Invoke(Desc<Button>(links).First());
         await Until(() => ((TextBlock)page.FindName("DetailText")).Text != before);
-        Invoke(Desc<Button>((FrameworkElement)page.FindName("DetailPane")).Single(b => b.Content as string == "Back"));
+        Invoke((Button)page.FindName("EntryBack"));
         await Until(() => ((TextBlock)page.FindName("DetailText")).Text == before);
-        Trace("Followed a server-authorized related entry and returned to the original.");
+        await Until(() => ((StackPanel)page.FindName("EvidenceSection")).Visibility == Visibility.Visible);
+        Trace("Followed a related entry and returned to the original Evidence section.");
         var targetId = Environment.GetEnvironmentVariable("GAIA_IDENTITY_EXPECTED_ENTRY");
         var selected = page.ViewModel.Entries.First(r => r.Entry.Author == "owner" && r.Entry.ProjectId is not null &&
             (targetId is null || r.Entry.Id == targetId));
@@ -265,13 +269,48 @@ internal sealed class IdentityPageSmoke : App
         Require(((ScrollViewer)page.FindName("Scroller")).Visibility == Visibility.Visible &&
                 ((ScrollViewer)page.FindName("DetailScroller")).Visibility == Visibility.Visible, "Wide list and detail are not both visible.");
         await Shot(page, "wide-journal-detail.png");
+        window.AppWindow.Resize(new(1470, 1140));
+        foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+        {
+            surface.RequestedTheme = theme;
+            await Until(() => page.ActualTheme == theme);
+            var themeName = theme.ToString().ToLowerInvariant();
+            Section(page, "EvidenceTab");
+            var receipts = (ItemsControl)page.FindName("ActionReceipts");
+            await Until(() => receipts.Items.Count > 0 && Desc<TextBlock>(receipts).Any(block => block.Text == "Propose an identity memory"));
+            Require(Desc<TextBlock>(receipts).Any(block => block.Text == "Call 1 · Completed"), "Missing action order or outcome.");
+            await Shot(page, "action-receipts-" + themeName + ".png");
+            Section(page, "RevisionsTab");
+            var revisions = (ItemsControl)page.FindName("History");
+            await Until(() => revisions.Items.Count >= 2 && Desc<TextBlock>(revisions).Any(block => block.Text.EndsWith("Earlier version", StringComparison.Ordinal)));
+            Require(Desc<TextBlock>(revisions).Any(block => block.Text.EndsWith("Current version", StringComparison.Ordinal)), "Missing current-version label.");
+            await Shot(page, "revision-history-" + themeName + ".png");
+            Trace($"Rendered {receipts.Items.Count} real action receipts and {revisions.Items.Count} revisions in the native {themeName} theme.");
+        }
+        Section(page, "EntryTab");
         window.AppWindow.Resize(new(562, 770)); await Task.Delay(350);
         Require(((ScrollViewer)page.FindName("Scroller")).Visibility == Visibility.Collapsed, "Narrow view did not drill down.");
         await Shot(page, "narrow-detail.png");
+        foreach (var (section, theme, capture) in new[]
+        {
+            ("EvidenceTab", ElementTheme.Light, "narrow-evidence-light.png"),
+            ("RevisionsTab", ElementTheme.Dark, "narrow-revisions-dark.png"),
+        })
+        {
+            surface.RequestedTheme = theme;
+            Section(page, section);
+            await Until(() => page.ActualTheme == theme && !page.ViewModel.IsBusy);
+            var detailScroll = (ScrollViewer)page.FindName("DetailScroller");
+            Require(detailScroll.ScrollableWidth < 1, "Entry detail overflows horizontally at compact width.");
+            await Shot(page, capture);
+        }
+        Section(page, "EntryTab");
 
         Invoke(Desc<Button>(page).Single(b => b.Content as string == "Correct"));
         const string draft = "Unsaved correction for local navigation verification";
         ((TextBox)page.FindName("Correction")).Text = draft;
+        Section(page, "EvidenceTab");
+        await Until(() => !page.ViewModel.IsBusy && ((StackPanel)page.FindName("EvidenceSection")).Visibility == Visibility.Visible);
         var source = (HyperlinkButton)page.FindName("OpenSourceButton");
         ((IInvokeProvider)new HyperlinkButtonAutomationPeer(source).GetPattern(PatternInterface.Invoke)).Invoke();
         await Until(() => frame.Content is ChatPage chat && ((InfoBar)chat.FindName("IdentityCitation")).IsOpen);

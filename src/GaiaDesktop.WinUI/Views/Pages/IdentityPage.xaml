@@ -6,6 +6,13 @@
     xmlns:vm="using:GaiaDesktop.Shared.ViewModels.Settings">
     <Page.Resources>
         <Thickness x:Key="IdentityScrollContentMargin">0,0,28,0</Thickness>
+        <Style x:Key="IdentityDetailCard" TargetType="Border">
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
         <Style x:Key="IdentityLocationItemStyle" TargetType="ComboBoxItem" BasedOn="{StaticResource DefaultComboBoxItemStyle}">
             <Setter Property="Margin" Value="{StaticResource IdentityScrollContentMargin}" />
         </Style>
@@ -167,44 +174,101 @@
                       IsEnabled="{x:Bind ViewModel.CanInteract, Mode=OneWay}" Visibility="Collapsed">
             <Grid Margin="{StaticResource IdentityScrollContentMargin}">
                 <StackPanel x:Name="DetailPane" Spacing="12" Visibility="Collapsed">
-                    <Button Content="Back" Click="OnBack" />
+                    <Button x:Name="EntryBack" Click="OnBack" />
                     <TextBlock x:Name="DetailHeading" TextWrapping="Wrap" Style="{ThemeResource SubtitleTextBlockStyle}" />
                     <TextBlock x:Name="DetailText" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                     <TextBlock x:Name="DetailDates" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock x:Name="BeforeChange" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                    <Button x:Name="CauseButton" Content="View entry that caused this change" Click="OnCause" />
-                    <TextBlock Text="Source evidence" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-                    <Border Padding="12" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                        <TextBlock x:Name="Evidence" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                    </Border>
-                    <Button Content="Show related entries and actions" Click="OnDetails" />
-                    <StackPanel x:Name="RelatedLinks" Spacing="6" />
-                    <TextBlock x:Name="RelatedEvidence" TextWrapping="Wrap" IsTextSelectionEnabled="True" Visibility="Collapsed" />
-                    <HyperlinkButton x:Name="OpenSourceButton" Content="Open source conversation" Click="OnOpenSource" />
-                    <TextBlock x:Name="SourceError" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
-                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                        <Button x:Name="PinButton" Click="OnPin" />
-                        <Button x:Name="RetireButton" Click="OnRetire" />
-                        <Button Content="Correct" Click="OnEdit" />
-                        <Button x:Name="ShareButton" Content="Share lesson with GAIA" Click="OnRequestShare" />
-                        <Button Content="Forget" Click="OnRequestForget" />
-                    </toolkit:WrapPanel>
-                    <StackPanel x:Name="Editor" Spacing="8" Visibility="Collapsed">
-                        <TextBox x:Name="Correction" Header="Your correction" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="800" />
-                        <Button Content="Save correction" Click="OnSaveCorrection" />
+                    <SelectorBar x:Name="EntrySections" AutomationProperties.Name="Entry details" SelectionChanged="OnEntrySectionChanged">
+                        <SelectorBarItem x:Name="EntryTab" Text="Entry" IsSelected="True" />
+                        <SelectorBarItem x:Name="EvidenceTab" Text="Evidence" />
+                        <SelectorBarItem x:Name="RevisionsTab" Text="Revisions" />
+                    </SelectorBar>
+                    <InfoBar x:Name="DetailProblem" IsClosable="False" Severity="Warning" Title="Couldn’t load this section">
+                        <InfoBar.ActionButton><Button Content="Try again" Click="OnRetryDetailSection" /></InfoBar.ActionButton>
+                    </InfoBar>
+                    <StackPanel x:Name="EntrySection" Spacing="12">
+                        <TextBlock x:Name="BeforeChange" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        <Button x:Name="CauseButton" Content="View entry that caused this change" Click="OnCause" />
+                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button x:Name="PinButton" Click="OnPin" />
+                            <Button x:Name="RetireButton" Click="OnRetire" />
+                            <Button Content="Correct" Click="OnEdit" />
+                            <Button x:Name="ShareButton" Content="Share lesson with GAIA" Click="OnRequestShare" />
+                            <Button Content="Forget" Click="OnRequestForget" />
+                        </toolkit:WrapPanel>
+                        <StackPanel x:Name="Editor" Spacing="8" Visibility="Collapsed">
+                            <TextBox x:Name="Correction" Header="Your correction" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="800" />
+                            <Button Content="Save correction" Click="OnSaveCorrection" />
+                        </StackPanel>
                     </StackPanel>
-                    <Button Content="View revision history" Click="OnRevisions" />
-                    <ItemsControl x:Name="History">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:IdentityJournalRow">
-                                <StackPanel Spacing="4" Margin="0,2,0,8">
-                                    <TextBlock Text="{x:Bind Metadata}" Style="{ThemeResource CaptionTextBlockStyle}" />
-                                    <TextBlock Text="{x:Bind Content}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <StackPanel x:Name="EvidenceSection" Spacing="16" Visibility="Collapsed">
+                        <Border Style="{StaticResource IdentityDetailCard}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Source excerpt" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                                <TextBlock x:Name="Evidence" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                <HyperlinkButton x:Name="OpenSourceButton" Content="Open cited message" Click="OnOpenSource" />
+                                <TextBlock x:Name="SourceError" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Related entries" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="LinksEmpty" Text="No related entries were recorded." Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                            <ItemsControl x:Name="RelatedLinks">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:IdentityRelatedRow">
+                                        <Button Tag="{x:Bind}" Click="OnRelatedEntry" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="12" Margin="0,0,0,6"
+                                                AutomationProperties.Name="{x:Bind AccessibleName}">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="5">
+                                                    <TextBlock Text="{x:Bind Relationship}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{x:Bind Row.Content}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{x:Bind Row.Heading}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="12" />
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Recorded actions" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock Text="Tool activity from the source turn. A completed call can still return no change." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="ReceiptsEmpty" Text="No actions were recorded for this turn." Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                            <ItemsControl x:Name="ActionReceipts">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:IdentityReceiptRow">
+                                        <Border Style="{StaticResource IdentityDetailCard}" Margin="0,0,0,6" ToolTipService.ToolTip="{x:Bind ToolName}">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{x:Bind Action}" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                                <TextBlock Text="{x:Bind Outcome}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel x:Name="RevisionsSection" Spacing="8" Visibility="Collapsed">
+                        <TextBlock Text="Revision history" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                        <TextBlock Text="Newest first. Earlier versions are read-only." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        <ItemsControl x:Name="History">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:IdentityRevisionRow">
+                                    <Border Style="{StaticResource IdentityDetailCard}" Margin="0,0,0,8">
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Text="{x:Bind Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{x:Bind ChangeSummary}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="{x:Bind Row.Content}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                            <TextBlock Text="{x:Bind Attribution}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </StackPanel>
 
             </Grid>

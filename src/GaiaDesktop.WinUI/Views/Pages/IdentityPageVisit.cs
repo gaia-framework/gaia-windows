@@ -20,7 +20,7 @@ internal sealed record IdentityPageVisit(string? AssistantId, string Name, strin
     internal int Rows, Changes;
     internal double ListOffset, DetailOffset;
     internal IdentityEntryRef? Selected;
-    internal bool HistoryOpen, LinksOpen;
+
     internal string? Draft;
     internal readonly Stack<IdentityEntryRef> Parents = new();
 
@@ -56,6 +56,8 @@ internal sealed record IdentityPageVisit(string? AssistantId, string Name, strin
     }
 }
 
-internal sealed record IdentityEntryRef(string Id, int Revision, DateTimeOffset RecordedAt);
+internal enum IdentityDetailSection { Entry, Evidence, Revisions }
+
+internal sealed record IdentityEntryRef(string Id, int Revision, DateTimeOffset RecordedAt, IdentityDetailSection Section, double ScrollOffset);
 
 internal sealed record IdentitySourceTarget(ConversationDto Conversation, string MessageId);
