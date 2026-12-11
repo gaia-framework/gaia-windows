@@ -1,0 +1,302 @@
+using Gaia.Sdk.Contracts.Dto.Media;
+using Gaia.Sdk.Media;
+using GaiaDesktop.Shared.Services.Media;
+using GaiaDesktop.Shared.Services.Events;
+using GaiaDesktop.Shared.Events;
+using GaiaDesktop.Shared.ViewModels.Media;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace GaiaDesktop.WinUI.Views.Dialogs;
+
+public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
+{
+    private readonly IEventAggregator _events = App.Current.ServiceHost.Services.GetRequiredService<IEventAggregator>();
+    private readonly VideoComposer _composer = new();
+    private readonly List<MediaDto> _library = [];
+    private readonly CancellationTokenSource _open = new();
+    private readonly MediaCreationClient _client = App.Current.ServiceHost.Services.GetRequiredService<MediaCreationClient>();
+    private readonly IMediaService _media = App.Current.ServiceHost.Services.GetRequiredService<IMediaService>();
+    private IReadOnlyList<VideoModel> _models = [];
+    private CancellationTokenSource? _render;
+    private string? _cursor;
+    private bool _setting;
+    private bool _closed;
+    private Windows.Media.Core.MediaSource? _previewSource;
+
+    public VideoComposerDialog()
+    {
+        InitializeComponent();
+        _events.LogoutRequested += Logout;
+        IsPrimaryButtonEnabled = false;
+    }
+
+    private async void DialogLoaded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Form.Width = Math.Clamp(XamlRoot.Size.Width - 96, 240, 616);
+            Form.MaxHeight = Math.Clamp(XamlRoot.Size.Height - 200, 160, 680);
+            Status.Text = "Loading video models…";
+            _models = await _client.ListVideoModelsAsync(_open.Token);
+            if (_closed) return;
+            Provider.ItemsSource = _models.Select(model => model.Provider).Distinct().ToList();
+            Provider.SelectedIndex = 0;
+            Status.Text = _models.Count == 0 ? "No video models are available." : "";
+            IsPrimaryButtonEnabled = _models.Count > 0;
+            await LoadPage();
+        }
+        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+    }
+
+    private void DialogClosed(ContentDialog sender, ContentDialogClosedEventArgs args) => Dispose();
+
+    private void Logout(object? sender, LogoutRequestedEvent args) => DispatcherQueue.TryEnqueue(Hide);
+
+    public void Dispose()
+    {
+        if (_closed) return;
+        _closed = true;
+        Preview.MediaPlayer?.Pause();
+        Preview.Source = null;
+        _previewSource?.Dispose();
+        _events.LogoutRequested -= Logout;
+        _open.Cancel();
+        _open.Dispose();
+    }
+
+    private void ProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var models = _models.Where(m => m.Provider == Provider.SelectedItem as string).ToList();
+        Model.ItemsSource = models;
+        Model.SelectedItem = models.FirstOrDefault(m => m.Capabilities?.ReferenceImages == true) ?? models.FirstOrDefault();
+    }
+
+    private void ModelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Model.SelectedItem is not VideoModel model) return;
+        _composer.Model = model;
+        var modes = new List<string> { "Generate from text or references" };
+        if (_composer.SingleFrame || _composer.Caps?.FirstLastFrames == true) modes.Add("Start/end frames");
+        if (_composer.Caps?.VideoEditing == true) modes.Add("Edit video");
+        if (_composer.Caps?.VideoExtension == true) modes.Add("Extend video");
+        var previousMode = Mode.SelectedItem as string;
+        Mode.ItemsSource = modes;
+        Mode.SelectedItem = previousMode != null && modes.Contains(previousMode) ? previousMode : modes[0];
+        Mode.Visibility = Show(modes.Count > 1);
+        var caps = model.Capabilities;
+        var limits = caps?.ReferenceLimits;
+        Prompt.MaxLength = limits is { ClipLimitPerReference: false } ? limits.StandaloneLastFrame ? 25000 : 20000
+            : model.Id.StartsWith("minimax/", StringComparison.Ordinal) ? 7000 : 32000;
+        Configure(Resolution, caps?.Resolutions, "480p");
+        Configure(RenderMode, caps?.RenderModes, "quality");
+        Audio.Visibility = Show(caps?.OutputAudio == true);
+        SwitchMode();
+    }
+
+    private void ModeChanged(object sender, SelectionChangedEventArgs e) => SwitchMode();
+
+    private void SwitchMode()
+    {
+        _composer.Mode = (Mode.SelectedItem as string) switch
+        {
+            "Start/end frames" => "frames", "Edit video" => "edit", "Extend video" => "extend", _ => "reference",
+        };
+        RefreshChoices();
+        Configure(Ratio, _composer.OmitRatio ? null : _composer.Caps?.AspectRatios, "adaptive");
+        Ratio.IsEnabled = !_composer.Adaptive;
+    }
+
+    private static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
+    private static void Configure(ComboBox box, string[]? values, string preferred)
+    {
+        box.ItemsSource = values is { Length: > 0 } ? values.Prepend("Model default").ToList() : null;
+        box.SelectedItem = values?.Contains(preferred) == true ? preferred : "Model default";
+        box.Visibility = Show(values is { Length: > 0 });
+    }
+
+    private async Task LoadPage()
+    {
+        More.IsEnabled = false;
+        try
+        {
+            var page = await _media.ListAsync(new() { Cursor = _cursor, Limit = 100 }, _open.Token);
+            if (_closed) return;
+            _library.AddRange(page.Items.Where(item => _library.All(existing => existing.Id != item.Id)));
+            _cursor = page.NextCursor;
+            RefreshChoices();
+        }
+        finally { if (!_closed) More.IsEnabled = true; }
+    }
+
+    private async void MoreClicked(object sender, RoutedEventArgs e)
+    {
+        try { await LoadPage(); }
+        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+    }
+
+    private void RefreshChoices()
+    {
+        _setting = true;
+        try
+        {
+            var caps = _composer.Caps;
+            var frames = _composer.Mode == "frames";
+            Sources.Visibility = Show(_composer.References.Count > 0 || frames || caps?.ReferenceImages == true || _composer.Mode is "edit" or "extend");
+            Library.ItemsSource = _library.Where(_composer.Accepts).ToList();
+            Library.SelectedIndex = -1;
+            More.Visibility = Show(_cursor != null);
+            var imageAllowed = _composer.Accepts(new MediaDto { Id = Guid.NewGuid().ToString(), Type = "image" });
+            Upload.IsEnabled = Paste.IsEnabled = imageAllowed;
+            var limits = caps?.ReferenceLimits;
+            Limits.Text = frames ? (_composer.SingleFrame ? "Choose a single start frame." : "Choose a start or end frame.")
+                : limits == null ? $"Up to {caps?.MaxReferences} references." : $"Up to {limits.MaxImages} images, {limits.MaxVideos} videos and {limits.MaxAudio} audio clips. Clip limit: {limits.MaxClipSeconds} seconds {(limits.ClipLimitPerReference ? "per clip" : "per media type combined")}.";
+            var error = _composer.SelectionError();
+            SelectionIssue.Text = error ?? "";
+            SelectionIssue.Visibility = Show(error != null);
+            Choices.Children.Clear();
+            foreach (var reference in _composer.References.ToArray()) AddRow(reference);
+            var previous = Duration.SelectedItem as int?;
+            var durations = _composer.Durations().ToList();
+            Duration.ItemsSource = durations;
+            Duration.SelectedItem = previous.HasValue && durations.Contains(previous.Value) ? previous.Value
+                : durations.Contains(-1) ? -1 : _composer.DurationRange?.Default ?? durations.FirstOrDefault();
+            Duration.Visibility = Show(caps?.DurationControl == true);
+            Duration.IsEnabled = !_composer.PreserveDuration;
+        }
+        finally { _setting = false; }
+    }
+
+    private void AddRow(ReferenceChoice reference)
+    {
+        var row = new StackPanel { Spacing = 4 };
+        row.Children.Add(new TextBlock { Text = $"{reference.Media.FileName} ({reference.Media.Type})", TextWrapping = TextWrapping.Wrap });
+        if (reference.Media.IsImage && Uri.TryCreate(reference.Media.SignedUrl, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+            row.Children.Add(new Image { Height = 56, HorizontalAlignment = HorizontalAlignment.Left, Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri) });
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (_composer.Mode == "frames" || reference.Role != "reference")
+        {
+            string[] roles = _composer.Mode != "frames" ? ["reference"] : _composer.SingleFrame ? ["firstFrame"] : ["firstFrame", "lastFrame"];
+            var role = new ComboBox { ItemsSource = roles, SelectedItem = reference.Role, PlaceholderText = "Choose role" };
+            role.SelectionChanged += (_, _) =>
+            {
+                var index = _composer.References.IndexOf(reference);
+                if (index >= 0 && role.SelectedItem is string value)
+                {
+                    _composer.References[index] = reference with { Role = value };
+                    RefreshChoices();
+                }
+            };
+            actions.Children.Add(role);
+        }
+        var remove = new Button { Content = "Remove" };
+        remove.Click += (_, _) => { _composer.References.Remove(reference); RefreshChoices(); };
+        actions.Children.Add(remove);
+        row.Children.Add(actions);
+        Choices.Children.Add(row);
+    }
+
+    private void ReferenceChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_setting && Library.SelectedItem is MediaDto media) Add(media);
+    }
+
+    private void Add(MediaDto media)
+    {
+        if (!_composer.Accepts(media)) throw new InvalidOperationException("The model's reference limit was reached.");
+        var role = _composer.Mode != "frames" ? "reference" : _composer.References.Any(r => r.Role == "firstFrame") ? "lastFrame" : "firstFrame";
+        _composer.References.Add(new(media, role));
+        RefreshChoices();
+    }
+
+    private async void UploadClicked(object sender, RoutedEventArgs e) => await UploadReferences(false);
+    private async void PasteClicked(object sender, RoutedEventArgs e) => await UploadReferences(true);
+
+    private async Task UploadReferences(bool paste)
+    {
+        Fields.IsEnabled = IsPrimaryButtonEnabled = false;
+        try
+        {
+            var slots = Math.Min(_composer.Remaining, _composer.Mode == "frames" ? _composer.Remaining :
+                (_composer.Caps?.ReferenceLimits?.MaxImages ?? _composer.Remaining) - (_composer.Caps?.ReferenceLimits == null ? 0 : _composer.References.Count(r => r.Media.IsImage)));
+            var entries = paste ? await LibraryImageUpload.PasteAsync() : await LibraryImageUpload.PickAsync();
+            if (entries.Count > slots) throw new InvalidOperationException($"Choose up to {slots} more images.");
+            foreach (var entry in entries)
+            {
+                var saved = await entry.UploadAsync(_client, _open.Token);
+                if (_closed) return;
+                _library.Insert(0, saved);
+                Add(saved);
+            }
+        }
+        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+        finally { if (!_closed) Fields.IsEnabled = IsPrimaryButtonEnabled = true; }
+    }
+
+    private void CreateAnother(object sender, RoutedEventArgs e)
+    {
+        Preview.MediaPlayer?.Pause();
+        Preview.Source = null;
+        _previewSource?.Dispose();
+        _previewSource = null;
+        Result.Visibility = Visibility.Collapsed;
+        Fields.Visibility = Visibility.Visible;
+        PrimaryButtonText = "Generate";
+        Status.Text = "";
+    }
+
+    private void CancelRender(object sender, RoutedEventArgs e) => _render?.Cancel();
+
+    private async void Generate(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    {
+        if (Result.Visibility == Visibility.Visible) return;
+        args.Cancel = true;
+        if (_render != null) return;
+        using var wait = new CancellationTokenSource();
+        try
+        {
+            var request = _composer.Build(Prompt.Text, Ratio.SelectedItem as string, Resolution.SelectedItem as string,
+                RenderMode.SelectedItem as string, Duration.SelectedItem as int?, Audio.IsChecked == true);
+            _render = wait;
+            Fields.IsEnabled = IsPrimaryButtonEnabled = false;
+            Stop.Visibility = Visibility.Visible;
+            CloseButtonText = "Continue in background";
+            Status.Text = "Generating video. You can close this dialog and browse while GAIA saves the result.";
+            var renders = App.Current.ServiceHost.Services.GetRequiredService<VideoRenderService>();
+            var result = await renders.RenderAsync(request, wait);
+            if (_closed) return;
+            _library.InsertRange(0, result.Media);
+            Status.Text = _composer.Mode == "extend" && _composer.Caps?.ExtensionVideoOnly == true
+                ? "Video saved. For one-direction extension, this clip contains only the new segment."
+                : "Video saved to your Media Library.";
+            Fields.Visibility = Visibility.Collapsed;
+            Result.Visibility = Visibility.Visible;
+            PrimaryButtonText = "Done";
+            if (Uri.TryCreate(result.Media[0].SignedUrl, UriKind.Absolute, out var delivery) && delivery.Scheme is "https" or "http")
+            {
+                _previewSource = Windows.Media.Core.MediaSource.CreateFromUri(delivery);
+                Preview.Source = _previewSource;
+            }
+            RefreshChoices();
+        }
+        catch (OperationCanceledException) { if (!_closed) Status.Text = "Stopped waiting. The provider may still finish."; }
+        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+        finally
+        {
+            _render = null;
+            if (!_closed)
+            {
+                CloseButtonText = "Close";
+                Stop.Visibility = Visibility.Collapsed;
+                Fields.IsEnabled = IsPrimaryButtonEnabled = true;
+            }
+        }
+    }
+}

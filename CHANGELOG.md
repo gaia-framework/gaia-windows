@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Media Library cards open a responsive Details viewer with labeled metadata and a copyable generation prompt. The library header keeps its progress row hidden until a video is generating.
+
+- Create videos, upload named images, and work with saved media from the Windows library. The .NET SDK adds video model discovery, generation, source-image operations and layer documents.
+
 ## v1.8.0 - 2026-12-11
 
 - Switching identity locations clears the previous location’s entries before loading. An open Changes view also refreshes after a correction, forget, or reset.

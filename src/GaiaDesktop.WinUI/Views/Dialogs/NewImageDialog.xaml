@@ -9,7 +9,7 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     Closed="ContentDialog_Closed"
     Loaded="ContentDialog_Loaded"
-    Title="Generate image"
+    Title="Create image"
     PrimaryButtonText="Generate" PrimaryButtonClick="GenerateClicked" CloseButtonText="Cancel"
     IsPrimaryButtonEnabled="{x:Bind ViewModel.CanGenerate, Mode=OneWay}"
     Style="{StaticResource DefaultContentDialogStyle}"
@@ -56,9 +56,18 @@
                         SelectedItem="{x:Bind ViewModel.SelectedModel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <ProgressBar IsIndeterminate="True" Margin="0,6,0,6"
                         Visibility="{x:Bind ViewModel.IsLoadingModels, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <TextBlock Text="Prompt:" />
+                    <ComboBox Header="Operation" ItemsSource="{x:Bind ViewModel.Operations, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedOperationTitle, Mode=TwoWay}" SelectionChanged="OperationChanged"
+                        Visibility="{x:Bind ViewModel.HasSourceOperations, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <StackPanel Visibility="{x:Bind ViewModel.IsSourceOperation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ComboBox Header="Source image" ItemsSource="{x:Bind ViewModel.SourceImages}" DisplayMemberPath="FileName"
+                            SelectedItem="{x:Bind ViewModel.SourceImage, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                        <Button Content="Load more images" Click="MoreSources" Visibility="{x:Bind ViewModel.HasMoreSources, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.PromptLabel, Mode=OneWay}" Visibility="{x:Bind ViewModel.ShowPrompt, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <TextBox
                         x:Name="PromptTextBox"
+                        Visibility="{x:Bind ViewModel.ShowPrompt, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                         MinHeight="120" MaxHeight="200" HorizontalAlignment="Stretch"
                         Margin="0,10,0,0"
                         VerticalAlignment="Top"

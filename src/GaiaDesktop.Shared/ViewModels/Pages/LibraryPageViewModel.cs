@@ -32,6 +32,7 @@ public sealed class LibraryPageViewModel : CommunityToolkit.Mvvm.ComponentModel.
     private string _sortOrder = "newest";
     private string _searchQuery = string.Empty;
     private bool _isLoading;
+    private long _queryRevision;
 
     public LibraryPageViewModel(
         IMediaService mediaService,
@@ -131,23 +132,25 @@ public sealed class LibraryPageViewModel : CommunityToolkit.Mvvm.ComponentModel.
 
     public async Task LoadAsync()
     {
-        if (IsLoading) return;
+        var revision = ++_queryRevision;
         IsLoading = true;
         try
         {
             var page = await _mediaService.ListAsync(CreateQuery());
+            if (revision != _queryRevision) return;
             _mediaRefreshAttempts.Clear();
             Items = new ObservableCollection<MediaDto>(page.Items);
             SetNextCursor(page.NextCursor);
         }
         catch (Exception error)
         {
+            if (revision != _queryRevision) return;
             _loggerService.Error(error, "Failed to load the media Library");
             _notificationService.Display("The media Library is unavailable right now.");
         }
         finally
         {
-            IsLoading = false;
+            if (revision == _queryRevision) IsLoading = false;
         }
     }
 
@@ -211,24 +214,27 @@ public sealed class LibraryPageViewModel : CommunityToolkit.Mvvm.ComponentModel.
     private async Task LoadMoreAsync()
     {
         if (!HasMore || IsLoading) return;
+        var revision = _queryRevision;
         IsLoading = true;
         try
         {
             var query = CreateQuery();
             query.Cursor = _nextCursor;
             var page = await _mediaService.ListAsync(query);
-            foreach (var item in page.Items) Items.Add(item);
+            if (revision != _queryRevision) return;
+            foreach (var item in page.Items.Where(item => Items.All(existing => existing.Id != item.Id))) Items.Add(item);
             SetNextCursor(page.NextCursor);
             OnPropertyChanged(nameof(IsEmpty));
         }
         catch (Exception error)
         {
+            if (revision != _queryRevision) return;
             _loggerService.Error(error, "Failed to load more media");
             _notificationService.Display("Could not load more media.");
         }
         finally
         {
-            IsLoading = false;
+            if (revision == _queryRevision) IsLoading = false;
         }
     }
 
@@ -348,6 +354,7 @@ public sealed class LibraryPageViewModel : CommunityToolkit.Mvvm.ComponentModel.
 
     public void Dispose()
     {
+        _queryRevision++;
         _eventAggregator.ImageGenerated -= OnImageGenerated;
         _selectedItems.CollectionChanged -= SelectedItems_CollectionChanged;
         GC.SuppressFinalize(this);

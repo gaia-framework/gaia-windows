@@ -1,0 +1,26 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Controls.LibraryMediaDetails"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="12">
+        <Grid x:Name="Facts" ColumnSpacing="16" RowSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+        </Grid>
+        <StackPanel x:Name="PromptSection" Spacing="6">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center" Text="Prompt" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <Button x:Name="CopyText" Grid.Column="1" Content="Copy prompt" Click="CopyPrompt" />
+            </Grid>
+            <TextBlock x:Name="Prompt" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+        </StackPanel>
+        <Button x:Name="CopyName" Content="Copy filename" Click="CopyFileName" />
+        <TextBlock x:Name="Feedback" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+</UserControl>

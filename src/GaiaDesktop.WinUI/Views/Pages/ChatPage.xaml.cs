@@ -259,9 +259,54 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 ChatViewModel.ChangePaintEditor(editor.Id);
         }
 
+        private async void ChooseSavedImages(object sender, RoutedEventArgs e)
+        {
+            using var lifetime = new System.Threading.CancellationTokenSource();
+            var picker = new ListView { DisplayMemberPath = "FileName", SelectionMode = ListViewSelectionMode.Multiple, MaxHeight = 300 };
+            var images = new System.Collections.ObjectModel.ObservableCollection<Gaia.Sdk.Contracts.Dto.Media.MediaDto>();
+            picker.ItemsSource = images;
+            var more = new Button { Content = "Load more images", Visibility = Visibility.Collapsed };
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var layout = new StackPanel { Spacing = 6 };
+            layout.Children.Add(status);
+            layout.Children.Add(picker);
+            layout.Children.Add(more);
+            var dialog = new ContentDialog
+            {
+                Title = "Choose saved images", PrimaryButtonText = "Attach", CloseButtonText = "Cancel", Content = layout,
+                XamlRoot = XamlRoot, RequestedTheme = ActualTheme, IsPrimaryButtonEnabled = false,
+            };
+            string? cursor = null;
+            async System.Threading.Tasks.Task LoadPage()
+            {
+                more.IsEnabled = false;
+                try
+                {
+                    var page = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Media.IMediaService>()
+                        .ListAsync(new() { Type = "image", Cursor = cursor, Limit = 100 }, lifetime.Token);
+                    if (lifetime.IsCancellationRequested) return;
+                    foreach (var image in page.Items) images.Add(image);
+                    cursor = page.NextCursor;
+                    more.Visibility = cursor == null ? Visibility.Collapsed : Visibility.Visible;
+                    status.Text = images.Count == 0 ? "No saved images." : "";
+                }
+                catch (Exception) { if (!lifetime.IsCancellationRequested) status.Text = "Could not load saved images."; }
+                finally { more.IsEnabled = true; }
+            }
+            picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedItems.Count > 0;
+            dialog.Opened += async (_, _) => await LoadPage();
+            more.Click += async (_, _) => await LoadPage();
+            var result = await dialog.ShowAsync();
+            lifetime.Cancel();
+            if (result != ContentDialogResult.Primary) return;
+            foreach (var image in picker.SelectedItems.OfType<Gaia.Sdk.Contracts.Dto.Media.MediaDto>())
+                ImageUseForEdit(sender, new MessageContentItem { Type = "image", MediaId = image.Id, FileName = image.FileName,
+                    MimeType = image.MimeType, FileSize = image.FileSize });
+        }
+
         private async void ImageToolSettings(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button button) return;
+            if (sender is not Control button) return;
             button.IsEnabled = false;
             try { await new Dialogs.ImageToolsDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme }.ShowAsync(); }
             finally { button.IsEnabled = true; }

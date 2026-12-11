@@ -58,6 +58,21 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
             ViewModel.GenerationSucceeded -= ViewModel_GenerationSucceeded;
         }
 
+        private async void OperationChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (DataContext is NewImageDialogViewModel model && ((ComboBox)sender).SelectedItem is string operation
+                && operation != "Generate image" && model.SourceImages.Count == 0)
+                await model.LoadSourceImagesAsync();
+        }
+
+        private async void MoreSources(object sender, RoutedEventArgs e)
+        {
+            var button = (Button)sender;
+            button.IsEnabled = false;
+            try { await ViewModel.LoadSourceImagesAsync(); }
+            finally { button.IsEnabled = true; }
+        }
+
         private void CancelGeneration_Click(object sender, RoutedEventArgs e) => ViewModel.CancelGeneration();
 
         private void SizeSelectionChanged(object sender, SelectionChangedEventArgs e)

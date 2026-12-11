@@ -1,0 +1,41 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.VideoComposerDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Create video" CloseButtonText="Close" PrimaryButtonText="Generate" PrimaryButtonClick="Generate"
+    Loaded="DialogLoaded" Closed="DialogClosed" Style="{StaticResource DefaultContentDialogStyle}">
+    <ContentDialog.Resources><x:Double x:Key="ContentDialogMaxWidth">720</x:Double></ContentDialog.Resources>
+    <ScrollViewer x:Name="Form" MaxHeight="580" HorizontalScrollMode="Disabled">
+        <StackPanel Spacing="10" MinWidth="248">
+            <TextBlock x:Name="Status" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="Stop" Content="Stop waiting" Click="CancelRender" Visibility="Collapsed" />
+            <StackPanel x:Name="Result" Visibility="Collapsed" Spacing="8">
+                <MediaPlayerElement x:Name="Preview" Height="220" AreTransportControlsEnabled="True" AutoPlay="False" />
+                <Button Content="Create another" Click="CreateAnother" />
+            </StackPanel>
+            <ContentControl x:Name="Fields" HorizontalContentAlignment="Stretch"><StackPanel Spacing="10">
+                <ComboBox x:Name="Provider" Header="Provider" SelectionChanged="ProviderChanged" HorizontalAlignment="Stretch" />
+                <ComboBox x:Name="Model" Header="Video model" SelectionChanged="ModelChanged" HorizontalAlignment="Stretch" />
+                <ComboBox x:Name="Mode" Header="Task" SelectionChanged="ModeChanged" HorizontalAlignment="Stretch" />
+                <TextBox x:Name="Prompt" Header="Prompt" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="74" />
+                <StackPanel x:Name="Sources" Spacing="6">
+                    <ComboBox x:Name="Library" Header="Saved media" SelectionChanged="ReferenceChosen"
+                        DisplayMemberPath="FileName" HorizontalAlignment="Stretch" PlaceholderText="Choose from library…" />
+                    <Button x:Name="More" Content="Load more media" Click="MoreClicked" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="Upload" Content="Upload images" Click="UploadClicked" />
+                        <Button x:Name="Paste" Content="Paste image" Click="PasteClicked" />
+                    </StackPanel>
+                    <TextBlock x:Name="Limits" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SelectionIssue" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <StackPanel x:Name="Choices" Spacing="4" />
+                </StackPanel>
+                <ComboBox x:Name="RenderMode" Header="Render mode" />
+                <ComboBox x:Name="Resolution" Header="Resolution" />
+                <ComboBox x:Name="Ratio" Header="Aspect ratio" />
+                <ComboBox x:Name="Duration" Header="Duration (seconds, −1 for automatic)" />
+                <CheckBox x:Name="Audio" Content="Generate audio" IsChecked="True" />
+            </StackPanel></ContentControl>
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

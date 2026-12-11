@@ -28,6 +28,7 @@
                         Visibility="Collapsed" />
                 </StackPanel>
                 <Image
+                    Tapped="OpenPhoto" AutomationProperties.Name="View image"
                     ImageFailed="ImageDeliveryFailed"
                     ImageOpened="ImageDeliveryOpened"
                     Source="{Binding ImageSignedUrl}"
@@ -37,29 +38,44 @@
         </DataTemplate>
         <DataTemplate x:Key="AudioPreviewTemplate">
             <Grid>
-                <SymbolIcon HorizontalAlignment="Center" VerticalAlignment="Center" Symbol="Audio" />
-                <Button HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12"
-                    Click="PlayMedia_Click" AutomationProperties.Name="Play audio" ToolTipService.ToolTip="Play audio">
-                    <SymbolIcon Symbol="Play" />
-                </Button>
+                <MediaPlayerElement AreTransportControlsEnabled="True" AutoPlay="False" Tag="audio"
+                    Loaded="MediaPlayerLoaded" Unloaded="MediaPlayerUnloaded"
+                    Source="{Binding AudioSignedUrl, Converter={StaticResource MediaPlaybackSource}}" />
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="VideoPreviewTemplate">
-            <Grid>
-                <MediaPlayerElement
-                    AreTransportControlsEnabled="False"
-                    AutoPlay="False"
-                    IsHitTestVisible="False"
-                    Loaded="MediaPlayerLoaded"
-                    Source="{Binding VideoSignedUrl, Converter={StaticResource MediaPlaybackSource}}"
-                    Stretch="Uniform"
-                    Tag="video"
-                    Unloaded="MediaPlayerUnloaded" />
-                <Button Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Click="PlayMedia_Click" AutomationProperties.Name="Play video" ToolTipService.ToolTip="Play video">
-                    <SymbolIcon Symbol="Play" />
-                </Button>
-            </Grid>
+            <Button
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch"
+                Padding="0"
+                Background="Transparent"
+                BorderThickness="0"
+                AutomationProperties.Name="Play video"
+                ToolTipService.ToolTip="Play video"
+                Click="DetailsClicked">
+                <Grid>
+                    <MediaPlayerElement
+                        AreTransportControlsEnabled="False"
+                        AutoPlay="False"
+                        IsHitTestVisible="False"
+                        IsTabStop="False"
+                        Loaded="MediaPlayerLoaded"
+                        Source="{Binding VideoSignedUrl, Converter={StaticResource MediaPlaybackSource}}"
+                        Stretch="Uniform"
+                        Tag="video"
+                        Unloaded="MediaPlayerUnloaded" />
+                    <Border
+                        Width="44" Height="44" CornerRadius="22"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                        <FontIcon Glyph="&#xE768;" FontSize="18"
+                            AutomationProperties.AccessibilityView="Raw" />
+                    </Border>
+                </Grid>
+            </Button>
         </DataTemplate>
         <DataTemplate x:Key="FilePreviewTemplate">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
@@ -93,7 +109,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="LibraryHeader" Grid.Row="0" ColumnSpacing="12" RowSpacing="8">
+        <Grid x:Name="LibraryHeader" Grid.Row="0" ColumnSpacing="12" RowSpacing="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -106,6 +122,7 @@
             <StackPanel x:Name="LibraryTitle" MinWidth="0" Spacing="4">
                 <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="Media Library" TextWrapping="NoWrap" />
                 <TextBlock Opacity="0.72" Text="Generated media, uploads, conversation attachments, and connected-device captures." TextWrapping="Wrap" />
+                <TextBlock x:Name="RenderStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
 
             <CommandBar
@@ -116,7 +133,9 @@
                 Background="Transparent"
                 DefaultLabelPosition="Right"
                 IsDynamicOverflowEnabled="True">
-                <AppBarButton Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Icon="Add" Label="Generate Image" />
+                <AppBarButton Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Icon="Pictures" Label="Create image" />
+                <AppBarButton x:Name="CreateVideo" Click="CreateVideoClicked" Icon="Video" Label="Create video" />
+                <AppBarButton Click="UploadClicked" Icon="Upload" Label="Upload images" />
                 <AppBarButton Command="{x:Bind ViewModel.RefreshCommand}" Icon="Refresh" Label="Refresh" />
                 <AppBarButton Command="{x:Bind ViewModel.LoadMoreCommand}" Icon="More" Label="Load More" />
                 <AppBarSeparator />
@@ -136,7 +155,7 @@
             </CommandBar>
         </Grid>
 
-        <Grid x:Name="FilterBar" Grid.Row="1" Margin="0,16,0,12" ColumnSpacing="8" RowSpacing="8">
+        <Grid x:Name="FilterBar" Grid.Row="1" Margin="0,10,0,12" ColumnSpacing="8" RowSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -145,14 +164,14 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBox x:Name="FilterBarSearch" Grid.Column="0" Header="Search" PlaceholderText="Prompt, model, type, or origin" Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay}" />
+            <TextBox x:Name="FilterBarSearch" Grid.Column="0" Header="Search" TextChanged="SearchChanged" PlaceholderText="Prompt, model, type, or origin" Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
             <controls:WrapPanel
                 x:Name="FilterOptions"
                 Grid.Column="1"
                 HorizontalAlignment="Right"
                 HorizontalSpacing="8"
                 VerticalSpacing="8">
-                <ComboBox MinWidth="132" Header="Type" SelectedValue="{x:Bind ViewModel.SelectedType, Mode=TwoWay}" SelectedValuePath="Tag">
+                <ComboBox MinWidth="132" Header="Type" SelectionChanged="FilterChanged" SelectedValue="{x:Bind ViewModel.SelectedType, Mode=TwoWay}" SelectedValuePath="Tag">
                     <ComboBoxItem Content="All media" Tag="all" />
                     <ComboBoxItem Content="Images" Tag="image" />
                     <ComboBoxItem Content="Audio" Tag="audio" />
@@ -160,11 +179,10 @@
                     <ComboBoxItem Content="Documents" Tag="document" />
                     <ComboBoxItem Content="Files" Tag="file" />
                 </ComboBox>
-                <ComboBox MinWidth="132" Header="Sort" SelectedValue="{x:Bind ViewModel.SortOrder, Mode=TwoWay}" SelectedValuePath="Tag">
+                <ComboBox MinWidth="132" Header="Sort" SelectionChanged="FilterChanged" SelectedValue="{x:Bind ViewModel.SortOrder, Mode=TwoWay}" SelectedValuePath="Tag">
                     <ComboBoxItem Content="Newest first" Tag="newest" />
                     <ComboBoxItem Content="Oldest first" Tag="oldest" />
                 </ComboBox>
-                <Button Margin="0,24,0,0" Command="{x:Bind ViewModel.ApplyFiltersCommand}" Content="Apply" />
             </controls:WrapPanel>
         </Grid>
 
@@ -220,11 +238,16 @@
                                         <TextBlock FontWeight="SemiBold" Text="{Binding Type}" />
                                         <TextBlock Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding FileSizeLabel}" />
                                     </Grid>
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding FileName}" MaxLines="2" TextWrapping="Wrap" />
                                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Origin}" />
                                     <TextBlock MaxLines="3" Text="{Binding Prompt}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
-                                    <Button Content="Use for edit" Click="UseImageForEdit_Click"
-                                        Visibility="{Binding IsImage, Converter={StaticResource BoolToVis}}"
-                                        AutomationProperties.HelpText="Open a new unsent chat with this saved image. Your default chat model is unchanged." />
+                                    <controls:WrapPanel HorizontalSpacing="6" VerticalSpacing="6">
+                                        <Button Content="Details" Click="DetailsClicked" />
+                                        <Button Content="Edit layers" Loaded="LayerButtonLoaded" DataContextChanged="LayerContextChanged" Visibility="Collapsed" Click="EditLayersClicked" />
+                                        <Button Content="Use for edit" Click="UseImageForEdit_Click"
+                                            Visibility="{Binding IsImage, Converter={StaticResource BoolToVis}}"
+                                            AutomationProperties.HelpText="Open a new unsent chat with this saved image." />
+                                    </controls:WrapPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>
