@@ -45,6 +45,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         public SettingsPageViewModel ViewModel => (SettingsPageViewModel)this.DataContext;
 
+        private void OnOpenGaiaIdentity(object sender, RoutedEventArgs e) => IdentityPageVisit.Open();
+
         private void backButton_Click(object sender, RoutedEventArgs e)
         {
             ViewModel.NavigateBack();

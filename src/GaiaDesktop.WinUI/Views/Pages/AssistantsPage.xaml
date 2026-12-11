@@ -207,6 +207,11 @@
                         Icon="Edit"
                         Label="Edit" />
                     <AppBarButton
+                        Click="OnOpenAssistantIdentity"
+                        IsEnabled="{x:Bind ViewModel.HasSelectedAssistant, Mode=OneWay}"
+                        Icon="Contact"
+                        Label="Identity" />
+                    <AppBarButton
                         Command="{x:Bind ViewModel.DeleteAssistantCommand}"
                         Icon="Delete"
                         Label="Delete" />

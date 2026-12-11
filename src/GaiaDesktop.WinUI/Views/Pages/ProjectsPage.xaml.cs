@@ -322,8 +322,17 @@ public sealed partial class ProjectsPage : Page, IDisposable
     private async Task<bool> Confirm(string title, object content, string? primary = null)
     {
         if (_session is null || _session.IsCancellationRequested) return false;
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title, Content = content,
-            PrimaryButtonText = primary ?? "", CloseButtonText = primary is null ? "Close" : "Cancel", DefaultButton = primary is null or "Delete" or "Move" ? ContentDialogButton.Close : ContentDialogButton.Primary };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = title,
+            Content = content,
+            PrimaryButtonText = primary ?? "",
+            CloseButtonText = primary is null ? "Close" : "Cancel",
+            DefaultButton = primary is null or "Delete" or "Move" or "Make Project-only"
+                ? ContentDialogButton.Close : ContentDialogButton.Primary,
+        };
         _dialog = dialog;
         try { return await dialog.ShowAsync() == ContentDialogResult.Primary; }
         finally { dialog.Content = null; _dialog = null; }
@@ -353,17 +362,28 @@ public sealed partial class ProjectsPage : Page, IDisposable
         var form = new StackPanel { Spacing = 10 };
         form.Children.Add(name);
         form.Children.Add(instructions);
-        if (project is null)
+        mode.IsEnabled = project?.MemoryMode != "project-only";
+        form.Children.Add(mode);
+        form.Children.Add(new TextBlock
         {
-            form.Children.Add(mode);
-            form.Children.Add(new TextBlock { Text = "Project-only limits retrieval to this project. This choice is permanent.", TextWrapping = TextWrapping.Wrap });
-        }
+            Text = "Project-only keeps memory and adaptive identity within this project. This choice is permanent.",
+            TextWrapping = TextWrapping.Wrap,
+        });
         form.Children.Add(defaults);
         var editor = new ScrollViewer { Content = form };
         while (await Confirm(project is null ? "New project" : "Project settings", editor, "Save"))
         {
             if (string.IsNullOrWhiteSpace(name.Text)) { name.Header = "Project name (required)"; continue; }
-            var saved = await Api.SaveAsync(project, name.Text, instructions.Text, ((Option)mode.SelectedItem).Id!, ((Option)defaults.SelectedItem).Id, ct);
+            var selectedMode = ((Option)mode.SelectedItem).Id!;
+            if (project?.MemoryMode == "default" && selectedMode == "project-only" &&
+                !await Confirm("Make this project Project-only?",
+                    "Chats outside this project will lose access to its memories and adaptive identity entries. You cannot switch back.",
+                    "Make Project-only"))
+            {
+                continue;
+            }
+
+            var saved = await Api.SaveAsync(project, name.Text, instructions.Text, selectedMode, ((Option)defaults.SelectedItem).Id, ct);
             await Load(saved.Id, ct);
             return;
         }

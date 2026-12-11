@@ -87,7 +87,7 @@ namespace GaiaDesktop.WinUI.Services
             return string.Equals(settings["Desktop:LaunchProtocol"], "gaiadesktop", StringComparison.OrdinalIgnoreCase);
         }
 
-        public static IHost BuildServiceHost()
+        public static IHost BuildServiceHost(Action<IServiceCollection>? configure = null)
         {
             var builder = new HostBuilder().ConfigureAppConfiguration((hostContext, config) =>
             {
@@ -96,6 +96,7 @@ namespace GaiaDesktop.WinUI.Services
             }).ConfigureServices((hostContext, services) =>
             {
                 ConfigureServices(services, hostContext.Configuration);
+                configure?.Invoke(services);
             }).UseConsoleLifetime();
 
             return builder.Build();
@@ -214,6 +215,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<ToolsSettingsPageViewModel>();
             services.AddSingleton<GaiaDesktop.Shared.Models.Chat.ChatComposerDraftSession>();
             services.AddTransient<MemorySettingsViewModel>();
+            services.AddTransient<IdentityJournalViewModel>();
             services.AddSingleton<TrayIconViewModel>();
             services.AddSingleton<ShellPageViewModel>();
             services.AddTransient<AssistantDialogViewModel>();

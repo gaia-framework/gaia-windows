@@ -15,6 +15,13 @@ namespace GaiaDesktop.Shared.ViewModels
         /// </summary>
         public class ChatMessageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
+        private bool _isIdentityCitation;
+        public bool IsIdentityCitation
+        {
+            get => _isIdentityCitation;
+            set => SetProperty(ref _isIdentityCitation, value);
+        }
+
         private IReadOnlyList<Subagents.SubagentActivityMessageViewModel> _subagentActivities = [];
         public IReadOnlyList<Subagents.SubagentActivityMessageViewModel> SubagentActivities
         {

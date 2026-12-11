@@ -121,14 +121,23 @@ namespace GaiaDesktop.WinUI.Factories
         {
             var viewModel = await _editAssistantDialogViewModelFactory.CreateAsync(assistant);
 
-            var dialog = new EditAssistantDialog
+            var root = App.MainWindow?.Content.XamlRoot;
+            if (root is null) return null;
+            while (true)
             {
-                DataContext = viewModel,
-                XamlRoot = App.MainWindow?.Content.XamlRoot
-            };
+                var dialog = new EditAssistantDialog
+                {
+                    DataContext = viewModel,
+                    XamlRoot = root
+                };
 
-            ContentDialogResult result = await dialog.ShowAsync();
-            return result == ContentDialogResult.Primary ? viewModel.CurrentAssistant : null;
+                var result = await dialog.ShowAsync();
+                if (!dialog.IdentityRequested)
+                    return result == ContentDialogResult.Primary ? viewModel.CurrentAssistant : null;
+
+                if (!await GaiaDesktop.WinUI.Views.Pages.IdentityPageVisit.OpenFromEditorAsync(assistant.Id, assistant.Name))
+                    return null;
+            }
         }
 
         public async Task<ConversationDto?> ShowEditChatDialogAsync(ConversationDto conversation)

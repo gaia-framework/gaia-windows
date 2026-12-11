@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Review GAIA’s or a named assistant’s adaptive identity on a dedicated Windows page. Open a reflection’s cited chat message or related entries, then return to the same project, filters and unsaved correction. Check the reflection worker’s status and preview which tendencies an action will affect.
+- Gaia.Sdk 4.1 adds an owner-scoped identity client for profiles, reflections, journal revisions, learning preferences and impact previews.
+
 ## v1.7.0 - 2026-12-10
 
 - Memory management now has native Preferences, Learned, and Saved sections. Learned memories appear in individual cards with a source action. Review the source and confirm before forgetting a learned memory.
