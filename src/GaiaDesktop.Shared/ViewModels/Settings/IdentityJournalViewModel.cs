@@ -45,6 +45,7 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
     private string _identityName = "Assistant";
     private string? _nextCursor;
     private string? _changesCursor;
+    private bool _changesRequested;
 
     [ObservableProperty]
     public partial IdentitySettings? Settings { get; private set; }
@@ -74,6 +75,11 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
     public partial IReadOnlyList<IdentityJournalRow> Changes { get; private set; } = [];
 
     public bool HasMoreChanges => _changesCursor is not null;
+
+    public bool JournalLoaded { get; private set; }
+    public bool ProfileLoaded { get; private set; }
+    public bool ChangesLoaded { get; private set; }
+    public bool LatestReflectionLoaded { get; private set; }
 
     public string? ScopeId { get; set; }
 
@@ -114,6 +120,10 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
         _identityName = identityName ?? (assistantId is null ? "GAIA" : "Assistant");
         return ExecuteAsync(async () =>
         {
+            Settings = null;
+            Scopes = [];
+            _changesRequested = false;
+            ClearLoadedData();
             Settings = await client.GetSettingsAsync(_assistantId, ct);
             var options = new List<IdentityScopeOption> { new(null, "All locations"), new("personal", "Personal") };
             try
@@ -135,9 +145,17 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
         }, ct);
     }
 
+    public bool CanSelectMode(IdentityMode mode) => Settings is { } settings && mode switch
+    {
+        IdentityMode.Off => true,
+        IdentityMode.Use => settings.Available,
+        IdentityMode.Learn => settings.Available && settings.LearningAvailable,
+        _ => false,
+    };
+
     public Task ApplyModeAsync(IdentityMode mode, CancellationToken ct) => ExecuteAsync(async () =>
     {
-        if (Settings is null) return;
+        if (Settings is null || !CanSelectMode(mode)) return;
         Settings = await client.SetModeAsync(_assistantId, mode, Settings.Revision, ct);
         Status = "Identity settings saved.";
     }, ct);
@@ -152,16 +170,22 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
         SetCursor(page.NextCursor);
     }, ct);
 
-    public Task LoadChangesAsync(bool append, CancellationToken ct) => ExecuteAsync(async () =>
+    public Task LoadChangesAsync(bool append, CancellationToken ct) =>
+        ExecuteAsync(() => ReadChangesAsync(append, ct), ct);
+
+    private async Task ReadChangesAsync(bool append, CancellationToken ct)
     {
         if (append && _changesCursor is null) return;
+        _changesRequested = true;
+        if (!append) ClearChanges();
         var page = await client.GetChangesAsync(_assistantId, ProfileProjectId, append ? _changesCursor : null, ct);
         var rows = Rows(page);
         Changes = append ? Changes.Concat(rows)
             .DistinctBy(row => (row.Entry.Id, row.Entry.Revision, row.Entry.RecordedAt, row.Entry.Retired)).ToList() : rows;
+        ChangesLoaded = true;
         _changesCursor = page.NextCursor;
         OnPropertyChanged(nameof(HasMoreChanges));
-    }, ct);
+    }
 
     public Task ShareLessonAsync(IdentityJournalEntry entry, CancellationToken ct) => ExecuteAsync(async () =>
     {
@@ -199,6 +223,7 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
     public Task ResetAsync(CancellationToken ct) => ExecuteAsync(async () =>
     {
         await client.ResetAsync(_assistantId, ct);
+        ClearLoadedData();
         Settings = await client.GetSettingsAsync(_assistantId, ct);
         await ReloadAsync(ct);
         Status = "Identity journal cleared.";
@@ -217,14 +242,43 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
 
     private async Task ReloadAsync(CancellationToken ct)
     {
+        // The destination or consent may have changed. Discard the previous scope before any request can fail.
+        ClearLoadedData();
         var journal = await ReadPageAsync(null, ct);
-        var profile = await client.GetProfileAsync(_assistantId, ProfileProjectId, ct);
         Entries = Rows(journal);
-        Profile = Rows(profile);
+        JournalLoaded = true;
+        SetCursor(journal.NextCursor);
+
+        Profile = Rows(await client.GetProfileAsync(_assistantId, ProfileProjectId, ct));
+        ProfileLoaded = true;
+
         var recent = await client.ListAsync(_assistantId, kind: "reflection", projectId: ProfileProjectId ?? "personal", limit: 1, cancellationToken: ct);
         LatestReflection = Rows(recent).FirstOrDefault();
+        LatestReflectionLoaded = true;
+        if (_changesRequested) await ReadChangesAsync(false, ct);
+    }
+
+    private void ClearLoadedData()
+    {
+        Entries = [];
+        Profile = [];
         Revisions = [];
-        SetCursor(journal.NextCursor);
+        LatestReflection = null;
+        Detail = null;
+        Impact = null;
+        JournalLoaded = false;
+        ProfileLoaded = false;
+        LatestReflectionLoaded = false;
+        SetCursor(null);
+        ClearChanges();
+    }
+
+    private void ClearChanges()
+    {
+        Changes = [];
+        ChangesLoaded = false;
+        _changesCursor = null;
+        OnPropertyChanged(nameof(HasMoreChanges));
     }
 
     private Task<IdentityJournalPage> ReadPageAsync(string? cursor, CancellationToken ct) =>
@@ -242,6 +296,7 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
     private async Task RefreshAfterConflictAsync(GaiaApiException conflict, CancellationToken ct)
     {
         Status = conflict.Message;
+        ClearLoadedData();
         try
         {
             Settings = await client.GetSettingsAsync(_assistantId, ct);

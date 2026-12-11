@@ -63,7 +63,6 @@ public sealed partial class IdentityPage
         ProfileLocation.SelectedIndex = ChangesLocation.SelectedIndex;
         _ready = true;
         await RefreshAsync();
-        await LoadChangesAsync(false);
     }
 
     private async Task LoadChangesAsync(bool append)
@@ -118,7 +117,9 @@ public sealed partial class IdentityPage
         _visit.Parents.Clear();
         _listOffset = 0;
         ShowList();
-        await ViewModel.RefreshAsync(_token);
+        var refresh = ViewModel.RefreshAsync(_token);
+        SyncState();
+        await refresh;
         SyncState();
     }
 

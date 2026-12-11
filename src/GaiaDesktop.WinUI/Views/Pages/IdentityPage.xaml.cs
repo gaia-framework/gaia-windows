@@ -190,8 +190,8 @@ public sealed partial class IdentityPage : Page, IDisposable
         var settings = ViewModel.Settings;
         Mode.SelectedIndex = settings is null ? -1 : (int)settings.Mode;
         Mode.IsEnabled = settings is not null && (settings.Available || settings.Mode != IdentityMode.Off);
-        ((ComboBoxItem)Mode.Items[1]).IsEnabled = settings?.Available == true;
-        ((ComboBoxItem)Mode.Items[2]).IsEnabled = settings?.LearningAvailable == true;
+        ((ComboBoxItem)Mode.Items[1]).IsEnabled = ViewModel.CanSelectMode(IdentityMode.Use);
+        ((ComboBoxItem)Mode.Items[2]).IsEnabled = ViewModel.CanSelectMode(IdentityMode.Learn);
         ModeHint.Text = settings switch
         {
             null => "Identity settings are unavailable.",
@@ -220,12 +220,13 @@ public sealed partial class IdentityPage : Page, IDisposable
                 DescribeRoute("Realtime gateway", routes.Gateway), DescribeRoute("Direct provider calls", routes.Direct),
                 "Your identity mode and chat settings apply on every route. Fresh calls exclude adaptive identity.");
         }
-        ReflectButton.IsEnabled = settings is { Mode: IdentityMode.Learn, LearningAvailable: true };
+        ReflectButton.IsEnabled = settings?.Mode == IdentityMode.Learn && ViewModel.CanSelectMode(IdentityMode.Learn);
         OlderButton.Visibility = VisibilityFor(ViewModel.HasMore);
-        JournalEmpty.Visibility = VisibilityFor(ViewModel.Entries.Count == 0);
-        ChangesEmpty.Visibility = VisibilityFor(ViewModel.Changes.Count == 0);
+        JournalEmpty.Visibility = VisibilityFor(ViewModel.JournalLoaded && ViewModel.Entries.Count == 0);
+        ChangesEmpty.Visibility = VisibilityFor(ViewModel.ChangesLoaded && ViewModel.Changes.Count == 0);
         OlderChanges.Visibility = VisibilityFor(ViewModel.HasMoreChanges);
-        ProfileEmpty.Visibility = VisibilityFor(ViewModel.Profile.Count == 0);
+        ProfileEmpty.Visibility = VisibilityFor(ViewModel.ProfileLoaded && ViewModel.Profile.Count == 0);
+        LatestReflection.Visibility = VisibilityFor(ViewModel.LatestReflectionLoaded);
         LatestReflection.Text = ViewModel.LatestReflection is { } reflection
             ? $"Last reflection recorded {reflection.Entry.RecordedAt.ToLocalTime():g} · {reflection.Scope}."
             : "No reflection has been recorded in this location.";

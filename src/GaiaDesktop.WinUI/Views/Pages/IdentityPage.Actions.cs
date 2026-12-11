@@ -22,6 +22,7 @@ public sealed partial class IdentityPage
         if (_selected is null) return;
         var original = _selected.Entry;
         await ViewModel.ChangeAsync(original, change, _token);
+        if (_token.IsCancellationRequested) return;
         var updated = ViewModel.Entries.Concat(ViewModel.Profile).FirstOrDefault(row => row.Entry.Id == original.Id);
         if (updated is null) ShowList();
         else if (updated.Entry.Revision != original.Revision) ShowEntry(updated);
@@ -45,8 +46,6 @@ public sealed partial class IdentityPage
         if (row.Entry.Retired) await UpdateSelectedAsync(new(row.Entry.Revision, Retired: false));
         else await PreviewRemovalAsync(ConfirmationAction.Retire, row);
     }
-
-
 
     private async void OnRequestReset(object sender, RoutedEventArgs e) =>
         await PreviewRemovalAsync(ConfirmationAction.Reset, null);
