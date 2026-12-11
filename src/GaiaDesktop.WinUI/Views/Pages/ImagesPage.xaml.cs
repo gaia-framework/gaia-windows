@@ -1,4 +1,4 @@
-﻿using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -27,9 +27,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
 {
     public sealed partial class ImagesPage : Page
     {
-        private const double ExpandedHeaderMinimumWidth = 1180;
+        private const double ExpandedHeaderMinimumWidth = 720;
         private const double WideFilterMinimumWidth = 800;
-        private const double CommandLabelMinimumWidth = 900;
+        private const double CommandLabelMinimumWidth = 490;
         private const double CompactPaddingMaximumWidth = 640;
 
         private readonly Dictionary<MediaPlayerElement, TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs>> _mediaFailureHandlers = new();
@@ -78,13 +78,20 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
-        private void LayerButtonLoaded(object sender, RoutedEventArgs e) => SetLayerButton((FrameworkElement)sender);
-        private void LayerContextChanged(FrameworkElement sender, DataContextChangedEventArgs args) => SetLayerButton(sender);
-
-        private void SetLayerButton(FrameworkElement button)
+        private void EditMenuClicked(object sender, RoutedEventArgs e)
         {
-            button.Visibility = button.DataContext is MediaDto { IsImage: true, GenerationModel: { } model } && _layerModels.Contains(model)
-                ? Visibility.Visible : Visibility.Collapsed;
+            if (sender is not FrameworkElement { DataContext: MediaDto media } button) return;
+            var menu = new MenuFlyout();
+            if (_layerModels.Contains(media.GenerationModel ?? ""))
+            {
+                var layers = new MenuFlyoutItem { Text = "Edit layers" };
+                layers.Click += (_, args) => EditLayersClicked(button, args);
+                menu.Items.Add(layers);
+            }
+            var chat = new MenuFlyoutItem { Text = "Edit in chat" };
+            chat.Click += (_, args) => UseImageForEdit_Click(button, args);
+            menu.Items.Add(chat);
+            menu.ShowAt(button);
         }
 
         private async void EditLayersClicked(object sender, RoutedEventArgs e)
@@ -169,7 +176,12 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 await ViewModel.FocusItemAsync(_requestedMediaId);
                 if (_active && ViewModel.SelectedItems.FirstOrDefault() is { IsVideo: true } video)
                 {
-                    using var dialog = new MediaPlaybackDialog(video) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+                    using var dialog = new MediaPlaybackDialog(video)
+                    {
+                        XamlRoot = XamlRoot,
+                        RequestedTheme = ActualTheme,
+                        CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
+                    };
                     _playbackDialog = dialog;
                     try { await dialog.ShowAsync(); }
                     finally { _playbackDialog = null; }
@@ -319,19 +331,30 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 var details = new GaiaDesktop.WinUI.Controls.LibraryMediaDetails();
                 details.Show(media);
+                var scroller = new ScrollViewer
+                {
+                    Style = (Style)Application.Current.Resources["MediaDialogScrollViewerStyle"],
+                    Content = details,
+                };
                 var fileDialog = new ContentDialog
                 {
                     XamlRoot = XamlRoot,
                     RequestedTheme = ActualTheme,
                     Title = "File details",
-                    CloseButtonText = "Done",
-                    Content = new ScrollViewer { Content = details },
+                    CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
+                    Content = new Grid { Children = { scroller } },
                 };
+                GaiaDesktop.WinUI.Common.Behaviors.DialogViewportBehavior.SetContentWidth(fileDialog, 480);
                 await fileDialog.ShowAsync();
                 return;
             }
 
-            using var dialog = new MediaPlaybackDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            using var dialog = new MediaPlaybackDialog(media)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
+            };
             _playbackDialog = dialog;
             try { await dialog.ShowAsync(); }
             finally { _playbackDialog = null; }

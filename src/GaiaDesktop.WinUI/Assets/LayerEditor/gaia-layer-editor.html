@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u3S7EtCkaExai7S8xn2PxdG8AddxCpCreK1uEuw8IFE='; style-src 'sha256-8Iry1ky0rpqgkKqolDu4Z9s2a3zHHCyOOm/417aBGP4='; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u3S7EtCkaExai7S8xn2PxdG8AddxCpCreK1uEuw8IFE='; style-src 'sha256-Cxpl6KpPucFlwk5vudvhrf/0kRNiewVk37BQp9KzYAo='; img-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Edit layers</title>
 <style>
 :root {
@@ -123,10 +123,10 @@ label input, label select { width: 100%; font-weight: 400; }
 #error { padding: 1rem; margin: 0; }
 @media (min-width: 43.01rem) {
   main { grid-template-rows: minmax(0, 1fr); }
-  aside { max-height: 100%; overflow-y: auto; }
+  aside { max-height: 100%; overflow-y: auto; scrollbar-gutter: stable; }
 }
 @media (max-width: 43rem) {
-  main { display: block; padding: .5rem; }
+  main { display: block; padding: .5rem; scrollbar-gutter: stable both-edges; }
   .stage { flex: none; height: clamp(8rem, 43vh, 22rem); }
   aside { margin-top: .65rem; }
 }

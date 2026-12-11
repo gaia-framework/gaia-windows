@@ -99,13 +99,21 @@ internal sealed class LibraryImageUpload
     {
         var entries = selected.ToList();
         if (entries.Count == 0) return false;
-        var form = new StackPanel { Spacing = 10 };
-        var errors = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var form = new StackPanel { Spacing = 12 };
+        var errors = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var scroller = new ScrollViewer
+        {
+            Style = (Style)Application.Current.Resources["MediaDialogScrollViewerStyle"],
+            Content = form,
+        };
         var dialog = new ContentDialog
         {
-            XamlRoot = root, RequestedTheme = theme, Title = "Upload images", CloseButtonText = "Cancel",
-            PrimaryButtonText = "Save to library", Content = new ScrollViewer { Content = form, MaxHeight = 480 },
+            XamlRoot = root, RequestedTheme = theme, Title = selected.Count == 1 ? "Upload image" : $"Upload {selected.Count} images", CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            PrimaryButtonText = "Save to library",
+            Content = new Grid { Children = { scroller } },
         };
+        GaiaDesktop.WinUI.Common.Behaviors.DialogViewportBehavior.SetContentWidth(dialog, 480);
         using var lifetime = new CancellationTokenSource();
         var token = lifetime.Token;
         var events = App.Current.ServiceHost.Services.GetRequiredService<IEventAggregator>();
@@ -122,12 +130,17 @@ internal sealed class LibraryImageUpload
             form.Children.Clear();
             foreach (var entry in entries)
             {
-                var name = new TextBox { Header = $"File name ({entry._extension})", Text = entry.Name, MaxLength = 160 };
+                var name = new TextBox { Header = "Library filename", Text = entry.Name, MaxLength = 160, MinWidth = 0 };
+                var fields = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+                fields.Children.Add(name);
+                fields.Children.Add(new TextBlock { Text = entry._file?.Name ?? "Clipboard image", TextTrimming = TextTrimming.CharacterEllipsis,
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
                 name.TextChanged += (_, _) => entry.Name = name.Text;
-                var row = new Grid { ColumnSpacing = 8 };
+                var row = new Grid { ColumnSpacing = 12 };
                 row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-                var preview = new Image { Width = 56, Height = 56, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
+                var preview = new Image { Width = 72, Height = 64, Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
+                var thumbnail = new Border { Child = preview, Width = 72, Height = 64, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(4) };
                 preview.Loaded += async (_, _) =>
                 {
                     try
@@ -141,15 +154,14 @@ internal sealed class LibraryImageUpload
                     }
                     catch (Exception) { /* Some formats have no Windows thumbnail handler. */ }
                 };
-                Grid.SetColumn(name, 1);
-                row.Children.Add(preview);
-                row.Children.Add(name);
+                Grid.SetColumn(fields, 1);
+                row.Children.Add(thumbnail);
+                row.Children.Add(fields);
                 form.Children.Add(row);
             }
             form.Children.Add(errors);
         }
         Populate();
-        var scroller = (ScrollViewer)dialog.Content;
         dialog.Closing += (_, args) => args.Cancel = saving && !token.IsCancellationRequested;
         dialog.PrimaryButtonClick += async (_, args) =>
         {
@@ -158,11 +170,14 @@ internal sealed class LibraryImageUpload
             saving = true;
             dialog.IsPrimaryButtonEnabled = scroller.IsEnabled = false;
             var failures = new List<string>();
-            foreach (var entry in entries.ToArray())
+            var batch = entries.ToArray();
+            var position = 0;
+            foreach (var entry in batch)
             {
                 try
                 {
                     token.ThrowIfCancellationRequested();
+                    dialog.PrimaryButtonText = $"Saving {++position} of {batch.Length}…";
                     await entry.UploadAsync(client, token);
                     entries.Remove(entry);
                     saved = true;
@@ -176,6 +191,8 @@ internal sealed class LibraryImageUpload
             {
                 Populate();
                 errors.Text = string.Join(Environment.NewLine, failures);
+                errors.Visibility = Visibility.Visible;
+                dialog.PrimaryButtonText = "Retry remaining";
                 dialog.IsPrimaryButtonEnabled = scroller.IsEnabled = true;
             }
         };

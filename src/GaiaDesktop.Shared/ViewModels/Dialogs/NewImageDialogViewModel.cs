@@ -30,7 +30,12 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         private string? _cursor;
         private string? _operation;
         public ObservableCollection<Gaia.Sdk.Contracts.Dto.Media.MediaDto> SourceImages { get; } = [];
-        public Gaia.Sdk.Contracts.Dto.Media.MediaDto? SourceImage { get; set; }
+        private Gaia.Sdk.Contracts.Dto.Media.MediaDto? _sourceImage;
+        public Gaia.Sdk.Contracts.Dto.Media.MediaDto? SourceImage
+        {
+            get => _sourceImage;
+            set { if (SetProperty(ref _sourceImage, value)) OnPropertyChanged(nameof(CanSubmit)); }
+        }
         public bool HasMoreSources => !string.IsNullOrEmpty(_cursor);
         public bool HasSourceOperations => Capabilities?.SourceOperations.Count > 0;
         public bool IsSourceOperation => Operation != null && Operation != "Generate";
@@ -63,7 +68,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             {
                 if (!SetProperty(ref _operation, value)) return;
                 SourceImage = null;
-                OnPropertyChanged(nameof(SourceImage));
+                OnPropertyChanged(nameof(CanSubmit));
                 UpdateOptions();
             }
         }
@@ -89,7 +94,8 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
         private bool _isGenerating;
         private bool _isLoadingModels = true;
-        public bool IsLoadingModels { get => _isLoadingModels; private set { SetProperty(ref _isLoadingModels, value); OnPropertyChanged(nameof(CanGenerate)); } }
+        public bool IsLoadingModels { get => _isLoadingModels; private set { SetProperty(ref _isLoadingModels, value); OnPropertyChanged(nameof(CanGenerate)); OnPropertyChanged(nameof(CanSubmit)); } }
+        public bool CanSubmit => CanGenerate && (IsSourceOperation ? SourceImage != null : !string.IsNullOrWhiteSpace(Prompt));
         public bool CanGenerate => !IsGenerating && !IsLoadingModels && Models.Count > 0;
         private string _selectedModel = string.Empty;
         private string _prompt = string.Empty;
@@ -177,7 +183,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public bool IsGenerating
         {
             get => _isGenerating;
-            set { SetProperty(ref _isGenerating, value); OnPropertyChanged(nameof(CanGenerate)); }
+            set { SetProperty(ref _isGenerating, value); OnPropertyChanged(nameof(CanGenerate)); OnPropertyChanged(nameof(CanSubmit)); }
         }
 
         public string SelectedModel
@@ -198,7 +204,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public string Prompt
         {
             get => _prompt;
-            set => SetProperty(ref _prompt, value);
+            set { if (SetProperty(ref _prompt, value)) OnPropertyChanged(nameof(CanSubmit)); }
         }
 
         public ObservableCollection<string> Models

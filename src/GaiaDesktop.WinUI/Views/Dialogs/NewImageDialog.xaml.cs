@@ -35,18 +35,7 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
 
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
-            ResizeForm();
-            if (XamlRoot != null) XamlRoot.Changed += RootChanged;
             await ViewModel.LoadModels();
-        }
-
-        private void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => ResizeForm();
-
-        private void ResizeForm()
-        {
-            if (XamlRoot == null) return;
-            FormContent.Width = Math.Clamp(XamlRoot.Size.Width - 96, 200, 480);
-            FormScroller.MaxHeight = Math.Clamp(XamlRoot.Size.Height - 200, 120, 480);
         }
 
         private void ViewModel_GenerationSucceeded(object? sender, EventArgs e)
@@ -61,7 +50,6 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
             if (_disposed) return;
             _disposed = true;
             ViewModel.CancelGeneration();
-            if (XamlRoot != null) XamlRoot.Changed -= RootChanged;
             ViewModel.GenerationSucceeded -= ViewModel_GenerationSucceeded;
             _sourceLifetime.Cancel();
             _sourceLifetime.Dispose();

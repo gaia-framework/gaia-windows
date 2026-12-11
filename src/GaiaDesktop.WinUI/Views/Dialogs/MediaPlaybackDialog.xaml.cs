@@ -92,9 +92,9 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
     {
         var viewport = GaiaDesktop.WinUI.Helpers.DialogViewport.Constrain(
             XamlRoot?.Size.Width ?? 1100, XamlRoot?.Size.Height ?? 800, 980, 1000, verticalChrome: 180);
-        BodyScroll.Width = viewport.Width;
-        double contentWidth = Math.Max(0, viewport.Width - PlaybackLayout.Margin.Right);
-        BodyScroll.MaxHeight = viewport.Height;
+        PlaybackViewport.Width = viewport.Width;
+        double contentWidth = viewport.Width;
+        PlaybackViewport.MaxHeight = viewport.Height;
         PlayerSurface.Height = _audio ? Math.Min(150, viewport.Height) :
             Math.Min(contentWidth * 9 / 16, viewport.Height * (Info.Visibility == Visibility.Visible ? 0.64 : 1));
         Player.TransportControls.IsCompact = contentWidth < 600;

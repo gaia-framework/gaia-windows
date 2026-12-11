@@ -54,6 +54,8 @@ public sealed class VideoComposer
     public string? SelectionError()
     {
         var caps = Caps;
+        if (Mode == "reference" && References.Count == 0 && caps?.TextToVideo == false)
+            return "Choose a reference for this model.";
         if (References.Count > 0 && (caps == null || Mode == "reference" && !caps.ReferenceImages))
             return "Remove the saved media or choose a mode that accepts it.";
         if (caps != null && References.Count > caps.MaxReferences) return "Too many references for this model.";
@@ -77,6 +79,15 @@ public sealed class VideoComposer
         if (References.Count(choice => choice.Media.IsImage) > limits.MaxImages ||
             References.Count(choice => choice.Media.IsVideo) > limits.MaxVideos ||
             References.Count(choice => choice.Media.IsAudio) > limits.MaxAudio) return "The selected references exceed this model's limit.";
+
+        var clips = References.Select(choice => choice.Media).Where(media => (media.IsVideo || media.IsAudio) && media.Duration > 0);
+        if (limits.MaxClipSeconds > 0 && clips.GroupBy(media => media.Type).Any(group =>
+            (limits.ClipLimitPerReference ? group.Max(media => media.Duration) : group.Sum(media => media.Duration)) > limits.MaxClipSeconds))
+        {
+            return limits.ClipLimitPerReference
+                ? $"Choose clips of {limits.MaxClipSeconds} seconds or less."
+                : $"Video and audio references each have a combined limit of {limits.MaxClipSeconds} seconds.";
+        }
         return null;
     }
 

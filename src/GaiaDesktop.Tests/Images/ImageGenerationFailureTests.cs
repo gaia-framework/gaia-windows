@@ -76,6 +76,11 @@ public sealed class ImageGenerationFailureTests
         await load;
         Assert.False(viewModel.IsLoadingModels);
         Assert.True(viewModel.CanGenerate);
+        Assert.False(viewModel.CanSubmit);
+        viewModel.Prompt = "A copper pendant lamp";
+        Assert.True(viewModel.CanSubmit);
+        viewModel.Prompt = " ";
+        Assert.False(viewModel.CanSubmit);
         Assert.Equal(expected, viewModel.SelectedModel);
         Assert.Contains(expected, viewModel.Models);
         Assert.Equal(preference, settings.Get<string>(UserSettings.ImageModel));

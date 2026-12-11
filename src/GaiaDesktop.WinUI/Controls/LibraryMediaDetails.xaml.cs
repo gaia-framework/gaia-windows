@@ -38,6 +38,7 @@ public sealed partial class LibraryMediaDetails : UserControl
         _fileName = media.FileName;
         CopyName.Visibility = string.IsNullOrWhiteSpace(_fileName) ? Visibility.Collapsed : Visibility.Visible;
         Prompt.Text = media.Prompt ?? "";
+        if (string.IsNullOrWhiteSpace(media.Prompt)) FileInfo.IsExpanded = true;
         PromptSection.Visibility = string.IsNullOrWhiteSpace(media.Prompt) ? Visibility.Collapsed : Visibility.Visible;
         Feedback.Visibility = Visibility.Collapsed;
     }

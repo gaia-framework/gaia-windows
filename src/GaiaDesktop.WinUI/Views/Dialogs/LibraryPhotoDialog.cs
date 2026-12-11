@@ -21,14 +21,13 @@ namespace GaiaDesktop.WinUI.Views.Dialogs;
 
 internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
 {
-    private const double ScrollGutter = 16;
     private readonly IEventAggregator _events = App.Current.ServiceHost.Services.GetRequiredService<IEventAggregator>();
     private readonly List<MediaDto> _items;
     private readonly Image _picture = new() { Stretch = Stretch.Uniform };
     private readonly ScrollViewer _zoom = new() { HorizontalAlignment = HorizontalAlignment.Center, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, ZoomMode = ZoomMode.Enabled, MinZoomFactor = 1, MaxZoomFactor = 4 };
     private readonly GaiaDesktop.WinUI.Controls.LibraryMediaDetails _details = new();
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-    private readonly ScrollViewer _body = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly Grid _viewport = new();
     private readonly Button _prev = new() { Content = "Previous" };
     private readonly Button _next = new() { Content = "Next" };
     private int _index;
@@ -42,9 +41,9 @@ internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
         _items = items;
         _index = Math.Max(0, items.FindIndex(item => item.Id == media.Id));
         if (_items.Count == 0) _items.Add(media);
-        CloseButtonText = "Done";
+        CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"];
         Resources["ContentDialogMaxWidth"] = 1200d;
-        var layout = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, ScrollGutter, 0) };
+        var layout = new StackPanel { Spacing = 8 };
         _zoom.Content = _picture;
         layout.Children.Add(new Grid { Children = { _zoom } });
         var bar = new CommunityToolkit.WinUI.Controls.WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
@@ -63,8 +62,12 @@ internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
         layout.Children.Add(bar);
         layout.Children.Add(_error);
         layout.Children.Add(_details);
-        _body.Content = layout;
-        Content = _body;
+        _viewport.Children.Add(new ScrollViewer
+        {
+            Style = (Style)Application.Current.Resources["MediaDialogScrollViewerStyle"],
+            Content = layout,
+        });
+        Content = _viewport;
         Loaded += (_, _) =>
         {
             ResizeViewer();
@@ -87,7 +90,7 @@ internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
                 _details.Show(_items[_index], bitmap.PixelWidth, bitmap.PixelHeight);
             }
         };
-        _picture.ImageFailed += DeliveryFailed;
+        _picture.ImageFailed += async (_, _) => await RefreshDeliveryAsync();
         Closed += (_, _) => Dispose();
     }
 
@@ -108,9 +111,9 @@ internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
     {
         var viewport = GaiaDesktop.WinUI.Helpers.DialogViewport.Constrain(
             XamlRoot.Size.Width, XamlRoot.Size.Height, 980, 1000, verticalChrome: 180);
-        _body.Width = viewport.Width;
-        _body.MaxHeight = viewport.Height;
-        double contentWidth = Math.Max(0, viewport.Width - ScrollGutter);
+        _viewport.Width = viewport.Width;
+        _viewport.MaxHeight = viewport.Height;
+        double contentWidth = viewport.Width;
         double aspect = _picture.Source is BitmapImage { PixelWidth: > 0, PixelHeight: > 0 } image
             ? (double)image.PixelWidth / image.PixelHeight
             : 1.5;
@@ -145,9 +148,10 @@ internal sealed class LibraryPhotoDialog : ContentDialog, IDisposable
         _details.Show(media);
         _zoom.ChangeView(0, 0, 1, true);
         _picture.Source = Uri.TryCreate(media.SignedUrl, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? new BitmapImage(uri) : null;
+        if (_picture.Source == null) _ = RefreshDeliveryAsync();
     }
 
-    private async void DeliveryFailed(object sender, ExceptionRoutedEventArgs e)
+    private async Task RefreshDeliveryAsync()
     {
         var revision = _revision;
         if (_refreshed) { ShowError("This image is unavailable."); return; }

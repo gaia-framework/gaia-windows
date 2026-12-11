@@ -69,6 +69,28 @@ public sealed class MediaCreationTests
         Assert.NotNull(composer.SelectionError());
     }
 
+    [Theory]
+    [InlineData(false, 7.5, 7.5, false)]
+    [InlineData(false, 7.5, 8, true)]
+    [InlineData(true, 12, 12, false)]
+    [InlineData(true, 12, 16, true)]
+    public void ClipDurationLimitsFollowTheCatalog(bool perClip, double first, double second, bool exceedsLimit)
+    {
+        var capabilities = FrameCaps with
+        {
+            TextToVideo = false,
+            ReferenceImages = true,
+            MaxReferences = 4,
+            ReferenceLimits = new(0, 2, 2, 15, perClip, false),
+        };
+        var composer = new VideoComposer { Model = new("fixture", "provider", "References", capabilities) };
+        Assert.NotNull(composer.SelectionError());
+        composer.References.Add(new(new() { Id = "video1", Type = "video", Duration = first }, "reference"));
+        composer.References.Add(new(new() { Id = "video2", Type = "video", Duration = second }, "reference"));
+        composer.References.Add(new(new() { Id = "audio", Type = "audio", Duration = 12 }, "reference"));
+        Assert.Equal(exceedsLimit, composer.SelectionError() != null);
+    }
+
     [Fact]
     public void VideoToolResultsReconcileWithoutReplacingSavedClip()
     {

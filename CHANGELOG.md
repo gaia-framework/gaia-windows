@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Generated media cards show their prompts. Image and video creation present saved references visually, and media details show the prompt above collapsible file information. Media dialogs keep the scrollbar clear of their controls when the window is short.
+
 - Media Library cards open a responsive Details viewer with labeled metadata and a copyable generation prompt. The library header keeps its progress row hidden until a video is generating.
 
 - Create videos, upload named images, and work with saved media from the Windows library. The .NET SDK adds video model discovery, generation, source-image operations and layer documents.

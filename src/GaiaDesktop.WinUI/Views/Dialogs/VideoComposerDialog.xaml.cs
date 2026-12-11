@@ -41,18 +41,22 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
     {
         try
         {
-            Form.Width = Math.Clamp(XamlRoot.Size.Width - 96, 240, 616);
-            Form.MaxHeight = Math.Clamp(XamlRoot.Size.Height - 200, 160, 680);
-            Status.Text = "Loading video models…";
+            SetStatus("Loading video models…");
             _models = await _client.ListVideoModelsAsync(_open.Token);
             if (_closed) return;
             Provider.ItemsSource = _models.Select(model => model.Provider).Distinct().ToList();
             Provider.SelectedIndex = 0;
-            Status.Text = _models.Count == 0 ? "No video models are available." : "";
-            IsPrimaryButtonEnabled = _models.Count > 0;
+            SetStatus(_models.Count == 0 ? "No video models are available." : "");
+            UpdateGenerateState();
             await LoadPage();
         }
-        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+        catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
+    }
+
+    private void SetStatus(string message)
+    {
+        Status.Text = message;
+        Status.Visibility = Show(!string.IsNullOrWhiteSpace(message));
     }
 
     private void DialogClosed(ContentDialog sender, ContentDialogClosedEventArgs args) => Dispose();
@@ -82,10 +86,13 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
     {
         if (Model.SelectedItem is not VideoModel model) return;
         _composer.Model = model;
-        var modes = new List<string> { "Generate from text or references" };
+        var modes = new List<string>();
+        if (_composer.Caps == null || _composer.Caps.TextToVideo || _composer.Caps.ReferenceImages)
+            modes.Add("Generate from text or references");
         if (_composer.SingleFrame || _composer.Caps?.FirstLastFrames == true) modes.Add("Start/end frames");
         if (_composer.Caps?.VideoEditing == true) modes.Add("Edit video");
         if (_composer.Caps?.VideoExtension == true) modes.Add("Extend video");
+        if (modes.Count == 0) modes.Add("Generate from text or references");
         var previousMode = Mode.SelectedItem as string;
         Mode.ItemsSource = modes;
         Mode.SelectedItem = previousMode != null && modes.Contains(previousMode) ? previousMode : modes[0];
@@ -139,7 +146,7 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
     private async void MoreClicked(object sender, RoutedEventArgs e)
     {
         try { await LoadPage(); }
-        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+        catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
     }
 
     private void RefreshChoices()
@@ -163,23 +170,60 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             SelectionIssue.Visibility = Show(error != null);
             Choices.Children.Clear();
             foreach (var reference in _composer.References.ToArray()) AddRow(reference);
-            var previous = Duration.SelectedItem as int?;
+            var previous = (Duration.SelectedItem as DurationChoice)?.Seconds;
             var durations = _composer.Durations().ToList();
-            Duration.ItemsSource = durations;
-            Duration.SelectedItem = previous.HasValue && durations.Contains(previous.Value) ? previous.Value
+            var selected = previous.HasValue && durations.Contains(previous.Value) ? previous.Value
                 : durations.Contains(-1) ? -1 : _composer.DurationRange?.Default ?? durations.FirstOrDefault();
+            var choices = durations.Select(seconds => new DurationChoice(seconds)).ToList();
+            Duration.ItemsSource = choices;
+            Duration.SelectedItem = choices.Find(choice => choice.Seconds == selected);
             Duration.Visibility = Show(caps?.DurationControl == true);
             Duration.IsEnabled = !_composer.PreserveDuration;
+            OutputSettings.Visibility = Show(caps is not null && (caps.DurationControl || caps.OutputAudio || caps.AspectRatios.Length > 0
+                || caps.Resolutions.Length > 0 || caps.RenderModes?.Length > 0));
         }
         finally { _setting = false; }
+        UpdateGenerateState();
+    }
+
+    private sealed record DurationChoice(int Seconds)
+    {
+        public override string ToString() => Seconds < 0 ? "Automatic" : $"{Seconds} seconds";
+    }
+
+    private void ModelFieldsResized(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 470;
+        Grid.SetColumnSpan(Provider, compact ? 2 : 1);
+        Grid.SetColumn(Model, compact ? 0 : 1);
+        Grid.SetColumnSpan(Model, compact ? 2 : 1);
+        Grid.SetRow(Model, compact ? 1 : 0);
+        ModelFields.RowSpacing = compact ? 10 : 0;
+    }
+
+    private void PromptChanged(object sender, TextChangedEventArgs e) => UpdateGenerateState();
+
+    private void UpdateGenerateState()
+    {
+        if (Result == null || Fields == null || Prompt == null) return;
+        IsPrimaryButtonEnabled = Result.Visibility == Visibility.Visible || (Fields.IsEnabled && _render == null
+            && _composer.Model != null && !string.IsNullOrWhiteSpace(Prompt.Text) && _composer.SelectionError() == null);
     }
 
     private void AddRow(ReferenceChoice reference)
     {
-        var row = new StackPanel { Spacing = 4 };
-        row.Children.Add(new TextBlock { Text = $"{reference.Media.FileName} ({reference.Media.Type})", TextWrapping = TextWrapping.Wrap });
+        var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 4, 0, 4) };
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        var label = new TextBlock { Text = Common.Converters.LibraryCardTextConverter.DisplayTitle(reference.Media, reference.Media.Type),
+            MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap };
+        var content = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(label);
+        Grid.SetColumn(content, 1);
+        row.Children.Add(content);
         if (reference.Media.IsImage && Uri.TryCreate(reference.Media.SignedUrl, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
-            row.Children.Add(new Image { Height = 56, HorizontalAlignment = HorizontalAlignment.Left, Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri) });
+            row.Children.Add(new Image { Width = 64, Height = 54, Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill,
+                Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (_composer.Mode == "frames" || reference.Role != "reference")
         {
@@ -199,7 +243,7 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         var remove = new Button { Content = "Remove" };
         remove.Click += (_, _) => { _composer.References.Remove(reference); RefreshChoices(); };
         actions.Children.Add(remove);
-        row.Children.Add(actions);
+        content.Children.Add(actions);
         Choices.Children.Add(row);
     }
 
@@ -236,8 +280,8 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
                 Add(saved);
             }
         }
-        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
-        finally { if (!_closed) Fields.IsEnabled = IsPrimaryButtonEnabled = true; }
+        catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
+        finally { if (!_closed) { Fields.IsEnabled = true; UpdateGenerateState(); } }
     }
 
     private void CreateAnother(object sender, RoutedEventArgs e)
@@ -249,7 +293,8 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         Result.Visibility = Visibility.Collapsed;
         Fields.Visibility = Visibility.Visible;
         PrimaryButtonText = "Generate";
-        Status.Text = "";
+        UpdateGenerateState();
+        SetStatus("");
     }
 
     private void CancelRender(object sender, RoutedEventArgs e) => _render?.Cancel();
@@ -263,19 +308,19 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         try
         {
             var request = _composer.Build(Prompt.Text, Ratio.SelectedItem as string, Resolution.SelectedItem as string,
-                RenderMode.SelectedItem as string, Duration.SelectedItem as int?, Audio.IsChecked == true);
+                RenderMode.SelectedItem as string, (Duration.SelectedItem as DurationChoice)?.Seconds, Audio.IsChecked == true);
             _render = wait;
             Fields.IsEnabled = IsPrimaryButtonEnabled = false;
             Stop.Visibility = Visibility.Visible;
             CloseButtonText = "Continue in background";
-            Status.Text = "Generating video. You can close this dialog and browse while GAIA saves the result.";
+            SetStatus("Generating video. You can close this dialog and browse while GAIA saves the result.");
             var renders = App.Current.ServiceHost.Services.GetRequiredService<VideoRenderService>();
             var result = await renders.RenderAsync(request, wait);
             if (_closed) return;
             _library.InsertRange(0, result.Media);
-            Status.Text = _composer.Mode == "extend" && _composer.Caps?.ExtensionVideoOnly == true
+            SetStatus(_composer.Mode == "extend" && _composer.Caps?.ExtensionVideoOnly == true
                 ? "Video saved. For one-direction extension, this clip contains only the new segment."
-                : "Video saved to your Media Library.";
+                : "Video saved to your Media Library.");
             Fields.Visibility = Visibility.Collapsed;
             Result.Visibility = Visibility.Visible;
             PrimaryButtonText = "Done";
@@ -286,8 +331,8 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             }
             RefreshChoices();
         }
-        catch (OperationCanceledException) { if (!_closed) Status.Text = "Stopped waiting. The provider may still finish."; }
-        catch (Exception ex) { if (!_closed) Status.Text = ex.Message; }
+        catch (OperationCanceledException) { if (!_closed) SetStatus("Stopped waiting. The provider may still finish."); }
+        catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
         finally
         {
             _render = null;
@@ -295,7 +340,8 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             {
                 CloseButtonText = "Close";
                 Stop.Visibility = Visibility.Collapsed;
-                Fields.IsEnabled = IsPrimaryButtonEnabled = true;
+                Fields.IsEnabled = true;
+                UpdateGenerateState();
             }
         }
     }

@@ -10,26 +10,28 @@
         <x:Double x:Key="ContentDialogMaxWidth">1080</x:Double>
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
     </ContentDialog.Resources>
-    <ScrollViewer x:Name="BodyScroll" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="PlaybackLayout" Margin="0,0,16,0" Spacing="12">
-            <Grid x:Name="PlayerSurface" Background="Black">
-                <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Stretch="Uniform">
-                    <MediaPlayerElement.TransportControls>
-                        <MediaTransportControls IsCompact="False" IsZoomButtonVisible="False" />
-                    </MediaPlayerElement.TransportControls>
-                </MediaPlayerElement>
-                <ProgressRing Width="32" Height="32" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
-            </Grid>
-            <controls:LibraryMediaDetails x:Name="Info" Visibility="Collapsed" />
-            <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False"
-                Severity="Error" Message="{x:Bind ViewModel.Error, Mode=OneWay}">
-                <InfoBar.ActionButton>
-                    <Button Click="Retry_Click" AutomationProperties.Name="Retry playback" ToolTipService.ToolTip="Retry playback">
-                        <SymbolIcon Symbol="Refresh" />
-                    </Button>
-                </InfoBar.ActionButton>
-            </InfoBar>
-        </StackPanel>
-    </ScrollViewer>
+    <Grid x:Name="PlaybackViewport">
+        <ScrollViewer Style="{StaticResource MediaDialogScrollViewerStyle}">
+            <StackPanel Spacing="12">
+                <Grid x:Name="PlayerSurface" Background="Black">
+                    <MediaPlayerElement x:Name="Player" AreTransportControlsEnabled="True" Stretch="Uniform">
+                        <MediaPlayerElement.TransportControls>
+                            <MediaTransportControls IsCompact="False" IsZoomButtonVisible="False" />
+                        </MediaPlayerElement.TransportControls>
+                    </MediaPlayerElement>
+                    <ProgressRing Width="32" Height="32" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                </Grid>
+                <controls:LibraryMediaDetails x:Name="Info" Visibility="Collapsed" />
+                <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False"
+                    Severity="Error" Message="{x:Bind ViewModel.Error, Mode=OneWay}">
+                    <InfoBar.ActionButton>
+                        <Button Click="Retry_Click" AutomationProperties.Name="Retry playback" ToolTipService.ToolTip="Retry playback">
+                            <SymbolIcon Symbol="Refresh" />
+                        </Button>
+                    </InfoBar.ActionButton>
+                </InfoBar>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </ContentDialog>

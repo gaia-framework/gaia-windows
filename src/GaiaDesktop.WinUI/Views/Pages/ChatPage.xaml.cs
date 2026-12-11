@@ -262,12 +262,21 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private async void ChooseSavedImages(object sender, RoutedEventArgs e)
         {
             using var lifetime = new System.Threading.CancellationTokenSource();
-            var picker = new ListView { DisplayMemberPath = "FileName", SelectionMode = ListViewSelectionMode.Multiple, MaxHeight = 300 };
+            var picker = new ListView
+            {
+                ItemTemplate = (DataTemplate)Application.Current.Resources["LibraryReferenceTemplate"],
+                SelectionMode = ListViewSelectionMode.Multiple,
+            };
             var images = new System.Collections.ObjectModel.ObservableCollection<Gaia.Sdk.Contracts.Dto.Media.MediaDto>();
             picker.ItemsSource = images;
             var more = new Button { Content = "Load more images", Visibility = Visibility.Collapsed };
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            var layout = new StackPanel { Spacing = 6 };
+            var layout = new Grid { RowSpacing = 6 };
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(picker, 1);
+            Grid.SetRow(more, 2);
             layout.Children.Add(status);
             layout.Children.Add(picker);
             layout.Children.Add(more);
@@ -276,6 +285,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 Title = "Choose saved images", PrimaryButtonText = "Attach", CloseButtonText = "Cancel", Content = layout,
                 XamlRoot = XamlRoot, RequestedTheme = ActualTheme, IsPrimaryButtonEnabled = false,
             };
+            Common.Behaviors.DialogViewportBehavior.SetContentWidth(dialog, 440);
+            Common.Behaviors.DialogViewportBehavior.SetContentHeight(dialog, 420);
             string? cursor = null;
             async System.Threading.Tasks.Task LoadPage()
             {
@@ -296,9 +307,20 @@ namespace GaiaDesktop.WinUI.Views.Pages
             picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedItems.Count > 0;
             dialog.Opened += async (_, _) => await LoadPage();
             more.Click += async (_, _) => await LoadPage();
-            var result = await dialog.ShowAsync();
-            await lifetime.CancelAsync();
-            if (result != ContentDialogResult.Primary) return;
+            void ClosePicker(object page, RoutedEventArgs args) => dialog.Hide();
+            Unloaded += ClosePicker;
+            ContentDialogResult result;
+            try
+            {
+                result = await dialog.ShowAsync();
+            }
+            finally
+            {
+                Unloaded -= ClosePicker;
+                await lifetime.CancelAsync();
+            }
+
+            if (!IsLoaded || result != ContentDialogResult.Primary) return;
             foreach (var image in picker.SelectedItems.OfType<Gaia.Sdk.Contracts.Dto.Media.MediaDto>())
                 ImageUseForEdit(sender, new MessageContentItem { Type = "image", MediaId = image.Id, FileName = image.FileName,
                     MimeType = image.MimeType, FileSize = image.FileSize });
