@@ -679,7 +679,7 @@ public sealed class ChatImageDraftSettingsTests
     }
 
     [Fact]
-    public async Task HostedLimitsBlockOversizedDraftsAndHistoryWithoutChangingTheMode()
+    public async Task HostedLimitsBlockOnlyNewOversizedClipsAndKeepFollowUpsAvailable()
     {
         var model = new ModelInfo
         {
@@ -714,9 +714,54 @@ public sealed class ChatImageDraftSettingsTests
             Role = "user",
             Content = [new() { Type = "video", MediaId = "saved", FileSize = 500000001 }],
         });
-        Assert.Contains("500 MB", page.MediaIssue);
+        page.UserInput = "Summarize the earlier findings.";
+        Assert.Null(page.MediaIssue);
+        Assert.True(page.SendMessageCommand.CanExecute(null));
+        Assert.Equal("server", page.VideoOptions?.Execution);
+        Assert.Contains("earlier messages are skipped", page.VideoProcessingHint);
         page.HostedVideo = false;
         Assert.Null(page.MediaIssue);
+    }
+
+    [Theory]
+    [InlineData("server", "client")]
+    [InlineData("client", "server")]
+    public void FollowUpsHonorTheSavedProcessingChoiceForUnloadedVideoHistory(string fallback, string preference)
+    {
+        var modes = new VideoUnderstandingCapabilities
+        {
+            DefaultExecutionMode = fallback,
+            AllowedExecutionModes = ["client", "server"],
+            ReviewModes = ["auto", "range"],
+        };
+        var model = new ModelInfo { VideoUnderstanding = modes };
+        using var drafts = new ChatComposerDraftSession(new EventAggregator());
+        using var page = CreateViewModel((method, args) => method.Name switch
+        {
+            "SupportsInput" => !Equals(args?[0], "text"),
+            "FindModel" => model,
+            _ => InterfaceStub.Empty(method.ReturnType),
+        }, drafts);
+        page.CurrentConversation = new() { Id = "history", Model = "choice" };
+        page.Messages.Add(new ChatMessageViewModel { Role = "user", Content = [new() { Type = "text", Text = "Continue" }] });
+        Assert.False(page.ShowVideoSettings);
+        Assert.Null(page.VideoOptions);
+
+        drafts.SetVideoExecution("choice", preference);
+        Assert.Equal(new VideoUnderstandingOptions { Execution = preference, Review = "auto" }, page.VideoOptions);
+        page.CurrentConversation.Model = "other";
+        Assert.Null(page.VideoOptions);
+        page.CurrentConversation.Model = "text";
+        drafts.SetVideoExecution("text", preference);
+        Assert.Null(page.VideoOptions);
+
+        page.CurrentConversation.Model = "choice";
+        model.VideoUnderstanding = modes with { AllowedExecutionModes = [fallback] };
+        Assert.Null(page.VideoOptions);
+        model.VideoUnderstanding = modes with { ReviewModes = [] };
+        Assert.Equal(new VideoUnderstandingOptions { Execution = preference }, page.VideoOptions);
+        model.VideoUnderstanding = null;
+        Assert.Null(page.VideoOptions);
     }
 
     [Fact]

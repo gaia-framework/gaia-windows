@@ -77,11 +77,9 @@ public partial class ChatPageViewModel
 
         if (!HostedVideo || VideoCapabilities?.MaxHostedVideoBytes is not long maximum || maximum <= 0) return null;
 
-        var tooLarge = AttachedImages.Any(path => _draftFiles.GetValueOrDefault(path).VideoBytes > maximum)
-            || Messages.Any(message => message.Role == "user"
-                && message.Content.Any(item => item.Type == "video" && item.FileSize > maximum));
-
-        return tooLarge ? ChatMediaAttachment.HostedSizeMessage(maximum) : null;
+        // GAIA projects oversized historical clips as notes. Only a new upload can block this turn.
+        return AttachedImages.Any(path => _draftFiles.GetValueOrDefault(path).VideoBytes > maximum)
+            ? ChatMediaAttachment.HostedSizeMessage(maximum) : null;
     }
 
     public string VideoProcessingHint
@@ -98,7 +96,7 @@ public partial class ChatPageViewModel
                 ? $"The provider receives a copy of each video used, including earlier clips in this chat.{expiry}"
                 : "GAIA reads the video and sends selected frames and audio to the provider.";
             var maximum = HostedVideo && modes.MaxHostedVideoBytes is > 0 and long bytes
-                ? $" Hosted limit per clip is {ChatMediaAttachment.DisplayBytes(bytes)}." : "";
+                ? $" Hosted limit per clip is {ChatMediaAttachment.DisplayBytes(bytes)}. Larger clips from earlier messages are skipped." : "";
             var upload = InputLimits?.MaxVideoUploadBytes is > 0 && VideoUploads.Count > 0
                 ? " New videos are saved in your private GAIA library." : "";
             return $"This model defaults to {defaultName}. {detail}{maximum}{upload}";
@@ -228,12 +226,25 @@ public partial class ChatPageViewModel
     {
         get
         {
-            if (!ShowVideoSettings || VideoRangeIssue != null || VideoExecution == null) return null;
+            if (VideoExecution is not { } execution || VideoRangeIssue != null) return null;
+
+            if (!ShowVideoSettings)
+            {
+                // The server may include videos from older pages of history. Honor an explicit
+                // session choice even if no clip is currently loaded in this window.
+                if (_composerDrafts?.GetVideoExecution(VideoModel) != execution) return null;
+
+                return new VideoUnderstandingOptions
+                {
+                    Execution = execution,
+                    Review = VideoCapabilities?.ReviewModes?.Contains("auto") == true ? "auto" : null,
+                };
+            }
 
             // Keep the displayed choice even if the deployment default changes during upload.
             return new VideoUnderstandingOptions
             {
-                Execution = VideoExecution,
+                Execution = execution,
                 Review = ReviewFullVideo ? "full" : ReviewVideoRange ? "range" : null,
                 StartSeconds = ReviewVideoRange ? ReadSeconds(VideoStart) : null,
                 EndSeconds = ReviewVideoRange ? ReadSeconds(VideoEnd) : null,
