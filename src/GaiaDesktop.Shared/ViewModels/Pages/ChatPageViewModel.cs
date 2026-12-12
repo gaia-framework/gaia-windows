@@ -3501,10 +3501,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public async Task EditChat()
         {
             var conversationDto = CurrentConversation.ToDto();
-            var updatedConversation = await _dialogService.ShowEditChatDialogAsync(conversationDto);
+            var edit = await _dialogService.ShowEditChatDialogAsync(conversationDto);
+            if (_isDisposed) return;
 
-            if (updatedConversation == null)
-                return;
+            // The editor refreshes the catalog even if the user cancels.
+            NotifyModelInputChanged();
+            if (edit == null) return;
+            var updatedConversation = edit.Conversation;
 
             // A Media Library or instant-chat draft has no server conversation yet.
             // Keep its text and selected references in this session; never create a Run
@@ -3512,6 +3515,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (string.IsNullOrWhiteSpace(CurrentConversation.Id))
             {
                 CurrentConversation.UpdateFromDto(updatedConversation);
+                edit.ApplyModelOptions?.Invoke();
                 OnPropertyChanged(nameof(CurrentConversation));
                 NotifyModelInputChanged();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
@@ -3530,6 +3534,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             CurrentConversation.UpdateFromDto(updatedConversation);
+            edit.ApplyModelOptions?.Invoke();
             OnPropertyChanged(nameof(CurrentConversation));
             OnPropertyChanged(nameof(ImageEditingGuidance));
             NotifyPaintedAreaChanged();

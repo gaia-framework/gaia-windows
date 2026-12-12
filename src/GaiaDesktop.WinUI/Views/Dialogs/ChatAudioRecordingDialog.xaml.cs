@@ -168,8 +168,15 @@ public sealed partial class ChatAudioRecordingDialog : ContentDialog, IAsyncDisp
         await _transition;
         if (_recording)
         {
-            try { (await _recorder.StopRecordingAudio()).Dispose(); }
-            catch (Exception) { /* Capture may already have ended when the microphone disconnected. */ }
+            try
+            {
+                var discarded = await _recorder.StopRecordingAudio();
+                await discarded.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // Capture may already have ended when the microphone disconnected.
+            }
         }
         ReleasePreview();
         Playback.SetMediaPlayer(null);

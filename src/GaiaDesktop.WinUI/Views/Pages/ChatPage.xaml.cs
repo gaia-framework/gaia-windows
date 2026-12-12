@@ -226,7 +226,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 path = await dialog.CaptureAsync();
                 if (path != null && IsLoaded && ReferenceEquals(model, ChatViewModel) && ReferenceEquals(conversation, model.CurrentConversation))
-                    attached = await model.AddDraftFilesAsync([path]);
+                    attached = await model.AddDraftFilesAsync(new[] { path });
             }
             catch (Exception ex)
             {

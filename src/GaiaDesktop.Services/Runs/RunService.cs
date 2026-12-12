@@ -388,6 +388,11 @@ namespace GaiaDesktop.Services.Runs
             if (media.Length == 0) return;
 
             var model = request.Model ?? _modelManager?.DefaultModel;
+            // The catalog may have refreshed since these files were selected.
+            if (_modelManager != null && media.Any(item => item.Type is "audio" or "video"
+                && (model == null || !_modelManager.SupportsInput(model, item.Type))))
+                throw new InvalidOperationException("Choose a model that supports the attached clips.");
+
             var info = model == null ? null : _modelManager?.FindModel(model);
             var limits = info?.InputLimits;
             var mode = request.VideoUnderstanding?.Execution ?? info?.VideoUnderstanding?.DefaultExecutionMode;

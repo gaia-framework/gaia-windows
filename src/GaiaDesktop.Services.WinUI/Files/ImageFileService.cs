@@ -17,9 +17,9 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
 {
     public class ImageFileService(IWindowHandleService windowHandleService) : IImageFileService
     {
-        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseChatFilesAsync("image", null, []);
+        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseChatFilesAsync("image", null, Array.Empty<string>());
 
-        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseChatFilesAsync("video", null, []);
+        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseChatFilesAsync("video", null, Array.Empty<string>());
 
         public async Task<IEnumerable<string>> ChooseChatFilesAsync(
             string kind, ModelInputLimits? limits, IReadOnlyList<string> existingKinds)
@@ -46,7 +46,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
 
             var files = await openPicker.PickMultipleFilesAsync();
 
-            if (files.Count == 0) return [];
+            if (files.Count == 0) return Array.Empty<string>();
 
             var kinds = existingKinds.Concat(Enumerable.Repeat(kind, files.Count));
             if (ChatMediaAttachment.CountIssue(limits, kinds) is { } issue)

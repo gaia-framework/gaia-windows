@@ -16,7 +16,7 @@ namespace GaiaDesktop.Shared.Factories.Interfaces
         Task ShowCreateAssistantDialogAsync();
         Task ShowNewChatDialogAsync();
         Task<Assistant?> ShowEditAssistantDialogAsync(Assistant assistant);
-        Task<ConversationDto?> ShowEditChatDialogAsync(ConversationDto conversation);
+        Task<ChatSettingsResult?> ShowEditChatDialogAsync(ConversationDto conversation);
         Task ShowAssistantHelpDialog();
         Task ShowChatHelpDialog();
         Task ShowGenerateImageDialogAsync();

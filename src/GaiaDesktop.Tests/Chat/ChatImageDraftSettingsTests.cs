@@ -8,6 +8,7 @@ using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.Shared.ViewModels.Dialogs;
 using GaiaDesktop.Shared.Services.Models;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Dialogs;
 using GaiaDesktop.Services.Events;
 
 namespace GaiaDesktop.Tests;
@@ -56,15 +57,16 @@ public sealed class ChatImageDraftSettingsTests
     public async Task ModelSettingsPreserveTheDraftAndOnlyUpdatePersistedConversations(bool saved, bool updateSucceeded, bool cancel)
     {
         var updates = 0;
+        var optionSaves = 0;
         var executions = 0;
         var originalId = saved ? "saved-conversation" : null;
         object? Handle(MethodInfo method, object?[]? args)
         {
             if (method.Name == "ShowEditChatDialogAsync")
-                return Task.FromResult<ConversationDto?>(cancel ? null : new ConversationDto
+                return Task.FromResult<ChatSettingsResult?>(cancel ? null : new(new ConversationDto
                 {
                     Id = originalId!, Model = "native-image-model", Title = "Draft title", Instructions = "Keep these instructions",
-                });
+                }, () => optionSaves++));
             if (method.Name == "UpdateConversationAsync") { updates++; return Task.FromResult(updateSucceeded); }
             if (method.Name.StartsWith("SendMessage", StringComparison.Ordinal)
                 || method.Name.StartsWith("ContinueRun", StringComparison.Ordinal)
@@ -78,6 +80,7 @@ public sealed class ChatImageDraftSettingsTests
             Url = "https://fixture.invalid/image?signature=private", UrlExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) }));
         await model.EditChat();
         Assert.Equal(saved && !cancel ? 1 : 0, updates);
+        Assert.Equal(!cancel && (!saved || updateSucceeded) ? 1 : 0, optionSaves);
         Assert.Equal(0, executions);
         Assert.Equal(!cancel && (!saved || updateSucceeded) ? "native-image-model" : "original-model", model.CurrentConversation.Model);
         Assert.Equal(originalId, model.CurrentConversation.Id);
@@ -100,7 +103,7 @@ public sealed class ChatImageDraftSettingsTests
         object? Handle(MethodInfo method, object?[]? args) => method.Name switch
         {
             "SupportsInput" => Equals(args?[0], "multimodal") && Equals(args?[1], modality),
-            "ShowEditChatDialogAsync" => Task.FromResult<ConversationDto?>(new ConversationDto { Model = nextModel }),
+            "ShowEditChatDialogAsync" => Task.FromResult<ChatSettingsResult?>(new(new() { Model = nextModel })),
             _ => InterfaceStub.Empty(method.ReturnType),
         };
         using var model = CreateViewModel(Handle);
@@ -249,7 +252,7 @@ public sealed class ChatImageDraftSettingsTests
             "FindModel" => new ModelInfo { InputLimits = Limits(args?[0]) },
             "GetChatFileDetailsAsync" => Task.FromResult(new ChatFileDetails(100,
                 args?[0] is string path && path.EndsWith(".wav", StringComparison.Ordinal) ? TimeSpan.FromSeconds(10) : null)),
-            "ShowEditChatDialogAsync" => Task.FromResult<ConversationDto?>(new ConversationDto { Model = next }),
+            "ShowEditChatDialogAsync" => Task.FromResult<ChatSettingsResult?>(new(new() { Model = next })),
             _ => InterfaceStub.Empty(method.ReturnType),
         };
 
@@ -392,6 +395,8 @@ public sealed class ChatImageDraftSettingsTests
                 VideoUnderstanding = args?[0] switch
                 {
                     "legacy" => null,
+                    "future" => options with { AllowedExecutionModes = ["remote"], DefaultExecutionMode = "remote" },
+                    "partial" => options with { AllowedExecutionModes = null!, ReviewModes = null! },
                     "fixed" => options with { AllowedExecutionModes = ["client"], ReviewModes = ["auto"] },
                     _ => options,
                 },
@@ -458,6 +463,14 @@ public sealed class ChatImageDraftSettingsTests
         page.CurrentConversation.Model = "legacy";
         Assert.False(page.ShowVideoSettings);
         Assert.Null(page.VideoOptions);
+
+        foreach (var unsupported in new[] { "future", "partial" })
+        {
+            page.CurrentConversation.Model = unsupported;
+            Assert.NotNull(page.MediaIssue);
+            Assert.False(page.SendMessageCommand.CanExecute(null));
+            Assert.Null(page.VideoOptions);
+        }
 
         page.CurrentConversation.Model = "choice";
         Assert.Equal(12.25, page.VideoOptions?.StartSeconds);
@@ -737,7 +750,9 @@ public sealed class ChatImageDraftSettingsTests
         Assert.True(settings.FastMode);
         Assert.Null(drafts.GetVideoExecution("choice"));
         Assert.False(drafts.UsesFastMode("choice"));
-        settings.SaveModelOptions();
+        var result = settings.GetResult();
+        Assert.Null(drafts.GetVideoExecution("choice"));
+        result!.ApplyModelOptions!.Invoke();
         Assert.Equal("server", drafts.GetVideoExecution("choice"));
         Assert.True(drafts.UsesFastMode("choice"));
     }
@@ -763,7 +778,8 @@ public sealed class ChatImageDraftSettingsTests
         Assert.False(settings.FastMode);
         settings.FastMode = true;
         Assert.False(page.FastModeEnabled);
-        settings.SaveModelOptions();
+        var result = settings.GetResult();
+        result!.ApplyModelOptions!.Invoke();
         Assert.True(page.FastModeEnabled);
 
         settings.SelectedModel = "regular";
@@ -774,6 +790,8 @@ public sealed class ChatImageDraftSettingsTests
         page.CurrentConversation.Model = "fast";
         Assert.True(page.FastModeEnabled);
         events.PublishLogoutRequested(new());
+        Assert.False(page.FastModeEnabled);
+        result.ApplyModelOptions.Invoke();
         Assert.False(page.FastModeEnabled);
     }
 

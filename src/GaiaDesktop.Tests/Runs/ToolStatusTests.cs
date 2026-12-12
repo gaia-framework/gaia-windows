@@ -2777,12 +2777,47 @@ public sealed class ToolStatusTests
         Assert.Null(audio.MediaId);
     }
 
+    [Theory]
+    [InlineData("audio", "clip.wav")]
+    [InlineData("video", "clip.mp4")]
+    public async Task RunsRejectClipsBeforeReadingOrUploadingWhenTheModelNoLongerSupportsThem(string kind, string name)
+    {
+        var manager = new ModelManagerService(new ChatCatalog(new()));
+        await manager.RefreshDynamicModelsAsync();
+        var files = new AudioFiles(false);
+        var fixture = new Fixture(null, files, manager);
+        var source = new MessageContentItem { Type = kind, Url = $"ms-appdata:///temp/{name}" };
+        var request = new DefaultChatRequest
+        {
+            ChatId = "chat",
+            Model = "legacy",
+            Settings = new DefaultChatSettings(),
+            Messages = [new() { Role = "user", Content = [source] }],
+        };
+
+        var response = await fixture.Service.SendMessageAsync(request);
+
+        Assert.NotNull(response.Failure);
+        Assert.False(request.RunAccepted);
+        Assert.Empty(files.Limits);
+        Assert.Empty(fixture.Requests);
+        Assert.Equal($"ms-appdata:///temp/{name}", source.Url);
+    }
+
     private sealed class ChatCatalog(ModelInputLimits limits, bool supportsFast = false) : IModelService
     {
         public Task<ModelApiResponse> GetModelCatalogAsync() => Task.FromResult(new ModelApiResponse
         {
             DefaultModel = "legacy",
-            Models = [new() { Id = "legacy" }, new() { Id = "selected", InputLimits = limits, SupportsFastMode = supportsFast }],
+            Models =
+            [
+                new() { Id = "legacy" },
+                new()
+                {
+                    Id = "selected", InputLimits = limits, SupportsFastMode = supportsFast,
+                    InputModalities = ["text", "audio", "image", "video"],
+                },
+            ],
         });
 
         public Task<List<ModelInfo>> GetModelsAsync() => throw new NotSupportedException();

@@ -147,7 +147,7 @@ namespace GaiaDesktop.WinUI.Factories
             }
         }
 
-        public async Task<ConversationDto?> ShowEditChatDialogAsync(ConversationDto conversation)
+        public async Task<ChatSettingsResult?> ShowEditChatDialogAsync(ConversationDto conversation)
         {
             var viewModel = string.IsNullOrWhiteSpace(conversation.Id)
                 ? await _editChatDialogViewModelFactory.Create(conversation)
@@ -161,10 +161,7 @@ namespace GaiaDesktop.WinUI.Factories
             };
 
             ContentDialogResult result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary) return null;
-
-            viewModel.SaveModelOptions();
-            return viewModel.CurrentChat;
+            return result == ContentDialogResult.Primary ? viewModel.GetResult() : null;
         }
 
         public async Task ShowAssistantHelpDialog()

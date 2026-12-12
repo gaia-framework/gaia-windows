@@ -27,19 +27,21 @@ public partial class ChatPageViewModel
         && (VideoUploads.Count > 0 || Messages.Any(message => message.Role == "user"
             && message.Content.Any(item => item.Type == "video")));
 
-    public bool CanChooseVideoExecution => VideoCapabilities is { } modes
-        && modes.AllowedExecutionModes.Contains("client") && modes.AllowedExecutionModes.Contains("server");
+    public bool CanChooseVideoExecution => VideoCapabilities?.AllowedExecutionModes is { } modes
+        && modes.Contains("client") && modes.Contains("server");
 
     private string? VideoExecution
     {
         get
         {
             var capability = VideoCapabilities;
-            if (capability == null) return null;
+            if (capability?.AllowedExecutionModes is not { } modes) return null;
 
             var preference = _composerDrafts?.GetVideoExecution(VideoModel);
-            return preference != null && capability.AllowedExecutionModes.Contains(preference)
-                ? preference : capability.DefaultExecutionMode;
+            if (preference is "client" or "server" && modes.Contains(preference)) return preference;
+
+            var fallback = capability.DefaultExecutionMode;
+            return fallback is "client" or "server" && modes.Contains(fallback) ? fallback : null;
         }
     }
 
@@ -65,11 +67,14 @@ public partial class ChatPageViewModel
     private void NotifyHistoryVideoChanged()
     {
         OnPropertyChanged(nameof(ShowVideoSettings));
-        if (HostedVideo) NotifyVideoRangeChanged();
+        if (VideoCapabilities != null) NotifyVideoRangeChanged();
     }
 
     private string? HostedVideoIssue()
     {
+        if (ShowVideoSettings && VideoExecution == null)
+            return "This model’s video processing mode is unavailable. Choose another model or refresh the catalog.";
+
         if (!HostedVideo || VideoCapabilities?.MaxHostedVideoBytes is not long maximum || maximum <= 0) return null;
 
         var tooLarge = AttachedImages.Any(path => _draftFiles.GetValueOrDefault(path).VideoBytes > maximum)
@@ -84,6 +89,7 @@ public partial class ChatPageViewModel
         get
         {
             if (VideoCapabilities is not { } modes) return "";
+            if (VideoExecution == null) return "GAIA could not verify how this model processes video.";
 
             var defaultName = modes.DefaultExecutionMode == "server" ? "Provider hosted" : "GAIA";
             var expiry = modes.HostedFileExpirySeconds is > 0 and int seconds
@@ -107,9 +113,9 @@ public partial class ChatPageViewModel
         return seconds % 60 == 0 ? $"{seconds / 60} minutes" : $"{seconds} seconds";
     }
 
-    public bool CanReviewFullVideo => ReviewSource != null && VideoCapabilities?.ReviewModes.Contains("full") == true;
+    public bool CanReviewFullVideo => ReviewSource != null && VideoCapabilities?.ReviewModes?.Contains("full") == true;
 
-    public bool CanReviewVideoRange => ReviewSource != null && VideoCapabilities?.ReviewModes.Contains("range") == true;
+    public bool CanReviewVideoRange => ReviewSource != null && VideoCapabilities?.ReviewModes?.Contains("range") == true;
 
     public bool CanChooseVideoReview => CanReviewFullVideo || CanReviewVideoRange;
 
@@ -123,6 +129,7 @@ public partial class ChatPageViewModel
     {
         get
         {
+            if (VideoExecution == null) return "Video processing unavailable";
             var execution = HostedVideo ? "Provider hosted" : "GAIA";
             var review = ReviewFullVideo ? "Full timeline" : ReviewVideoRange ? RangeLabel(VideoStart, VideoEnd) : "Automatic";
             return CanChooseVideoReview ? $"Video · {execution} · {review}" : $"Video · {execution}";
@@ -137,7 +144,7 @@ public partial class ChatPageViewModel
             if (ReviewVideoRange) return "Enter seconds or a time such as 13:57 or 1:02:30.";
             if (CanChooseVideoReview) return "The model decides which moments to examine.";
 
-            return VideoCapabilities?.ReviewModes.Any(mode => mode is "full" or "range") == true
+            return VideoCapabilities?.ReviewModes?.Any(mode => mode is "full" or "range") == true
                 ? "Attach one new MP4 to review the full timeline or a specific time range." : "";
         }
     }
@@ -146,7 +153,7 @@ public partial class ChatPageViewModel
     private void ChooseVideoReview(string? mode)
     {
         if (ReviewSource is not { } source || mode is not ("auto" or "full" or "range")
-            || VideoCapabilities?.ReviewModes.Contains(mode) != true) return;
+            || VideoCapabilities?.ReviewModes?.Contains(mode) != true) return;
 
         _videoReview = new(source, mode, VideoStart, VideoEnd);
         NotifyMediaChanged();
@@ -221,7 +228,7 @@ public partial class ChatPageViewModel
     {
         get
         {
-            if (!ShowVideoSettings || VideoRangeIssue != null) return null;
+            if (!ShowVideoSettings || VideoRangeIssue != null || VideoExecution == null) return null;
 
             // Keep the displayed choice even if the deployment default changes during upload.
             return new VideoUnderstandingOptions

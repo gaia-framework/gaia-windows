@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Windows.Devices.Enumeration;
 using Windows.Media.Capture;
-using Windows.Media.Devices;
 using Windows.Media.MediaProperties;
 using Windows.Storage.Streams;
 
@@ -64,26 +63,19 @@ namespace GaiaDesktop.Services.WinUI.Audio
 
             token.ThrowIfCancellationRequested();
             await InitializeMediaCapture();
-            token.ThrowIfCancellationRequested();
-            var inputDevices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioCaptureSelector());
-            token.ThrowIfCancellationRequested();
-            if (inputDevices.Count == 0)
-            {
-                throw new InvalidOperationException("No microphone is available.");
-            }
 
-            _audioStream?.Dispose();
-            _audioStream = new InMemoryRandomAccessStream();
             try
             {
-                await _mediaCapture!.StartRecordToStreamAsync(
-                    profile,
-                    _audioStream);
+                token.ThrowIfCancellationRequested();
+                _audioStream?.Dispose();
+                _audioStream = new InMemoryRandomAccessStream();
+                await _mediaCapture!.StartRecordToStreamAsync(profile, _audioStream);
                 _isRecording = true;
             }
             catch
             {
-                _audioStream.Dispose();
+                ReleaseMicrophone();
+                _audioStream?.Dispose();
                 _audioStream = null;
                 throw;
             }

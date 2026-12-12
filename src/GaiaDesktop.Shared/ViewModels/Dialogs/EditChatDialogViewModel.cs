@@ -8,6 +8,7 @@ using GaiaDesktop.Shared.Services.Assistants;
 using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.Services.Models;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Dialogs;
 using Gaia.Sdk.Contracts.Models.Model;
 using Gaia.Sdk.Projects;
 
@@ -26,6 +27,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         private readonly IConversationService _conversationService;
         private readonly IAssistantService _assistantService;
         private readonly ChatComposerDraftSession? _drafts;
+        private readonly int _session;
         private bool _fastMode;
         private bool _hostedVideo;
 
@@ -39,6 +41,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             _conversationService = conversationService;
             _assistantService = assistantService;
             _drafts = drafts;
+            _session = drafts?.SessionVersion ?? 0;
 
             Models = new ObservableCollection<string>();
             RetryDelegationCommand = new AsyncRelayCommand(LoadAssistantNameAsync, () => !_isLoadingAssistant);
@@ -97,8 +100,8 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
         public bool SupportsFastMode => Model?.SupportsFastMode == true;
 
-        public bool CanChooseVideoExecution => Model?.VideoUnderstanding is { } modes
-            && modes.AllowedExecutionModes.Contains("client") && modes.AllowedExecutionModes.Contains("server");
+        public bool CanChooseVideoExecution => Model?.VideoUnderstanding?.AllowedExecutionModes is { } modes
+            && modes.Contains("client") && modes.Contains("server");
 
         public bool FastMode
         {
@@ -123,16 +126,21 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 && (_drafts?.GetVideoExecution(SelectedModel!) ?? Model?.VideoUnderstanding?.DefaultExecutionMode) == "server";
         }
 
-        public void SaveModelOptions()
+        public ChatSettingsResult? GetResult()
         {
-            if (_drafts == null || string.IsNullOrWhiteSpace(SelectedModel)) return;
+            if (CurrentChat == null) return null;
+            var model = SelectedModel;
+            if (_drafts == null || string.IsNullOrWhiteSpace(model)) return new(CurrentChat);
 
-            if (SupportsFastMode && FastMode != _drafts.UsesFastMode(SelectedModel))
-                _drafts.SetFastMode(SelectedModel, FastMode);
+            bool? fastMode = SupportsFastMode && FastMode != _drafts.UsesFastMode(model) ? FastMode : null;
+            var execution = _drafts.GetVideoExecution(model) ?? Model?.VideoUnderstanding?.DefaultExecutionMode;
+            var choice = CanChooseVideoExecution && HostedVideo != (execution == "server")
+                ? HostedVideo ? "server" : "client"
+                : null;
 
-            var execution = _drafts.GetVideoExecution(SelectedModel) ?? Model?.VideoUnderstanding?.DefaultExecutionMode;
-            if (CanChooseVideoExecution && HostedVideo != (execution == "server"))
-                _drafts.SetVideoExecution(SelectedModel, HostedVideo ? "server" : "client");
+            if (fastMode == null && choice == null) return new(CurrentChat);
+
+            return new(CurrentChat, () => _drafts.ApplyModelOptions(_session, model, fastMode, choice));
         }
 
         public ConversationDto? CurrentChat

@@ -23,6 +23,9 @@ public sealed class ChatComposerDraftSession : IDisposable
     private readonly Dictionary<string, Draft> _drafts = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private readonly IEventAggregator _events;
+    private int _sessionVersion;
+
+    internal int SessionVersion => Volatile.Read(ref _sessionVersion);
 
     public ChatComposerDraftSession(IEventAggregator events)
     {
@@ -37,14 +40,19 @@ public sealed class ChatComposerDraftSession : IDisposable
         lock (_gate) return _fastModels.Contains(model);
     }
 
-    public void SetFastMode(string model, bool enabled)
+    internal void ApplyModelOptions(int session, string model, bool? fastMode, string? execution)
     {
         lock (_gate)
         {
-            if (enabled) _fastModels.Add(model);
-            else _fastModels.Remove(model);
+            // A settings request can finish after the user has switched accounts.
+            if (session != _sessionVersion) return;
+
+            if (fastMode == true) _fastModels.Add(model);
+            if (fastMode == false) _fastModels.Remove(model);
+            if (execution != null) _videoExecution[model] = execution;
         }
 
+        // Keep other open chats using this model in sync.
         ModelOptionsChanged?.Invoke(this, model);
     }
 
@@ -53,13 +61,8 @@ public sealed class ChatComposerDraftSession : IDisposable
         lock (_gate) return _videoExecution.GetValueOrDefault(model);
     }
 
-    public void SetVideoExecution(string model, string execution)
-    {
-        lock (_gate) _videoExecution[model] = execution;
-
-        // Other open chats using this model must display the same choice before the next send.
-        ModelOptionsChanged?.Invoke(this, model);
-    }
+    public void SetVideoExecution(string model, string execution) =>
+        ApplyModelOptions(SessionVersion, model, null, execution);
 
     public void Save(string key, string text, IEnumerable<string> uploads, IEnumerable<MessageContentItem> images,
         PaintedSelection? selection = null, IReadOnlyDictionary<string, ChatFileDetails>? details = null,
@@ -102,6 +105,7 @@ public sealed class ChatComposerDraftSession : IDisposable
     {
         lock (_gate)
         {
+            _sessionVersion++;
             _drafts.Clear();
             _videoExecution.Clear();
             _fastModels.Clear();

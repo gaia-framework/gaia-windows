@@ -8,6 +8,7 @@ using Gaia.Sdk.Contracts.Models.Assistants;
 using Gaia.Sdk.Contracts.Models.Conversations;
 using GaiaDesktop.Shared.ViewModels;
 using GaiaDesktop.Shared.ViewModels.Dialogs;
+using GaiaDesktop.Shared.Models.Dialogs;
 using GaiaDesktop.Shared.ViewModels.Pages;
 
 namespace GaiaDesktop.Tests.Subagents;
@@ -345,7 +346,8 @@ public sealed class SubagentSettingsProjectionTests
                     : Task.FromResult(MissingAssistant ? new List<Assistant>() : new List<Assistant> { new() { Id = "assistant", Delegation = new() { Enabled = true } } });
                 if (method.Name == "GetConversationsAsync") return Task.FromResult(new List<Conversation> { new() { Id = "chat", Title = "Checklist", ProjectId = ProjectId, AssistantId = "assistant" } });
                 if (method.Name == "Display") { Notification = (string)args![0]!; return null; }
-                if (method.Name == "ShowEditChatDialogAsync") return Task.FromResult<ConversationDto?>(new() { Id = "chat", Delegation = new() { Enabled = true } });
+                if (method.Name == "ShowEditChatDialogAsync")
+                    return Task.FromResult<ChatSettingsResult?>(new(new() { Id = "chat", Delegation = new() { Enabled = true } }));
                 if (method.Name == "UpdateConversationAsync") { LastUpdate = (UpdateConversationParams)args![0]!; return Task.FromResult(true); }
                 return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
             };

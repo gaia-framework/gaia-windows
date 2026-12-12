@@ -246,10 +246,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             var conversationDto = conversation.ToDto();
 
-            var updatedConversation = await _dialogService.ShowEditChatDialogAsync(conversationDto);
-            if (updatedConversation == null)
+            var edit = await _dialogService.ShowEditChatDialogAsync(conversationDto);
+            if (edit == null || _isDisposed)
                 return;
 
+            var updatedConversation = edit.Conversation;
             try
             {
                 var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams
@@ -268,6 +269,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 conversation.UpdateFromDto(updatedConversation);
+                edit.ApplyModelOptions?.Invoke();
                 _eventAggregator.PublishChatUpdated(new ChatUpdatedEvent { Conversation = updatedConversation });
 
                 if (SelectedChat?.Id == conversation.Id)
