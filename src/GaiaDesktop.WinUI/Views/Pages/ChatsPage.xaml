@@ -21,15 +21,15 @@
         <converters:StringNullOrEmptyToVisibilityConverter x:Key="StringNullOrEmptyToVisibilityConverter" />
 
         <DataTemplate x:Key="ChatItemTemplate" x:DataType="viewModels:ConversationViewModel">
-            <Grid Margin="0,12,0,12" VerticalAlignment="Center">
+            <Grid Margin="0,10,0,10" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Vertical">
+                <StackPanel Grid.Column="0" Orientation="Vertical" Spacing="3">
                     <TextBlock
-                        FontWeight="Bold"
+                        FontWeight="SemiBold"
                         Text="{x:Bind Title, Mode=OneWay}"
                         TextTrimming="CharacterEllipsis"
                         ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
@@ -48,13 +48,16 @@
                         <TextBlock
                             Grid.Column="1"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
                             Text="{x:Bind ListSubtitle, Mode=OneWay}"
                             TextTrimming="CharacterEllipsis"
                             ToolTipService.ToolTip="{x:Bind ListSubtitle, Mode=OneWay}" />
                     </Grid>
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding AssistantName}"
+                        ToolTipService.ToolTip="{Binding AssistantName}"
                         TextTrimming="CharacterEllipsis"
                         Visibility="{x:Bind AssistantName, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
                 </StackPanel>
@@ -64,14 +67,16 @@
                     Height="10"
                     Margin="12,0,4,0"
                     VerticalAlignment="Center"
-                    Fill="#D13438"
+                    Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                    AutomationProperties.Name="Unread"
+                    ToolTipService.ToolTip="Unread"
                     Visibility="{x:Bind HasUnread, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <StackPanel
                     Grid.Column="2"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Orientation="Vertical">
-                    <Button Background="Transparent" BorderThickness="0" AutomationProperties.Name="Conversation actions" ToolTipService.ToolTip="Conversation actions">
+                    <Button Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="Conversation actions" ToolTipService.ToolTip="Conversation actions">
                         <FontIcon
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
@@ -195,8 +200,7 @@
                                             Margin="4,8,0,0"
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Top"
-                                            Background="Transparent"
-                                            BorderThickness="0"
+                                            Style="{StaticResource SubtleButtonStyle}"
                                             Click="HidePaneButton_Click">
                                             <SymbolIcon Symbol="GlobalNavigationButton" />
                                         </Button>
@@ -204,7 +208,7 @@
                                             x:Name="PaneHeader"
                                             Margin="8,12,0,0"
                                             FontSize="16"
-                                            FontWeight="Bold"
+                                            FontWeight="SemiBold"
                                             Style="{StaticResource BaseTextBlockStyle}"
                                             Text="Chats" />
                                     </StackPanel>
@@ -217,8 +221,7 @@
                                                 Margin="0,8,0,0"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Top"
-                                                Background="Transparent"
-                                                BorderThickness="0"
+                                                Style="{StaticResource SubtleButtonStyle}"
                                                 Command="{x:Bind ViewModel.CreateChatCommand}"
                                                 AutomationProperties.Name="Add chat"
                                                 ToolTipService.ToolTip="Add chat">
@@ -228,8 +231,7 @@
                                                 Margin="0,8,0,0"
                                                 HorizontalAlignment="Right"
                                                 VerticalAlignment="Top"
-                                                Background="Transparent"
-                                                BorderThickness="0"
+                                                Style="{StaticResource SubtleButtonStyle}"
                                                 AutomationProperties.Name="More chat options"
                                                 ToolTipService.ToolTip="More chat options">
                                                 <SymbolIcon Symbol="More" />
@@ -255,7 +257,7 @@
                                     x:Name="ChatsListView"
                                     Grid.Row="1"
                                     Margin="0,8,0,0"
-                                    Padding="0,0,4,0"
+                                    Padding="0,0,14,0"
                                     VerticalAlignment="Stretch"
                                     IsItemClickEnabled="True"
                                     ItemClick="ChatsListView_ItemClick"
@@ -331,7 +333,7 @@
                                     Margin="4"
                                     HorizontalAlignment="Center"
                                     FontSize="16"
-                                    FontWeight="Bold"
+                                    FontWeight="SemiBold"
                                     Text="Select a chat" />
                                 <TextBlock
                                     Margin="4"

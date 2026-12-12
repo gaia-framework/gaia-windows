@@ -156,7 +156,7 @@
                 </Grid>
             </PivotItem>
             <PivotItem Header="Details">
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer Padding="0,0,16,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="10" Padding="8">
                         <TextBlock Text="{x:Bind ViewModel.SharedContextDescription, Mode=OneWay}" TextWrapping="Wrap" />
                         <Expander Header="Original worker assignment" HorizontalAlignment="Stretch">
@@ -169,7 +169,7 @@
                 </ScrollViewer>
             </PivotItem>
             <PivotItem x:Name="AssignmentsTab" Header="Assignments">
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer Padding="0,0,16,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="8">
                     <TextBlock Text="{x:Bind ViewModel.AssignmentHistoryNotice, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <ItemsControl ItemsSource="{x:Bind ViewModel.Runs, Mode=OneWay}">

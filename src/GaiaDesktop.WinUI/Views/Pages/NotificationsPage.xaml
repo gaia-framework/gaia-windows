@@ -17,13 +17,7 @@
         <converters:StringNullOrEmptyToVisibilityConverter x:Key="StringNullOrEmptyToVisibilityConverter" />
 
         <DataTemplate x:Key="NotificationItemTemplate" x:DataType="viewModels:NotificationCardViewModel">
-            <Border
-                Margin="0,0,0,12"
-                Padding="16"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="16">
+            <Border Margin="0,0,0,8" Style="{StaticResource SectionCardStyle}">
                 <StackPanel Spacing="10">
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
@@ -115,15 +109,17 @@
 
         <toolkit:WrapPanel
             Grid.Row="2"
+            Margin="0,8,0,8"
             HorizontalAlignment="Left"
             HorizontalSpacing="8" VerticalSpacing="8">
             <TextBlock
                 VerticalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                AutomationProperties.LiveSetting="Polite"
                 Text="{Binding UnreadCountLabel}" />
             <Button
                 Command="{Binding MarkAllReadCommand}"
-                Content="Read all"
+                Content="Mark all as read"
                 IsEnabled="{Binding CanMarkAllRead}" />
             <Button
                 Command="{Binding RefreshCommand}"
@@ -146,14 +142,17 @@
                 VerticalAlignment="Center"
                 Spacing="8"
                 Visibility="{Binding IsNotificationsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <FontIcon FontSize="32" Glyph="&#xEA8F;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 <TextBlock
-                    FontSize="18"
-                    FontWeight="SemiBold"
-                    HorizontalAlignment="Center"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    AutomationProperties.HeadingLevel="Level2"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap"
                     Text="No notifications yet" />
                 <TextBlock
                     HorizontalAlignment="Center"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    MaxWidth="360"
                     Text="Activity from chats, tasks, integrations, and security events will appear here."
                     TextAlignment="Center"
                     TextWrapping="WrapWholeWords" />

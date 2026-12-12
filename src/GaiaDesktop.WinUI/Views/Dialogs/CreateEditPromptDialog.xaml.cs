@@ -24,7 +24,7 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
 
         public void LoadForCreate()
         {
-            Title = "Create Prompt";
+            Title = "Create prompt";
             PrimaryButtonText = "Create";
 
             NameTextBox.Text = "";
@@ -42,7 +42,7 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
 
         public void LoadForEdit(string name, string? description, System.Collections.Generic.IReadOnlyList<PromptContentPiece> content)
         {
-            Title = "Edit Prompt";
+            Title = "Edit prompt";
             PrimaryButtonText = "Save";
 
             NameTextBox.Text = name ?? "";

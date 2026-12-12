@@ -1,54 +1,68 @@
 <Page x:Class="GaiaDesktop.WinUI.Views.Pages.SpeechPage"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Loaded="OnLoaded" Unloaded="OnUnloaded">
- <ScrollViewer HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled">
- <StackPanel Margin="20" Spacing="14">
-    <TextBlock Text="Speech" Style="{StaticResource PageTitleStyle}"/>
-    <InfoBar x:Name="Notice" Severity="Informational" IsClosable="False"/>
-    <ComboBox x:Name="Mode" Header="Activity" SelectionChanged="ModeChanged" SelectedIndex="0">
-        <ComboBoxItem Content="Transcribe a file"/><ComboBoxItem Content="Live transcription"/>
-        <ComboBoxItem Content="Live translation"/><ComboBoxItem Content="My voices"/>
-    </ComboBox>
-    <ComboBox x:Name="Model" Header="Transcription model" DisplayMemberPath="DisplayName" SelectionChanged="ModelChanged"/>
-    <CheckBox x:Name="IncludeTimestamps" Content="Include word timestamps" Visibility="Collapsed"
-              Checked="TimingOptionChanged" Unchecked="TimingOptionChanged"/>
-    <CheckBox x:Name="StreamFile" Content="Show text as it processes" Visibility="Collapsed"/>
-    <TextBlock x:Name="TimingOutputHint" Text="Timings appear with the completed transcript."
-               TextWrapping="Wrap" Visibility="Collapsed"/>
-    <ComboBox x:Name="Turn" Header="End of phrase" Visibility="Collapsed"/>
-    <ComboBox x:Name="TargetLanguage" Header="Translate into" Visibility="Collapsed" DisplayMemberPath="Name"/>
-    <Button x:Name="Start" Content="Choose audio file" Click="Start_Click" Style="{ThemeResource AccentButtonStyle}"/>
-    <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button x:Name="Commit" Visibility="Collapsed" Content="Commit phrase" Click="Commit_Click"/>
-        <Button x:Name="Stop" Visibility="Collapsed" Content="Stop" Click="Stop_Click"/>
-    </StackPanel>
-    <Grid x:Name="Results" SizeChanged="Results_SizeChanged" ColumnSpacing="12" RowSpacing="8">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="TranslationColumn" Width="Auto"/></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TextBox x:Name="Transcript" Header="Transcript" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100"/>
-    <TextBox x:Name="TranslatedText" Header="Translation" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="100"/>
-    </Grid>
-    <Expander x:Name="WordTimings" Header="Word timings" Visibility="Collapsed" HorizontalAlignment="Stretch"
-              HorizontalContentAlignment="Stretch">
-        <ListView x:Name="TimedWords" MaxHeight="320" SelectionMode="None"
-                  AutomationProperties.Name="Word timings in seconds">
-            <ListView.ItemTemplate>
-                <DataTemplate>
-                    <StackPanel Margin="0,4">
-                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Range}" Style="{ThemeResource CaptionTextBlockStyle}"/>
+    <ScrollViewer HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled">
+        <StackPanel Margin="24,16,24,24" Spacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Speech" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock Text="Transcribe audio, translate live speech or manage your voices."
+                    Style="{StaticResource PageDescriptionStyle}" />
+            </StackPanel>
+
+            <InfoBar x:Name="Notice" Severity="Informational" IsClosable="False" />
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel Spacing="12">
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="Mode" Header="Activity" SelectionChanged="ModeChanged" SelectedIndex="0">
+                        <ComboBoxItem Content="Transcribe a file"/>
+                        <ComboBoxItem Content="Live transcription"/>
+                        <ComboBoxItem Content="Live translation"/>
+                        <ComboBoxItem Content="My voices"/>
+                    </ComboBox>
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="Model" Header="Transcription model" DisplayMemberPath="DisplayName" SelectionChanged="ModelChanged"/>
+                    <CheckBox x:Name="IncludeTimestamps" Content="Include word timestamps" Visibility="Collapsed"
+                              Checked="TimingOptionChanged" Unchecked="TimingOptionChanged"/>
+                    <CheckBox x:Name="StreamFile" Content="Show text as it processes" Visibility="Collapsed"/>
+                    <TextBlock x:Name="TimingOutputHint" Style="{StaticResource DetailCaptionStyle}" Text="Timings appear with the completed transcript."
+                               TextWrapping="Wrap" Visibility="Collapsed"/>
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="Turn" Header="End of phrase" Visibility="Collapsed"/>
+                    <ComboBox HorizontalAlignment="Stretch" x:Name="TargetLanguage" Header="Translate into" Visibility="Collapsed" DisplayMemberPath="Name"/>
+                    <Button x:Name="Start" Content="Choose audio file" Click="Start_Click" Style="{ThemeResource AccentButtonStyle}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="Commit" Visibility="Collapsed" Content="Commit phrase" Click="Commit_Click"/>
+                        <Button x:Name="Stop" Visibility="Collapsed" Content="Stop" Click="Stop_Click"/>
                     </StackPanel>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
-    </Expander>
-    <Button x:Name="DownloadTranscript" Content="Download transcript&#x2026;" IsEnabled="False" Click="DownloadTranscript_Click"/>
-    <StackPanel x:Name="Voices" Visibility="Collapsed" Spacing="12">
-        <Button Content="Refresh voices" Click="Voices_Click"/>
-        <StackPanel x:Name="VoiceList" Spacing="8"/>
-        <TextBox x:Name="VoiceName" Header="Voice name"/>
-        <TextBox x:Name="Description" Header="Description"/>
-        <Button x:Name="Clone" Content="Choose voice sample and clone" Click="Clone_Click"/>
-    </StackPanel>
- </StackPanel></ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <Grid x:Name="Results" SizeChanged="Results_SizeChanged" ColumnSpacing="12" RowSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="TranslationColumn" Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <TextBox x:Name="Transcript" Header="Transcript" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="144"/>
+                <TextBox x:Name="TranslatedText" Header="Translation" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="144"/>
+            </Grid>
+            <Expander x:Name="WordTimings" Header="Word timings" Visibility="Collapsed" HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Stretch">
+                <ListView x:Name="TimedWords" Padding="0,0,16,0" MaxHeight="320" SelectionMode="None"
+                          AutomationProperties.Name="Word timings in seconds">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,4">
+                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Range}" Style="{StaticResource DetailCaptionStyle}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Expander>
+            <Button x:Name="DownloadTranscript" Content="Download transcript&#x2026;" IsEnabled="False" Click="DownloadTranscript_Click"/>
+
+            <StackPanel x:Name="Voices" Visibility="Collapsed" Spacing="12">
+                <Button Content="Refresh voices" Click="Voices_Click"/>
+                <StackPanel x:Name="VoiceList" Spacing="8"/>
+                <TextBox x:Name="VoiceName" Header="Voice name"/>
+                <TextBox x:Name="Description" Header="Description"/>
+                <Button x:Name="Clone" Style="{ThemeResource AccentButtonStyle}" Content="Choose voice sample and clone" Click="Clone_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </Page>

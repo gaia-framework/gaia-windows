@@ -32,7 +32,7 @@
             <Setter Property="BorderThickness" Value="1" />
         </Style>
 
-        <Style x:Key="VoiceSectionTitleStyle" TargetType="TextBlock">
+        <Style x:Key="VoiceSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeadingStyle}">
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
@@ -108,7 +108,7 @@
                         <Border
                             Grid.Column="2"
                             Padding="7,2"
-                            Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                            Background="{ThemeResource ControlFillColorTertiaryBrush}"
                             CornerRadius="10">
                             <TextBlock
                                 FontSize="11"
@@ -251,17 +251,16 @@
                             Background="{ThemeResource AccentFillColorDefaultBrush}"
                             CornerRadius="14">
                             <Viewbox Margin="13">
-                                <FontIcon Foreground="White" Glyph="&#xE720;" />
+                                <FontIcon Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Glyph="&#xE720;" />
                             </Viewbox>
                         </Border>
 
                         <StackPanel Grid.Column="1" Spacing="5">
                             <TextBlock
-                                FontSize="30"
-                                FontWeight="SemiBold"
-                                Text="Voice Chat" TextWrapping="Wrap" />
+                                Style="{StaticResource PageTitleStyle}"
+                                Text="Voice chat" TextWrapping="Wrap" />
                             <TextBlock
-                                MaxWidth="720"
+                                MaxWidth="720" HorizontalAlignment="Left"
                                 Style="{StaticResource VoiceMutedTextStyle}"
                                 Text="Talk with GAIA, follow the transcript, or keep call controls in a companion window." />
                         </StackPanel>
@@ -304,10 +303,10 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="4">
-                            <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Session Setup" />
+                            <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Session setup" />
                             <TextBlock
                                 Style="{StaticResource VoiceMutedTextStyle}"
-                                Text="Provider and voice can be changed before connecting. The provider owns model selection." />
+                                Text="Choose a provider and voice before connecting. The provider sets the model." />
                         </StackPanel>
 
                         <Grid x:Name="SessionFieldsGrid" Grid.Row="1" Grid.Column="0" ColumnSpacing="12" RowSpacing="12">
@@ -357,7 +356,7 @@
                             </StackPanel>
 
                             <StackPanel x:Name="InstructionsField" Grid.Row="1" Grid.ColumnSpan="3" Spacing="6">
-                                <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Call Instructions" />
+                                <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Call instructions" />
                                 <TextBox
                                     AcceptsReturn="True"
                                     MinHeight="104"
@@ -379,6 +378,7 @@
 
                                 <controls:WrapPanel HorizontalSpacing="10" VerticalSpacing="10">
                                     <Button
+                                        Style="{StaticResource AccentButtonStyle}"
                                         Command="{x:Bind ViewModel.StartSessionCommand, Mode=OneWay}"
                                         IsEnabled="{x:Bind ViewModel.CanConnect, Mode=OneWay}">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -391,7 +391,7 @@
                                         IsEnabled="{x:Bind ViewModel.CanDisconnect, Mode=OneWay}">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <FontIcon Glyph="&#xE71A;" />
-                                            <TextBlock Text="End Call" />
+                                            <TextBlock Text="End call" />
                                         </StackPanel>
                                     </Button>
                                     <Button Click="OpenCompanionButton_Click">
@@ -448,7 +448,7 @@
                                 Grid.ColumnSpan="2"
                                 MinHeight="230"
                                 Style="{StaticResource VoiceNestedPanelStyle}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer Padding="0,0,16,0" VerticalScrollBarVisibility="Auto">
                                     <TextBlock
                                         FontSize="14"
                                         Text="{x:Bind ViewModel.Transcript, Mode=OneWay}"
@@ -464,7 +464,7 @@
                                 <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Send Text" />
                                 <TextBlock
                                     Style="{StaticResource VoiceMutedTextStyle}"
-                                    Text="Send a text message into the live realtime session." />
+                                    Text="Send a message during this call." />
                             </StackPanel>
 
                             <TextBox
@@ -521,7 +521,7 @@
                                 Grid.ColumnSpan="2"
                                 MinHeight="210"
                                 Style="{StaticResource VoiceNestedPanelStyle}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer Padding="0,0,16,0" VerticalScrollBarVisibility="Auto">
                                     <ItemsControl ItemsSource="{x:Bind ViewModel.Messages, Mode=OneWay}" />
                                 </ScrollViewer>
                             </Border>
@@ -551,7 +551,7 @@
                                 Grid.ColumnSpan="2"
                                 MinHeight="210"
                                 Style="{StaticResource VoiceNestedPanelStyle}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer Padding="0,0,16,0" VerticalScrollBarVisibility="Auto">
                                     <ItemsControl ItemsSource="{x:Bind ViewModel.AudioMessages, Mode=OneWay}" />
                                 </ScrollViewer>
                             </Border>
@@ -571,7 +571,7 @@
                                     Text="Intermediate updates and tool calls appear here while the realtime session is running." />
                             </StackPanel>
                             <Border Grid.Row="1" MinHeight="180" Style="{StaticResource VoiceNestedPanelStyle}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer Padding="0,0,16,0" VerticalScrollBarVisibility="Auto">
                                     <ItemsControl
                                         ItemTemplate="{StaticResource RealtimeDisplayContentTemplate}"
                                         ItemsSource="{x:Bind ViewModel.DisplayContent, Mode=OneWay}" />

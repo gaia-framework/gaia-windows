@@ -95,7 +95,7 @@
                             Width="22"
                             Height="22"
                             VerticalAlignment="Center"
-                            Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                            Background="{ThemeResource ControlFillColorTertiaryBrush}"
                             BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
                             BorderThickness="1"
                             CornerRadius="11">
@@ -143,7 +143,7 @@
                                         FontWeight="SemiBold"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Arguments" />
-                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+                                    <ScrollViewer MaxHeight="220" Padding="0,0,16,0" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
                                         <TextBlock
                                             FontFamily="Consolas"
                                             FontSize="12"
@@ -167,7 +167,7 @@
                                         FontWeight="SemiBold"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Result" />
-                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+                                    <ScrollViewer MaxHeight="220" Padding="0,0,16,0" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
                                         <TextBlock
                                             FontFamily="Consolas"
                                             FontSize="12"
@@ -232,16 +232,17 @@
                     Margin="5,9,5,9"
                     Padding="10"
                     HorizontalAlignment="Right"
-                    Background="#FF0078D4"
-                    CornerRadius="10">
+                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    BorderThickness="0,0,3,0"
+                    CornerRadius="10,4,4,10">
                     <StackPanel Orientation="Vertical">
                         <ItemsControl ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock
-                                        Foreground="White"
+                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                         IsTextSelectionEnabled="True"
-                                        SelectionHighlightColor="Gray"
                                         Text="{Binding Text}"
                                         TextWrapping="Wrap"
                                         Visibility="{Binding Type, Converter={StaticResource TextTypeToVisibilityConverter}}" />
@@ -258,16 +259,17 @@
                     Margin="5,9,5,9"
                     Padding="10,10,10,0"
                     HorizontalAlignment="Right"
-                    Background="#FF0078D4"
-                    CornerRadius="10">
+                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    BorderThickness="0,0,3,0"
+                    CornerRadius="10,4,4,10">
                     <StackPanel Margin="5,0,0,0">
                         <ItemsControl ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock
-                                        Foreground="White"
+                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                         IsTextSelectionEnabled="True"
-                                        SelectionHighlightColor="Gray"
                                         Text="{Binding Text}"
                                         TextWrapping="Wrap"
                                         Visibility="{Binding Type, Converter={StaticResource TextTypeToVisibilityConverter}}" />
@@ -366,7 +368,6 @@
                                                 Margin="12,8,12,12"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 IsTextSelectionEnabled="True"
-                                                SelectionHighlightColor="Gray"
                                                 Text="{Binding Text}"
                                                 TextWrapping="Wrap"
                                                 Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}" />
@@ -462,7 +463,6 @@
                                                 Margin="12,8,12,12"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 IsTextSelectionEnabled="True"
-                                                SelectionHighlightColor="Gray"
                                                 Text="{Binding Text}"
                                                 TextWrapping="Wrap"
                                                 Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}" />
@@ -1002,6 +1002,8 @@
                     HorizontalAlignment="Right">
                     <CommandBar
                         x:Name="ChatCommands"
+                        Background="Transparent"
+                        AutomationProperties.Name="Chat actions"
                         DefaultLabelPosition="Right"
                         IsOpen="False"
                         IsSticky="False">
@@ -1074,7 +1076,7 @@
                     Width="34"
                     Height="34"
                     VerticalAlignment="Center"
-                    Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                    Background="{ThemeResource ControlFillColorTertiaryBrush}"
                     BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
                     BorderThickness="1"
                     CornerRadius="17">
@@ -1103,7 +1105,7 @@
                     MinWidth="62"
                     Padding="8,3"
                     VerticalAlignment="Center"
-                    Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                    Background="{ThemeResource ControlFillColorTertiaryBrush}"
                     CornerRadius="12">
                     <TextBlock
                         FontFamily="Consolas"
@@ -1131,7 +1133,9 @@
         <Grid Grid.Row="2">
             <ListView
                 x:Name="ChatListView"
-                Margin="10,0,10,0"
+                AutomationProperties.Name="Conversation"
+                Margin="10,0,0,0"
+                Padding="0,0,16,0"
                 ContainerContentChanging="ChatListView_ContainerContentChanging"
                 IsItemClickEnabled="False"
                 IsSwipeEnabled="False"

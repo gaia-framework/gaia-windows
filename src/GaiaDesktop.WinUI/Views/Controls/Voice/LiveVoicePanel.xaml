@@ -21,7 +21,7 @@
             <Button x:Name="RecordingsButton" Content="Recordings" Click="Recordings_Click" />
         </controls:WrapPanel>
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
-        <ScrollViewer Grid.Row="2" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,0,8" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer Grid.Row="2" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,16,8" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="10">
                 <StackPanel Visibility="{x:Bind ShowInput, Mode=OneWay, Converter={StaticResource Visible}}">
                     <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}">

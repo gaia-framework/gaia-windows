@@ -129,7 +129,7 @@ public sealed partial class McpSettingsPage : Page
     private async Task ConfirmAsync(string title, Func<CancellationToken, Task> action)
     {
         if (_dialog != null) return;
-        _dialog = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = "This affects your GAIA account on every device.",
+        _dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title, Content = "This affects your GAIA account on every device.",
             PrimaryButtonText = "Confirm", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
         try { if (await _dialog.ShowAsync() == ContentDialogResult.Primary) await RunAsync(action); }
         finally { _dialog = null; }
@@ -143,7 +143,7 @@ public sealed partial class McpSettingsPage : Page
         using var lifetime = new CancellationTokenSource();
         _editorLifetime = lifetime;
         var editor = new McpEndpointDialog(_policy, endpoint,
-            input => _api.IntegrationsSaveMcpEndpointAsync(input, lifetime.Token)) { XamlRoot = XamlRoot };
+            input => _api.IntegrationsSaveMcpEndpointAsync(input, lifetime.Token)) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
         _dialog = editor;
         try
         {

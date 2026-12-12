@@ -3,7 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:local="using:GaiaDesktop.WinUI.Views.Pages"
       Loaded="OnLoaded" Unloaded="OnUnloaded">
-    <Grid Padding="20">
+    <Grid Padding="24,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -55,7 +55,7 @@
 
             <Grid x:Name="SearchBar">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="420"/>
+                    <ColumnDefinition Width="*" MaxWidth="520"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBox x:Name="ProjectSearch" PlaceholderText="Search projects"
@@ -85,28 +85,25 @@
             <InfoBar x:Name="Error" Margin="0,8,0,0" Severity="Error" IsClosable="True"/>
             <TextBlock x:Name="Empty" Margin="0,16,0,0" Style="{StaticResource PageDescriptionStyle}" Visibility="Collapsed"/>
         </StackPanel>
-        <ListView x:Name="Rows" Grid.Row="2" Margin="0,8,0,0" SelectionMode="None"
+        <ListView x:Name="Rows" Grid.Row="2" Margin="0,12,-16,0" Padding="0,0,16,0" SelectionMode="None"
+                  ItemContainerStyle="{StaticResource WorkspaceListItemStyle}"
                   IsItemClickEnabled="True" ItemClick="Row_Click" AutomationProperties.Name="Projects and project content">
-            <ListView.ItemContainerStyle>
-                <Style TargetType="ListViewItem">
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                </Style>
-            </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:ProjectPageRow">
-                    <Grid Padding="4,8" ColumnSpacing="12" MinHeight="44">
+                    <Grid ColumnSpacing="14" MinHeight="36">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <SymbolIcon Symbol="{x:Bind Icon}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <SymbolIcon Symbol="{x:Bind Icon}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                            <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" MaxLines="2" Style="{StaticResource BodyStrongTextBlockStyle}"
                                        TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Title}"/>
                             <TextBlock Text="{x:Bind Subtitle}" Visibility="{x:Bind SubtitleVisibility}"
-                                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                       Style="{StaticResource DetailCaptionStyle}" MaxLines="3" TextTrimming="CharacterEllipsis"
+                                       ToolTipService.ToolTip="{x:Bind Subtitle}"/>
                         </StackPanel>
                         <SymbolIcon Grid.Column="2" Symbol="Pin" Visibility="{x:Bind PinVisibility}"
                                     AutomationProperties.Name="Pinned" ToolTipService.ToolTip="Pinned"/>

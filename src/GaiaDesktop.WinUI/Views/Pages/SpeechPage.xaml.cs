@@ -368,7 +368,7 @@ public sealed partial class SpeechPage : Page, IDisposable
     private async Task<bool> Confirm(string title, string text, string accept)
     {
         _dialog = new ContentDialog { Title = title, Content = text, PrimaryButtonText = accept,
-            CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot };
+            CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
         try { return await _dialog.ShowAsync() == ContentDialogResult.Primary; }
         finally { _dialog = null; }
     }

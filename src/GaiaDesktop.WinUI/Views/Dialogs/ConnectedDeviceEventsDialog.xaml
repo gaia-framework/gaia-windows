@@ -38,12 +38,7 @@
                 TextWrapping="WrapWholeWords" />
         </StackPanel>
 
-        <ScrollViewer
-            Grid.Row="1"
-            MaxHeight="520"
-            Padding="0,0,12,0"
-            HorizontalScrollBarVisibility="Disabled"
-            VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="1" MaxHeight="520" Style="{StaticResource FormScrollViewerStyle}">
             <StackPanel Spacing="8">
                 <ProgressRing
                     HorizontalAlignment="Center"
@@ -81,7 +76,7 @@
                                             <TextBlock FontSize="12" Text="Image" />
                                         </Border>
                                         <TextBlock
-                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Text="{Binding Timestamp}" TextWrapping="Wrap" />
                                     </StackPanel>
 
