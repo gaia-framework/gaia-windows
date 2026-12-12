@@ -8,6 +8,10 @@
 
 - Create videos, upload named images, and work with saved media from the Windows library. The .NET SDK adds video model discovery, generation, source-image operations and layer documents.
 
+- Open preferences, learned memories or saved memories directly from Memory settings. See the project and date on each memory, follow the supporting messages in chat, and preview an entry before removing it.
+- Clear all memories now warns that it removes both saved and learned memories in Personal and every project, including hidden entries. You can reach it from either Learned or Saved.
+- The Windows SDK now exposes the optional project ID on saved memories.
+
 ## v1.8.0 - 2026-12-11
 
 - Switching identity locations clears the previous location’s entries before loading. An open Changes view also refreshes after a correction, forget, or reset.

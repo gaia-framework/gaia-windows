@@ -57,13 +57,22 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
             if (SetProperty(ref _searchText, value))
             {
                 OnPropertyChanged(nameof(EmptyMessage));
-                OnPropertyChanged(nameof(CountLabel));
-                ScheduleSearch();
+                _ = ScheduleSearchAsync();
             }
         }
     }
 
-    public string ErrorMessage { get => _errorMessage; private set { SetProperty(ref _errorMessage, value); OnPropertyChanged(nameof(HasError)); } }
+    public string ErrorMessage
+    {
+        get => _errorMessage;
+        private set
+        {
+            if (!SetProperty(ref _errorMessage, value)) return;
+            OnPropertyChanged(nameof(HasError));
+            OnPropertyChanged(nameof(IsEmpty));
+            OnPropertyChanged(nameof(CountLabel));
+        }
+    }
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool IsBusy
     {
@@ -72,6 +81,8 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         {
             if (SetProperty(ref _isBusy, value))
             {
+                OnPropertyChanged(nameof(IsEmpty));
+                OnPropertyChanged(nameof(CountLabel));
                 (LoadMoreCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
                 (RefreshCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
             }
@@ -117,15 +128,21 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         : HasSummaryError
             ? "Memory count unavailable"
             : AllTotal == 0
-                ? "No memories stored"
-                : $"{AllTotal} {(AllTotal == 1 ? "memory" : "memories")} stored";
-    public string CountLabel => string.IsNullOrWhiteSpace(SearchText)
-        ? $"{Total} {(Total == 1 ? "memory" : "memories")}"
-        : $"{Total} matching";
-    public bool IsEmpty => !IsBusy && Memories.Count == 0;
+                ? "No saved memories"
+                : $"{AllTotal} saved {(AllTotal == 1 ? "memory" : "memories")}";
+    public string CountLabel
+    {
+        get
+        {
+            if (IsBusy || HasError) return string.Empty;
+            return string.IsNullOrWhiteSpace(SearchText) ? $"{Total} saved" : $"{Total} matching";
+        }
+    }
+
+    public bool IsEmpty => !IsBusy && !HasError && Memories.Count == 0;
     public string EmptyMessage => string.IsNullOrWhiteSpace(SearchText)
-        ? "GAIA has not stored any memories yet."
-        : "No memories match your search.";
+        ? "No saved memories yet."
+        : "No saved memories match your search.";
     public bool HasMemories => AllTotal > 0;
     public bool HasMore => !string.IsNullOrWhiteSpace(_nextCursor);
     public bool RecallEnabled { get => _recallEnabled; private set => SetProperty(ref _recallEnabled, value); }
@@ -190,8 +207,9 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
             var page = await _memoryService.ListAsync(null, 1, null);
             if (version == _summaryRequestVersion) AllTotal = page.Total;
         }
-        catch (Exception exception) when (version == _summaryRequestVersion)
+        catch (Exception exception)
         {
+            if (version != _summaryRequestVersion) return;
             _loggerService.Error(exception, "Failed to load memory summary");
             SummaryErrorMessage = "Unable to load the memory count. Try again.";
         }
@@ -234,10 +252,15 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
             OnPropertyChanged(nameof(CountLabel));
         }
 
+        ClearDisplayedPage();
         await LoadAsync(false);
     }
 
-    public Task RefreshAsync() => LoadAsync(false);
+    public Task RefreshAsync()
+    {
+        CancelSearch();
+        return LoadAsync(false);
+    }
 
     public void CancelPendingRequests()
     {
@@ -304,15 +327,12 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         {
             IsBusy = true;
             await _memoryService.ClearAsync();
-            Memories.Clear();
-            Total = 0;
+            ClearDisplayedPage();
             AllTotal = 0;
             Interlocked.Increment(ref _summaryRequestVersion);
             IsSummaryBusy = false;
             SummaryErrorMessage = string.Empty;
             ErrorMessage = string.Empty;
-            _nextCursor = null;
-            NotifyPageState();
             return true;
         }
         catch (Exception exception) { HandleError(exception, "clear memories"); return false; }
@@ -341,20 +361,42 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
             _nextCursor = page.NextCursor;
             NotifyPageState();
         }
-        catch (Exception exception) when (version == _requestVersion) { HandleError(exception, "load memories"); }
-        finally { if (version == _requestVersion) { IsBusy = false; IsLoadingMore = false; } }
+        catch (Exception exception)
+        {
+            if (version == _requestVersion) HandleError(exception, "load memories");
+        }
+        finally
+        {
+            if (version == _requestVersion)
+            {
+                IsBusy = false;
+                IsLoadingMore = false;
+            }
+        }
     }
 
-    private async void ScheduleSearch()
+    private async Task ScheduleSearchAsync()
     {
-        CancelSearch();
+        InvalidatePendingPageLoad();
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        ClearDisplayedPage();
         _searchCancellation = new CancellationTokenSource();
+        var token = _searchCancellation.Token;
         try
         {
-            await Task.Delay(300, _searchCancellation.Token);
-            await LoadAsync(false);
+            await Task.Delay(300, token);
+            if (!token.IsCancellationRequested) await LoadAsync(false);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void ClearDisplayedPage()
+    {
+        Memories.Clear();
+        Total = 0;
+        _nextCursor = null;
+        NotifyPageState();
     }
 
     private void CancelSearch()
@@ -366,6 +408,7 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
 
     private void InvalidatePendingPageLoad()
     {
+        CancelSearch();
         Interlocked.Increment(ref _requestVersion);
         IsLoadingMore = false;
     }
