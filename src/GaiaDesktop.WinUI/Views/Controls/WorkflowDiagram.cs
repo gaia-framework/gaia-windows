@@ -54,7 +54,6 @@ public sealed partial class WorkflowDiagram : Grid
     private string? renderedDraft;
     private string? renderedWorkflowId;
     private bool renderedEditable;
-    private int viewGeneration;
     private string? selected;
     private string? from;
     private string? outcome;
@@ -96,8 +95,8 @@ public sealed partial class WorkflowDiagram : Grid
         toolbar.Children.Add(separator);
         navigation.Children.Add(arrange);
         navigation.Children.Add(Tool("Fit", "Fit workflow to canvas", "\uE9A6", Fit));
-        navigation.Children.Add(Tool("Zoom out", "Zoom out", "\uE71F", () => Zoom(EffectiveZoom / 1.25)));
-        navigation.Children.Add(Tool("Zoom in", "Zoom in", "\uE8A3", () => Zoom(EffectiveZoom * 1.25)));
+        navigation.Children.Add(Tool("Zoom out", "Zoom out", "\uE71F", () => Zoom(RequestedZoom / 1.25)));
+        navigation.Children.Add(Tool("Zoom in", "Zoom in", "\uE8A3", () => Zoom(RequestedZoom * 1.25)));
         navigation.Children.Add(Tool("100%", "Show selected step at 100%", "\uE9A6", FocusSelected));
         toolbar.Children.Add(navigation);
         toolbar.Children.Add(findStep);
@@ -124,7 +123,11 @@ public sealed partial class WorkflowDiagram : Grid
         };
         wire.Click += (_, _) => ChoosePort();
         Loaded += (_, _) => Attach(DataContext as WorkflowsPageViewModel);
-        Unloaded += (_, _) => Attach(null);
+        Unloaded += (_, _) =>
+        {
+            ResetZoomState();
+            Attach(null);
+        };
         DataContextChanged += (_, args) =>
         {
             if (IsLoaded) Attach(args.NewValue as WorkflowsPageViewModel);
@@ -166,6 +169,7 @@ public sealed partial class WorkflowDiagram : Grid
         if (model is null) return;
         if (!force && ReferenceEquals(model, renderedModel) && model.Draft == renderedDraft &&
             model.CanEdit == renderedEditable && model.Current?.Id == renderedWorkflowId) return;
+        ResetZoomState();
         bool changedWorkflow = !ReferenceEquals(renderedModel, model) || renderedWorkflowId != model.Current?.Id;
         bool changedAccess = renderedEditable != model.CanEdit;
         if (changedWorkflow)
@@ -174,7 +178,6 @@ public sealed partial class WorkflowDiagram : Grid
             focusAfterLayout = null;
             viewedGroups.Clear();
             findStep.Text = string.Empty;
-            viewGeneration++;
         }
         renderedModel = model;
         renderedDraft = model.Draft;
@@ -197,9 +200,12 @@ public sealed partial class WorkflowDiagram : Grid
             from = null;
             outcome = null;
         }
+        // The selected workflow and its draft can arrive in consecutive binding updates.
+        // A shared default output ID must not keep focus when the new entry arrives.
+        var wasAtEntry = selected == entryId;
         entryId = definition["entry"]?.ToString();
-        if (!graph.Nodes.Any(node => node.Id == selected))
-            selected = graph.Nodes.FirstOrDefault(node => node.Id == entryId)?.Id;
+        if (changedWorkflow || wasAtEntry || !graph.Nodes.Any(node => node.Id == selected))
+            selected = graph.Nodes.FirstOrDefault(node => node.Id == entryId)?.Id ?? (graph.Nodes.Count == 0 ? null : graph.Nodes[0].Id);
         origin = new Point(Math.Min(0, graph.Nodes.Select(n => n.X).DefaultIfEmpty().Min()), Math.Min(0, graph.Nodes.Select(n => n.Y).DefaultIfEmpty().Min()));
         var fingerprint = model.Current?.Id + "|" + string.Join("|", graph.Nodes.Select(n => n.Id)) + "|" + string.Join("|", graph.Edges.Select(e => e.Label));
         var topologyChanged = fingerprint != topology;
@@ -210,6 +216,7 @@ public sealed partial class WorkflowDiagram : Grid
         positions.Clear();
         plot.Children.Clear();
         plot.Children.Add(guides);
+        plot.Children.Add(overviewWires);
         plot.Children.Add(lines);
         plot.Children.Add(highlightedWires);
         plot.Children.Add(overviewLayer);
@@ -378,9 +385,7 @@ public sealed partial class WorkflowDiagram : Grid
         connectLabel.Text = action;
         AutomationProperties.SetName(wire, action);
         wire.IsEnabled = model?.CanEdit == true && (from is not null || node?.Outcomes.Length > 0);
-        var stepCount = graph.Nodes.Count;
-        var edgeCount = graph.Edges.Count;
-        summary.Text = $"{stepCount} {(stepCount == 1 ? "step" : "steps")}  ·  {edgeCount} {(edgeCount == 1 ? "connection" : "connections")}";
+        UpdateSummary();
         status.Text = from is not null ? "Select the destination for “" + outcome + "”."
             : node is not null ? "Selected · " + node.Name : "Select a step to inspect it.";
     }
@@ -540,8 +545,10 @@ public sealed partial class WorkflowDiagram : Grid
             if (!IsLoaded || Visibility != Visibility.Visible || viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return;
             var target = focusAfterLayout;
             focusAfterLayout = null;
-            if (target is not null && target == selected) FocusSelected();
-            else Fit();
+            if (selected is not null && (target == selected || FitScale() < 0.55))
+                FocusSelected();
+            else
+                Fit();
         });
     }
 
@@ -558,41 +565,5 @@ public sealed partial class WorkflowDiagram : Grid
         if (selected is null || !nodesById.TryGetValue(selected, out var node)) return;
         var rect = NodeRectangle(node);
         Zoom(1, new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
-    }
-
-    private void Zoom(double scale, Point? center = null)
-    {
-        if (!double.IsFinite(scale) || viewport.ActualWidth <= 24 || viewport.ActualHeight <= 16) return;
-        var left = Canvas.GetLeft(plot);
-        var top = Canvas.GetTop(plot);
-        var anchor = center ?? new Point(
-            ((viewport.HorizontalOffset + viewport.ActualWidth / 2) / viewport.ZoomFactor - left) / overview.ScaleX,
-            ((viewport.VerticalOffset + viewport.ActualHeight / 2) / viewport.ZoomFactor - top) / overview.ScaleY);
-        var effective = Math.Clamp(scale, Math.Max(0.0001, Math.Min(viewport.MinZoomFactor, FitScale())), viewport.MaxZoomFactor);
-        // The native ScrollViewer bottoms out at 10%. Scale only the overview to fit larger graphs.
-        var nextScale = Math.Min(1, effective / viewport.MinZoomFactor);
-        var extentChanged = Math.Abs(overview.ScaleX - nextScale) > 0.000001;
-        if (extentChanged)
-        {
-            overview.ScaleX = overview.ScaleY = nextScale;
-            ResizeWorkspace();
-        }
-        var zoom = (float)(effective / overview.ScaleX);
-        var x = (left + anchor.X * overview.ScaleX) * zoom - viewport.ActualWidth / 2;
-        var y = (top + anchor.Y * overview.ScaleY) * zoom - viewport.ActualHeight / 2;
-        var generation = ++viewGeneration;
-        viewport.ChangeView(x, y, zoom, true);
-        if (LargeGraph) UpdateDetail();
-        if (extentChanged && center.HasValue)
-        {
-            // The first change may be constrained by the previous scroll extent. Recenter once layout commits.
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                if (generation != viewGeneration || !IsLoaded) return;
-                viewport.UpdateLayout();
-                viewport.ChangeView(x, y, zoom, true);
-                UpdateDetail();
-            });
-        }
     }
 }
