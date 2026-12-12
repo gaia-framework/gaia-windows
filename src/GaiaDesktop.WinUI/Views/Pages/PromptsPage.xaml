@@ -125,7 +125,7 @@
                             <SymbolIcon
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
-                                Foreground="{ThemeResource AccentFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Symbol="Edit" />
                         </Border>
 
@@ -297,25 +297,25 @@
         </Grid>
 
         <!--  Empty state  -->
-        <Grid
+        <ScrollViewer
             Grid.Row="1"
-            HorizontalAlignment="Center"
+            HorizontalScrollBarVisibility="Disabled"
             VerticalAlignment="Center"
             Visibility="{x:Bind ViewModel.IsPromptsEmpty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <StackPanel>
+            <StackPanel MaxWidth="340" Padding="12" HorizontalAlignment="Center" Spacing="12">
+                <FontIcon Glyph="&#xED63;" FontSize="36" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock Text="Start your prompt collection" Style="{StaticResource SubtitleTextBlockStyle}"
+                    TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock Text="Save instructions and add variables for the details that change each time."
+                    TextAlignment="Center" Style="{StaticResource PageDescriptionStyle}" />
                 <Button
-                    Margin="8"
-                    Padding="8"
+                    Margin="0,4,0,0"
                     HorizontalAlignment="Center"
-                    Background="Transparent"
-                    Click="AddPrompt_Click">
-                    <StackPanel Orientation="Horizontal">
-                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xED63;" />
-                        <TextBlock Margin="12,0,0,0" Text="Create New Prompt" />
-                    </StackPanel>
-                </Button>
+                    Style="{StaticResource AccentButtonStyle}"
+                    Content="Create prompt"
+                    Click="AddPrompt_Click" />
             </StackPanel>
-        </Grid>
+        </ScrollViewer>
 
         <!--  Prompts grid  -->
         <Grid

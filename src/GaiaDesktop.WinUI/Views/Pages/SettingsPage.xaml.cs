@@ -5,6 +5,8 @@ using GaiaDesktop.WinUI.Services;
 using GaiaDesktop.WinUI.Views.Dialogs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.ComponentModel;
@@ -32,6 +34,27 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
 
             this.Unloaded += SettingsPage_Unloaded;
+        }
+
+        private void SectionMenu_Opening(object sender, object args)
+        {
+            var menu = (MenuFlyout)sender;
+            menu.Items.Clear();
+
+            foreach (var child in SettingsSections.Children)
+            {
+                if (child is TextBlock heading && heading.Visibility == Visibility.Visible &&
+                    AutomationProperties.GetHeadingLevel(heading) == AutomationHeadingLevel.Level2)
+                {
+                    var item = new MenuFlyoutItem { Text = heading.Text };
+                    item.Click += (_, _) => heading.StartBringIntoView(new BringIntoViewOptions
+                    {
+                        VerticalAlignmentRatio = 0,
+                        AnimationDesired = false
+                    });
+                    menu.Items.Add(item);
+                }
+            }
         }
 
         private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
@@ -126,6 +149,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     DataContext = ViewModel,
                     XamlRoot = this.XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 await dialog.ShowAsync();
@@ -152,6 +176,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     DataContext = ViewModel,
                     XamlRoot = this.XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 await dialog.ShowAsync();
@@ -178,6 +203,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     DataContext = ViewModel,
                     XamlRoot = this.XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 await dialog.ShowAsync();
@@ -199,6 +225,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var dialog = new ContentDialog
             {
                 XamlRoot = this.XamlRoot,
+                RequestedTheme = ActualTheme,
                 Title = "Forget revoked device?",
                 Content = $"Forget {device.Title}? This removes it from your connected-device list and cannot be undone. Security audit records may remain for accountability.",
                 PrimaryButtonText = "Forget",
@@ -229,6 +256,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     ViewModel.GetDefaultPromptVariables())
                 {
                     XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 var result = await dialog.ShowAsync();

@@ -11,8 +11,12 @@
     Loaded="Dialog_Loaded"
     PrimaryButtonClick="Move_Click">
     <StackPanel Spacing="12">
-        <TextBlock x:Name="ChatTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <TextBlock x:Name="CurrentProject" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        <Border Style="{StaticResource SectionCardStyle}">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="ChatTitle" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock x:Name="CurrentProject" Style="{StaticResource DetailCaptionStyle}" />
+            </StackPanel>
+        </Border>
         <ComboBox x:Name="Destination" Header="Move to" PlaceholderText="Choose a destination"
             HorizontalAlignment="Stretch" IsEnabled="False" SelectionChanged="Destination_Changed" />
         <TextBlock Text="Your messages stay in this chat. Future messages use the destination’s context."

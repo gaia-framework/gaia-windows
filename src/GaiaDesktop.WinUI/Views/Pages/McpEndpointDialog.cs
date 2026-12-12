@@ -44,7 +44,11 @@ internal sealed class McpEndpointDialog : ContentDialog
         fields.Children.Add(_token);
         if (endpoint != null) fields.Children.Add(new TextBlock { Text = "Re-enter your token to keep using it. Saving a blank token removes it.", TextWrapping = TextWrapping.Wrap });
         fields.Children.Add(_error);
-        var scroll = new ScrollViewer { Content = fields };
+        var scroll = new ScrollViewer
+        {
+            Content = fields,
+            Style = (Style)Application.Current.Resources["FormScrollViewerStyle"]
+        };
         Content = scroll;
         PrimaryButtonClick += async (_, args) =>
         {

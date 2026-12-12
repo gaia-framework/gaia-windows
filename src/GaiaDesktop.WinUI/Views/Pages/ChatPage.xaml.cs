@@ -665,7 +665,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 var dialog = new ContentDialog
                 {
                     Title = "Run tools on", Content = choices, PrimaryButtonText = "Select",
-                    CloseButtonText = "Cancel", XamlRoot = XamlRoot,
+                    CloseButtonText = "Cancel", XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
                 };
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary || !ChatViewModel.IsActiveViewModel) return;
                 var option = (ListViewItem)choices.SelectedItem;
@@ -683,7 +683,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     var error = new ContentDialog
                     {
-                        Title = "Computer selection unavailable", CloseButtonText = "Close", XamlRoot = XamlRoot,
+                        Title = "Computer selection unavailable", CloseButtonText = "Close", XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
                         Content = "The current server did not complete the Computer request.",
                     };
                     await error.ShowAsync();
@@ -728,7 +728,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 if (!ChatViewModel.IsActiveViewModel || ChatViewModel.CurrentConversation?.Id != conversation) return;
                 if (desktop is not null)
                 {
-                    using var dialog = new GaiaDesktop.WinUI.Views.Dialogs.ComputerDesktopDialog(desktop) { XamlRoot = XamlRoot };
+                    using var dialog = new GaiaDesktop.WinUI.Views.Dialogs.ComputerDesktopDialog(desktop) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
                     await dialog.ShowAsync();
                     return;
                 }
@@ -754,6 +754,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 Content = message,
                 CloseButtonText = "Close",
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
                 Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
             };
             await dialog.ShowAsync();

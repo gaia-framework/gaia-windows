@@ -57,12 +57,10 @@
         </Style>
 
         <!--  Primary action button  -->
-        <Style x:Key="AssistantPrimaryButtonStyle" TargetType="Button">
+        <Style x:Key="AssistantPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-            <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
         </Style>
 
         <!--  GridView container tweaks (layout only)  -->
@@ -98,7 +96,7 @@
                                     VerticalAlignment="Center"
                                     FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                     FontSize="18"
-                                    Foreground="{ThemeResource AccentFillColorTertiaryBrush}"
+                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                     Glyph="&#xE99A;" />
                             </Border>
 
@@ -224,25 +222,25 @@
             </StackPanel>
         </Grid>
 
-        <Grid
+        <ScrollViewer
             Grid.Row="1"
-            HorizontalAlignment="Center"
+            HorizontalScrollBarVisibility="Disabled"
             VerticalAlignment="Center"
             Visibility="{x:Bind ViewModel.IsAssistantsEmpty, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <StackPanel Orientation="Vertical">
+            <StackPanel MaxWidth="340" Padding="12" HorizontalAlignment="Center" Spacing="12">
+                <FontIcon Glyph="&#xE99A;" FontSize="36" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock Text="Your first assistant" Style="{StaticResource SubtitleTextBlockStyle}"
+                    TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock Text="Give your assistant a model, instructions and tools to use across chats."
+                    TextAlignment="Center" Style="{StaticResource PageDescriptionStyle}" />
                 <Button
-                    Margin="8"
-                    Padding="8"
+                    Margin="0,4,0,0"
                     HorizontalAlignment="Center"
-                    Background="Transparent"
-                    Command="{x:Bind ViewModel.ShowCreateAssistantDialogCommand}">
-                    <StackPanel Orientation="Horizontal">
-                        <SymbolIcon Symbol="AddFriend" />
-                        <TextBlock Margin="12,0,0,0" Text="Create New Assistant" />
-                    </StackPanel>
-                </Button>
+                    Style="{StaticResource AccentButtonStyle}"
+                    Content="Create assistant"
+                    Command="{x:Bind ViewModel.ShowCreateAssistantDialogCommand}" />
             </StackPanel>
-        </Grid>
+        </ScrollViewer>
 
         <Grid
             x:Name="assistantsGrid"

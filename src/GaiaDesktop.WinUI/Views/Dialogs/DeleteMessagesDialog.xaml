@@ -7,5 +7,5 @@
     CloseButtonText="Cancel"
     DefaultButton="Close"
     Style="{StaticResource DefaultContentDialogStyle}">
-    <TextBlock Text="This permanently deletes all messages in this chat." TextWrapping="Wrap" />
+    <TextBlock Style="{StaticResource PageDescriptionStyle}" Text="This permanently deletes all messages in this chat." TextWrapping="Wrap" />
 </ContentDialog>

@@ -35,24 +35,13 @@
             <Setter Property="CornerRadius" Value="0,0,8,8" />
         </Style>
 
-        <Style x:Key="SettingsPageTitleStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="24" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,8" />
+        <Style x:Key="SettingsSectionHeaderTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeadingStyle}">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0,16,0,2" />
         </Style>
 
-        <Style x:Key="SettingsSectionHeaderTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,22,0,6" />
-            <Setter Property="Opacity" Value="0.95" />
-        </Style>
-
-        <Style x:Key="SettingsSectionSubTextStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Opacity" Value="0.72" />
-            <Setter Property="Margin" Value="0,0,0,10" />
-            <Setter Property="TextWrapping" Value="Wrap" />
+        <Style x:Key="SettingsSectionSubTextStyle" TargetType="TextBlock" BasedOn="{StaticResource PageDescriptionStyle}">
+            <Setter Property="Margin" Value="0,0,0,4" />
         </Style>
 
         <DataTemplate x:Key="NotificationPreferenceRowTemplate" x:DataType="pageViewModels:NotificationPreferenceRowViewModel">
@@ -66,11 +55,11 @@
                     Spacing="18">
                     <StackPanel Spacing="6">
                         <TextBlock Text="Toast" />
-                        <ToggleSwitch IsOn="{Binding ToastEnabled, Mode=TwoWay}" OffContent="Off" OnContent="On" />
+                        <ToggleSwitch AutomationProperties.Name="Toast" IsOn="{Binding ToastEnabled, Mode=TwoWay}" OffContent="Off" OnContent="On" />
                     </StackPanel>
                     <StackPanel Spacing="6">
                         <TextBlock Text="Push" />
-                        <ToggleSwitch IsOn="{Binding PushEnabled, Mode=TwoWay}" OffContent="Off" OnContent="On" />
+                        <ToggleSwitch AutomationProperties.Name="Push" IsOn="{Binding PushEnabled, Mode=TwoWay}" OffContent="Off" OnContent="On" />
                     </StackPanel>
                 </StackPanel>
             </controls:SettingsCard>
@@ -116,7 +105,7 @@
                                     Text="{Binding PlatformText}" />
                                 <TextBlock
                                     FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Text="{Binding ClientVersionText}" />
                             </StackPanel>
                             <ItemsControl ItemsSource="{Binding MetadataBadges}">
@@ -147,13 +136,13 @@
                             HorizontalAlignment="Right"
                             VerticalAlignment="Top"
                             Padding="10,4"
-                            Background="{Binding Status, Converter={StaticResource StatusToBrushConverter}}"
+                            Background="{ThemeResource ControlFillColorDefaultBrush}"
                             CornerRadius="12">
-                            <TextBlock
-                                FontSize="12"
-                                FontWeight="SemiBold"
-                                Foreground="White"
-                                Text="{Binding StatusText}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                                    Fill="{Binding Status, Converter={StaticResource StatusToBrushConverter}}" />
+                                <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding StatusText}" />
+                            </StackPanel>
                         </Border>
                     </Grid>
 
@@ -161,7 +150,7 @@
                         <StackPanel Margin="0,6,0,0" Spacing="2">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Allowed root" />
                             <TextBlock
                                 FontSize="12"
@@ -176,7 +165,7 @@
                             Visibility="{Binding HasCapabilities, Converter={StaticResource BoolToVis}}">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Capabilities" />
                             <ItemsControl ItemsSource="{Binding CapabilityLabels}">
                                 <ItemsControl.ItemsPanel>
@@ -215,7 +204,7 @@
                         <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Working directory" />
                             <TextBlock
                                 FontSize="12"
@@ -227,14 +216,14 @@
                         <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Last seen" />
                             <TextBlock FontSize="12" Text="{Binding LastSeen}" />
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Permissions" />
                             <ItemsControl ItemsSource="{Binding PermissionLabels}">
                                 <ItemsControl.ItemsPanel>
@@ -261,7 +250,7 @@
                         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Connection" />
                             <TextBlock
                                 FontSize="12"
@@ -308,7 +297,7 @@
                             Visibility="{Binding HasComponents, Converter={StaticResource BoolToVis}}">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Components" />
                             <ItemsControl ItemsSource="{Binding Components}">
                                 <ItemsControl.ItemTemplate>
@@ -335,7 +324,7 @@
                                                         TextTrimming="CharacterEllipsis" />
                                                     <TextBlock
                                                         FontSize="11"
-                                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                         MaxLines="1"
                                                         Text="{Binding Details}"
                                                         TextTrimming="CharacterEllipsis" />
@@ -356,7 +345,7 @@
                                                     Grid.Column="2"
                                                     VerticalAlignment="Center"
                                                     FontSize="11"
-                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                     Text="{Binding LastSeen}" />
                                             </Grid>
                                         </Border>
@@ -369,7 +358,7 @@
                             Visibility="{Binding HasRecentEvents, Converter={StaticResource BoolToVis}}">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Recent events" />
                             <ItemsControl ItemsSource="{Binding RecentEvents}">
                                 <ItemsControl.ItemTemplate>
@@ -406,7 +395,7 @@
                                             <TextBlock
                                                 Grid.Column="3"
                                                 FontSize="12"
-                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 MaxLines="1"
                                                 Text="{Binding Timestamp}" />
                                         </Grid>
@@ -419,7 +408,7 @@
                             Visibility="{Binding HasHealth, Converter={StaticResource BoolToVis}}">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Health" />
                             <Grid ColumnSpacing="18" RowSpacing="6">
                                 <Grid.ColumnDefinitions>
@@ -431,28 +420,28 @@
                                 <StackPanel Grid.Column="0" Spacing="2">
                                     <TextBlock
                                         FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Heartbeat" />
                                     <TextBlock FontSize="12" Text="{Binding HealthHeartbeat}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="2">
                                     <TextBlock
                                         FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Last event" />
                                     <TextBlock FontSize="12" Text="{Binding HealthLastEvent}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2" Spacing="2">
                                     <TextBlock
                                         FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Connections" />
                                     <TextBlock FontSize="12" Text="{Binding HealthConnections}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" Spacing="2">
                                     <TextBlock
                                         FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Last issue" />
                                     <TextBlock FontSize="12" Text="{Binding HealthLastIssue}" />
                                 </StackPanel>
@@ -512,8 +501,21 @@
 
     <Grid
         x:Name="SettingsRoot"
-        Margin="0">
+        RowDefinitions="Auto,*">
+        <Grid MaxWidth="1180" Padding="24,16,24,8" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Style="{StaticResource PageTitleStyle}" Text="Settings" VerticalAlignment="Center" />
+            <DropDownButton
+                x:Name="SectionPicker"
+                Grid.Column="1"
+                Content="Go to section"
+                AutomationProperties.Name="Go to settings section">
+                <DropDownButton.Flyout>
+                    <MenuFlyout Opening="SectionMenu_Opening" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
+        </Grid>
         <ScrollViewer
+            Grid.Row="1"
             HorizontalContentAlignment="Stretch"
             HorizontalScrollBarVisibility="Disabled"
             HorizontalScrollMode="Disabled"
@@ -521,10 +523,10 @@
 
             <Grid
                 MaxWidth="1180"
-                Padding="24,20,24,32"
+                Padding="24,0,24,32"
                 HorizontalAlignment="Stretch">
 
-                <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <StackPanel x:Name="SettingsSections" Spacing="{StaticResource SettingsCardSpacing}">
                     <StackPanel.ChildrenTransitions>
                         <TransitionCollection>
                             <EntranceThemeTransition />
@@ -532,13 +534,6 @@
                         </TransitionCollection>
                     </StackPanel.ChildrenTransitions>
 
-                    <TextBlock Style="{StaticResource SettingsPageTitleStyle}" Text="Settings" />
-
-                    <!--
-                        =======================
-                        GENERAL (placeholder)
-                        =======================
-                    -->
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="General" />
 
                     <controls:SettingsCard Description="Show each chat run's status and total time, including queued time and approval waits." Header="Show run status and duration">
@@ -556,7 +551,7 @@
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="Connected Devices" />
                     <TextBlock
                         Style="{StaticResource SettingsSectionSubTextStyle}"
-                        Text="Local device runtime services that can execute GAIA actions for your account." />
+                        Text="Manage the devices that can run actions for your GAIA account." />
 
                     <StackPanel Spacing="8">
                         <controls:SettingsExpander
@@ -873,7 +868,7 @@
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="Notifications" />
                     <TextBlock
                         Style="{StaticResource SettingsSectionSubTextStyle}"
-                        Text="Choose which durable notifications show as local banners or Windows push. These preferences apply to scheduled tasks, security events, account recovery, integrations, and long-running conversation responses." />
+                        Text="Choose which updates appear as local banners or Windows push notifications. These preferences cover scheduled tasks, security, account recovery, integrations and long-running replies." />
 
                     <ItemsControl
                         ItemTemplate="{StaticResource NotificationPreferenceRowTemplate}"
@@ -899,7 +894,7 @@
                     -->
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="Chat" />
 
-                    <controls:SettingsCard Description="Model to use when in instant chat mode" Header="Model">
+                    <controls:SettingsCard Description="Choose the default model for instant chat." Header="Model">
                         <ComboBox
                             x:Name="modelComboBox"
                             MinWidth="240"
@@ -908,7 +903,7 @@
                             SelectedItem="{Binding SelectedModel, Mode=TwoWay}" />
                     </controls:SettingsCard>
 
-                    <controls:SettingsCard Description="Shows assistant progress messages that appear before the final reply. These are not sent back to the model in later turns." Header="Intermediate messages">
+                    <controls:SettingsCard Description="Show progress before the final reply. GAIA leaves these updates out of later messages to the model." Header="Intermediate messages">
                         <ToggleSwitch
                             HorizontalAlignment="Right"
                             IsOn="{Binding ShowIntermediateMessages, Mode=TwoWay}"
@@ -1068,7 +1063,7 @@
                         </controls:SettingsExpander.Items>
                     </controls:SettingsExpander>
 
-                    <controls:SettingsCard Description="Enable streaming replies similar to ChatGPT" Header="Stream replies">
+                    <controls:SettingsCard Description="Show replies as GAIA writes them." Header="Stream replies">
                         <ToggleSwitch
                             MinWidth="0"
                             HorizontalAlignment="Right"
@@ -1139,7 +1134,7 @@
                                 <TextBlock Text="The name of the voice to use" />
                                 <TextBlock
                                     FontStyle="Italic"
-                                    Opacity="0.75"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Text="Voices are AI generated" />
                             </StackPanel>
                         </controls:SettingsCard.Description>
@@ -1367,7 +1362,7 @@
                                         <HyperlinkButton Content="Rate us" NavigateUri="ms-windows-store://review/?ProductId=9PJRF3ZZ3KHK" />
                                         <HyperlinkButton Content="Send feedback" NavigateUri="mailto:contact@gaiaframework.com" />
                                         <HyperlinkButton Content="Report bug" NavigateUri="mailto:contact@gaiaframework.com" />
-                                        <Button Command="{Binding LogoutCommand}" Content="Logout" />
+                                        <Button Command="{Binding LogoutCommand}" Content="Sign out" />
                                     </controls:WrapPanel>
                                 </StackPanel>
                             </Border>

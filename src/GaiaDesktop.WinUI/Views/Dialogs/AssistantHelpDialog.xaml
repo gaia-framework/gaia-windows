@@ -9,70 +9,33 @@
     layout:DialogViewportBehavior.ContentWidth="400"
     layout:DialogViewportBehavior.ContentHeight="560"
     Title="Using assistants"
-    Margin="12,12,12,12"
     CloseButtonText="Close"
     DefaultButton="Close"
     Style="{StaticResource DefaultContentDialogStyle}"
     mc:Ignorable="d">
 
-    <Grid MaxWidth="400" Margin="0,12,0,0">
-        <ScrollViewer>
-            <StackPanel Orientation="Vertical">
-                <TextBlock
-                    Margin="0,0,0,24"
-                    Text="Create an assistant with its own instructions, model and tools, then use it across multiple chats."
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Margin="0,0,0,24"
-                    Text="Each conversation keeps its own history and chat instructions."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="0,0,0,12"
-                    FontWeight="Bold"
-                    Text="Creating Assistants:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Requires a name, model, and non-empty instructions."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Choose Start chat on an assistant card to begin a conversation."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Review tool approvals in the conversation. Use Stop to cancel a response."
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Margin="0,12,0,12"
-                    FontWeight="Bold"
-                    Text="Deleting Assistants:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Deleting an assistant keeps its conversation history."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Chats linked to a deleted assistant keep their history, but cannot receive new replies."
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Margin="0,12,0,12"
-                    FontWeight="Bold"
-                    Text="Editing Assistants:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    Text="• You can update the name, model, instructions, and supported tools."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Changes to instructions apply to future replies. They do not change responses already in progress."
-                    TextWrapping="Wrap" />
+    <ScrollViewer MaxWidth="400" Style="{StaticResource FormScrollViewerStyle}">
+        <StackPanel Spacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Create an assistant" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Choose a name and model, then enter instructions. You can also select the tools your assistant can use." />
             </StackPanel>
-        </ScrollViewer>
-    </Grid>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Start a conversation" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Choose Start chat on the assistant card. Each conversation keeps its own history and chat instructions. Review tool approvals in the chat and choose Stop to cancel a response." />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Edit an assistant" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Edit the name, model, instructions or supported tools. Changes to instructions apply to future replies. Replies in progress keep their original instructions." />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Delete an assistant" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="You can still read earlier conversations with a deleted assistant. Those chats can no longer receive new replies." />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </ContentDialog>

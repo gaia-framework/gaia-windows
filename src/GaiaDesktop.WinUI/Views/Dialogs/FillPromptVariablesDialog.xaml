@@ -13,12 +13,7 @@
     PrimaryButtonText="Start chat"
     Style="{StaticResource DefaultContentDialogStyle}">
 
-    <ScrollViewer
-        MaxHeight="560"
-        HorizontalScrollBarVisibility="Disabled"
-        HorizontalScrollMode="Disabled"
-        VerticalScrollBarVisibility="Auto"
-        VerticalScrollMode="Auto">
+    <ScrollViewer MaxHeight="560" Style="{StaticResource FormScrollViewerStyle}">
         <StackPanel
             MinWidth="0"
             MaxWidth="480"

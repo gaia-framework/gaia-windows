@@ -74,7 +74,7 @@
                             CornerRadius="21">
                             <Viewbox>
                                 <FontIcon
-                                    Foreground="White"
+                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                     Glyph="&#xE95B;" />
                             </Viewbox>
                         </Border>
@@ -150,7 +150,7 @@
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="16">
-                        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer MaxHeight="240" Padding="0,0,16,0" VerticalScrollBarVisibility="Auto">
                             <TextBlock
                                 x:Name="TranscriptTextBlock"
                                 MinHeight="140"

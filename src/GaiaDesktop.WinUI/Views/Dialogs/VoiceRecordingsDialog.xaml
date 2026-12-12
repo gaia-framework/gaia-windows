@@ -13,11 +13,7 @@
         <x:Double x:Key="ContentDialogMaxWidth">800</x:Double>
     </ContentDialog.Resources>
 
-    <ScrollViewer
-        x:Name="Body"
-        Padding="0,0,4,8"
-        HorizontalScrollBarVisibility="Disabled"
-        VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="Body" Style="{StaticResource FormScrollViewerStyle}">
         <voice:VoiceRecordingsContent x:Name="Recordings" />
     </ScrollViewer>
 </ContentDialog>

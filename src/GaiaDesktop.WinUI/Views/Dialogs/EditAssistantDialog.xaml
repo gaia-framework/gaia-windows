@@ -15,7 +15,7 @@
     PrimaryButtonText="Save"
     CloseButtonText="Cancel"
     Style="{StaticResource DefaultContentDialogStyle}"
-    Title="Edit Assistant"
+    Title="Edit assistant"
     mc:Ignorable="d">
 
     <ContentDialog.Resources>
@@ -27,19 +27,12 @@
         MinWidth="0"
         HorizontalAlignment="Stretch"
         MaxHeight="680">
-        <ScrollViewer
-            x:Name="AssistantFormScrollViewer"
-            HorizontalAlignment="Stretch"
-            HorizontalScrollBarVisibility="Disabled"
-            HorizontalScrollMode="Disabled"
-            VerticalScrollBarVisibility="Auto"
-            VerticalScrollMode="Auto">
-            <StackPanel Margin="16,4,16,0" Spacing="16">
-                <ToggleSwitch Header="Delegation" OnContent="Subagents allowed" OffContent="Subagents disabled"
-                    AutomationProperties.Name="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}" />
+        <ScrollViewer x:Name="AssistantFormScrollViewer" Style="{StaticResource FormScrollViewerStyle}">
+            <StackPanel Margin="0,4,0,0" Spacing="12">
                 <InfoBar
                     IsClosable="False"
                     IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.HasError, Mode=OneWay}"
                     Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                     Severity="Error"
                     Title="Couldn’t update assistant" />
@@ -69,6 +62,7 @@
                 <InfoBar
                     IsClosable="False"
                     IsOpen="{x:Bind ViewModel.HasModelError, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.HasModelError, Mode=OneWay}"
                     Message="{x:Bind ViewModel.ModelErrorMessage, Mode=OneWay}"
                     Severity="Warning"
                     Title="Model catalog unavailable">
@@ -122,6 +116,9 @@
                             Content="Choose tools" />
                     </Grid>
                 </Border>
+
+                <ToggleSwitch Header="Delegation" OnContent="Subagents allowed" OffContent="Subagents disabled"
+                    AutomationProperties.Name="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}" />
 
                 <StackPanel
                     HorizontalAlignment="Center"

@@ -64,7 +64,7 @@ public sealed partial class AccountManagementPage : Page, IDisposable
 
     private async Task<bool> Dialog(string title, object content, string? confirm = null)
     {
-        _dialog = new ContentDialog { Title = title, Content = content, XamlRoot = XamlRoot,
+        _dialog = new ContentDialog { Title = title, Content = content, XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
             PrimaryButtonText = confirm ?? "", CloseButtonText = confirm is null ? "Done" : "Cancel", DefaultButton = ContentDialogButton.Close };
         try { return await _dialog.ShowAsync() == ContentDialogResult.Primary; }
         finally { _dialog = null; }

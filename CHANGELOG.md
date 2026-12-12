@@ -17,6 +17,8 @@
 - Clear all memories now warns that it removes both saved and learned memories in Personal and every project, including hidden entries. You can reach it from either Learned or Saved.
 - The Windows SDK now exposes the optional project ID on saved memories.
 
+- Jump to a section in Settings, scan projects, references and tasks more easily, and follow clearer forms and dialogs in both light and dark themes.
+
 ## v1.8.0 - 2026-12-11
 
 - Switching identity locations clears the previous location’s entries before loading. An open Changes view also refreshes after a correction, forget, or reset.
