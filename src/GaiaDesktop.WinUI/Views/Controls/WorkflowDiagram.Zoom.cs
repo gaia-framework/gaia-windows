@@ -145,9 +145,14 @@ public sealed partial class WorkflowDiagram
 
         nativeTarget = new WorkflowZoomView(effective, new WorkflowPoint(anchor.X, anchor.Y));
         requestedOffset = new Point(x, y);
-        viewport.ChangeView(x, y, zoom, true);
+        if (!viewport.ChangeView(x, y, zoom, true) || AtTarget(x, y, zoom)) ClearNativeTarget();
         QueueDetailRefresh();
     }
+
+    private bool AtTarget(double x, double y, float zoom) =>
+        Math.Abs(viewport.ZoomFactor - zoom) < 0.000001 &&
+        Math.Abs(viewport.HorizontalOffset - x) < 0.5 &&
+        Math.Abs(viewport.VerticalOffset - y) < 0.5;
 
     private void ResetZoomState()
     {

@@ -566,5 +566,4 @@ public sealed partial class WorkflowDiagram : Grid
         var rect = NodeRectangle(node);
         Zoom(1, new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
     }
-
 }
