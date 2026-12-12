@@ -1,0 +1,25 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.ChatAudioRecordingDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    layout:DialogViewportBehavior.ContentWidth="400"
+    layout:DialogViewportBehavior.ContentHeight="360"
+    Title="Record audio" PrimaryButtonText="Attach recording" CloseButtonText="Cancel"
+    IsPrimaryButtonEnabled="False" Style="{StaticResource DefaultContentDialogStyle}">
+    <ScrollViewer Style="{StaticResource FormScrollViewerStyle}">
+        <StackPanel Spacing="12">
+            <TextBlock x:Name="Status" Text="Use your microphone to record an audio attachment."
+                AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+            <TextBlock x:Name="Elapsed" Visibility="Collapsed" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <MediaPlayerElement x:Name="Playback" Visibility="Collapsed" AutoPlay="False" AreTransportControlsEnabled="True"
+                Height="104" HorizontalAlignment="Stretch" AutomationProperties.Name="Recording preview">
+                <MediaPlayerElement.TransportControls>
+                    <MediaTransportControls IsCompact="True" IsZoomButtonVisible="False" />
+                </MediaPlayerElement.TransportControls>
+            </MediaPlayerElement>
+            <Button x:Name="Record" Content="Start recording" Click="RecordClicked" />
+            <TextBlock Text="Audio is sent only when you send the message." Style="{StaticResource DetailCaptionStyle}" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

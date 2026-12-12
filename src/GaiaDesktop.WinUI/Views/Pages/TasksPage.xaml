@@ -33,9 +33,7 @@
         </StackPanel>
         <CommandBar
             Grid.Row="1"
-            HorizontalAlignment="Left"
-            DefaultLabelPosition="Right"
-            IsDynamicOverflowEnabled="True">
+            Style="{StaticResource PageCommandBarStyle}">
             <AppBarButton
                 x:Name="NewButton"
                 Label="New task"
@@ -91,11 +89,10 @@
                     IsEnabled="False" />
             </CommandBar.SecondaryCommands>
         </CommandBar>
-        <StackPanel
-            Grid.Row="2"
-            Spacing="12">
+        <Grid Grid.Row="2" ColumnSpacing="12" ColumnDefinitions="Auto,*">
             <ComboBox
                 x:Name="FilterInput"
+                MinWidth="132"
                 Header="Show tasks"
                 SelectedValuePath="Tag"
                 SelectedValue="{Binding Filter, Mode=TwoWay}"
@@ -114,10 +111,12 @@
                     Tag="all" />
             </ComboBox>
             <TextBox
-                PlaceholderText="Search your tasks"
+                Grid.Column="1"
+                VerticalAlignment="Bottom"
+                PlaceholderText="Search tasks"
                 AutomationProperties.Name="Search tasks"
                 Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-        </StackPanel>
+        </Grid>
         <StackPanel
             Grid.Row="3"
             Spacing="8">
@@ -132,6 +131,7 @@
                 AutomationProperties.Name="Loading tasks" />
             <TextBlock
                 x:Name="EmptyText"
+                Style="{StaticResource PageDescriptionStyle}"
                 Text="No tasks here yet. Create a reminder or ask GAIA to schedule something."
                 TextWrapping="Wrap"
                 Visibility="Collapsed" />
@@ -139,6 +139,9 @@
         <ListView
             Grid.Row="4"
             x:Name="TasksList"
+            ItemContainerStyle="{StaticResource WorkspaceListItemStyle}"
+            Margin="0,0,-16,0"
+            Padding="0,0,16,0"
             ItemsSource="{Binding Items}"
             SelectedItem="{Binding Selected, Mode=TwoWay}"
             SelectionChanged="Selection_Changed"
@@ -146,34 +149,16 @@
             IsItemClickEnabled="True"
             ItemClick="Task_Click"
             AutomationProperties.Name="Scheduled tasks">
-            <ListView.ItemContainerStyle>
-                <Style
-                    TargetType="ListViewItem">
-                    <Setter
-                        Property="HorizontalContentAlignment"
-                        Value="Stretch" />
-                    <Setter
-                        Property="Margin"
-                        Value="0,0,0,8" />
-                    <Setter
-                        Property="Padding"
-                        Value="16" />
-                    <Setter
-                        Property="CornerRadius"
-                        Value="8" />
-                    <Setter
-                        Property="Background"
-                        Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-                </Style>
-            </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate
                     x:DataType="tasks:ScheduledTask">
-                    <StackPanel
-                        Spacing="8">
-                        <TextBlock
-                            Text="{x:Bind local:TasksPage.StatusLabel(ExecutionMode, Status)}"
-                            Style="{StaticResource CaptionTextBlockStyle}" />
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <FontIcon Glyph="&#xE823;" FontSize="14" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Grid.Column="1"
+                                Text="{x:Bind local:TasksPage.StatusLabel(ExecutionMode, Status)}"
+                                Style="{StaticResource DetailCaptionStyle}" />
+                        </Grid>
                         <TextBlock
                             Text="{x:Bind Text}"
                             TextWrapping="Wrap"
@@ -186,7 +171,7 @@
                         <TextBlock
                             Text="{x:Bind local:TasksPage.TimingLabel(Status, NextTriggerAt, LastTriggeredAt, Schedule)}"
                             TextWrapping="Wrap"
-                            Style="{StaticResource CaptionTextBlockStyle}" />
+                            Style="{StaticResource DetailCaptionStyle}" />
                     </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>

@@ -12,8 +12,7 @@
     DefaultButton="Primary"
     PrimaryButtonClick="Save_Click"
     Closing="Dialog_Closing">
-    <ScrollViewer
-        VerticalScrollBarVisibility="Auto">
+    <ScrollViewer Style="{StaticResource FormScrollViewerStyle}">
         <StackPanel
             Spacing="16">
             <InfoBar
@@ -40,7 +39,7 @@
                     <TextBlock
                         x:Name="KindHelp"
                         TextWrapping="Wrap"
-                        Style="{StaticResource CaptionTextBlockStyle}" />
+                        Style="{StaticResource DetailCaptionStyle}" />
                     <TextBox
                         x:Name="TextInput"
                         Header="Reminder message or instructions"
@@ -99,7 +98,7 @@
                     <TextBlock
                         Text="Times use this timezone, including daylight-saving changes. Custom cron uses six fields, starting with seconds."
                         TextWrapping="Wrap"
-                        Style="{StaticResource CaptionTextBlockStyle}" />
+                        Style="{StaticResource DetailCaptionStyle}" />
                     <RadioButtons
                         x:Name="DestinationInput"
                         Header="Deliver results to"
@@ -117,7 +116,7 @@
                     <TextBlock
                         x:Name="DestinationHelp"
                         TextWrapping="Wrap"
-                        Style="{StaticResource CaptionTextBlockStyle}" />
+                        Style="{StaticResource DetailCaptionStyle}" />
                     <Expander
                         x:Name="Advanced"
                         Header="Advanced options"
@@ -134,7 +133,7 @@
                             <TextBlock
                                 Text="Model access is checked when the task runs. Existing instructions, settings and delivery channels are preserved."
                                 TextWrapping="Wrap"
-                                Style="{StaticResource CaptionTextBlockStyle}" />
+                                Style="{StaticResource DetailCaptionStyle}" />
                         </StackPanel>
                     </Expander>
                 </StackPanel>

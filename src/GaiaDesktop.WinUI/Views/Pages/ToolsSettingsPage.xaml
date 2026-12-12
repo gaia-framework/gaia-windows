@@ -37,6 +37,7 @@
             <Button
                 Width="40"
                 Height="40"
+                Style="{StaticResource SubtleButtonStyle}"
                 AutomationProperties.Name="Back to Settings"
                 Click="BackButton_Click"
                 ToolTipService.ToolTip="Back to Settings">
@@ -78,6 +79,7 @@
                     Width="240"
                     AutomationProperties.Name="Filter tools by provider"
                     Header="Provider"
+                    PlaceholderText="All providers"
                     ItemsSource="{Binding ProviderOptions}"
                     SelectedItem="{Binding SelectedProvider, Mode=TwoWay}" />
                 <Button
@@ -96,14 +98,19 @@
 
         <Grid Grid.Row="2">
             <ScrollViewer
+                Margin="0,0,-16,0"
+                Padding="0,0,16,0"
                 HorizontalContentAlignment="Stretch"
                 HorizontalScrollBarVisibility="Disabled"
                 HorizontalScrollMode="Disabled"
                 VerticalScrollBarVisibility="Auto"
                 VerticalScrollMode="Auto">
                 <StackPanel MaxWidth="1100" HorizontalAlignment="Stretch" Spacing="12">
-                    <ToggleSwitch Header="Show tool invocations" IsOn="{Binding ShowToolInvocations, Mode=TwoWay}" />
-                    <TextBlock Text="Image results and required approvals remain visible when technical details are hidden." TextWrapping="Wrap" />
+                    <controls:SettingsCard
+                        Header="Show tool invocations"
+                        Description="Image results and required approvals remain visible when technical details are hidden.">
+                        <ToggleSwitch AutomationProperties.Name="Show tool invocations" IsOn="{Binding ShowToolInvocations, Mode=TwoWay}" />
+                    </controls:SettingsCard>
                     <InfoBar
                         IsClosable="False"
                         IsOpen="{Binding HasError}"
@@ -120,8 +127,8 @@
                         HorizontalAlignment="Center"
                         Spacing="6"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
-                        <FontIcon HorizontalAlignment="Center" FontSize="28" Glyph="&#xE71D;" />
-                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="No matching tools" />
+                        <FontIcon HorizontalAlignment="Center" FontSize="32" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="&#xE71D;" />
+                        <TextBlock Style="{StaticResource SectionHeadingStyle}" TextAlignment="Center" Text="No matching tools" />
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="Try another search or provider."

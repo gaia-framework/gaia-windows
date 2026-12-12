@@ -14,63 +14,35 @@
     Style="{StaticResource DefaultContentDialogStyle}"
     mc:Ignorable="d">
 
-    <Grid MaxWidth="400" Margin="0,12,0,0">
-        <ScrollViewer>
-            <StackPanel Margin="0,0,8,0" Orientation="Vertical">
-                <TextBlock
-                    Margin="0,0,0,12"
-                    FontWeight="Bold"
-                    Text="Creating Chats:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    IsTextSelectionEnabled="True"
-                    Text="• Standard chats use your chosen model and chat instructions."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    IsTextSelectionEnabled="True"
-                    Text="• Assistant chats also use the assistant's instructions and tools."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Chat instructions apply to that conversation and supplement the assistant's instructions."
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Margin="0,12,0,12"
-                    FontWeight="Bold"
-                    Text="Deleting Chats:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Select a chat, then Delete to remove it."
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Deleting an assistant keeps chat history, but prevents further replies in chats linked to it."
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Margin="0,12,0,12"
-                    FontWeight="Bold"
-                    Text="Editing Chats:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Select a chat, then Edit to change its title, model or instructions. These changes apply to future replies."
-                    TextWrapping="Wrap" />
-
-                <TextBlock
-                    Margin="0,12,0,12"
-                    FontWeight="Bold"
-                    Text="General:"
-                    TextDecorations="Underline" />
-                <TextBlock
-                    Margin="4"
-                    Text="• Tool approvals and errors appear in the conversation. Use Stop to cancel a response that is still running."
-                    TextWrapping="Wrap" />
+    <ScrollViewer MaxWidth="400" Style="{StaticResource FormScrollViewerStyle}">
+        <StackPanel Spacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Start a conversation" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Standard chats use the model and instructions you choose. Assistant chats also use the assistant’s instructions and tools. Chat instructions apply only to that conversation." />
             </StackPanel>
-        </ScrollViewer>
-    </Grid>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Attach media" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Choose the paperclip to attach files or record audio. Options and limits depend on the model. The microphone beside the message box dictates text instead." />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Preview clips before sending. On supported models, attach one video or audio file to review a time range. Enter seconds or a timestamp such as 13:57." />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Manage replies" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Review tool approvals and errors in the conversation. Choose Stop to cancel a response in progress." />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Edit a chat" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Open Settings in the chat menu or press Ctrl+I to change the model or instructions. When available, Fast mode and video processing apply to all chats using that model until you sign out." />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="Delete a chat" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Select the chat and choose Delete to remove it. Deleting an assistant keeps the linked chats and their history, but prevents new replies in those chats." />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </ContentDialog>

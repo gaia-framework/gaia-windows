@@ -7,16 +7,17 @@
     Loaded="OnLoaded">
     <UserControl.Resources>
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <converters:InvertBooleanConverter x:Key="InvertBool" />
     </UserControl.Resources>
 
     <StackPanel Spacing="12">
         <controls:SettingsCard
-            Description="Allow GAIA to search previous conversations when you ask it to recall past work. Turning this off does not delete conversations."
+            Description="Search past chats. Turning this off hides learned memories and pauses new learning. Saved memories stay available."
             Header="Reference conversation history">
             <StackPanel HorizontalAlignment="Right" Spacing="4">
                 <ToggleSwitch
                     x:Name="RecallToggle"
-                    AutomationProperties.Name="Conversation recall"
+                    AutomationProperties.Name="Reference conversation history"
                     IsEnabled="{x:Bind ViewModel.CanUpdateRecall, Mode=OneWay}"
                     IsOn="{x:Bind ViewModel.RecallEnabled, Mode=OneWay}"
                     OffContent="Off"
@@ -31,26 +32,40 @@
         </controls:SettingsCard>
 
         <controls:SettingsCard
-            Description="Review and control the durable facts GAIA remembers for your account."
-            Header="Stored memories">
-            <Grid MinWidth="240" ColumnSpacing="12">
+            Description="Choose whether new chats start Fresh, adjust learning and organize memories."
+            Header="Chat preferences">
+            <Button Click="OnManageMemoriesClicked" Content="Edit preferences"
+                IsEnabled="{x:Bind ViewModel.IsRecallBusy, Mode=OneWay, Converter={StaticResource InvertBool}}" />
+        </controls:SettingsCard>
+
+        <controls:SettingsCard
+            Description="Check the evidence behind what GAIA learned, correct an entry or mark a commitment complete."
+            Header="Learned memories">
+            <Button Click="OnReviewLearnedClicked" Content="Review learned memories"
+                IsEnabled="{x:Bind ViewModel.IsRecallBusy, Mode=OneWay, Converter={StaticResource InvertBool}}" />
+        </controls:SettingsCard>
+
+        <controls:SettingsCard
+            Description="Search, edit or remove memories saved for you and your projects."
+            Header="Saved memories">
+            <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel VerticalAlignment="Center" Spacing="4">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                         <ProgressRing
                             Width="16"
                             Height="16"
                             IsActive="{x:Bind ViewModel.IsSummaryBusy, Mode=OneWay}"
                             Visibility="{x:Bind ViewModel.IsSummaryBusy, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
-                        <TextBlock
+                        <TextBlock Grid.Column="1" TextWrapping="Wrap"
                             VerticalAlignment="Center"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="{x:Bind ViewModel.SummaryLabel, Mode=OneWay}" />
-                    </StackPanel>
+                    </Grid>
                     <TextBlock
                         Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                         Text="{x:Bind ViewModel.SummaryErrorMessage, Mode=OneWay}"
@@ -61,8 +76,9 @@
                 <Button
                     Grid.Column="1"
                     VerticalAlignment="Center"
-                    Click="OnManageMemoriesClicked"
-                    Content="Manage memories" />
+                    IsEnabled="{x:Bind ViewModel.IsRecallBusy, Mode=OneWay, Converter={StaticResource InvertBool}}"
+                    Click="OnViewSavedClicked"
+                    Content="View saved memories" />
             </Grid>
         </controls:SettingsCard>
     </StackPanel>

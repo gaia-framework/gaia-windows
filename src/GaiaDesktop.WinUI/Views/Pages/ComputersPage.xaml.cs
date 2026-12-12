@@ -143,7 +143,7 @@ public sealed partial class ComputersPage : Page, IDisposable
         if (_inventory is not null)
             AddButton("Add Computer", () => ConfirmCreateAsync(null, null));
         if (_inventory is not null && _computers.Count == 0)
-            AddSupportingText(ContentList, "No Computers yet. Set one up below to run tools and reopen retained workspaces.");
+            AddSupportingText(ContentList, "Add a Computer to run tools and reopen retained workspaces.");
         foreach (var row in _computers)
         {
             var card = AddCard(row.Name);
@@ -311,7 +311,7 @@ public sealed partial class ComputersPage : Page, IDisposable
         {
             Title = offer is null ? "Add Computer" : $"Set up {offer.Name}", Content = content,
             PrimaryButtonText = offer is null ? "Create" : "Set up",
-            CloseButtonText = "Cancel", XamlRoot = XamlRoot, IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text),
+            CloseButtonText = "Cancel", XamlRoot = XamlRoot, RequestedTheme = ActualTheme, IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text),
             Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
         };
         name.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(name.Text);
@@ -348,6 +348,7 @@ public sealed partial class ComputersPage : Page, IDisposable
             PrimaryButtonText = LifecycleLabel(computer, action),
             CloseButtonText = cancelStart ? "Keep waiting" : "Cancel",
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"],
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -420,7 +421,7 @@ public sealed partial class ComputersPage : Page, IDisposable
 
     private async Task OpenDesktopAsync(string workspaceId)
     {
-        using var dialog = new GaiaDesktop.WinUI.Views.Dialogs.ComputerDesktopDialog(workspaceId) { XamlRoot = XamlRoot };
+        using var dialog = new GaiaDesktop.WinUI.Views.Dialogs.ComputerDesktopDialog(workspaceId) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
         await dialog.ShowAsync();
     }
 

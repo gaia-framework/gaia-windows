@@ -32,6 +32,7 @@ public sealed partial class WatchersPage : Page, IDisposable
     {
         model = App.Current.ServiceHost.Services.GetRequiredService<WatchersPageViewModel>();
         InitializeComponent();
+        WatcherList.ContainerContentChanging += WatcherContentChanging;
         DataContext = model;
     }
 
@@ -63,11 +64,31 @@ public sealed partial class WatchersPage : Page, IDisposable
         lifetime = null;
     }
 
+    public static string InstructionPreview(string title, string instruction) =>
+        string.Equals(title, instruction, StringComparison.OrdinalIgnoreCase) ? string.Empty : instruction;
+
+    public static string NextCheck(string status, DateTimeOffset? nextCheckAt) =>
+        status == "active" && nextCheckAt is { } next ? $"Next check {next.ToLocalTime():g}" : string.Empty;
+
+    public static string StatusText(string label) =>
+        label.Length == 0 ? "Unknown" : char.ToUpperInvariant(label[0]) + label[1..];
+
+    private static void WatcherContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue || args.Item is not Watcher watcher) return;
+
+        // The SDK record's default string includes the entire observation payload.
+        var label = $"{watcher.Title}, {StatusText(watcher.StatusLabel)}";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer, label);
+    }
+
     private void ModelChanged(object? sender, PropertyChangedEventArgs args)
     {
         NewWatcherButton.IsEnabled = RefreshButton.IsEnabled = !model.Busy;
         WatcherList.IsEnabled = !model.Busy;
-        Empty.Text = string.IsNullOrWhiteSpace(model.Search) ? "No watchers yet" : "No matching watchers";
+        Empty.Text = string.IsNullOrWhiteSpace(model.Search) && model.StatusFilter == "All"
+            ? "No watchers yet. Choose New watcher to monitor a change."
+            : "No matching watchers. Try another status or search term.";
         Empty.Visibility = !model.Busy && model.Items.Count == 0 && model.Feedback.Length == 0
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -92,6 +113,7 @@ public sealed partial class WatchersPage : Page, IDisposable
     {
         token.ThrowIfCancellationRequested();
         next.XamlRoot = XamlRoot;
+        next.RequestedTheme = ActualTheme;
         next.Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"];
         dialog = next;
         try

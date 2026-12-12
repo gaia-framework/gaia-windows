@@ -1,10 +1,10 @@
 using GaiaDesktop.Shared.Services.Audio;
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Devices.Enumeration;
 using Windows.Media.Capture;
-using Windows.Media.Devices;
 using Windows.Media.MediaProperties;
 using Windows.Storage.Streams;
 
@@ -48,29 +48,34 @@ namespace GaiaDesktop.Services.WinUI.Audio
             }
         }
 
-        public async Task RecordAudio()
+        public Task RecordAudio() => BeginRecordingAsync(MediaEncodingProfile.CreateMp3(AudioEncodingQuality.High));
+
+        public Task RecordWavAsync(CancellationToken token)
+        {
+            var profile = MediaEncodingProfile.CreateWav(AudioEncodingQuality.Low);
+            profile.Audio = AudioEncodingProperties.CreatePcm(16000, 1, 16);
+            return BeginRecordingAsync(profile, token);
+        }
+
+        private async Task BeginRecordingAsync(MediaEncodingProfile profile, CancellationToken token = default)
         {
             if (_isRecording) return;
 
+            token.ThrowIfCancellationRequested();
             await InitializeMediaCapture();
-            var inputDevices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioCaptureSelector());
-            if (inputDevices.Count == 0)
-            {
-                throw new InvalidOperationException("No microphone is available.");
-            }
 
-            _audioStream?.Dispose();
-            _audioStream = new InMemoryRandomAccessStream();
             try
             {
-                await _mediaCapture!.StartRecordToStreamAsync(
-                    MediaEncodingProfile.CreateMp3(AudioEncodingQuality.High),
-                    _audioStream);
+                token.ThrowIfCancellationRequested();
+                _audioStream?.Dispose();
+                _audioStream = new InMemoryRandomAccessStream();
+                await _mediaCapture!.StartRecordToStreamAsync(profile, _audioStream);
                 _isRecording = true;
             }
             catch
             {
-                _audioStream.Dispose();
+                ReleaseMicrophone();
+                _audioStream?.Dispose();
                 _audioStream = null;
                 throw;
             }
@@ -92,15 +97,21 @@ namespace GaiaDesktop.Services.WinUI.Audio
             finally
             {
                 _isRecording = false;
+                ReleaseMicrophone();
             }
+        }
+
+        private void ReleaseMicrophone()
+        {
+            _mediaCapture?.Dispose();
+            _mediaCapture = null;
         }
 
         public void Dispose()
         {
             _audioStream?.Dispose();
             _audioStream = null;
-            _mediaCapture?.Dispose();
-            _mediaCapture = null;
+            ReleaseMicrophone();
             _isRecording = false;
         }
     }

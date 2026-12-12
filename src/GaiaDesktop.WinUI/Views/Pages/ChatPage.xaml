@@ -95,7 +95,7 @@
                             Width="22"
                             Height="22"
                             VerticalAlignment="Center"
-                            Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                            Background="{ThemeResource ControlFillColorTertiaryBrush}"
                             BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
                             BorderThickness="1"
                             CornerRadius="11">
@@ -143,7 +143,7 @@
                                         FontWeight="SemiBold"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Arguments" />
-                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+                                    <ScrollViewer MaxHeight="220" Padding="0,0,16,0" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
                                         <TextBlock
                                             FontFamily="Consolas"
                                             FontSize="12"
@@ -167,7 +167,7 @@
                                         FontWeight="SemiBold"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="Result" />
-                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+                                    <ScrollViewer MaxHeight="220" Padding="0,0,16,0" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
                                         <TextBlock
                                             FontFamily="Consolas"
                                             FontSize="12"
@@ -181,6 +181,16 @@
                         </StackPanel>
                     </Grid>
                 </muxc:Expander>
+                <ProgressBar Margin="0,2,0,6" IsIndeterminate="True" AutomationProperties.Name="Creating video"
+                    Visibility="{Binding IsVideoToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <StackPanel Margin="0,2,0,6" Spacing="6" Visibility="{Binding HasToolVideos, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="Generated video" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding ToolVideos}">
+                        <ItemsControl.ItemTemplate><DataTemplate>
+                            <controls:SavedVideoView />
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
                 <StackPanel Margin="0,2,0,6" Orientation="Horizontal" Spacing="8"
                     Visibility="{Binding IsImageToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ProgressRing Width="20" Height="20" IsActive="{Binding IsImageToolRunning}"
@@ -222,16 +232,17 @@
                     Margin="5,9,5,9"
                     Padding="10"
                     HorizontalAlignment="Right"
-                    Background="#FF0078D4"
-                    CornerRadius="10">
+                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    BorderThickness="0,0,3,0"
+                    CornerRadius="10,4,4,10">
                     <StackPanel Orientation="Vertical">
                         <ItemsControl ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock
-                                        Foreground="White"
+                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                         IsTextSelectionEnabled="True"
-                                        SelectionHighlightColor="Gray"
                                         Text="{Binding Text}"
                                         TextWrapping="Wrap"
                                         Visibility="{Binding Type, Converter={StaticResource TextTypeToVisibilityConverter}}" />
@@ -248,16 +259,17 @@
                     Margin="5,9,5,9"
                     Padding="10,10,10,0"
                     HorizontalAlignment="Right"
-                    Background="#FF0078D4"
-                    CornerRadius="10">
+                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                    BorderThickness="0,0,3,0"
+                    CornerRadius="10,4,4,10">
                     <StackPanel Margin="5,0,0,0">
                         <ItemsControl ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <TextBlock
-                                        Foreground="White"
+                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                         IsTextSelectionEnabled="True"
-                                        SelectionHighlightColor="Gray"
                                         Text="{Binding Text}"
                                         TextWrapping="Wrap"
                                         Visibility="{Binding Type, Converter={StaticResource TextTypeToVisibilityConverter}}" />
@@ -288,22 +300,30 @@
                                                 Stretch="Uniform" />
                                             <controls:MediaLoadingIndicator Width="180" Height="120" />
                                             </Grid>
-                                            <Grid Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=audio}">
-                                            <MediaPlayerElement
-                                                Width="300"
-                                                AreTransportControlsEnabled="True"
-                                                AutoPlay="False"
-                                                Source="{Binding AudioUrl, Converter={StaticResource MediaPlaybackSourceConverter}}"
-                                                Tag="audio"
-                                                Loaded="ChatMediaPlayerLoaded"
-                                                Unloaded="ChatMediaPlayerUnloaded" />
-                                            <controls:MediaLoadingIndicator Height="96" />
-                                            </Grid>
-                                            <Button Click="PlayUserVideo" AutomationProperties.Name="Play attached video"
+                                            <Button Click="PlayUserMedia" AutomationProperties.Name="Play attached audio"
+                                                AutomationProperties.HelpText="{Binding FileName}" ToolTipService.ToolTip="{Binding FileName}"
+                                                Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=audio}">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <SymbolIcon Symbol="Play" />
+                                                    <StackPanel MaxWidth="200">
+                                                        <TextBlock Text="Play audio" />
+                                                        <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
+                                                            Style="{ThemeResource CaptionTextBlockStyle}"
+                                                            Visibility="{Binding FileName, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Click="PlayUserMedia" AutomationProperties.Name="Play attached video"
+                                                AutomationProperties.HelpText="{Binding FileName}" ToolTipService.ToolTip="{Binding FileName}"
                                                 Visibility="{Binding Type, Converter={StaticResource ContentTypeToVisibilityConverter}, ConverterParameter=video}">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <SymbolIcon Symbol="Play" />
-                                                    <TextBlock Text="Play video" />
+                                                    <StackPanel MaxWidth="200">
+                                                        <TextBlock Text="Play video" />
+                                                        <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
+                                                            Style="{ThemeResource CaptionTextBlockStyle}"
+                                                            Visibility="{Binding FileName, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                                                    </StackPanel>
                                                 </StackPanel>
                                             </Button>
                                             <HyperlinkButton
@@ -356,7 +376,6 @@
                                                 Margin="12,8,12,12"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 IsTextSelectionEnabled="True"
-                                                SelectionHighlightColor="Gray"
                                                 Text="{Binding Text}"
                                                 TextWrapping="Wrap"
                                                 Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}" />
@@ -452,7 +471,6 @@
                                                 Margin="12,8,12,12"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 IsTextSelectionEnabled="True"
-                                                SelectionHighlightColor="Gray"
                                                 Text="{Binding Text}"
                                                 TextWrapping="Wrap"
                                                 Visibility="{Binding Type, Converter={StaticResource ReasoningTypeToVisibilityConverter}}" />
@@ -992,6 +1010,8 @@
                     HorizontalAlignment="Right">
                     <CommandBar
                         x:Name="ChatCommands"
+                        Background="Transparent"
+                        AutomationProperties.Name="Chat actions"
                         DefaultLabelPosition="Right"
                         IsOpen="False"
                         IsSticky="False">
@@ -1064,7 +1084,7 @@
                     Width="34"
                     Height="34"
                     VerticalAlignment="Center"
-                    Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                    Background="{ThemeResource ControlFillColorTertiaryBrush}"
                     BorderBrush="{ThemeResource AccentFillColorSecondaryBrush}"
                     BorderThickness="1"
                     CornerRadius="17">
@@ -1093,7 +1113,7 @@
                     MinWidth="62"
                     Padding="8,3"
                     VerticalAlignment="Center"
-                    Background="{ThemeResource AccentFillColorTertiaryBrush}"
+                    Background="{ThemeResource ControlFillColorTertiaryBrush}"
                     CornerRadius="12">
                     <TextBlock
                         FontFamily="Consolas"
@@ -1121,7 +1141,9 @@
         <Grid Grid.Row="2">
             <ListView
                 x:Name="ChatListView"
-                Margin="10,0,10,0"
+                AutomationProperties.Name="Conversation"
+                Margin="10,0,0,0"
+                Padding="0,0,16,0"
                 ContainerContentChanging="ChatListView_ContainerContentChanging"
                 IsItemClickEnabled="False"
                 IsSwipeEnabled="False"
@@ -1202,7 +1224,16 @@
                      Message="{x:Bind ChatViewModel.SubagentError, Mode=OneWay}">
                 <InfoBar.ActionButton><Button Content="Reconnect" Command="{x:Bind ChatViewModel.RefreshSubagentsCommand}" /></InfoBar.ActionButton>
             </InfoBar>
-            <ScrollViewer Margin="0,4,0,6" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+            <toolkit:WrapPanel HorizontalSpacing="12" Margin="12,0">
+                <TextBlock Margin="0,0,0,4" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                           Text="{x:Bind ChatViewModel.AttachmentSummary, Mode=OneWay}" Style="{StaticResource DetailCaptionStyle}"
+                           Visibility="{x:Bind ChatViewModel.AttachmentSummary, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                <HyperlinkButton Content="Fast mode on · Higher cost" Margin="0,0,0,4" Padding="0,4"
+                                 Command="{x:Bind ChatViewModel.EditChatCommand}" ToolTipService.ToolTip="Change model settings"
+                                 Visibility="{x:Bind ChatViewModel.FastModeEnabled, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </toolkit:WrapPanel>
+            <ScrollViewer Margin="12,0,12,6" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                          IsEnabled="{x:Bind ChatViewModel.UploadingClip, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
                           VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
                           Visibility="{x:Bind ChatViewModel.PhotoUploads, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
                 <ItemsControl ItemsSource="{x:Bind ChatViewModel.PhotoUploads, Mode=OneWay}">
@@ -1229,21 +1260,156 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
-            <ItemsControl Margin="0,0,0,6" ItemsSource="{x:Bind ChatViewModel.VideoUploads, Mode=OneWay}"
-                          Visibility="{x:Bind ChatViewModel.VideoUploads, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE714;" />
-                            <TextBlock Text="{Binding FileName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="230" />
-                            <Button Content="Remove" Click="RemoveVideo" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <InfoBar Margin="0,0,0,6" IsOpen="{x:Bind ChatViewModel.HasVideoIssue, Mode=OneWay}"
-                     Visibility="{x:Bind ChatViewModel.HasVideoIssue, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
-                     Message="{x:Bind ChatViewModel.VideoIssue, Mode=OneWay}" Severity="Warning" IsClosable="False" />
+            <ScrollViewer MaxHeight="128" Padding="12,0,16,0" Margin="0,0,0,6" VerticalScrollBarVisibility="Auto"
+                          HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled"
+                          IsEnabled="{x:Bind ChatViewModel.UploadingClip, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                          Visibility="{x:Bind ChatViewModel.MediaUploads, Mode=OneWay, Converter={StaticResource CollectionEmptyToVisibilityConverter}}">
+                <ItemsControl ItemsSource="{x:Bind ChatViewModel.MediaUploads, Mode=OneWay}" AutomationProperties.Name="Attached clips">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnSpacing="10" Padding="8,6" Margin="0,0,0,4" CornerRadius="6"
+                                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Click="PlayUserMedia" Width="36" Height="36" CornerRadius="18" Padding="0"
+                                        AutomationProperties.Name="{Binding PreviewLabel}" ToolTipService.ToolTip="{Binding PreviewLabel}">
+                                    <SymbolIcon Symbol="Play" />
+                                </Button>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding FileName}">
+                                    <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis"
+                                               Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Click="RemoveMediaAttachment" Style="{StaticResource SubtleButtonStyle}"
+                                        Width="36" Height="36" Padding="0" AutomationProperties.Name="{Binding RemoveLabel}"
+                                        ToolTipService.ToolTip="{Binding RemoveLabel}">
+                                    <FontIcon Glyph="&#xE711;" FontSize="12" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <toolkit:WrapPanel Margin="12,0" HorizontalSpacing="8">
+                <DropDownButton Margin="0,0,0,6" HorizontalAlignment="Left"
+                                IsEnabled="{x:Bind ChatViewModel.UploadingClip, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                                Visibility="{x:Bind ChatViewModel.ShowVideoSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Content="{x:Bind ChatViewModel.VideoSettingsLabel, Mode=OneWay}"
+                                ToolTipService.ToolTip="Video processing and review">
+                    <DropDownButton.Flyout>
+                        <Flyout Placement="Top">
+                            <ScrollViewer Width="300" MaxHeight="420" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Padding="0,0,16,0" Spacing="8">
+                                    <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="Video processing" />
+                                    <ToggleSwitch Header="Host videos with the provider"
+                                                  Visibility="{x:Bind ChatViewModel.CanChooseVideoExecution, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  OnContent="Provider hosted" OffContent="GAIA"
+                                                  IsOn="{x:Bind ChatViewModel.HostedVideo, Mode=TwoWay}" />
+                                    <TextBlock Style="{StaticResource DetailCaptionStyle}" Text="{x:Bind ChatViewModel.VideoProcessingHint, Mode=OneWay}" />
+                                    <StackPanel Visibility="{x:Bind ChatViewModel.CanChooseVideoReview, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Margin="0,4,0,4" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Review" />
+                                        <RadioButton Content="Automatic" GroupName="VideoReview"
+                                                     Command="{x:Bind ChatViewModel.ChooseVideoReviewCommand}" CommandParameter="auto"
+                                                     IsChecked="{x:Bind ChatViewModel.ReviewVideoAutomatically, Mode=OneWay}" />
+                                        <RadioButton Content="Full timeline" GroupName="VideoReview"
+                                                     Visibility="{x:Bind ChatViewModel.CanReviewFullVideo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                     Command="{x:Bind ChatViewModel.ChooseVideoReviewCommand}" CommandParameter="full"
+                                                     IsChecked="{x:Bind ChatViewModel.ReviewFullVideo, Mode=OneWay}" />
+                                        <RadioButton Content="Time range" GroupName="VideoReview"
+                                                     Visibility="{x:Bind ChatViewModel.CanReviewVideoRange, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                     Command="{x:Bind ChatViewModel.ChooseVideoReviewCommand}" CommandParameter="range"
+                                                     IsChecked="{x:Bind ChatViewModel.ReviewVideoRange, Mode=OneWay}" />
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource DetailCaptionStyle}" Text="{x:Bind ChatViewModel.VideoReviewHint, Mode=OneWay}"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                    <Grid ColumnSpacing="8"
+                                          Visibility="{x:Bind ChatViewModel.ReviewVideoRange, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Header="Start" PlaceholderText="0:00" MaxLength="24" AutomationProperties.Name="Video start, seconds or timestamp"
+                                                 Text="{x:Bind ChatViewModel.VideoStart, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        <TextBox Grid.Column="1" Header="End" PlaceholderText="0:30" MaxLength="24" AutomationProperties.Name="Video end, seconds or timestamp"
+                                                 Text="{x:Bind ChatViewModel.VideoEnd, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </Grid>
+                                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"
+                                               Text="{x:Bind ChatViewModel.VideoRangeIssue, Mode=OneWay}"
+                                               Visibility="{x:Bind ChatViewModel.VideoRangeIssue, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Flyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <DropDownButton Margin="0,0,0,6" HorizontalAlignment="Left"
+                                IsEnabled="{x:Bind ChatViewModel.UploadingClip, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                                Visibility="{x:Bind ChatViewModel.ShowAudioSettings, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Content="{x:Bind ChatViewModel.AudioSettingsLabel, Mode=OneWay}"
+                                ToolTipService.ToolTip="Audio review and processing">
+                    <DropDownButton.Flyout>
+                        <Flyout Placement="Top">
+                            <ScrollViewer Width="300" MaxHeight="420" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Padding="0,0,16,0" Spacing="8">
+                                    <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="Audio review" />
+                                    <TextBlock Text="{x:Bind ChatViewModel.AudioReviewHint, Mode=OneWay}" Style="{StaticResource DetailCaptionStyle}" />
+                                    <ToggleSwitch Header="Review a time range" OnContent="Selected interval" OffContent="Entire recording"
+                                                  Visibility="{x:Bind ChatViewModel.CanReviewAudioRange, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                  IsOn="{x:Bind ChatViewModel.ReviewAudioRange, Mode=TwoWay}" />
+                                    <TextBlock Text="Enter seconds or a time such as 13:57 or 1:02:30." Style="{StaticResource DetailCaptionStyle}"
+                                               Visibility="{x:Bind ChatViewModel.ReviewAudioRange, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <Grid ColumnSpacing="8"
+                                          Visibility="{x:Bind ChatViewModel.ReviewAudioRange, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Header="Start" PlaceholderText="0:00" MaxLength="24" AutomationProperties.Name="Audio start, seconds or timestamp"
+                                                 Text="{x:Bind ChatViewModel.AudioStart, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                        <TextBox Grid.Column="1" Header="End" PlaceholderText="0:30" MaxLength="24" AutomationProperties.Name="Audio end, seconds or timestamp"
+                                                 Text="{x:Bind ChatViewModel.AudioEnd, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </Grid>
+                                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"
+                                               Text="{x:Bind ChatViewModel.AudioRangeIssue, Mode=OneWay}"
+                                               Visibility="{x:Bind ChatViewModel.AudioRangeIssue, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Flyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+            </toolkit:WrapPanel>
+            <TextBlock Margin="12,0,12,6" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
+                       AutomationProperties.LiveSetting="Polite"
+                       Text="{x:Bind ChatViewModel.AudioSegmentWarning, Mode=OneWay}"
+                       Visibility="{x:Bind ChatViewModel.AudioSegmentWarning, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+            <Grid Margin="12,0,12,8" ColumnSpacing="8"
+                  Visibility="{x:Bind ChatViewModel.UploadingClip, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                               ToolTipService.ToolTip="{x:Bind ChatViewModel.UploadStatus, Mode=OneWay}"
+                               Text="{x:Bind ChatViewModel.UploadStatus, Mode=OneWay}" />
+                    <ProgressBar Value="{x:Bind ChatViewModel.UploadPercent, Mode=OneWay}"
+                                 IsIndeterminate="{x:Bind ChatViewModel.UploadIndeterminate, Mode=OneWay}"
+                                 AutomationProperties.Name="File progress" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Cancel upload" Command="{x:Bind ChatViewModel.StopGeneratingResponseCommand}" />
+            </Grid>
+            <InfoBar Margin="0,0,0,6" IsOpen="{x:Bind ChatViewModel.HasMediaIssue, Mode=OneWay}"
+                     Visibility="{x:Bind ChatViewModel.HasMediaIssue, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                     Message="{x:Bind ChatViewModel.MediaIssue, Mode=OneWay}" Severity="Warning" IsClosable="False">
+                <InfoBar.ActionButton>
+                    <Button Content="Settings" Command="{x:Bind ChatViewModel.EditChatCommand}"
+                            Visibility="{x:Bind ChatViewModel.ShowMediaSettingsAction, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            AutomationProperties.Name="Choose another model in chat settings" />
+                </InfoBar.ActionButton>
+            </InfoBar>
         </StackPanel>
 
         <Border Grid.Row="4" Margin="8,0,8,8" Padding="10" CornerRadius="8"
@@ -1269,10 +1435,10 @@
                     <TextBlock Text="{x:Bind ChatViewModel.SavedImageSelectionSummary, Mode=OneWay}" FontSize="12"
                                FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button Grid.Column="1" Click="ImageToolSettings" Padding="8,4" MinHeight="32"
-                            AutomationProperties.Name="Image tool settings" ToolTipService.ToolTip="Choose image tools for regular chats">
+                            AutomationProperties.Name="Media tool settings" ToolTipService.ToolTip="Choose media tools for regular chats">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="12" Glyph="&#xE713;" />
-                            <TextBlock Text="Image tools" FontSize="12" />
+                            <TextBlock Text="Media tools" FontSize="12" />
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -1363,28 +1529,43 @@
 
                 <Button
                     x:Name="UploadImageButton"
-                    AutomationProperties.Name="Attach an image"
-                    ToolTipService.ToolTip="Attach an image"
+                    AutomationProperties.Name="Attach media"
+                    IsEnabled="{x:Bind ChatViewModel.UploadingClip, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                    ToolTipService.ToolTip="Attach media"
                     Grid.Column="2"
                     Margin="10,0,0,0"
                     CornerRadius="4">
-                    <FontIcon
-                        HorizontalAlignment="Center"
-                        FontFamily="Segoe MDL2 Assets"
-                        Glyph="{x:Bind ChatViewModel.CurrentUploadIcon, Mode=OneWay}" />
+                    <SymbolIcon Symbol="Attach" />
                     <Button.Flyout>
                         <MenuFlyout>
-                            <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageCommand, Mode=OneWay}" Text="Upload">
-                                <MenuFlyoutItem.Icon>
-                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE898;" />
-                                </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageCommand}" Text="Attach images">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Pictures" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="{x:Bind ChatViewModel.AudioPickerLabel, Mode=OneWay}"
+                                            Command="{x:Bind ChatViewModel.AttachAudioCommand}"
+                                            Visibility="{x:Bind ChatViewModel.SupportsAudio, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Audio" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="{x:Bind ChatViewModel.VideoPickerLabel, Mode=OneWay}"
+                                            Command="{x:Bind ChatViewModel.AttachVideoCommand}"
+                                            Visibility="{x:Bind ChatViewModel.SupportsVideo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Video" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Record audio" Click="RecordChatAudio"
+                                            IsEnabled="{x:Bind ChatViewModel.IsRecording, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                                            Visibility="{x:Bind ChatViewModel.SupportsAudio, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Microphone" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem Text="Attach MP4" Command="{x:Bind ChatViewModel.AttachVideoCommand}" Visibility="{x:Bind ChatViewModel.SupportsVideo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                            <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageFromClipboardCommand}" Text="Paste">
-                                <MenuFlyoutItem.Icon>
-                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE77F;" />
-                                </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem Text="Choose saved images" Click="ChooseSavedImages">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Folder" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageFromClipboardCommand}" Text="Paste image">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Paste" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Media tools" Click="ImageToolSettings">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Setting" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                         </MenuFlyout>
                     </Button.Flyout>
@@ -1441,6 +1622,7 @@
 
                 <Button
                     x:Name="RecordButton"
+                    IsEnabled="{x:Bind ChatViewModel.IsRealtimeCallActive, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
                     AutomationProperties.Name="{x:Bind ChatViewModel.RecordActionLabel, Mode=OneWay}"
                     ToolTipService.ToolTip="{x:Bind ChatViewModel.RecordActionLabel, Mode=OneWay}"
                     Grid.Column="5"

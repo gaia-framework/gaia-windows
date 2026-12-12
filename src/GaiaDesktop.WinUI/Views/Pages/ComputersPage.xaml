@@ -17,7 +17,7 @@
         <Style x:Key="ComputerPrimaryActionStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}"/>
     </Page.Resources>
 
-    <Grid Padding="20" RowSpacing="12">
+    <Grid Padding="24,16" RowSpacing="12">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MaxWidth="1080"/>
         </Grid.ColumnDefinitions>
@@ -46,7 +46,7 @@
                          AutomationProperties.Name="Loading Computers"/>
             <InfoBar x:Name="Notice" IsClosable="True"/>
         </StackPanel>
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,0,-16,0" Padding="0,0,16,0">
             <StackPanel x:Name="ContentList" Spacing="12" HorizontalAlignment="Stretch" Padding="0,0,0,16"/>
         </ScrollViewer>
     </Grid>

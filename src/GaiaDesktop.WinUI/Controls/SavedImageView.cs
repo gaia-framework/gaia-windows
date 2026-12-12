@@ -7,16 +7,15 @@ using System.Threading.Tasks;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Models.Image;
 using GaiaDesktop.Shared.Services.Media;
+using GaiaDesktop.WinUI.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Pickers;
-using Windows.Storage.Streams;
 
 namespace GaiaDesktop.WinUI.Controls;
 /// <summary>A media-ID-owned preview. Delivery URL rotation never resets a decoded bitmap.</summary>
@@ -92,6 +91,7 @@ public sealed class SavedImageView : UserControl
         Content = "Use for edit",
         MinHeight = 32
     };
+    private readonly Button _layers = new() { Content = "Edit layers", Visibility = Visibility.Collapsed };
     private readonly Button _save = new()
     {
         Content = "Save as…",
@@ -102,6 +102,7 @@ public sealed class SavedImageView : UserControl
     private ImageEditPreview? _requestedSelection;
     private bool _selectionErrorVisible;
     private CancellationTokenSource? _maskLoading;
+    private CancellationTokenSource? _layerOpening;
     private CancellationTokenSource? _loading;
     private CancellationTokenSource? _exportCancellation;
     private string? _identity;
@@ -170,6 +171,8 @@ public sealed class SavedImageView : UserControl
         _preview.ContextFlyout = flyout;
         _actions.Children.Add(_edit);
         _actions.Children.Add(_save);
+        _actions.Children.Add(_layers);
+        _layers.Click += OpenLayers;
 
         var panel = new StackPanel
         {
@@ -191,6 +194,7 @@ public sealed class SavedImageView : UserControl
         Unloaded += (_, _) =>
         {
             _loaded = false;
+            _layerOpening?.Cancel();
             _imageFlyout?.Hide();
             ObserveMedia();
             _loading?.Cancel();
@@ -200,8 +204,48 @@ public sealed class SavedImageView : UserControl
         };
     }
 
+    private async void OpenLayers(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || Media?.MediaId is not { } id || _layerOpening != null) return;
+        using var cancellation = new CancellationTokenSource();
+        _layerOpening = cancellation;
+        _layers.IsEnabled = false;
+        try
+        {
+            var media = await App.Current.ServiceHost.Services.GetRequiredService<IMediaService>().GetAsync(id, cancellation.Token);
+            if (cancellation.IsCancellationRequested || !_loaded || Media?.MediaId != id) return;
+            using var dialog = new Views.Dialogs.MediaLayerDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            await dialog.ShowAsync();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (!_loaded || Media?.MediaId != id) return;
+            _status.Text = "Could not open the layer editor.";
+            _status.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            _layerOpening = null;
+            _layers.IsEnabled = true;
+        }
+    }
+
+    private async Task UpdateLayerActionAsync(string? model, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(model) || !AllowEdit || !ShowActions) return;
+        try
+        {
+            var catalog = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Models.IModelService>().GetImageModelsAsync();
+            if (!token.IsCancellationRequested && _loaded && Media?.GenerationModel == model && catalog.Exists(m => m.Id == model && m.Capabilities?.SupportsLayerEditor == true))
+                _layers.Visibility = Visibility.Visible;
+        }
+        catch (Exception) { /* Existing saved-image actions remain available when model discovery fails. */ }
+    }
+
     private void ObserveMedia()
     {
+        if (!ReferenceEquals(_observedMedia, Media)) _layerOpening?.Cancel();
         if (_observedMedia != null)
             _observedMedia.PropertyChanged -= MediaChanged;
 
@@ -275,6 +319,8 @@ public sealed class SavedImageView : UserControl
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         _loading = cancellation;
         _identity = identity;
+        _layers.Visibility = Visibility.Collapsed;
+        _ = UpdateLayerActionAsync(Media?.GenerationModel, cancellation.Token);
         _image.Source = null;
         _metadata.Text = string.Empty;
         _actions.Visibility = _metadata.Visibility = ShowActions ? Visibility.Visible : Visibility.Collapsed;
@@ -296,7 +342,7 @@ public sealed class SavedImageView : UserControl
                     throw new InvalidDataException("Missing image address.");
 
                 var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, cancellation.Token);
-                var bitmap = await DecodeAsync(file.Bytes, cancellation.Token);
+                var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 _image.Source = bitmap;
                 _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
@@ -304,7 +350,7 @@ public sealed class SavedImageView : UserControl
             else
             {
                 var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, cancellation.Token);
-                var bitmap = await DecodeAsync(file.Bytes, cancellation.Token);
+                var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 _image.Source = bitmap;
                 _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
@@ -398,6 +444,7 @@ public sealed class SavedImageView : UserControl
 
     private void ResetPreview()
     {
+        _layers.Visibility = Visibility.Collapsed;
         _loading?.Cancel();
         _loading = null;
         _exportCancellation?.Cancel();
@@ -615,7 +662,7 @@ public sealed class SavedImageView : UserControl
         try
         {
             var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, cancellation.Token);
-            await DecodeAsync(file.Bytes, cancellation.Token);
+            await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
 
             var picker = new FileSavePicker
             {
@@ -646,38 +693,6 @@ public sealed class SavedImageView : UserControl
         }
     }
 
-    private static async Task<BitmapImage> DecodeAsync(byte[] bytes, CancellationToken cancellationToken)
-    {
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(bytes);
-            await writer.StoreAsync();
-        }
-
-        stream.Seek(0);
-
-        var decoder = await BitmapDecoder.CreateAsync(stream);
-
-        if (decoder.PixelWidth is 0 or > 32768 || decoder.PixelHeight is 0 or > 32768 || (long)decoder.PixelWidth * decoder.PixelHeight > 64_000_000)
-            throw new InvalidDataException("Image dimensions exceed the preview limit.");
-
-        stream.Seek(0);
-
-        var bitmap = decoder.PixelWidth >= decoder.PixelHeight ? new BitmapImage
-        {
-            DecodePixelWidth = 1120
-        }
-
-        : new BitmapImage
-        {
-            DecodePixelHeight = 1120
-        };
-        await bitmap.SetSourceAsync(stream);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return bitmap;
-    }
     private bool IsInsideDialog()
     {
         for (DependencyObject? parent = VisualTreeHelper.GetParent(this); parent != null; parent = VisualTreeHelper.GetParent(parent))

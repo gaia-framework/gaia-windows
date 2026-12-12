@@ -14,7 +14,7 @@
             Spacing="10"
             Visibility="{x:Bind ViewModel.HasVariables, Mode=OneWay, Converter={StaticResource BoolToVis}}">
             <StackPanel Spacing="3">
-                <TextBlock FontWeight="SemiBold" Text="Variable values" />
+                <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="Variable values" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="Every variable is required. These values are inserted exactly as entered."
@@ -45,7 +45,7 @@
         </StackPanel>
 
         <StackPanel Spacing="6">
-            <TextBlock FontWeight="SemiBold" Text="Resolved preview" />
+            <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="Resolved preview" />
             <Border
                 MinHeight="100"
                 MaxHeight="220"
@@ -55,6 +55,7 @@
                 BorderThickness="1"
                 CornerRadius="8">
                 <ScrollViewer
+                    Padding="0,0,16,0"
                     HorizontalScrollBarVisibility="Disabled"
                     HorizontalScrollMode="Disabled"
                     VerticalScrollBarVisibility="Auto"

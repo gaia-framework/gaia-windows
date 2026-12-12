@@ -7,6 +7,9 @@ using Gaia.Sdk.Contracts.Dto.Conversations;
 using GaiaDesktop.Shared.Services.Assistants;
 using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.Services.Models;
+using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Dialogs;
+using Gaia.Sdk.Contracts.Models.Model;
 using Gaia.Sdk.Projects;
 
 namespace GaiaDesktop.Shared.ViewModels.Dialogs
@@ -23,15 +26,22 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         private readonly IModelManagerService _modelManagerService;
         private readonly IConversationService _conversationService;
         private readonly IAssistantService _assistantService;
+        private readonly ChatComposerDraftSession? _drafts;
+        private readonly int _session;
+        private bool _fastMode;
+        private bool _hostedVideo;
 
         public EditChatDialogViewModel(
             IModelManagerService modelManagerService,
             IConversationService conversationService,
-            IAssistantService assistantService)
+            IAssistantService assistantService,
+            ChatComposerDraftSession? drafts = null)
         {
             _modelManagerService = modelManagerService;
             _conversationService = conversationService;
             _assistantService = assistantService;
+            _drafts = drafts;
+            _session = drafts?.SessionVersion ?? 0;
 
             Models = new ObservableCollection<string>();
             RetryDelegationCommand = new AsyncRelayCommand(LoadAssistantNameAsync, () => !_isLoadingAssistant);
@@ -45,8 +55,15 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 return;
             }
 
-            var currentChatModel = currentChat.Model;
+            var initialModel = currentChat.Model;
+            var fastMode = FastMode;
+            var hostedVideo = HostedVideo;
             var newModels = await _modelManagerService.FetchModelsFromApi();
+            if (!ReferenceEquals(currentChat, CurrentChat)) return;
+
+            var currentChatModel = currentChat.Model;
+            var editedFastMode = FastMode;
+            var editedHosting = HostedVideo;
             Models.Clear();
             foreach (var model in newModels)
             {
@@ -60,6 +77,70 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
             currentChat.Model = currentChatModel;
             OnPropertyChanged(nameof(CurrentChat));
+            LoadModelOptions();
+
+            // Refresh can finish after the user has changed a setting on the open dialog.
+            if (currentChatModel != initialModel) return;
+            if (SupportsFastMode && fastMode != editedFastMode) FastMode = editedFastMode;
+            if (CanChooseVideoExecution && hostedVideo != editedHosting) HostedVideo = editedHosting;
+        }
+
+        public string? SelectedModel
+        {
+            get => CurrentChat?.Model;
+            set
+            {
+                if (CurrentChat == null || string.IsNullOrWhiteSpace(value) || value == CurrentChat.Model) return;
+                CurrentChat.Model = value;
+                LoadModelOptions();
+            }
+        }
+
+        private ModelInfo? Model => _drafts != null && SelectedModel is { } id ? _modelManagerService.FindModel(id) : null;
+
+        public bool SupportsFastMode => Model?.SupportsFastMode == true;
+
+        public bool CanChooseVideoExecution => Model?.VideoUnderstanding?.AllowedExecutionModes is { } modes
+            && modes.Contains("client") && modes.Contains("server");
+
+        public bool FastMode
+        {
+            get => _fastMode;
+            set => SetProperty(ref _fastMode, value);
+        }
+
+        public bool HostedVideo
+        {
+            get => _hostedVideo;
+            set => SetProperty(ref _hostedVideo, value);
+        }
+
+        private void LoadModelOptions()
+        {
+            OnPropertyChanged(nameof(SelectedModel));
+            OnPropertyChanged(nameof(SupportsFastMode));
+            OnPropertyChanged(nameof(CanChooseVideoExecution));
+
+            FastMode = SupportsFastMode && _drafts?.UsesFastMode(SelectedModel!) == true;
+            HostedVideo = CanChooseVideoExecution
+                && (_drafts?.GetVideoExecution(SelectedModel!) ?? Model?.VideoUnderstanding?.DefaultExecutionMode) == "server";
+        }
+
+        public ChatSettingsResult? GetResult()
+        {
+            if (CurrentChat == null) return null;
+            var model = SelectedModel;
+            if (_drafts == null || string.IsNullOrWhiteSpace(model)) return new(CurrentChat);
+
+            bool? fastMode = SupportsFastMode && FastMode != _drafts.UsesFastMode(model) ? FastMode : null;
+            var execution = _drafts.GetVideoExecution(model) ?? Model?.VideoUnderstanding?.DefaultExecutionMode;
+            var choice = CanChooseVideoExecution && HostedVideo != (execution == "server")
+                ? HostedVideo ? "server" : "client"
+                : null;
+
+            if (fastMode == null && choice == null) return new(CurrentChat);
+
+            return new(CurrentChat, () => _drafts.ApplyModelOptions(_session, model, fastMode, choice));
         }
 
         public ConversationDto? CurrentChat
@@ -68,6 +149,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             set
             {
                 SetProperty(ref _currentChat, value);
+                LoadModelOptions();
                 OnPropertyChanged(nameof(Fresh));
                 OnPropertyChanged(nameof(HasProject));
                 ProjectName = HasProject ? "Loading project name…" : string.Empty;

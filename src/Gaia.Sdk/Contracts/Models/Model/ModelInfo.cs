@@ -33,6 +33,18 @@ namespace Gaia.Sdk.Contracts.Models.Model
         [JsonPropertyName("inputModalities")]
         public List<string> InputModalities { get; set; } = new();
 
+        [JsonPropertyName("inputLimits")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ModelInputLimits? InputLimits { get; set; }
+
+        [JsonPropertyName("videoUnderstanding")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public VideoUnderstandingCapabilities? VideoUnderstanding { get; set; }
+
+        [JsonPropertyName("supportsFastMode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? SupportsFastMode { get; set; }
+
         [JsonPropertyName("outputModalities")]
         public List<string> OutputModalities { get; set; } = new();
 

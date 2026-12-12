@@ -10,7 +10,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     layout:DialogViewportBehavior.ContentWidth="425"
     layout:DialogViewportBehavior.ContentHeight="640"
-    Title="Edit Chat"
+    Title="Edit chat"
     Loaded="ContentDialog_Loaded"
     PrimaryButtonText="Save"
     CloseButtonText="Cancel"
@@ -22,7 +22,7 @@
         <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
 
     </ContentDialog.Resources>
-    <ScrollViewer Grid.Row="0" MaxWidth="425" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer Grid.Row="0" Style="{StaticResource FormScrollViewerStyle}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition />
@@ -34,11 +34,8 @@
             </Grid.RowDefinitions>
             <Grid Grid.Row="0">
                 <StackPanel Margin="0,8,0,8" Orientation="Vertical">
-                    <TextBlock
-                        Margin="0,0,0,8"
-                        FontWeight="Bold"
-                        Text="Title:" />
                     <TextBox
+                        Header="Title"
                         x:Name="ChatTitleTextBox"
                         PlaceholderText="Enter chat title"
                         Text="{x:Bind ViewModel.CurrentChat.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -49,7 +46,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="Project:" FontWeight="Bold" />
+                        <TextBlock Text="Project:" FontWeight="SemiBold" />
                         <FontIcon Grid.Column="1" Glyph="&#xE8B7;" FontSize="14" VerticalAlignment="Top" Margin="0,3,0,0"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
                         <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.ProjectName, Mode=OneWay}" TextWrapping="Wrap" />
@@ -60,7 +57,7 @@
                 <StackPanel Margin="0,8,0,8" Orientation="Horizontal">
                     <TextBlock
                         Margin="0,0,8,0"
-                        FontWeight="Bold"
+                        FontWeight="SemiBold"
                         Text="Type:" />
                     <TextBlock VerticalAlignment="Center" Text="Standard"
                         Visibility="{x:Bind ViewModel.IsAssistantConversation, Mode=OneWay, Converter={StaticResource BooleanToInverseVisibilityConverter}}" />
@@ -70,13 +67,12 @@
             </Grid>
             <Grid Grid.Row="2" Visibility="{x:Bind ViewModel.IsAssistantConversation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel Orientation="Vertical">
-                    <StackPanel Margin="0,8,0,8" Orientation="Horizontal">
+                    <StackPanel Margin="0,8,0,8" Spacing="4">
                         <TextBlock
-                            Margin="0,0,8,8"
-                            FontWeight="Bold"
-                            Text="Assistant:" />
+                            FontWeight="SemiBold"
+                            Text="Assistant" />
 
-                        <TextBlock Text="{x:Bind ViewModel.AssistantName, Mode=OneWay}" />
+                        <TextBlock TextWrapping="Wrap" Text="{x:Bind ViewModel.AssistantName, Mode=OneWay}" />
 
                     </StackPanel>
                     <StackPanel Margin="0,0,0,8" Orientation="Vertical">
@@ -91,32 +87,39 @@
             </Grid>
             <Grid Grid.Row="3">
                 <StackPanel Margin="0,8,0,8" Orientation="Vertical">
-                    <TextBlock
-                        Margin="0,0,0,8"
-                        FontWeight="Bold"
-                        Text="Model:" />
                     <ComboBox
-                        x:Name="ModelsComboBox"
+                        Header="Model"
+                        x:Name="ModelsComboBox" PlaceholderText="Choose a model"
                         HorizontalAlignment="Stretch"
                         ItemsSource="{x:Bind ViewModel.Models, Mode=OneWay}"
-                        SelectedItem="{x:Bind ViewModel.CurrentChat.Model, Mode=TwoWay}" />
+                        SelectedItem="{x:Bind ViewModel.SelectedModel, Mode=TwoWay}" />
+                    <StackPanel Margin="0,12,0,0" Spacing="4"
+                        Visibility="{x:Bind ViewModel.SupportsFastMode, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ToggleSwitch Header="Fast mode" IsOn="{x:Bind ViewModel.FastMode, Mode=TwoWay}" />
+                        <TextBlock Style="{StaticResource DetailCaptionStyle}"
+                            Text="Faster responses cost more. Applies to this model across chats until you sign out." />
+                    </StackPanel>
+                    <StackPanel Margin="0,12,0,0" Spacing="4"
+                        Visibility="{x:Bind ViewModel.CanChooseVideoExecution, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ToggleSwitch Header="Video processing" OnContent="Provider hosted" OffContent="GAIA"
+                            IsOn="{x:Bind ViewModel.HostedVideo, Mode=TwoWay}" />
+                        <TextBlock Style="{StaticResource DetailCaptionStyle}"
+                            Text="GAIA sends selected frames and audio. Provider hosting sends temporary copies of videos, including earlier clips. This choice applies to this model across chats until you sign out." />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="4">
                 <StackPanel Margin="0,8,0,8" Orientation="Vertical">
                     <ToggleSwitch Header="Fresh chat" IsOn="{x:Bind ViewModel.Fresh, Mode=TwoWay}" />
-                    <TextBlock TextWrapping="Wrap" Text="Fresh keeps this transcript out of recall and background learning. Turning Fresh off lets recall index the transcript again." />
-                    <ToggleSwitch Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditDelegation, Mode=OneWay}" />
+                    <TextBlock TextWrapping="Wrap" Style="{StaticResource DetailCaptionStyle}" Text="Fresh keeps this transcript out of recall and background learning. Turning Fresh off lets recall index the transcript again." />
+                    <ToggleSwitch Margin="0,12,0,0" Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditDelegation, Mode=OneWay}" />
                     <StackPanel Visibility="{x:Bind ViewModel.IsDelegationUnavailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" Spacing="8" Margin="0,0,0,8">
                         <TextBlock Text="Assistant subagent setting unavailable. Refresh before changing this setting." TextWrapping="Wrap" />
                         <Button Content="Refresh assistant setting" Command="{x:Bind ViewModel.RetryDelegationCommand}" />
                     </StackPanel>
-                    <TextBlock
-                        Margin="0,0,0,8"
-                        FontWeight="Bold"
-                        Text="System Instructions:" />
-
                     <TextBox
+                        Header="System instructions"
+                        Margin="0,8,0,0"
                         x:Name="txtBoxAssistantInstructions"
                         HorizontalAlignment="Stretch"
                         MinHeight="200"

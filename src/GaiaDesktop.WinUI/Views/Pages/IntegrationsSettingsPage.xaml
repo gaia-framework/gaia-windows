@@ -100,6 +100,7 @@
                         </Grid.RowDefinitions>
                         <Button
                             x:Name="BackButton"
+                            Style="{StaticResource SubtleButtonStyle}"
                             Width="40"
                             Height="40"
                             AutomationProperties.Name="{Binding BackLabel}"
@@ -108,7 +109,7 @@
                             <SymbolIcon Symbol="Back" />
                         </Button>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock FontSize="24" FontWeight="SemiBold" Text="{Binding PageTitle}" />
+                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="{Binding PageTitle}" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Connect accounts and choose which account GAIA uses for each service."
@@ -156,9 +157,9 @@
                             HorizontalAlignment="Center"
                             Spacing="6"
                             Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
-                            <FontIcon HorizontalAlignment="Center" FontSize="28" Glyph="&#xE774;" />
-                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="No integrations available" />
-                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Try refreshing this page later." />
+                            <FontIcon HorizontalAlignment="Center" FontSize="32" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="&#xE774;" />
+                            <TextBlock Style="{StaticResource SectionHeadingStyle}" TextAlignment="Center" Text="No integrations available" />
+                            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Try refreshing this page later." TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
 
                         <controls:SettingsCard
@@ -203,19 +204,21 @@
                                                     <Border
                                                         Width="44"
                                                         Height="44"
-                                                        Background="{Binding BrandHex, Converter={StaticResource HexToBrush}}"
+                                                        Background="{ThemeResource ControlFillColorTertiaryBrush}"
+                                                        BorderBrush="{Binding BrandHex, Converter={StaticResource HexToBrush}}"
+                                                        BorderThickness="1"
                                                         CornerRadius="12">
                                                         <TextBlock
                                                             HorizontalAlignment="Center"
                                                             VerticalAlignment="Center"
                                                             FontSize="12"
                                                             FontWeight="SemiBold"
-                                                            Foreground="White"
+                                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                                             Text="{Binding ProviderInitials}" />
                                                     </Border>
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                                                         <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
-                                                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding HeaderLabel}" />
+                                                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding HeaderLabel}" TextWrapping="Wrap" />
                                                             <Border
                                                                 Padding="8,2"
                                                                 Background="{ThemeResource ControlFillColorTertiaryBrush}"
@@ -331,10 +334,10 @@
                                                                             <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
                                                                                 <Border
                                                                                     Padding="7,2"
-                                                                                    Background="{ThemeResource AccentFillColorSecondaryBrush}"
+                                                                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
                                                                                     CornerRadius="10"
                                                                                     Visibility="{Binding ShowPrimaryBadge, Converter={StaticResource BoolToVis}}">
-                                                                                    <TextBlock FontSize="11" Text="Primary" />
+                                                                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Text="Primary" />
                                                                                 </Border>
                                                                                 <Border Padding="7,2" Background="{ThemeResource ControlFillColorTertiaryBrush}" CornerRadius="10">
                                                                                     <TextBlock FontSize="11" Text="{Binding AuthTypeBadge}" />

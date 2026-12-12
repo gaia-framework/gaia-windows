@@ -377,7 +377,7 @@
             </StackPanel>
         </DataTemplate>
     </Page.Resources>
-    <ScrollViewer x:Name="FleetScrollViewer" Padding="20" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="FleetScrollViewer" Padding="24,16,24,24" HorizontalContentAlignment="Stretch" HorizontalScrollBarVisibility="Disabled">
         <StackPanel HorizontalAlignment="Stretch" Spacing="14">
             <StackPanel Spacing="12">
                 <StackPanel Spacing="3">
@@ -387,7 +387,7 @@
                         Command="{Binding ReturnToDeviceViewCommand}"
                         Visibility="{Binding CanReturnToDeviceView, Converter={StaticResource BoolToVis}}"
                         HorizontalAlignment="Left" />
-                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding ConnectedDevicesStatusText}" />
+                    <TextBlock Style="{StaticResource PageDescriptionStyle}" Text="{Binding ConnectedDevicesStatusText}" />
                 </StackPanel>
                 <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                     <Button
@@ -396,47 +396,47 @@
                         Content="{Binding RevokedConnectedDevicesToggleText}"
                         Visibility="{Binding HasRevokedConnectedDevices, Converter={StaticResource BoolToVis}}" />
                     <Button VerticalAlignment="Top" Command="{Binding RefreshConnectedDevicesCommand}" Content="Refresh" />
-                    <Button VerticalAlignment="Top" Command="{Binding OpenConnectedDeviceEnrollmentCommand}" Content="Enroll device" />
+                    <Button VerticalAlignment="Top" Command="{Binding OpenConnectedDeviceEnrollmentCommand}" Content="Enroll device" Style="{StaticResource AccentButtonStyle}" />
                 </toolkit:WrapPanel>
             </StackPanel>
-            <toolkit:WrapPanel HorizontalSpacing="10" VerticalSpacing="10">
-                <Border Width="152" MinHeight="88" Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
-                    <StackPanel>
-                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Devices" />
-                        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceTotalCount}" />
-                    </StackPanel>
+            <toolkit:UniformGrid x:Name="DeviceSummary" Columns="3" ColumnSpacing="10" RowSpacing="10" SizeChanged="DeviceSummary_SizeChanged">
+                <Border MinHeight="84" Padding="12" Style="{StaticResource SectionCardStyle}">
+                    <Grid RowDefinitions="*,Auto" RowSpacing="4">
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Devices" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceTotalCount}" />
+                    </Grid>
                 </Border>
-                <Border Width="152" MinHeight="88" Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
-                    <StackPanel>
-                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Online" />
-                        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceOnlineCount}" />
-                    </StackPanel>
+                <Border MinHeight="84" Padding="12" Style="{StaticResource SectionCardStyle}">
+                    <Grid RowDefinitions="*,Auto" RowSpacing="4">
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Online" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceOnlineCount}" />
+                    </Grid>
                 </Border>
-                <Border Width="152" MinHeight="88" Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
-                    <StackPanel>
-                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Offline" />
-                        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceOfflineCount}" />
-                    </StackPanel>
+                <Border MinHeight="84" Padding="12" Style="{StaticResource SectionCardStyle}">
+                    <Grid RowDefinitions="*,Auto" RowSpacing="4">
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Offline" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceOfflineCount}" />
+                    </Grid>
                 </Border>
-                <Border Width="152" MinHeight="88" Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
-                    <StackPanel>
-                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Rules" />
-                        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceRuleCount}" />
-                    </StackPanel>
+                <Border MinHeight="84" Padding="12" Style="{StaticResource SectionCardStyle}">
+                    <Grid RowDefinitions="*,Auto" RowSpacing="4">
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Rules" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceRuleCount}" />
+                    </Grid>
                 </Border>
-                <Border Width="152" MinHeight="88" Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
-                    <StackPanel>
+                <Border MinHeight="84" Padding="12" Style="{StaticResource SectionCardStyle}">
+                    <Grid RowDefinitions="*,Auto" RowSpacing="4">
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Components needing attention" TextWrapping="Wrap" />
-                        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceDegradedComponentCount}" />
-                    </StackPanel>
+                        <TextBlock Grid.Row="1" FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceDegradedComponentCount}" />
+                    </Grid>
                 </Border>
-                <Border Width="152" MinHeight="88" Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="8">
-                    <StackPanel>
+                <Border MinHeight="84" Padding="12" Style="{StaticResource SectionCardStyle}">
+                    <Grid RowDefinitions="*,Auto" RowSpacing="4">
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Failed commands" TextWrapping="Wrap" />
-                        <TextBlock FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceFailedCommandCount}" />
-                    </StackPanel>
+                        <TextBlock Grid.Row="1" FontSize="22" FontWeight="SemiBold" Text="{Binding ConnectedDeviceFailedCommandCount}" />
+                    </Grid>
                 </Border>
-            </toolkit:WrapPanel>
+            </toolkit:UniformGrid>
             <toolkit:WrapPanel HorizontalSpacing="14" VerticalSpacing="8">
                 <RadioButton
                     Command="{Binding SelectConnectedDevicesFleetTabCommand}"

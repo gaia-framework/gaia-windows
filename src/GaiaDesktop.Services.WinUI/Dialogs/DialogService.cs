@@ -40,7 +40,7 @@ namespace GaiaDesktop.Services.WinUI.Dialogs
             return await _dialogFactory.ShowEditAssistantDialogAsync(assistant);
         }
 
-        public async Task<ConversationDto?> ShowEditChatDialogAsync(ConversationDto conversation)
+        public async Task<ChatSettingsResult?> ShowEditChatDialogAsync(ConversationDto conversation)
         {
             return await _dialogFactory.ShowEditChatDialogAsync(conversation);
         }

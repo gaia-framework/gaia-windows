@@ -36,15 +36,30 @@ public sealed partial class WorkflowDiagram
     private bool refreshQueued;
     private bool fitQueued;
     private bool LargeGraph => graph.Nodes.Count > VirtualizationThreshold;
-    private sealed class WireBatch(Brush brush)
+    // Keep path bounds local so the compositor can skip off-screen regions at editing zoom.
+    // A wire stays whole even when it spans several regions, preserving joins and arrow tips.
+    private const double WireRegionSize = 1536;
+
+    private sealed class WireBatch(Brush brush, Point origin)
     {
+        public Point Origin { get; } = origin;
         public Brush Brush { get; } = brush;
         public PathGeometry Strokes { get; } = new();
         public PathGeometry Arrows { get; } = new();
         public GeometryGroup Markers { get; } = new();
         public Path? StrokeVisual { get; set; }
+
+        public void Place(Canvas layer, Path path)
+        {
+            path.UseLayoutRounding = false;
+            Canvas.SetLeft(path, Origin.X);
+            Canvas.SetTop(path, Origin.Y);
+            layer.Children.Add(path);
+        }
     }
-    private readonly Dictionary<Windows.UI.Color, WireBatch> batches = [];
+
+    private readonly Dictionary<(Windows.UI.Color Color, double Left, double Top), WireBatch> batches = [];
+    private double wireThickness = 1.8;
 
     private void UpdateOutlines()
     {
@@ -58,35 +73,49 @@ public sealed partial class WorkflowDiagram
         }
     }
 
-    private WireBatch Batch(Brush brush)
+    private WireBatch Batch(Brush brush, double x, double y)
     {
-        var key = (brush as SolidColorBrush)?.Color ?? Microsoft.UI.Colors.Transparent;
-        if (!batches.TryGetValue(key, out var batch)) batches[key] = batch = new(brush);
+        var color = (brush as SolidColorBrush)?.Color ?? Microsoft.UI.Colors.Transparent;
+        var left = Math.Floor(x / WireRegionSize) * WireRegionSize;
+        var top = Math.Floor(y / WireRegionSize) * WireRegionSize;
+        var key = (color, left, top);
+        if (!batches.TryGetValue(key, out var batch))
+            batches[key] = batch = new WireBatch(brush, new Point(left, top));
+
         return batch;
     }
 
     private void ResetWireBatches()
     {
+        overviewWires.Children.Clear();
+        overviewWires.Visibility = Visibility.Collapsed;
+        lines.Visibility = ports.Visibility = Visibility.Visible;
         batches.Clear();
         smallWires.Clear();
+        wireThickness = 1.8;
     }
 
-    private void BatchMarker(WorkflowPoint center, Brush brush, double diameter) =>
-        Batch(brush).Markers.Children.Add(new EllipseGeometry
+    private void BatchMarker(WorkflowPoint center, Brush brush, double diameter)
+    {
+        var batch = Batch(brush, center.X, center.Y);
+        batch.Markers.Children.Add(new EllipseGeometry
         {
-            Center = new Point(center.X, center.Y),
+            Center = new Point(center.X - batch.Origin.X, center.Y - batch.Origin.Y),
             RadiusX = diameter / 2,
             RadiusY = diameter / 2
         });
+    }
 
     private void BatchWire(IReadOnlyList<WorkflowPoint> route, Brush brush)
     {
-        var batch = Batch(brush);
-        batch.Strokes.Figures.Add(WireFigure(route));
+        var batch = Batch(brush, route.Min(point => point.X), route.Min(point => point.Y));
+        batch.Strokes.Figures.Add(WireFigure(route, batch.Origin));
+
         var end = route[^1];
-        var arrow = new PathFigure { StartPoint = new Point(end.X, end.Y), IsFilled = true, IsClosed = true };
-        arrow.Segments.Add(new LineSegment { Point = new Point(end.X - 8, end.Y - 4) });
-        arrow.Segments.Add(new LineSegment { Point = new Point(end.X - 8, end.Y + 4) });
+        var tip = new Point(end.X - batch.Origin.X, end.Y - batch.Origin.Y);
+        var arrow = new PathFigure { StartPoint = tip, IsFilled = true, IsClosed = true };
+        arrow.Segments.Add(new LineSegment { Point = new Point(tip.X - 8, tip.Y - 4) });
+        arrow.Segments.Add(new LineSegment { Point = new Point(tip.X - 8, tip.Y + 4) });
         batch.Arrows.Figures.Add(arrow);
     }
 
@@ -94,25 +123,55 @@ public sealed partial class WorkflowDiagram
     {
         foreach (var batch in batches.Values)
         {
-            batch.StrokeVisual = new Path { Data = batch.Strokes, Stroke = batch.Brush, StrokeThickness = 1.8, StrokeLineJoin = PenLineJoin.Round };
-            lines.Children.Add(batch.StrokeVisual);
-            lines.Children.Add(new Path { Data = batch.Arrows, Fill = batch.Brush });
-            ports.Children.Add(new Path { Data = batch.Markers, Fill = batch.Brush });
+            if (batch.Strokes.Figures.Count > 0)
+            {
+                batch.StrokeVisual = new Path
+                {
+                    Data = batch.Strokes,
+                    Stroke = batch.Brush,
+                    StrokeThickness = wireThickness,
+                    StrokeLineJoin = PenLineJoin.Round
+                };
+                batch.Place(lines, batch.StrokeVisual);
+                batch.Place(lines, new Path { Data = batch.Arrows, Fill = batch.Brush });
+            }
+
+            if (batch.Markers.Children.Count > 0)
+                batch.Place(ports, new Path { Data = batch.Markers, Fill = batch.Brush });
         }
+    }
+
+    private void UpdateWireThickness(double stroke)
+    {
+        if (Math.Abs(wireThickness - stroke) <= 0.01) return;
+
+        wireThickness = stroke;
+        foreach (var batch in batches.Values)
+            if (batch.StrokeVisual is { } path) path.StrokeThickness = stroke;
+    }
+
+    private void QueueDetailRefresh()
+    {
+        if (!LargeGraph || refreshQueued) return;
+
+        refreshQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            refreshQueued = false;
+            // Wait for ViewChanged to confirm the offsets before realizing nodes.
+            // Intermediate bounds can include hundreds of off-screen controls.
+            if (IsLoaded && nativeTarget is null) UpdateDetail();
+        });
     }
 
     private void ConfigureDetail()
     {
         plot.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         plot.Tapped += OverviewTapped;
-        viewport.ViewChanged += (_, _) =>
+        viewport.ViewChanged += (_, args) =>
         {
-            if (!LargeGraph || refreshQueued) return;
-            refreshQueued = DispatcherQueue.TryEnqueue(() =>
-            {
-                refreshQueued = false;
-                if (IsLoaded) UpdateDetail();
-            });
+            if (!args.IsIntermediate) ClearNativeTarget();
+            if (summaryZoom != (int)Math.Round(EffectiveZoom * 100)) UpdateSummary();
+            QueueDetailRefresh();
         };
         AutomationProperties.SetName(findStep, "Find a workflow step");
         findStep.DisplayMemberPath = nameof(WorkflowGraphNode.Name);
@@ -218,10 +277,7 @@ public sealed partial class WorkflowDiagram
     {
         if (!LargeGraph || !IsLoaded || viewport.ActualWidth <= 0 || EffectiveZoom <= 0) return;
         bool overviewMode = EffectiveZoom < OverviewThreshold;
-        var stroke = overviewMode ? Math.Max(1.8, 0.7 / EffectiveZoom) : 1.8;
-        foreach (var batch in batches.Values)
-            if (batch.StrokeVisual is { } path && Math.Abs(path.StrokeThickness - stroke) > 0.01)
-                path.StrokeThickness = stroke;
+        UpdateWireLayers();
         if (overviewMode) overviewSelection.BorderThickness = new Thickness(Math.Max(4, 1 / EffectiveZoom));
         overviewLayer.Visibility = overviewMode ? Visibility.Visible : Visibility.Collapsed;
         detailLayer.Visibility = overviewMode ? Visibility.Collapsed : Visibility.Visible;
@@ -233,6 +289,8 @@ public sealed partial class WorkflowDiagram
         var area = Overscan(view);
         realizedArea = area;
         var visible = graph.Nodes.Where(n => Intersects(area, NodeRectangle(n))).Select(n => n.Id).ToHashSet();
+        if (visible.Count == cards.Count && visible.IsSupersetOf(cards.Keys)) return;
+
         foreach (var id in cards.Keys.Where(id => !visible.Contains(id)).ToArray())
         {
             var card = cards[id];
@@ -286,15 +344,26 @@ public sealed partial class WorkflowDiagram
         foreach (var (route, color) in outgoing)
         {
             var path = new PathGeometry();
-            path.Figures.Add(WireFigure(route));
-            highlightedWires.Children.Add(new Path { Data = path, Stroke = color, StrokeThickness = 2.5, StrokeLineJoin = PenLineJoin.Round });
+            var offset = new Point(route.Min(p => p.X), route.Min(p => p.Y));
+            path.Figures.Add(WireFigure(route, offset));
+            var highlight = new Path
+            {
+                Data = path,
+                Stroke = color,
+                StrokeThickness = 2.5,
+                StrokeLineJoin = PenLineJoin.Round,
+                UseLayoutRounding = false
+            };
+            Canvas.SetLeft(highlight, offset.X);
+            Canvas.SetTop(highlight, offset.Y);
+            highlightedWires.Children.Add(highlight);
         }
     }
 
-    private static PathFigure WireFigure(IReadOnlyList<WorkflowPoint> route)
+    private static PathFigure WireFigure(IReadOnlyList<WorkflowPoint> route, Point offset = default)
     {
-        var path = new PathFigure { StartPoint = new Point(route[0].X, route[0].Y), IsFilled = false };
-        for (int i = 1; i < route.Count; i++) path.Segments.Add(new LineSegment { Point = new Point(route[i].X, route[i].Y) });
+        var path = new PathFigure { StartPoint = new Point(route[0].X - offset.X, route[0].Y - offset.Y), IsFilled = false };
+        for (int i = 1; i < route.Count; i++) path.Segments.Add(new LineSegment { Point = new Point(route[i].X - offset.X, route[i].Y - offset.Y) });
         return path;
     }
 }

@@ -1,6 +1,6 @@
 using Gaia.Sdk.Contracts.Dto.Chat;
-
 using Gaia.Sdk.Contracts.Models.Chat;
+using Gaia.Sdk.Media;
 
 namespace GaiaDesktop.Shared.Models.Chat
 {
@@ -10,6 +10,22 @@ namespace GaiaDesktop.Shared.Models.Chat
         public bool SuppressClientTools { get; set; }
         public bool SuppressImageEditing { get; set; }
         public ImageEditSelection? ImageEditSelection { get; set; }
+
+        public VideoUnderstandingOptions? VideoUnderstanding { get; set; }
+
+        public AudioUnderstandingOptions? AudioUnderstanding { get; set; }
+
+        public bool FastMode { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public IProgress<MediaUploadProgress>? UploadProgress { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public CancellationToken UploadCancellation { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public Func<Task>? OnUploadsFinished { get; set; }
+
         public string? ComputerId { get; set; }
         public IReadOnlyList<string>? WorkspaceIds { get; set; }
         [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]

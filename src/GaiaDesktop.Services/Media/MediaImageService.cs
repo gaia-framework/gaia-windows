@@ -13,6 +13,7 @@ public sealed class MediaImageService : IMediaImageService, IDisposable
     public const int MaximumBytes = 32 * 1024 * 1024;
     private readonly IMediaService _media;
     private readonly HttpClient _delivery;
+    private readonly Gaia.Sdk.Media.MediaCreationClient? _creation;
     private readonly Dictionary<string, ReadLease> _pending = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private readonly IEventAggregator _events;
@@ -26,6 +27,12 @@ public sealed class MediaImageService : IMediaImageService, IDisposable
 
     public MediaImageService(IMediaService media, IEventAggregator events)
         : this(media, events, new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { }
+
+    public MediaImageService(IMediaService media, IEventAggregator events, Gaia.Sdk.Media.MediaCreationClient creation)
+        : this(media, events)
+    {
+        _creation = creation;
+    }
 
     internal MediaImageService(IMediaService media, IEventAggregator events, HttpMessageHandler deliveryHandler)
     {
@@ -88,6 +95,21 @@ public sealed class MediaImageService : IMediaImageService, IDisposable
 
     private async Task<OriginalImage> LoadAsync(string mediaId, CancellationToken token)
     {
+        if (_creation != null)
+        {
+            try
+            {
+                using var response = await _creation.DownloadImageAsync(mediaId, token).ConfigureAwait(false);
+                var disposition = response.Content.Headers.ContentDisposition;
+                var name = (disposition?.FileNameStar ?? disposition?.FileName)?.Trim('"') ?? "gaia-image";
+                return await ReadOriginalAsync(response.Content, response.Content.Headers.ContentType?.MediaType, name, token).ConfigureAwait(false);
+            }
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+            {
+                // Older servers expose only the signed delivery URL.
+            }
+        }
+
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var media = await _media.GetAsync(mediaId, token).ConfigureAwait(false);
@@ -114,9 +136,14 @@ public sealed class MediaImageService : IMediaImageService, IDisposable
             using var response = await _delivery.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized) return null;
             if (!response.IsSuccessStatusCode) throw new InvalidDataException("This image is no longer available.");
-            if (response.Content.Headers.ContentLength > MaximumBytes) throw new InvalidDataException("Image exceeds the download limit.");
+            return await ReadOriginalAsync(response.Content, mimeType, fileName, token).ConfigureAwait(false);
+    }
+
+    private static async Task<OriginalImage> ReadOriginalAsync(HttpContent content, string? mimeType, string fileName, CancellationToken token)
+    {
+            if (content.Headers.ContentLength > MaximumBytes) throw new InvalidDataException("Image exceeds the download limit.");
             using var output = new MemoryStream();
-            await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            await using var input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
             var buffer = new byte[64 * 1024];
             int count;
             while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)

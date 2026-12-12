@@ -10,6 +10,8 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
 {
     public ToolFunctionSelectionViewModel? Generation { get; private set; }
     public ToolFunctionSelectionViewModel? Editing { get; private set; }
+    public ToolFunctionSelectionViewModel? Video { get; private set; }
+    public bool VideoAvailable => Video != null;
     public bool GenerationAvailable => Generation != null;
     public bool EditingAvailable => Editing != null;
     public bool IsLoading { get; private set; } = true;
@@ -30,17 +32,19 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
             await tools.LoadAsync();
             var functions = tools.VisibleGroups.SelectMany(group => group.Functions).ToList();
             Generation = functions.FirstOrDefault(function => function.FunctionName == "generate_image");
+            Video = functions.FirstOrDefault(function => function.FunctionName == "generate_video");
             Editing = functions.FirstOrDefault(function => function.FunctionName == "edit_image");
             HasLoadError = tools.HasError;
-            ErrorMessage = tools.HasError ? tools.ErrorMessage : Generation == null || Editing == null
-                ? "Some image tools are unavailable on this server. Disabled options cannot be enabled here." : "";
+            ErrorMessage = tools.HasError ? tools.ErrorMessage : Generation == null || Editing == null || Video == null
+                ? "Some media tools are unavailable on this server. Disabled options cannot be enabled here." : "";
         }
         catch (Exception)
         {
             HasLoadError = true;
             Generation = null;
             Editing = null;
-            ErrorMessage = "Image tools could not load. Try again when the server is available.";
+            Video = null;
+            ErrorMessage = "Media tools could not load. Try again when the server is available.";
         }
         finally
         {

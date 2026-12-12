@@ -89,6 +89,7 @@ public sealed partial class IdentityPage
             _confirmation = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
                 Title = label,
                 PrimaryButtonText = label,
                 CloseButtonText = "Cancel",

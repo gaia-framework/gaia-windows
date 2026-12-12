@@ -1,6 +1,35 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
+
+    <x:String x:Key="LibraryViewerDoneButtonText">Done</x:String>
+
+    <converters:LibraryCardTextConverter x:Key="LibraryReferenceText" />
+    <converters:BooleanToInverseVisibilityConverter x:Key="NonImageReferenceVisibility" />
+    <DataTemplate x:Key="LibraryReferenceTemplate">
+        <Grid ColumnDefinitions="48,*" ColumnSpacing="8">
+            <Grid Width="48" Height="32" Background="{ThemeResource LayerFillColorAltBrush}" CornerRadius="4">
+                <FontIcon Glyph="&#xE8B9;" FontSize="15"
+                    Visibility="{Binding IsImage, Converter={StaticResource NonImageReferenceVisibility}}" />
+                <Image Source="{Binding ImageSignedUrl}" Stretch="UniformToFill" />
+            </Grid>
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" MaxWidth="300" HorizontalAlignment="Left"
+                TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding FileName}"
+                Text="{Binding Converter={StaticResource LibraryReferenceText}, ConverterParameter=title}" />
+        </Grid>
+    </DataTemplate>
+
+    <!-- The native dialog already insets its title, body and footer by 24 DIPs.
+         Put the overlay scrollbar in that inset so the form keeps the same edges. -->
+    <Style x:Key="MediaDialogScrollViewerStyle" TargetType="ScrollViewer" BasedOn="{StaticResource DefaultScrollViewerStyle}">
+        <Setter Property="Margin" Value="0,0,-22,0" />
+        <Setter Property="Padding" Value="0,0,22,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="HorizontalScrollMode" Value="Disabled" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
 
     <Style x:Key="PageTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
         <Setter Property="TextWrapping" Value="Wrap" />

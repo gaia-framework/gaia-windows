@@ -50,6 +50,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
                 Title = "Disconnect account?",
                 Content = account.IsGoogle
                     ? $"Disconnect {account.AccountUsername} from Google? GAIA will no longer be able to use this account. Google revocation may also affect other grants or clients using the same GAIA Google project. Your conversation history and saved memories will remain."

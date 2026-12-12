@@ -9,6 +9,30 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [property: JsonPropertyName("maskMediaId")] string MaskMediaId,
         [property: JsonPropertyName("maskSourceMediaId")] string MaskSourceMediaId);
 
+    /// <summary>Optional per-run execution and review controls. Range endpoints are in seconds.</summary>
+    public sealed record VideoUnderstandingOptions
+    {
+        [JsonPropertyName("execution"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Execution { get; init; }
+
+        [JsonPropertyName("review"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Review { get; init; }
+
+        [JsonPropertyName("startSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? StartSeconds { get; init; }
+
+        [JsonPropertyName("endSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? EndSeconds { get; init; }
+    }
+
+    public sealed record AudioUnderstandingOptions(
+        [property: JsonPropertyName("startSeconds")] double StartSeconds,
+        [property: JsonPropertyName("endSeconds")] double EndSeconds)
+    {
+        [JsonPropertyName("review")]
+        public string Review { get; } = "range";
+    }
+
     public class CreateRunRequestDto
     {
         [JsonPropertyName("conversationId")]
@@ -22,6 +46,15 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
         [JsonPropertyName("imageEditSelection"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ImageEditSelection? ImageEditSelection { get; set; }
+
+        [JsonPropertyName("videoUnderstanding"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public VideoUnderstandingOptions? VideoUnderstanding { get; set; }
+
+        [JsonPropertyName("audioUnderstanding"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public AudioUnderstandingOptions? AudioUnderstanding { get; set; }
+
+        [JsonPropertyName("fastMode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool FastMode { get; set; }
 
         [JsonPropertyName("instructions")]
         public string? Instructions { get; set; }

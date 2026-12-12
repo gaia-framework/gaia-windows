@@ -54,7 +54,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             panel.Children.Add(status);
             var dialog = new ContentDialog
             {
-                XamlRoot = XamlRoot, Title = "Connect to a server", Content = panel,
+                XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = "Connect to a server", Content = panel,
                 PrimaryButtonText = "Review server", CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Primary,
                 IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(address.Text),

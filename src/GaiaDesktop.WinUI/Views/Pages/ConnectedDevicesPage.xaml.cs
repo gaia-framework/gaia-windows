@@ -34,6 +34,17 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         public SettingsPageViewModel ViewModel => (SettingsPageViewModel)DataContext;
 
+        private void DeviceSummary_SizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            DeviceSummary.Columns = args.NewSize.Width switch
+            {
+                >= 950 => 6,
+                >= 470 => 3,
+                >= 300 => 2,
+                _ => 1
+            };
+        }
+
         private void ConnectedDevicesPage_Unloaded(object sender, RoutedEventArgs e)
         {
             if (DataContext is SettingsPageViewModel vm)
@@ -92,6 +103,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     DataContext = ViewModel,
                     XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 await dialog.ShowAsync();
@@ -118,6 +130,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     DataContext = ViewModel,
                     XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 await dialog.ShowAsync();
@@ -144,6 +157,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     DataContext = ViewModel,
                     XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 await dialog.ShowAsync();
@@ -165,6 +179,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
                 Title = "Forget revoked device?",
                 Content = $"Forget {device.Title}? This removes it from your connected-device list and cannot be undone. Security audit records may remain for accountability.",
                 PrimaryButtonText = "Forget",

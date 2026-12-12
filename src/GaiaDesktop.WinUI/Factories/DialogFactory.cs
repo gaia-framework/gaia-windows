@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading.Tasks;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Gaia.Sdk.Contracts.Dto.Conversations;
 using GaiaDesktop.Shared.Factories.ViewModels;
@@ -99,11 +100,15 @@ namespace GaiaDesktop.WinUI.Factories
             finally { _isDialogOpen = false; }
         }
 
+        private static ElementTheme WindowTheme =>
+            App.MainWindow?.Content is FrameworkElement owner ? owner.ActualTheme : ElementTheme.Default;
+
         public async Task ShowCreateAssistantDialogAsync()
         {
             var dialog = new CreateAssistantDialog
             {
-                XamlRoot = App.MainWindow?.Content.XamlRoot
+                XamlRoot = App.MainWindow?.Content.XamlRoot,
+                RequestedTheme = WindowTheme
             };
             await dialog.ShowAsync();
         }
@@ -112,7 +117,8 @@ namespace GaiaDesktop.WinUI.Factories
         {
             var dialog = new NewChatDialog
             {
-                XamlRoot = App.MainWindow?.Content.XamlRoot
+                XamlRoot = App.MainWindow?.Content.XamlRoot,
+                RequestedTheme = WindowTheme
             };
             await dialog.ShowAsync();
         }
@@ -128,7 +134,8 @@ namespace GaiaDesktop.WinUI.Factories
                 var dialog = new EditAssistantDialog
                 {
                     DataContext = viewModel,
-                    XamlRoot = root
+                    XamlRoot = root,
+                    RequestedTheme = WindowTheme
                 };
 
                 var result = await dialog.ShowAsync();
@@ -140,7 +147,7 @@ namespace GaiaDesktop.WinUI.Factories
             }
         }
 
-        public async Task<ConversationDto?> ShowEditChatDialogAsync(ConversationDto conversation)
+        public async Task<ChatSettingsResult?> ShowEditChatDialogAsync(ConversationDto conversation)
         {
             var viewModel = string.IsNullOrWhiteSpace(conversation.Id)
                 ? await _editChatDialogViewModelFactory.Create(conversation)
@@ -149,18 +156,20 @@ namespace GaiaDesktop.WinUI.Factories
             var dialog = new EditChatDialog
             {
                 DataContext = viewModel,
-                XamlRoot = App.MainWindow?.Content.XamlRoot
+                XamlRoot = App.MainWindow?.Content.XamlRoot,
+                RequestedTheme = WindowTheme
             };
 
             ContentDialogResult result = await dialog.ShowAsync();
-            return ContentDialogResult.Primary == result ? viewModel.CurrentChat : null;
+            return result == ContentDialogResult.Primary ? viewModel.GetResult() : null;
         }
 
         public async Task ShowAssistantHelpDialog()
         {
             var dialog = new AssistantHelpDialog
             {
-                XamlRoot = App.MainWindow?.Content.XamlRoot
+                XamlRoot = App.MainWindow?.Content.XamlRoot,
+                RequestedTheme = WindowTheme
             };
             await dialog.ShowAsync();
         }
@@ -169,18 +178,19 @@ namespace GaiaDesktop.WinUI.Factories
         {
             var dialog = new ChatHelpDialog
             {
-                XamlRoot = App.MainWindow?.Content.XamlRoot
+                XamlRoot = App.MainWindow?.Content.XamlRoot,
+                RequestedTheme = WindowTheme
             };
             await dialog.ShowAsync();
         }
 
         public async Task ShowGenerateImageDialogAsync()
         {
-            var dialgo = new NewImageDialog
+            using var dialog = new NewImageDialog
             {
                 XamlRoot = App.MainWindow?.Content.XamlRoot
             };
-            await dialgo.ShowAsync();
+            await dialog.ShowAsync();
         }
 
     }

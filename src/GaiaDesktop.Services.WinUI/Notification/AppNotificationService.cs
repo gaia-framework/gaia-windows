@@ -88,7 +88,12 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 parameter = target.TargetId;
             }
 
-            if (string.Equals(target.Kind, "conversation", StringComparison.OrdinalIgnoreCase)
+            if (target.Kind == "library")
+            {
+                page = NavigationPageKeys.LibraryPage;
+                parameter = target.TargetId;
+            }
+            else if (string.Equals(target.Kind, "conversation", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(target.TargetId))
             {
                 try

@@ -20,13 +20,8 @@
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
     </ContentDialog.Resources>
 
-    <ScrollViewer
-        HorizontalAlignment="Stretch"
-        MaxHeight="620"
-        HorizontalContentAlignment="Stretch"
-        HorizontalScrollBarVisibility="Disabled"
-        VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,16,0" HorizontalAlignment="Stretch" Spacing="14">
+    <ScrollViewer MaxHeight="620" Style="{StaticResource FormScrollViewerStyle}">
+        <StackPanel Margin="0,2,0,0" HorizontalAlignment="Stretch" Spacing="14">
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="Create a short-lived pairing code for a headless or custom connected device. Redeem it on the device with gaia-device."
@@ -111,7 +106,7 @@
                         <StackPanel Grid.Column="0" Spacing="2">
                             <TextBlock
                                 FontSize="11"
-                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="PAIRING CODE" />
                             <TextBlock
                                 FontFamily="Consolas"
@@ -128,7 +123,7 @@
                     <StackPanel Spacing="5">
                         <TextBlock
                             FontSize="11"
-                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="ENROLL ON THE DEVICE" />
                         <TextBox
                             FontFamily="Consolas"
@@ -144,7 +139,7 @@
                     <StackPanel Spacing="5">
                         <TextBlock
                             FontSize="11"
-                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="START AFTER ENROLLMENT" />
                         <TextBox
                             FontFamily="Consolas"

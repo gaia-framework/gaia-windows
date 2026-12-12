@@ -29,7 +29,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 var dlg = new CreateEditPromptDialog
                 {
-                    XamlRoot = this.XamlRoot
+                    XamlRoot = this.XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 dlg.LoadForCreate();
@@ -61,7 +62,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 var dlg = new CreateEditPromptDialog
                 {
-                    XamlRoot = this.XamlRoot
+                    XamlRoot = this.XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
 
                 dlg.LoadForEdit(
@@ -93,6 +95,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var confirm = new ContentDialog
             {
                 XamlRoot = this.XamlRoot,
+                RequestedTheme = ActualTheme,
                 Title = "Delete prompt?",
                 Content = "This prompt will be permanently deleted.",
                 PrimaryButtonText = "Delete",
@@ -123,6 +126,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 var dialog = new FillPromptVariablesDialog
                 {
                     XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
                 };
                 dialog.Load(prompt.Name, prompt.ContentPieces);
 
