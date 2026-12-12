@@ -113,6 +113,7 @@ public sealed partial class WatchersPage : Page, IDisposable
     {
         token.ThrowIfCancellationRequested();
         next.XamlRoot = XamlRoot;
+        next.RequestedTheme = ActualTheme;
         next.Style = (Style)Application.Current.Resources["DefaultContentDialogStyle"];
         dialog = next;
         try

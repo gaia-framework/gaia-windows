@@ -531,6 +531,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         while (dialogClosed is { } pending) await pending.Task.WaitAsync(token);
         token.ThrowIfCancellationRequested();
         next.XamlRoot = XamlRoot;
+        next.RequestedTheme = ActualTheme;
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         dialogClosed = closed;
         dialog = next;
