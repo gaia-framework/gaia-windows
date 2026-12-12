@@ -179,7 +179,7 @@ public partial class ChatPageViewModel
         }
     }
 
-    private async Task LoadVoiceModelsAsync()
+    public async Task LoadVoiceModelsAsync()
     {
         if (voiceCatalog == null)
             return;

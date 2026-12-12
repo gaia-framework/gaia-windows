@@ -83,7 +83,7 @@ public sealed class MediaDeliveryRefreshTests
         public Task ShowCreateAssistantDialogAsync() => Task.CompletedTask;
         public Task ShowNewChatDialogAsync() => Task.CompletedTask;
         public Task<Assistant?> ShowEditAssistantDialogAsync(Assistant assistant) => Task.FromResult<Assistant?>(null);
-        public Task<ConversationDto?> ShowEditChatDialogAsync(ConversationDto conversation) => Task.FromResult<ConversationDto?>(null);
+        public Task<ChatSettingsResult?> ShowEditChatDialogAsync(ConversationDto conversation) => Task.FromResult<ChatSettingsResult?>(null);
         public Task ShowAssistantHelpDialogAsync() => Task.CompletedTask;
         public Task ShowChatHelpDialogAsync() => Task.CompletedTask;
         public Task ShowGenerateImageDialogAsync() => Task.CompletedTask;

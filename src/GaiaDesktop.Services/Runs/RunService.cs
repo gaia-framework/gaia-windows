@@ -1,4 +1,5 @@
 using Gaia.Sdk.Runs;
+using Gaia.Sdk.Media;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Events;
@@ -9,6 +10,7 @@ using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Services.Files;
+using GaiaDesktop.Shared.Services.Models;
 using GaiaDesktop.Shared.Services.Runs;
 using System.Collections.Concurrent;
 using System.Net;
@@ -28,6 +30,8 @@ namespace GaiaDesktop.Services.Runs
             _runsClient.GetRunAsync(runId, cancellationToken);
 
         private readonly IImageFileService _imageFileService;
+        private readonly IModelManagerService? _modelManager;
+        private readonly MediaCreationClient? _mediaCreation;
         private readonly IUserSettingsService _userSettingsService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IRunsClient _runsClient;
@@ -51,9 +55,13 @@ namespace GaiaDesktop.Services.Runs
             IUserSettingsService userSettingsService,
             IEventAggregator eventAggregator,
             IRunsClient runsClient,
-            ILoggerService loggerService)
+            ILoggerService loggerService,
+            IModelManagerService? modelManager = null,
+            MediaCreationClient? mediaCreation = null)
         {
             _imageFileService = imageFileService;
+            _modelManager = modelManager;
+            _mediaCreation = mediaCreation;
             _userSettingsService = userSettingsService;
             _eventAggregator = eventAggregator;
             _runsClient = runsClient;
@@ -100,6 +108,10 @@ namespace GaiaDesktop.Services.Runs
                 var result = await GetRunResultAsync(createdRun.RunId, cancellationToken);
                 ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
                 return MapResultToChatResponse(result);
+            }
+            catch (OperationCanceledException) when (chatRequest.UploadCancellation.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -350,25 +362,92 @@ namespace GaiaDesktop.Services.Runs
             return null;
         }
 
-        private async Task PrepareAttachmentsAsync(List<MessageContentInputDto> content, CancellationToken cancellationToken)
+        private async Task UploadChatClipAsync(MessageContentInputDto item, long maximumBytes, int? partBytes,
+            IProgress<MediaUploadProgress>? progress, int sessionVersion, CancellationToken cancellationToken)
         {
-            if (content.Any(item => item.Type == "video"))
+            if (_mediaCreation == null || string.IsNullOrWhiteSpace(item.Url))
+                throw new InvalidOperationException("Clip uploads are unavailable.");
+
+            await using var stream = await _imageFileService.OpenChatClipAsync(item.Url, cancellationToken);
+            var name = Path.GetFileName(Uri.UnescapeDataString(item.Url));
+            var mime = item.Type == "video" ? "video/mp4" : ChatMediaAttachment.AudioMime(name)
+                ?? throw new InvalidOperationException("Unsupported audio format.");
+            EnsureCurrentSession(sessionVersion);
+
+            var saved = partBytes is > 0
+                ? await _mediaCreation.UploadClipAsync(stream, name, mime, maximumBytes, partBytes.Value, progress, cancellationToken)
+                : await _mediaCreation.UploadVideoAsync(stream, name, maximumBytes, cancellationToken);
+            item.MediaId = saved.Id;
+            item.Url = null;
+        }
+
+        private async Task PrepareAttachmentsAsync(CreateRunRequestDto request, IProgress<MediaUploadProgress>? progress,
+            int sessionVersion, CancellationToken cancellationToken)
+        {
+            var media = request.Content.Where(item => item.Type is "image" or "video" or "audio").ToArray();
+            if (media.Length == 0) return;
+
+            var model = request.Model ?? _modelManager?.DefaultModel;
+            // The catalog may have refreshed since these files were selected.
+            if (_modelManager != null && media.Any(item => item.Type is "audio" or "video"
+                && (model == null || !_modelManager.SupportsInput(model, item.Type))))
+                throw new InvalidOperationException("Choose a model that supports the attached clips.");
+
+            var info = model == null ? null : _modelManager?.FindModel(model);
+            var limits = info?.InputLimits;
+            var mode = request.VideoUnderstanding?.Execution ?? info?.VideoUnderstanding?.DefaultExecutionMode;
+            var hostedLimit = mode == "server"
+                ? info?.VideoUnderstanding?.MaxHostedVideoBytes : null;
+            if (ChatMediaAttachment.CountIssue(limits, media.Select(item => item.Type)) is { } issue)
+                throw new InvalidOperationException(issue);
+
+            var hasClips = media.Any(item => item.Type is "video" or "audio");
+            if (ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget)
             {
-                var remaining = 18 * 1024 * 1024;
-                var media = content.Where(item => item.Type is "image" or "video").ToArray();
-                if (media.Length > 5) throw new InvalidOperationException("Select up to five attachments.");
+                var remaining = budget;
+                var uploads = new List<(MessageContentInputDto Item, long Maximum)>();
                 foreach (var item in media.Where(item => string.IsNullOrWhiteSpace(item.MediaId)))
                 {
                     if (string.IsNullOrEmpty(item.Url)) throw new InvalidOperationException("Missing attachment.");
-                    item.Url = await _imageFileService.ConvertImageToDataUrl(item.Url, remaining, cancellationToken);
-                    var data = item.Url.AsSpan(item.Url.IndexOf(',') + 1);
-                    remaining -= data.Length / 4 * 3 - (data.EndsWith("==") ? 2 : data.EndsWith("=") ? 1 : 0);
-                    if (remaining < 0) throw new InvalidOperationException("Video messages allow up to 18 MiB of attachments.");
+
+                    var maximum = item.Type switch
+                    {
+                        "video" => limits?.MaxVideoUploadBytes,
+                        "audio" when ChatMediaAttachment.SupportsAudioUploads(limits) => limits?.MaxAudioUploadBytes,
+                        _ => null,
+                    };
+                    if (maximum is > 0 || item.Type == "audio" && limits?.MaxAudioDurationSeconds is > 0)
+                    {
+                        var details = await _imageFileService.GetChatFileDetailsAsync(item.Url);
+                        if (ChatMediaAttachment.FileIssue(limits, budget, [details]) is { } fileIssue)
+                            throw new InvalidOperationException(fileIssue);
+
+                        if (hostedLimit is > 0 && details.VideoBytes > hostedLimit)
+                            throw new InvalidOperationException(ChatMediaAttachment.HostedSizeMessage(hostedLimit.Value));
+                    }
+
+                    if (maximum is > 0)
+                    {
+                        var limit = item.Type == "video" && hostedLimit is > 0
+                            ? Math.Min(maximum.Value, hostedLimit.Value) : maximum.Value;
+                        uploads.Add((item, limit));
+                        continue;
+                    }
+
+                    item.Url = await _imageFileService.ConvertImageToDataUrl(item.Url, remaining / 4 * 3, cancellationToken);
+                    remaining -= item.Url.Length;
+                    if (remaining < 0) throw new InvalidOperationException(ChatMediaAttachment.SizeMessage(budget));
                 }
+
+                // Validate the batch first, then stream one clip at a time outside the JSON budget.
+                foreach (var (item, maximum) in uploads)
+                    await UploadChatClipAsync(item, maximum, limits?.UploadPartBytes, progress, sessionVersion, cancellationToken);
+
                 return;
             }
-            var imageTasks = content
-                .Where(item => item.Type == "image" && string.IsNullOrWhiteSpace(item.MediaId))
+
+            var imageTasks = media
+                .Where(item => string.IsNullOrWhiteSpace(item.MediaId))
                 .Select(async item =>
                 {
                     if (!string.IsNullOrEmpty(item.Url))
@@ -382,8 +461,25 @@ namespace GaiaDesktop.Services.Runs
 
         private async Task<CreateRunResponseDto> CreateRunAsync(DefaultChatRequest chatRequest, bool providerStreamingEnabled, CancellationToken cancellationToken)
         {
+            var sessionVersion = _sessionVersion;
             var requestBody = BuildCreateRunRequest(chatRequest, providerStreamingEnabled);
-            await PrepareAttachmentsAsync(requestBody.Content, cancellationToken);
+            using var upload = CancellationTokenSource.CreateLinkedTokenSource(chatRequest.UploadCancellation, cancellationToken);
+            void CancelOnLogout(object? sender, LogoutRequestedEvent args) => upload.Cancel();
+
+            _eventAggregator.LogoutRequested += CancelOnLogout;
+            try
+            {
+                EnsureCurrentSession(sessionVersion);
+                await PrepareAttachmentsAsync(requestBody, chatRequest.UploadProgress, sessionVersion, upload.Token);
+                if (chatRequest.OnUploadsFinished != null) await chatRequest.OnUploadsFinished();
+                upload.Token.ThrowIfCancellationRequested();
+            }
+            finally
+            {
+                _eventAggregator.LogoutRequested -= CancelOnLogout;
+            }
+
+            EnsureCurrentSession(sessionVersion);
             var run = await _runsClient.CreateRunAsync(requestBody, cancellationToken);
 
             if (run == null || string.IsNullOrWhiteSpace(run.RunId))
@@ -1250,12 +1346,15 @@ namespace GaiaDesktop.Services.Runs
             {
                 ConversationId = chatRequest.ChatId,
                 ImageEditSelection = chatRequest.ImageEditSelection,
+                VideoUnderstanding = chatRequest.VideoUnderstanding,
+                AudioUnderstanding = chatRequest.AudioUnderstanding,
+                FastMode = chatRequest.FastMode && _modelManager?.FindModel(chatRequest.Model)?.SupportsFastMode == true,
                 Content = chatRequest.Messages.Last().Content.Select(item => new MessageContentInputDto
                 {
                     Type = item.Type,
                     ContentItemId = item.ContentItemId,
                     Text = item.Text,
-                    Url = !string.IsNullOrWhiteSpace(item.MediaId) ? null : item.Type is "image" or "video" ? item.DeliveryUri?.ToString() : item.Url,
+                    Url = !string.IsNullOrWhiteSpace(item.MediaId) ? null : item.Type is "image" or "video" or "audio" ? item.DeliveryUri?.ToString() : item.Url,
                     MediaId = item.MediaId,
                 }).ToList(),
                 Model = string.IsNullOrWhiteSpace(chatRequest.Model) ? null : chatRequest.Model,

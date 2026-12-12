@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Attach audio, record a clip, and preview audio and MP4s before sending. Chat uses the model’s attachment limits and preserves drafts when switching models. Large uploads show progress and can resume on supported servers.
+- Choose a time range for one clip, review a full video timeline or use automatic audio segmentation on compatible models. Chat settings offer Fast mode and a choice of GAIA or provider video processing where available.
+- Dictation now stays active until stopped and releases the microphone when leaving the chat.
+- The .NET SDK adds optional model limits, processing and review settings, and resumable clip uploads.
+
 - Large workflows open at a readable zoom. Zoom around the pointer and search for steps without leaving the canvas.
 - History opens the latest run, shows named steps and highlights decisions awaiting review. Switching workflows clears run input.
 - Review template replacements before import. If loading the new draft fails, GAIA confirms the import and explains how to reopen it.

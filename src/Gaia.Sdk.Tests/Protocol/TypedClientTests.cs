@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Gaia.Sdk.Core;
+using Gaia.Sdk.Contracts.Models.Model;
+using Gaia.Sdk.Models;
 using Gaia.Sdk.Protocol;
 using Gaia.Sdk.Protocol.Models;
 using Gaia.Sdk.Runs;
@@ -40,6 +42,59 @@ public sealed class TypedClientTests
         Dictionary<string, JsonElement> model = Assert.Single(result.Models);
         Assert.Equal("chat", result.DefaultModel);
         Assert.Equal(42, model["custom"].GetInt32());
+    }
+
+    [Fact]
+    public async Task ExpandedModelCatalogPreservesOptionalChatLimits()
+    {
+        const string json = """
+            {"models":[
+              {"id":"limited","supportsFastMode":true,"inputLimits":{"maxAttachments":20,"maxImages":18,"maxVideos":10,"maxAudioFiles":9,
+                "maxInlineBytes":25165824,"maxAudioDurationSeconds":7200,"maxDecodedAudioBytes":67108864,"maxVideoUploadBytes":1073741824,
+                "uploadPartBytes":8388608,"maxAudioUploadBytes":268435456,"audioSegmentSeconds":900,"maxAudioRecordingSeconds":120},
+               "videoUnderstanding":{"allowedExecutionModes":["client","server"],"defaultExecutionMode":"client",
+                 "reviewModes":["auto","full","range"],"hostedFileExpirySeconds":3600,"maxHostedVideoBytes":500000000}},
+              {"id":"legacy"},
+              {"id":"future","inputLimits":{"maxVideos":12,"unknown":true}}
+            ]}
+            """;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            Assert.Equal("/custom/v1/models?type=llm", request.RequestUri!.PathAndQuery);
+            Assert.Contains(request.Headers.Accept, type => type.MediaType == "application/vnd.gaia.model-catalog+json");
+            return Task.FromResult(Reply(json));
+        }));
+        var host = new Host();
+        var client = new ModelsClient(http, host, host, host);
+
+        var models = await client.GetLanguageModelsAsync();
+        var limits = models[0].InputLimits;
+
+        Assert.NotNull(limits);
+        Assert.Equal(20, limits.MaxAttachments);
+        Assert.Equal(18, limits.MaxImages);
+        Assert.Equal(10, limits.MaxVideos);
+        Assert.Equal(9, limits.MaxAudioFiles);
+        Assert.Equal(25165824L, limits.MaxInlineBytes);
+        Assert.Equal(7200, limits.MaxAudioDurationSeconds);
+        Assert.Equal(120, limits.MaxAudioRecordingSeconds);
+        Assert.Equal(900, limits.AudioSegmentSeconds);
+        Assert.Equal(8388608, limits.UploadPartBytes);
+        Assert.Equal(268435456L, limits.MaxAudioUploadBytes);
+        Assert.Equal(67108864L, limits.MaxDecodedAudioBytes);
+        Assert.Equal(1073741824L, limits.MaxVideoUploadBytes);
+        Assert.True(models[0].SupportsFastMode);
+        Assert.Null(models[1].SupportsFastMode);
+        var video = Assert.IsType<VideoUnderstandingCapabilities>(models[0].VideoUnderstanding);
+        Assert.Equal("client", video.DefaultExecutionMode);
+        Assert.Equal(["client", "server"], video.AllowedExecutionModes);
+        Assert.Equal(["auto", "full", "range"], video.ReviewModes);
+        Assert.Equal(3600, video.HostedFileExpirySeconds);
+        Assert.Equal(500000000L, video.MaxHostedVideoBytes);
+        Assert.Null(models[1].InputLimits);
+        Assert.Null(models[1].VideoUnderstanding);
+        Assert.Equal(12, models[2].InputLimits?.MaxVideos);
+        Assert.Null(models[2].InputLimits?.MaxAttachments);
     }
 
     [Fact]

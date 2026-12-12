@@ -22,6 +22,13 @@
                     Text="Standard chats use the model and instructions you choose. Assistant chats also use the assistant’s instructions and tools. Chat instructions apply only to that conversation." />
             </StackPanel>
             <StackPanel Spacing="4">
+                <TextBlock Text="Attach media" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Choose the paperclip to attach files or record audio. Options and limits depend on the model. The microphone beside the message box dictates text instead." />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Preview clips before sending. On supported models, attach one video or audio file to review a time range. Enter seconds or a timestamp such as 13:57." />
+            </StackPanel>
+            <StackPanel Spacing="4">
                 <TextBlock Text="Manage replies" Style="{StaticResource SectionHeadingStyle}" />
                 <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
                     Text="Review tool approvals and errors in the conversation. Choose Stop to cancel a response in progress." />
@@ -29,7 +36,7 @@
             <StackPanel Spacing="4">
                 <TextBlock Text="Edit a chat" Style="{StaticResource SectionHeadingStyle}" />
                 <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
-                    Text="Select the chat and choose Edit to change its title, model or instructions. Changes apply to future replies." />
+                    Text="Open Settings in the chat menu or press Ctrl+I to change the model or instructions. When available, Fast mode and video processing apply to all chats using that model until you sign out." />
             </StackPanel>
             <StackPanel Spacing="4">
                 <TextBlock Text="Delete a chat" Style="{StaticResource SectionHeadingStyle}" />
