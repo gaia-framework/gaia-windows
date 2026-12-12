@@ -46,6 +46,8 @@
                     Visibility="Collapsed">
                     <StackPanel Spacing="8">
                         <TextBlock x:Name="EditTitle" FontWeight="SemiBold" Text="Edit memory" TextWrapping="Wrap" />
+                        <TextBlock x:Name="VerificationNotice" TextWrapping="Wrap" Visibility="Collapsed"
+                            Text="Changing these steps removes their verification. The corrected procedure will need to be verified again." />
                         <TextBox
                             x:Name="EditTextBox"
                             TextChanged="OnEditTextChanged"
@@ -65,7 +67,7 @@
                             Visibility="Collapsed" />
                         <toolkit:WrapPanel HorizontalAlignment="Right" HorizontalSpacing="8" VerticalSpacing="8">
                             <Button Click="OnCancelInlineAction" Content="Cancel" />
-                            <Button Click="OnSaveEditClicked" Content="Save" Style="{StaticResource AccentButtonStyle}" />
+                            <Button x:Name="SaveEdit" Click="OnSaveEditClicked" Content="Save" Style="{StaticResource AccentButtonStyle}" />
                         </toolkit:WrapPanel>
                     </StackPanel>
                 </Border>
@@ -251,7 +253,13 @@
                         AutomationProperties.Name="Search saved memories"
                         PlaceholderText="Search saved memories"
                         QueryIcon="Find"
-                        Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                        <AutoSuggestBox.TextBoxStyle>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource AutoSuggestBoxTextBoxStyle}">
+                                <Setter Property="MaxLength" Value="512" />
+                            </Style>
+                        </AutoSuggestBox.TextBoxStyle>
+                    </AutoSuggestBox>
                     <Button
                         Grid.Column="1"
                         AutomationProperties.Name="Refresh memories"

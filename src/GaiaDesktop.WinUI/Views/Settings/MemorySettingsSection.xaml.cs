@@ -11,7 +11,6 @@ namespace GaiaDesktop.WinUI.Views.Settings;
 public sealed partial class MemorySettingsSection : UserControl
 {
     private bool _managerOpen;
-    private bool _recallLoaded;
     private bool _recallUpdateInFlight;
 
     public MemorySettingsViewModel ViewModel { get; }
@@ -25,12 +24,13 @@ public sealed partial class MemorySettingsSection : UserControl
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         await ViewModel.InitializeAsync();
-        _recallLoaded = true;
     }
 
     private async void OnRecallToggled(object sender, RoutedEventArgs e)
     {
-        if (!_recallLoaded || _recallUpdateInFlight || sender is not ToggleSwitch toggle) return;
+        if (!ViewModel.CanUpdateRecall || _recallUpdateInFlight || sender is not ToggleSwitch toggle
+            || toggle.IsOn == ViewModel.RecallEnabled) return;
+
         _recallUpdateInFlight = true;
         try
         {

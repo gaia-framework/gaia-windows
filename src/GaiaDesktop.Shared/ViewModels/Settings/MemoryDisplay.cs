@@ -5,6 +5,22 @@ namespace GaiaDesktop.Shared.ViewModels.Settings;
 
 public static class MemoryDisplay
 {
+    public const int LearnedCorrectionLimit = 1200;
+
+    public const string ForgetWarning = "This removes the current version and earlier versions. "
+        + "Other learned memories that rely on the same evidence may also be removed. "
+        + "Your conversation stays in your history.";
+
+    public static bool CanCorrect(LearnedMemory item, string text)
+    {
+        var trimmed = text.Trim();
+        return item.IsCurrent && trimmed.Length is > 0 and <= LearnedCorrectionLimit
+            && !string.Equals(trimmed, item.Quote.Trim(), StringComparison.Ordinal);
+    }
+
+    public static bool CorrectionRequiresVerification(LearnedMemory item) =>
+        item.Kind == "procedural" && item.State == "verified";
+
     public static string Scope(string? projectId, IReadOnlyDictionary<string, string> names)
     {
         if (string.IsNullOrEmpty(projectId)) return "Personal";

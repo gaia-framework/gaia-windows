@@ -55,4 +55,27 @@ public sealed class MemoryDisplayTests
         Assert.Contains("outside your search", warning);
         Assert.DoesNotContain("outside your search", MemoryDisplay.ClearWarning(filtered: false));
     }
+
+    [Fact]
+    public void ForgetWarningExplainsTheWholeRevisionChainAndRelatedEvidence()
+    {
+        Assert.Contains("current version and earlier versions", MemoryDisplay.ForgetWarning);
+        Assert.Contains("same evidence may also be removed", MemoryDisplay.ForgetWarning);
+        Assert.Contains("conversation stays", MemoryDisplay.ForgetWarning);
+    }
+
+    [Fact]
+    public void CorrectingAVerifiedProcedureRequiresARealChangeAndNewVerification()
+    {
+        var procedure = new LearnedMemory("id", "procedural", "verified", "  Check the mount.  ", "No drift",
+            "chat", "message", null, 1_800_000_000_000, false, "owner_statement", null, []);
+
+        Assert.False(MemoryDisplay.CanCorrect(procedure, "Check the mount.\n"));
+        Assert.False(MemoryDisplay.CanCorrect(procedure, "   "));
+        Assert.False(MemoryDisplay.CanCorrect(procedure, new string('a', 1201)));
+        Assert.True(MemoryDisplay.CanCorrect(procedure, new string('a', 1200)));
+        Assert.False(MemoryDisplay.CanCorrect(procedure with { SupersededAt = 1 }, "Check the bolts."));
+        Assert.True(MemoryDisplay.CorrectionRequiresVerification(procedure));
+        Assert.False(MemoryDisplay.CorrectionRequiresVerification(procedure with { State = "reported" }));
+    }
 }

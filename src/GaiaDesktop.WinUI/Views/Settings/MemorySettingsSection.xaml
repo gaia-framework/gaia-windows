@@ -7,6 +7,7 @@
     Loaded="OnLoaded">
     <UserControl.Resources>
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <converters:InvertBooleanConverter x:Key="InvertBool" />
     </UserControl.Resources>
 
     <StackPanel Spacing="12">
@@ -33,13 +34,15 @@
         <controls:SettingsCard
             Description="Choose whether new chats start Fresh, adjust learning and organize memories."
             Header="Chat preferences">
-            <Button Click="OnManageMemoriesClicked" Content="Edit preferences" />
+            <Button Click="OnManageMemoriesClicked" Content="Edit preferences"
+                IsEnabled="{x:Bind ViewModel.IsRecallBusy, Mode=OneWay, Converter={StaticResource InvertBool}}" />
         </controls:SettingsCard>
 
         <controls:SettingsCard
             Description="Check the evidence behind what GAIA learned, correct an entry or mark a commitment complete."
             Header="Learned memories">
-            <Button Click="OnReviewLearnedClicked" Content="Review learned memories" />
+            <Button Click="OnReviewLearnedClicked" Content="Review learned memories"
+                IsEnabled="{x:Bind ViewModel.IsRecallBusy, Mode=OneWay, Converter={StaticResource InvertBool}}" />
         </controls:SettingsCard>
 
         <controls:SettingsCard
@@ -73,6 +76,7 @@
                 <Button
                     Grid.Column="1"
                     VerticalAlignment="Center"
+                    IsEnabled="{x:Bind ViewModel.IsRecallBusy, Mode=OneWay, Converter={StaticResource InvertBool}}"
                     Click="OnViewSavedClicked"
                     Content="View saved memories" />
             </Grid>
