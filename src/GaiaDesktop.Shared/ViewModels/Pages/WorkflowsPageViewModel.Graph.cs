@@ -52,10 +52,15 @@ public sealed partial class WorkflowsPageViewModel
             SelectedVersion = null;
             return;
         }
+        var load = workflowLoad;
         LoadingVersions = true;
         try
         {
             var versions = await service.VersionsAsync(workflow.Id, token);
+            token.ThrowIfCancellationRequested();
+            if (load != workflowLoad) return;
+
+            publishedVersions = versions;
             var pin = SelectedVersion;
             Versions = versions.Select(item => item.Version).Distinct().OrderDescending().ToArray();
             if (Versions.Count == 0)
@@ -66,13 +71,17 @@ public sealed partial class WorkflowsPageViewModel
             }
             var preferred = pin ?? latest;
             SelectedVersion = Versions.Contains(preferred) ? preferred : Versions[0];
+            OnPropertyChanged(nameof(SelectedVersion));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is GaiaApiException or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
         {
-            VersionLoadError = "Could not load published versions. " + error.Message;
+            if (load == workflowLoad) VersionLoadError = "Could not load published versions. " + error.Message;
         }
-        finally { LoadingVersions = false; }
+        finally
+        {
+            if (load == workflowLoad) LoadingVersions = false;
+        }
     }
 
     [ObservableProperty]
@@ -119,7 +128,11 @@ public sealed partial class WorkflowsPageViewModel
     public async Task LoadExecutionPageAsync(bool append, CancellationToken token)
     {
         if (Current is null || (append && ExecutionCursor is null)) return;
+        var load = workflowLoad;
         var page = await service.ExecutionPageAsync(Current.Id, null, append ? ExecutionCursor : null, token);
+        token.ThrowIfCancellationRequested();
+        if (load != workflowLoad) return;
+
         Executions = append ? Executions.Concat(page.Executions).DistinctBy(run => run.Id).ToArray() : page.Executions;
         HistoryLoaded = true;
         ExecutionCursor = page.NextCursor;

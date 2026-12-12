@@ -85,7 +85,6 @@ public sealed partial class WorkflowsPage
             await Show(node["label"]?.ToString() ?? id, ReadText(WorkflowDraftEditor.Show(node)), null, null, token);
             return;
         }
-        node["label"] ??= "";
         if (await EditNodeFields(node, "Save step", token)) model.UpdateNode(id, node);
     });
 
@@ -181,7 +180,12 @@ public sealed partial class WorkflowsPage
         var graph = WorkflowDraftEditor.Parse(model.Draft);
         var prior = WorkflowMappings.PriorOutputs(graph, before ?? node["id"]!.ToString(), model.Functions);
         if (node["kind"]?.ToString() != "tool")
-            return await EditFields("Configure " + node["kind"], node, verb, token, prior, graph["inputSchema"] as JsonObject);
+        {
+            if (!node.ContainsKey("label")) node.Insert(0, "label", "");
+            var confirmed = await EditFields("Configure " + node["kind"], node, verb, token, prior, graph["inputSchema"] as JsonObject);
+            if (string.IsNullOrWhiteSpace(node["label"]?.ToString())) node.Remove("label");
+            return confirmed;
+        }
         var editor = new Controls.WorkflowToolForm(node, model.Functions, prior, graph["inputSchema"] as JsonObject,
             WorkflowDraftEditor.Parse(model.ResourceBindings),
             source => DiscoverAccounts(source, token));

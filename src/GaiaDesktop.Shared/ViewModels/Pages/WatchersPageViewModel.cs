@@ -20,6 +20,13 @@ public sealed partial class WatchersPageViewModel(IWatchersService service) : Ob
     [ObservableProperty]
     public partial bool Busy { get; private set; }
 
+    public IReadOnlyList<string> StatusFilters { get; } = ["All", "Active", "Paused", "Completed", "Needs attention"];
+
+    [ObservableProperty]
+    public partial string StatusFilter { get; set; } = "All";
+
+    partial void OnStatusFilterChanged(string value) => Filter();
+
     public string Search
     {
         get => search;
@@ -39,10 +46,14 @@ public sealed partial class WatchersPageViewModel(IWatchersService service) : Ob
 
     private void Filter()
     {
-        Items = all.Where(item => string.IsNullOrWhiteSpace(search) ||
-            item.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            item.Instruction.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            item.Source.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
+        var query = search.Trim();
+        Items = all
+            .Where(item => StatusFilter == "All" || string.Equals(StatusFilter, item.StatusLabel, StringComparison.OrdinalIgnoreCase))
+            .Where(item => query.Length == 0 ||
+                item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                item.Instruction.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                item.Source.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     public async Task ExecuteAsync(Func<CancellationToken, Task> action, CancellationToken token)

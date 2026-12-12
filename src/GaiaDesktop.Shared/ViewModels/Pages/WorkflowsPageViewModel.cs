@@ -15,6 +15,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     private string? cursor;
     private string? capabilityProject;
     private bool capabilitiesLoaded;
+    private int workflowLoad;
     [ObservableProperty] public partial bool HasMoreWorkflows { get; private set; }
     [ObservableProperty] public partial WorkflowCatalogFilter Filter { get; private set; }
     public IReadOnlyList<WorkflowCatalogFilter> Filters { get; } = Enum.GetValues<WorkflowCatalogFilter>();
@@ -27,10 +28,11 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     [NotifyPropertyChangedFor(nameof(EmptyHistory))]
     private partial bool HistoryLoaded { get; set; }
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSteps))]
+    [NotifyPropertyChangedFor(nameof(HasSteps), nameof(ExecutionHeading), nameof(ExecutionSummary))]
     public partial IReadOnlyList<WorkflowStep> Steps { get; private set; } = [];
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanReviewStep), nameof(CanRepeatStep), nameof(StepActionLabel))]
+    [NotifyPropertyChangedFor(nameof(SelectedStepRow))]
     public partial WorkflowStep? SelectedStep { get; set; }
     [ObservableProperty] public partial IReadOnlyList<string> Profiles { get; private set; } = [];
     [ObservableProperty] public partial IReadOnlyList<string> Targets { get; private set; } = [];
@@ -45,7 +47,6 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     [ObservableProperty] public partial string Draft { get; set; } = "";
     [ObservableProperty] public partial string Input { get; set; } = "{}";
     [ObservableProperty] public partial string Feedback { get; private set; } = "";
-    [ObservableProperty] public partial string Timeline { get; private set; } = "";
     [ObservableProperty] public partial string? Profile { get; set; }
     [ObservableProperty] public partial bool Busy { get; private set; }
 
@@ -53,7 +54,15 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     [NotifyPropertyChangedFor(nameof(IsArchived), nameof(CanEdit), nameof(CanArchive), nameof(CanStartOrBind))]
     [NotifyPropertyChangedFor(nameof(HasSavedDraft), nameof(HasPublishedVersion), nameof(ReadOnly), nameof(EmptyHistory), nameof(CanRerun))]
     [NotifyPropertyChangedFor(nameof(PublicationSummary), nameof(PublishLabel), nameof(CanRestoreVersion), nameof(CanPublishCurrentDraft), nameof(NeedsFirstVersion))]
+    [NotifyPropertyChangedFor(nameof(RevisionSummary))]
     public partial Workflow? Current { get; private set; }
+
+    public string RevisionSummary => Current switch
+    {
+        null => "New draft",
+        { PublishedVersion: int version } workflow => $"Draft revision {workflow.Revision} · Published v{version}",
+        var workflow => $"Draft revision {workflow.Revision} · Not published"
+    };
 
     public bool IsArchived => Current?.Status == "archived";
     public bool CanEdit => !IsArchived && !UnknownDefinition;
@@ -65,6 +74,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     [NotifyPropertyChangedFor(nameof(CanCancelExecution), nameof(CanRerun), nameof(HasParent), nameof(HasOriginal))]
     [NotifyPropertyChangedFor(nameof(HasActiveExecution), nameof(HasRelatedExecutions), nameof(CanReviewStep), nameof(CanRepeatStep), nameof(StepActionLabel))]
     [NotifyPropertyChangedFor(nameof(HasWatcherSource), nameof(WatcherSourceLabel))]
+    [NotifyPropertyChangedFor(nameof(ExecutionHeading), nameof(ExecutionInput), nameof(ExecutionOutput))]
     public partial WorkflowExecution? Active { get; private set; }
 
     public bool HasExecutions => Executions.Count > 0;
@@ -144,6 +154,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
 
     private async Task LoadCapabilitiesAsync(string? projectId, CancellationToken token)
     {
+        var load = workflowLoad;
         var capabilities = await service.CapabilityPageAsync(null, null, token, projectId);
         var functions = new List<WorkflowFunction>(capabilities.Functions ?? []);
         var cursor = capabilities.NextCursor;
@@ -154,6 +165,10 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             if (cursor == page.NextCursor) break;
             cursor = page.NextCursor;
         }
+
+        token.ThrowIfCancellationRequested();
+        if (load != workflowLoad) return;
+
         Functions = functions;
         Profiles = capabilities.RuntimeProfiles.Select(item => item.Id).ToArray();
         AllowedKinds = WorkflowDraftEditor.KnownKinds.Intersect(capabilities.NodeKinds).ToArray();
@@ -166,8 +181,11 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
 
     public async Task NewAsync(CancellationToken token)
     {
+        var load = ++workflowLoad;
         if (!capabilitiesLoaded || capabilityProject is not null) await LoadCapabilitiesAsync(null, token);
-        ResetEditor();
+
+        token.ThrowIfCancellationRequested();
+        if (load == workflowLoad) ResetEditor();
     }
 
     private void ResetEditor()
@@ -176,11 +194,20 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         Conflict = null;
         UnknownDefinition = false;
         ResourceBindings = "{}";
+        publishedVersions = [];
         Versions = [];
         SelectedVersion = null;
         VersionLoadError = "";
         Name = "";
         Draft = WorkflowDraftEditor.Show(WorkflowDraftEditor.NewGraph());
+        ClearWorkflowContext();
+    }
+
+    private void ClearWorkflowContext()
+    {
+        Input = "{}";
+        HistoryLoaded = false;
+        LoadingVersions = false;
         Executions = [];
         ExecutionCursor = null;
         ClearExecutionDetails();
@@ -204,34 +231,50 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         }
     }
 
-    public async Task OpenAsync(string id, CancellationToken token)
+    public async Task OpenAsync(string id, CancellationToken token, bool showHistory = false)
     {
+        var load = ++workflowLoad;
         var workflow = await service.GetAsync(id, token);
-        if (!capabilitiesLoaded || capabilityProject != workflow.ProjectId) await LoadCapabilitiesAsync(workflow.ProjectId, token);
-        if (Current?.Id != workflow.Id)
-        {
-            HistoryLoaded = false;
-            Executions = [];
-            ExecutionCursor = null;
-            ClearExecutionDetails();
-        }
+        token.ThrowIfCancellationRequested();
+
+        if (load == workflowLoad) await OpenWorkflowAsync(workflow, showHistory, token);
+    }
+
+    private async Task OpenWorkflowAsync(Workflow workflow, bool showHistory, CancellationToken token)
+    {
+        var load = workflowLoad;
+        if (!capabilitiesLoaded || capabilityProject != workflow.ProjectId)
+            await LoadCapabilitiesAsync(workflow.ProjectId, token);
+
+        if (load != workflowLoad) return;
+        if (Current?.Id != workflow.Id) ClearWorkflowContext();
+
         Current = workflow;
-        ResourceBindings = WorkflowDraftEditor.Show(Current.ResourceBindings ?? new JsonObject());
-        UnknownDefinition = !SupportsGraph(Current.Draft);
+        ResourceBindings = WorkflowDraftEditor.Show(workflow.ResourceBindings ?? new JsonObject());
+        UnknownDefinition = !SupportsGraph(workflow.Draft);
+        publishedVersions = [];
         Versions = [];
         SelectedVersion = null;
         VersionLoadError = "";
         Conflict = null;
-        Name = Current.Name;
-        Draft = WorkflowDraftEditor.Show(Current.Draft);
+        Name = workflow.Name;
+        Draft = WorkflowDraftEditor.Show(workflow.Draft);
+
         await ReloadVersionsAsync(token);
-        await LoadExecutionPageAsync(false, token);
-        Bindings = await service.BindingsAsync(id, token);
-        Template = "";
+        if (load != workflowLoad) return;
+
+        if (showHistory) await OpenHistoryAsync(token);
+        else await LoadExecutionPageAsync(false, token);
+        if (load != workflowLoad) return;
+
+        var bindings = await service.BindingsAsync(workflow.Id, token);
+        token.ThrowIfCancellationRequested();
+        if (load == workflowLoad) Bindings = bindings;
     }
 
     private void ClearExecutionDetails()
     {
+        inspectedOccurrence = null;
         SelectedStep = null;
         Steps = [];
         Children = [];
@@ -240,7 +283,9 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         historyRunId = null;
         eventCursor = 0;
         events = [];
-        Timeline = "";
+        StepRows = [];
+        ActivityRows = [];
+        ExecutionNotes = "";
     }
 
     public void Insert(string step, string target)
@@ -347,7 +392,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     {
         ClearExecutionDetails();
         SelectExecution(run);
-        Timeline = $"Execution {run.Id} was accepted.";
+        ExecutionNotes = $"Execution {run.Id} was accepted.";
         try
         {
             await InspectAsync(run, token);
@@ -386,6 +431,9 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
     {
         var id = run.Id;
         if (Current?.Id != run.WorkflowId) await OpenAsync(run.WorkflowId, token);
+        if (Current?.Id != run.WorkflowId) return;
+
+        var load = workflowLoad;
         var children = await RefreshChildrenAsync(id, token);
         var steps = await service.StepsAsync(id, token);
         var first = run.FirstAvailableSequence ?? 1;
@@ -401,6 +449,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             cursor = page.NextCursor;
         } while (cursor < page.HighWater);
         token.ThrowIfCancellationRequested();
+        if (load != workflowLoad) return;
         if (!sameHistory) events = [];
         else if (events.Count > 0 && events[0].Sequence < first) events.RemoveAll(item => item.Sequence < first);
         events.AddRange(additions);
@@ -411,12 +460,7 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         Children = children.Executions;
         ChildCursor = children.NextCursor;
         Steps = steps;
-        SelectedStep = steps.FirstOrDefault(step => step.Id == selectedStepId);
-        var lines = events.Select(item => $"{item.Sequence} · {item.Type.Replace('.', ' ').Replace('_', ' ')}");
-        var origin = run.Binding is { } source ? $"Trigger {source.SourceId} · delivery {source.EventId} · generation {source.Generation}\n" : "";
-        var retention = run.HistoryPrunedAt.HasValue ? "Earlier history expired.\n" : "";
-        var lineage = run.RerunOfExecutionId is { } original ? $"Rerun of {original}\n" : "";
-        Timeline = $"{run.Status} · {run.RuntimeProfile} · Version {run.Version}\n{origin}{lineage}{retention}{run.Reason}\n{string.Join("\n", lines)}\nInput: {WorkflowDraftEditor.Show(run.Input)}\nOutput: {WorkflowDraftEditor.Show(run.Output)}";
+        ShowHistory(run, selectedStepId);
     }
 
     private void SelectExecution(WorkflowExecution run)
@@ -491,10 +535,26 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
 
     public async Task ImportAsync(JsonObject template, JsonObject bindings, CancellationToken token)
     {
+        var load = ++workflowLoad;
         var record = await service.ImportTemplateAsync(template, bindings, token);
-        await OpenAsync(record.Id, token);
-        await RefreshActiveCatalogAsync(token);
-        Feedback = "Imported " + record.Name + " as a new draft.";
+        token.ThrowIfCancellationRequested();
+        if (load != workflowLoad) return;
+
+        // The POST already created the draft. A later read failure must never invite a duplicate import.
+        Template = "";
+        try
+        {
+            await OpenWorkflowAsync(record, false, token);
+            if (load != workflowLoad) return;
+
+            await RefreshActiveCatalogAsync(token);
+            Feedback = $"Imported {record.Name} as a new draft.";
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            if (load == workflowLoad)
+                Feedback = $"Imported {record.Name} as draft {record.Id}. Refresh the workflow list to reload it. No need to import again.";
+        }
     }
 
     public async Task ResolveAsync(WorkflowStep step, string evidence, string outcome, CancellationToken token)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Large workflows open at a readable zoom. Zoom around the pointer and search for steps without leaving the canvas.
+- History opens the latest run, shows named steps and highlights decisions awaiting review. Switching workflows clears run input.
+- Review template replacements before import. If loading the new draft fails, GAIA confirms the import and explains how to reopen it.
+- Filter Watchers by status and see the next scheduled check in the list.
+
 - Generated media cards show their prompts. Image and video creation present saved references visually, and media details show the prompt above collapsible file information. Media dialogs keep the scrollbar clear of their controls when the window is short.
 
 - Media Library cards open a responsive Details viewer with labeled metadata and a copyable generation prompt. The library header keeps its progress row hidden until a video is generating.
