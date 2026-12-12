@@ -20,12 +20,11 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button Width="40" Height="40" Click="GoBack"
+                <Button Width="40" Height="40" Click="GoBack" Style="{StaticResource SubtleButtonStyle}"
                     AutomationProperties.Name="Back to integrations" ToolTipService.ToolTip="Back to integrations">
                     <SymbolIcon Symbol="Back" />
                 </Button>
-                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="24"
-                    FontWeight="SemiBold" Text="MCP servers" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource PageTitleStyle}" Text="MCP servers" TextWrapping="Wrap" />
                 <Button x:Name="Reload" Grid.Column="2" Click="Refresh"
                     AutomationProperties.Name="Refresh MCP servers" ToolTipService.ToolTip="Refresh MCP servers">
                     <SymbolIcon Symbol="Refresh" />
@@ -37,9 +36,9 @@
                 <Button x:Name="CancelConsent" Content="Cancel authorization" Visibility="Collapsed" Click="CancelAuthorization" />
                 <ContentControl x:Name="Actions" HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="12">
-                        <TextBlock Text="Available accounts" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Available accounts" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                         <StackPanel x:Name="Accounts" Spacing="8" />
-                        <TextBlock Text="Your remote servers" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Your remote servers" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                         <Button x:Name="Add" Style="{ThemeResource AccentButtonStyle}" Content="Add remote server"
                             Visibility="Collapsed" Click="AddServer" />
                         <StackPanel x:Name="Endpoints" Spacing="8" />

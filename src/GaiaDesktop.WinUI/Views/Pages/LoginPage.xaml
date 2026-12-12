@@ -47,8 +47,15 @@
                 BorderThickness="1"
                 CornerRadius="8">
                 <StackPanel Spacing="16">
-                    <TextBlock Text="Welcome to GAIA" Style="{StaticResource PageTitleStyle}" />
-                    <TextBlock Text="Sign in to access your chats, assistants and connected devices." Style="{StaticResource PageDescriptionStyle}" />
+                    <StackPanel Spacing="8">
+                        <Image
+                            Width="56" Height="56" Margin="0,0,0,4"
+                            AutomationProperties.AccessibilityView="Raw"
+                            Source="ms-appx:///Assets/Square44x44Logo.targetsize-256.png" />
+                        <TextBlock Text="Welcome to GAIA" Style="{StaticResource PageTitleStyle}" TextAlignment="Center" />
+                        <TextBlock Text="Sign in to access your chats, assistants and connected devices."
+                            TextAlignment="Center" Style="{StaticResource PageDescriptionStyle}" />
+                    </StackPanel>
                     <InfoBar
                         AutomationProperties.AutomationId="SignInError"
                         IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"

@@ -50,13 +50,13 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <StackPanel Grid.ColumnSpan="2" Spacing="10" Margin="0,0,20,0">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button x:Name="BackToOrigin" Click="OnPageBack" AutomationProperties.Name="Back">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Button x:Name="BackToOrigin" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Go back" Click="OnPageBack" AutomationProperties.Name="Back">
                     <FontIcon Glyph="&#xE72B;" FontSize="16" />
                 </Button>
-                <TextBlock x:Name="PageHeading" TextWrapping="Wrap" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
-            </StackPanel>
-            <SelectorBar x:Name="Sections" IsEnabled="{x:Bind ViewModel.CanInteract, Mode=OneWay}" SelectionChanged="OnSectionChanged">
+                <TextBlock Grid.Column="1" x:Name="PageHeading" TextWrapping="Wrap" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+            </Grid>
+            <SelectorBar x:Name="Sections" AutomationProperties.Name="Identity sections" IsEnabled="{x:Bind ViewModel.CanInteract, Mode=OneWay}" SelectionChanged="OnSectionChanged">
                 <SelectorBarItem x:Name="OverviewTab" Text="Overview" IsSelected="True" />
                 <SelectorBarItem x:Name="JournalTab" Text="Journal" />
                 <SelectorBarItem x:Name="ChangesTab" Text="Changes" />
@@ -75,7 +75,7 @@
                         <TextBlock Text="Current tendencies" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
                         <TextBlock Text="Open a tendency to see its source, history, and how it shaped this identity."
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="ProfileEmpty" Text="No tendencies in this location yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="ProfileEmpty" TextWrapping="Wrap" Text="No tendencies in this location yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <ItemsControl ItemsSource="{x:Bind ViewModel.Profile, Mode=OneWay}" ItemTemplate="{StaticResource EntryTemplate}" />
                         <TextBlock Text="Latest reflection" Style="{ThemeResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
                         <TextBlock x:Name="LatestReflection" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

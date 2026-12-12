@@ -26,10 +26,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer
-            Padding="0,0,14,0"
-            HorizontalScrollBarVisibility="Disabled"
-            VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Style="{StaticResource FormScrollViewerStyle}">
             <StackPanel Spacing="14">
                 <Border
                     Padding="14"

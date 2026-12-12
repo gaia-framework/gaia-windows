@@ -126,7 +126,7 @@
         </StackPanel>
         <ScrollViewer x:Name="PreferencesPane" Grid.Row="3" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="10" Padding="0,4,20,12">
-                <TextBlock Text="Chat preferences" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="Chat preferences" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                 <Border Padding="16" CornerRadius="8" BorderThickness="1"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
@@ -170,7 +170,7 @@
         </ScrollViewer>
         <ScrollViewer x:Name="LearnedPane" Grid.Row="3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="8" Padding="0,4,20,12">
-                <TextBlock Text="Learned memories" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+                <TextBlock Text="Learned memories" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                 <TextBlock Text="Check the source, correct an entry or mark a commitment complete." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 <TextBlock x:Name="NoLearned" Text="No learned memories yet." Visibility="Collapsed"
                     AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
@@ -241,7 +241,7 @@
             VerticalContentAlignment="Stretch" Visibility="Collapsed">
             <Grid RowSpacing="8">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                <TextBlock Text="Saved memories" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                <TextBlock Text="Saved memories" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
                 <Grid Grid.Row="1" MinWidth="0" ColumnSpacing="8" Margin="0,0,20,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

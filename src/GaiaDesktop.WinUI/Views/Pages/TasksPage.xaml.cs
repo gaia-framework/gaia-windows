@@ -180,9 +180,18 @@ public sealed partial class TasksPage : Page, IDisposable
         content.Children.Add(new TextBlock { Text = $"{ScheduleLabel(task.Schedule)}\nDelivery: {string.Join(", ", task.DeliveryChannels)}", TextWrapping = TextWrapping.Wrap });
         if (!string.IsNullOrEmpty(task.LastErrorMessage))
             content.Children.Add(new TextBlock { Text = task.LastErrorMessage, TextWrapping = TextWrapping.Wrap });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Execution history",
+            Style = (Style)Application.Current.Resources["SectionHeadingStyle"]
+        });
         content.Children.Add(history);
         content.Children.Add(new TextBlock { Text = "An AI execution may be waiting for approval. Open its conversation to respond or manage the run.", TextWrapping = TextWrapping.Wrap });
-        _dialog = NewDialog("Task details and history", new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        _dialog = NewDialog("Task details and history", new ScrollViewer
+        {
+            Content = content,
+            Style = (Style)Application.Current.Resources["FormScrollViewerStyle"]
+        });
         _dialog.Closed += (_, _) => request.Cancel();
 
         try

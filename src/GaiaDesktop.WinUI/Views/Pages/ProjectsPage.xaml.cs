@@ -95,6 +95,8 @@ public sealed partial class ProjectsPage : Page, IDisposable
         if (_personalKnowledge)
         {
             Heading.Text = "Knowledge";
+            Description.Text = "Review the references available to GAIA across your projects and personal chats.";
+            Description.Visibility = Visibility.Visible;
             ProjectMenu.Visibility = SectionBar.Visibility = SearchBar.Visibility = Visibility.Collapsed;
             NewProject.Content = "Upload reference";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Refresh, "Refresh references");
@@ -111,13 +113,11 @@ public sealed partial class ProjectsPage : Page, IDisposable
         if (_project?.Id != project?.Id) { Section.SelectedItem = ChatTab; ProjectSearch.Text = ""; }
         _project = project;
         Heading.Text = project?.Name ?? "Projects";
-        Description.Text = project is null ? "" : project.MemoryMode == "project-only" ? "Project-only context" : "Default context";
-        Description.Visibility = Instructions.Visibility = Visibility.Collapsed;
-        if (project is not null)
-        {
-            Description.Visibility = Visibility.Visible;
-            Instructions.Visibility = string.IsNullOrWhiteSpace(project.Instructions) ? Visibility.Collapsed : Visibility.Visible;
-        }
+        Description.Text = project is null
+            ? "Keep related chats, knowledge and memories together."
+            : project.MemoryMode == "project-only" ? "Project-only context" : "Default context";
+        Description.Visibility = Visibility.Visible;
+        Instructions.Visibility = string.IsNullOrWhiteSpace(project?.Instructions) ? Visibility.Collapsed : Visibility.Visible;
 
         NewProject.Visibility = Refresh.Visibility = project is null ? Visibility.Visible : Visibility.Collapsed;
         SearchBar.Visibility = project is null || Section.SelectedItem == ChatTab ? Visibility.Visible : Visibility.Collapsed;
@@ -315,6 +315,7 @@ public sealed partial class ProjectsPage : Page, IDisposable
         if (_project?.Instructions is { } instructions)
             await Confirm("Project instructions", new ScrollViewer
             {
+                Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
                 Content = new TextBlock { Text = instructions, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }
             });
     }
@@ -355,7 +356,15 @@ public sealed partial class ProjectsPage : Page, IDisposable
     {
         var assistants = await _services.GetRequiredService<IAssistantsClient>().GetAssistantsAsync(ct);
         var name = new TextBox { Header = "Project name", Text = project?.Name ?? "", MaxLength = 120 };
-        var instructions = new TextBox { Header = "Project instructions", Text = project?.Instructions ?? "", AcceptsReturn = true, MaxLength = 32768, TextWrapping = TextWrapping.Wrap };
+        var instructions = new TextBox
+        {
+            Header = "Project instructions",
+            Text = project?.Instructions ?? "",
+            AcceptsReturn = true,
+            MaxLength = 32768,
+            MinHeight = 104,
+            TextWrapping = TextWrapping.Wrap
+        };
         var defaults = Picker("Default Assistant", new[] { new Option(null, "No Assistant") }.Concat(assistants.Select(a => new Option(a.Id, a.Name))), project?.DefaultAssistantId);
         Option[] memoryModes = [new("default", "Default"), new("project-only", "Project-only")];
         var mode = Picker("Memory", memoryModes, project?.MemoryMode ?? "default");
@@ -370,7 +379,11 @@ public sealed partial class ProjectsPage : Page, IDisposable
             TextWrapping = TextWrapping.Wrap,
         });
         form.Children.Add(defaults);
-        var editor = new ScrollViewer { Content = form };
+        var editor = new ScrollViewer
+        {
+            Style = (Style)Application.Current.Resources["FormScrollViewerStyle"],
+            Content = form
+        };
         while (await Confirm(project is null ? "New project" : "Project settings", editor, "Save"))
         {
             if (string.IsNullOrWhiteSpace(name.Text)) { name.Header = "Project name (required)"; continue; }

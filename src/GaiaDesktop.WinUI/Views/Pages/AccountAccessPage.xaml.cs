@@ -48,7 +48,16 @@ public sealed partial class AccountAccessPage : Page
         var content = new StackPanel { Spacing = 10 };
         content.Children.Add(new TextBlock { Text = $"Secret: {enrollment.Secret}", TextWrapping = TextWrapping.Wrap });
         content.Children.Add(code);
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "Set up authenticator app", Content = content, PrimaryButtonText = "Enable", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = "Set up authenticator app",
+            Content = content,
+            PrimaryButtonText = "Enable",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary
+        };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         var result = await ViewModel.CompleteTotpEnrollmentAsync(enrollment.ChallengeToken, code.Text.Trim());
         await ShowRecoveryCodesAsync(result.RecoveryCodes);
@@ -62,8 +71,40 @@ public sealed partial class AccountAccessPage : Page
             await ShowRecoveryCodesAsync(result.RecoveryCodes);
     }
 
-    private async Task<bool> ConfirmAsync(string title, string content) => await new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = content, PrimaryButtonText = "Continue", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close }.ShowAsync() == ContentDialogResult.Primary;
-    private async Task ShowRecoveryCodesAsync(IReadOnlyList<string> codes) => await new ContentDialog { XamlRoot = XamlRoot, Title = "Save your recovery codes", Content = string.Join(Environment.NewLine, codes), CloseButtonText = "Done" }.ShowAsync();
+    private async Task<bool> ConfirmAsync(string title, string content)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = title,
+            Content = content,
+            PrimaryButtonText = "Continue",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private async Task ShowRecoveryCodesAsync(IReadOnlyList<string> codes)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = "Save your recovery codes",
+            Content = new TextBlock
+            {
+                Text = string.Join(Environment.NewLine, codes),
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true
+            },
+            CloseButtonText = "Done"
+        };
+
+        await dialog.ShowAsync();
+    }
 
     private async Task ShowAddEmailSignInMethodDialogAsync()
     {
@@ -80,6 +121,7 @@ public sealed partial class AccountAccessPage : Page
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = "Add email sign-in",
             Content = content,
             PrimaryButtonText = "Send confirmation",

@@ -76,13 +76,7 @@
             </ComboBox.ItemTemplate>
         </ComboBox>
 
-        <ScrollViewer
-            Grid.Row="3"
-            MaxHeight="500"
-            HorizontalScrollBarVisibility="Disabled"
-            HorizontalScrollMode="Disabled"
-            VerticalScrollBarVisibility="Auto"
-            VerticalScrollMode="Auto">
+        <ScrollViewer Grid.Row="3" MaxHeight="500" Style="{StaticResource FormScrollViewerStyle}">
             <Grid>
                 <TextBlock
                     x:Name="NoSelectionText"

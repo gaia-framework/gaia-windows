@@ -8,10 +8,10 @@
         <x:Double x:Key="ContentDialogMaxWidth">980</x:Double>
     </ContentDialog.Resources>
     <StackPanel x:Name="ViewerLayout" Spacing="10" MaxWidth="880">
-        <TextBlock x:Name="DeviceTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="WrapWholeWords" />
+        <TextBlock x:Name="DeviceTitle" AutomationProperties.HeadingLevel="Level2" FontSize="16" FontWeight="SemiBold" TextWrapping="WrapWholeWords" />
         <Border x:Name="VideoBorder" Background="Black" Height="495">
             <WebView2 x:Name="Viewer" DefaultBackgroundColor="Black" />
         </Border>
-        <TextBlock x:Name="StatusText" Text="Connecting..." TextWrapping="WrapWholeWords" />
+        <TextBlock x:Name="StatusText" Text="Connecting…" Style="{StaticResource PageDescriptionStyle}" AutomationProperties.LiveSetting="Polite" TextWrapping="WrapWholeWords" />
     </StackPanel>
 </ContentDialog>

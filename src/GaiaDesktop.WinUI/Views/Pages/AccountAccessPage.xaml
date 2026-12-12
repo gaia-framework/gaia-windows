@@ -116,7 +116,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <Button Width="40" Height="40" AutomationProperties.Name="Back to Settings" Click="BackButton_Click"><SymbolIcon Symbol="Back" /></Button>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock FontSize="24" FontWeight="SemiBold" Text="Account Access" />
+                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="Account access" />
                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Manage the ways you sign in, verify protected actions, and keep sessions secure." TextWrapping="Wrap" />
                 </StackPanel>
                 <Button
@@ -138,7 +138,7 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
-                <TextBlock FontSize="14" FontWeight="SemiBold" Text="GAIA account" />
+                <TextBlock Style="{StaticResource SectionHeadingStyle}" Margin="0,8,0,0" Text="GAIA account" />
                 <Button Content="Manage profile, API keys and account" Click="AccountManagement_Click" />
                 <controls:SettingsCard Description="{Binding AccountEmail}" Header="{Binding AccountName}">
                     <TextBlock
@@ -150,25 +150,25 @@
                         TextWrapping="Wrap" />
                 </controls:SettingsCard>
 
-                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Sign-in methods" />
+                <TextBlock Style="{StaticResource SectionHeadingStyle}" Margin="0,8,0,0" Text="Sign-in methods" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="These identities authenticate the same canonical GAIA account."
+                    Text="Use any linked sign-in method to access this GAIA account."
                     TextWrapping="Wrap" />
                 <ItemsControl
                     ItemTemplate="{StaticResource ProviderGroupTemplate}"
                     ItemsSource="{Binding SignInMethods}" />
 
-                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Connected external accounts" />
+                <TextBlock Style="{StaticResource SectionHeadingStyle}" Margin="0,8,0,0" Text="Connected external accounts" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="These accounts connect provider activity and integrations without becoming GAIA sign-in methods."
+                    Text="Use these accounts for integrations and provider activity. They can’t sign you in to GAIA."
                     TextWrapping="Wrap" />
                 <ItemsControl
                     ItemTemplate="{StaticResource ProviderGroupTemplate}"
                     ItemsSource="{Binding ConnectedAccounts}" />
 
-                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Protected actions" />
+                <TextBlock Style="{StaticResource SectionHeadingStyle}" Margin="0,8,0,0" Text="Protected actions" />
                 <controls:SettingsExpander Description="{Binding TotpSummary}" Header="Authenticator app">
                     <controls:SettingsExpander.ItemsFooter>
                         <Border Padding="16" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
@@ -218,7 +218,7 @@
                     </controls:SettingsExpander.ItemsFooter>
                 </controls:SettingsExpander>
 
-                <TextBlock FontSize="14" FontWeight="SemiBold" Text="Active sessions" />
+                <TextBlock Style="{StaticResource SectionHeadingStyle}" Margin="0,8,0,0" Text="Active sessions" />
                 <ItemsControl ItemsSource="{Binding Sessions}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="authDtos:AuthorizationSessionDto">
