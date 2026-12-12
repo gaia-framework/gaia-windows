@@ -176,11 +176,11 @@ namespace GaiaDesktop.WinUI.Factories
 
         public async Task ShowGenerateImageDialogAsync()
         {
-            var dialgo = new NewImageDialog
+            using var dialog = new NewImageDialog
             {
                 XamlRoot = App.MainWindow?.Content.XamlRoot
             };
-            await dialgo.ShowAsync();
+            await dialog.ShowAsync();
         }
 
     }

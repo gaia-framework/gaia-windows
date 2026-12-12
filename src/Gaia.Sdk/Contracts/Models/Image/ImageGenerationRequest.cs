@@ -3,6 +3,8 @@
     public class ImageGenerationRequest
     {
         public string Model { get; set; } = string.Empty;
+        public string? Operation { get; set; }
+        public string? SourceMediaId { get; set; }
         public string Prompt { get; set; } = string.Empty;
         public int? Count { get; set; }
         public string? Size { get; set; }
@@ -15,6 +17,8 @@
         {
             var body = new Dictionary<string, object> { ["prompt"] = Prompt };
             if (!string.IsNullOrWhiteSpace(Model)) body["model"] = Model;
+            if (Operation != null) body["operation"] = Operation;
+            if (SourceMediaId != null) body["sourceMediaId"] = SourceMediaId;
             if (Count.HasValue) body["count"] = Count.Value;
             if (Size != null) body["size"] = Size;
             if (Quality != null) body["quality"] = Quality;

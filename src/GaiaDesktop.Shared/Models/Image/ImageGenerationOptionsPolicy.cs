@@ -6,6 +6,12 @@ public static class ImageGenerationOptionsPolicy
 {
     public static string? Validate(ImageGenerationRequest request, ImageModelCapabilities? capabilities)
     {
+        if (request.Operation == "upscale")
+        {
+            string[] defaults = ["2048x2048", "4096x4096", "8192x8192"];
+            var sizes = capabilities?.UpscaleSizes is { Count: > 0 } advertised ? advertised.ToArray() : defaults;
+            return sizes.Contains(request.Size) ? null : "Choose an available upscale size.";
+        }
         if (request.Count.HasValue && (request.Count < 1 || request.Count > Math.Min(4, capabilities?.MaxOutputImages ?? 1)))
             return "The image count exceeds this model's advertised limit.";
         if (request.Quality != null && capabilities?.Qualities.Contains(request.Quality) != true) return "This model does not support the selected quality.";

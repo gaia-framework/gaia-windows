@@ -519,6 +519,8 @@ namespace GaiaDesktop.Services.Notifications
             if (notification.Action?.Type == "open_workflow_run" && (notification.Action.TargetId ?? notification.SourceId) is { } runId)
                 target = new AppNotificationTarget("workflow_run", runId);
 
+            if (notification.Type is "media.video_saved" or "media.video_failed")
+                target = new AppNotificationTarget("library", notification.SourceType == "media" ? notification.SourceId : null);
             _appNotificationService.ShowNotification(
                 notification.Title,
                 string.IsNullOrWhiteSpace(notification.Preview) ? notification.Title : notification.Preview,

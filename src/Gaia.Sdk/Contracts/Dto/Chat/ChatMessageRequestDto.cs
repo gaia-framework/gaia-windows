@@ -80,34 +80,54 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public bool HasSavedImage => Type == "image" && !string.IsNullOrWhiteSpace(MediaId);
 
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public System.Collections.ObjectModel.ObservableCollection<MessageContentItem> ToolVideos { get; } = [];
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool HasToolVideos => ToolVideos.Count > 0;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool IsVideoToolRunning => FunctionName == "generate_video" && Status is "running" or "executing" or "in_progress";
+
         private void ReconcileToolImages()
         {
-            var incoming = Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.Read(FunctionName, Status, DisplayResult);
+            Reconcile(_toolImages, Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.Read(FunctionName, Status, DisplayResult));
+            Reconcile(ToolVideos, Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.ReadVideos(FunctionName, Status, DisplayResult));
+            OnPropertyChanged(nameof(HasToolImages));
+            OnPropertyChanged(nameof(HasToolVideos));
+            OnPropertyChanged(nameof(ToolImageHeading));
+            OnPropertyChanged(nameof(IsImageToolRunning));
+            OnPropertyChanged(nameof(ImageToolProgressLabel));
+            OnPropertyChanged(nameof(IsVideoToolRunning));
+        }
 
+        private static void Reconcile(System.Collections.ObjectModel.ObservableCollection<MessageContentItem> items, IReadOnlyList<MessageContentItem> incoming)
+        {
             for (var index = 0; index < incoming.Count; index++)
             {
                 var candidate = incoming[index];
-                var current = _toolImages.FirstOrDefault(item => item.MediaId == candidate.MediaId);
+                var current = items.FirstOrDefault(item => item.MediaId == candidate.MediaId);
 
                 if (current == null)
-                    _toolImages.Insert(index, candidate);
+                    items.Insert(index, candidate);
                 else
                 {
-                    var oldIndex = _toolImages.IndexOf(current);
+                    var oldIndex = items.IndexOf(current);
 
                     if (oldIndex != index)
-                        _toolImages.Move(oldIndex, index);
+                        items.Move(oldIndex, index);
 
                     current.Url = candidate.Url ?? current.Url;
                     current.UrlExpiresAt = candidate.UrlExpiresAt ?? current.UrlExpiresAt;
+                    current.GenerationModel = candidate.GenerationModel ?? current.GenerationModel;
                     current.FileName = candidate.FileName ?? current.FileName;
                     current.MimeType = candidate.MimeType ?? current.MimeType;
                     current.FileSize = candidate.FileSize ?? current.FileSize;
                 }
             }
 
-            while (_toolImages.Count > incoming.Count)
-                _toolImages.RemoveAt(_toolImages.Count - 1);
+            while (items.Count > incoming.Count)
+                items.RemoveAt(items.Count - 1);
         }
 
         private string _type = string.Empty;
@@ -221,6 +241,9 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
         [JsonPropertyName("toolId")]
         public string? ToolId { get; set; }
+
+        [JsonPropertyName("generationModel"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? GenerationModel { get; set; }
 
         [JsonPropertyName("functionName")]
         public string? FunctionName

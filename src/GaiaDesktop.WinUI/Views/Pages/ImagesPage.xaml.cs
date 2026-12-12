@@ -1,7 +1,11 @@
-﻿using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
+using Gaia.Sdk.Media;
+using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Services.Models;
+using GaiaDesktop.Shared.ViewModels.Media;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -23,14 +27,104 @@ namespace GaiaDesktop.WinUI.Views.Pages
 {
     public sealed partial class ImagesPage : Page
     {
-        private const double ExpandedHeaderMinimumWidth = 1180;
+        private const double ExpandedHeaderMinimumWidth = 720;
         private const double WideFilterMinimumWidth = 800;
-        private const double CommandLabelMinimumWidth = 900;
+        private const double CommandLabelMinimumWidth = 490;
         private const double CompactPaddingMaximumWidth = 640;
 
         private readonly Dictionary<MediaPlayerElement, TypedEventHandler<MediaPlayer, MediaPlayerFailedEventArgs>> _mediaFailureHandlers = new();
         private string? _requestedMediaId;
         private MediaPlaybackDialog? _playbackDialog;
+        private bool _active;
+        private int _filterRevision;
+        private async void SearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_active) return;
+            var revision = ++_filterRevision;
+            await Task.Delay(250);
+            if (_active && revision == _filterRevision) await ViewModel.LoadAsync();
+        }
+
+        private void FilterChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_active) return;
+            _filterRevision++;
+            DispatcherQueue.TryEnqueue(async () => { if (_active) await ViewModel.LoadAsync(); });
+        }
+
+        private HashSet<string> _layerModels = [];
+        private static VideoRenderService Renders => App.Current.ServiceHost.Services.GetRequiredService<VideoRenderService>();
+
+        private async void CreateVideoClicked(object sender, RoutedEventArgs e)
+        {
+            using var dialog = new VideoComposerDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            await dialog.ShowAsync();
+            if (_active) await ViewModel.LoadAsync();
+        }
+
+        private async void UploadClicked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (await LibraryImageUpload.ShowAsync(XamlRoot, ActualTheme, App.Current.ServiceHost.Services.GetRequiredService<MediaCreationClient>()) && _active)
+                {
+                    App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>().Display("Images saved to the library.");
+                    await ViewModel.LoadAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>().Display(ex.Message);
+            }
+        }
+
+        private void EditMenuClicked(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { DataContext: MediaDto media } button) return;
+            var menu = new MenuFlyout();
+            if (_layerModels.Contains(media.GenerationModel ?? ""))
+            {
+                var layers = new MenuFlyoutItem { Text = "Edit layers" };
+                layers.Click += (_, args) => EditLayersClicked(button, args);
+                menu.Items.Add(layers);
+            }
+            var chat = new MenuFlyoutItem { Text = "Edit in chat" };
+            chat.Click += (_, args) => UseImageForEdit_Click(button, args);
+            menu.Items.Add(chat);
+            menu.ShowAt(button);
+        }
+
+        private async void EditLayersClicked(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { DataContext: MediaDto media } || !_layerModels.Contains(media.GenerationModel ?? "")) return;
+            using var dialog = new MediaLayerDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            await dialog.ShowAsync();
+        }
+
+        private async Task OpenPhotoAsync(object sender)
+        {
+            if (sender is not FrameworkElement { DataContext: MediaDto { IsImage: true } media }) return;
+            using var dialog = new LibraryPhotoDialog(media, ViewModel.Items.Where(i => i.IsImage).ToList())
+                { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            await dialog.ShowAsync();
+        }
+
+        private async void OpenPhoto(object sender, TappedRoutedEventArgs e) => await OpenPhotoAsync(sender);
+
+        private void UpdateRenderStatus()
+        {
+            int count = Renders.Pending;
+            RenderStatus.Text = count == 1 ? "Generating 1 video…" : $"Generating {count} videos…";
+            RenderStatus.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void RendersChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (!_active) return;
+            UpdateRenderStatus();
+            if (Renders.Pending == 0) await ViewModel.LoadAsync();
+        });
+
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -63,8 +157,46 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private async void Page_Loaded(object sender, RoutedEventArgs e)
         {
             UpdateResponsiveLayout(ActualWidth);
+            _active = true;
+            Renders.Changed -= RendersChanged;
+            Renders.Changed += RendersChanged;
+            UpdateRenderStatus();
+            var services = App.Current.ServiceHost.Services;
+            _ = DiscoverVideoModelsAsync(services);
+            try
+            {
+                var catalog = await services.GetRequiredService<IModelService>().GetImageModelsAsync();
+                _layerModels = catalog.Where(m => m.Capabilities?.SupportsLayerEditor == true).Select(m => m.Id).ToHashSet();
+            }
+            catch (Exception) { _layerModels.Clear(); }
+            if (!_active) return;
             await ViewModel.LoadAsync();
-            if (!string.IsNullOrEmpty(_requestedMediaId)) await ViewModel.FocusItemAsync(_requestedMediaId);
+            if (!string.IsNullOrEmpty(_requestedMediaId))
+            {
+                await ViewModel.FocusItemAsync(_requestedMediaId);
+                if (_active && ViewModel.SelectedItems.FirstOrDefault() is { IsVideo: true } video)
+                {
+                    using var dialog = new MediaPlaybackDialog(video)
+                    {
+                        XamlRoot = XamlRoot,
+                        RequestedTheme = ActualTheme,
+                        CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
+                    };
+                    _playbackDialog = dialog;
+                    try { await dialog.ShowAsync(); }
+                    finally { _playbackDialog = null; }
+                }
+            }
+        }
+
+        private async Task DiscoverVideoModelsAsync(IServiceProvider services)
+        {
+            try
+            {
+                var models = await services.GetRequiredService<MediaCreationClient>().ListVideoModelsAsync();
+                if (_active) CreateVideo.Visibility = models.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception) { if (_active) CreateVideo.Visibility = Visibility.Collapsed; }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -186,10 +318,43 @@ namespace GaiaDesktop.WinUI.Views.Pages
             element.MediaPlayer.MediaFailed -= handler;
         }
 
-        private async void PlayMedia_Click(object sender, RoutedEventArgs e)
+        private async void DetailsClicked(object sender, RoutedEventArgs e)
         {
             if (_playbackDialog != null || sender is not FrameworkElement { DataContext: MediaDto media }) return;
-            using var dialog = new MediaPlaybackDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            if (media.IsImage)
+            {
+                await OpenPhotoAsync(sender);
+                return;
+            }
+
+            if (!media.IsAudio && !media.IsVideo)
+            {
+                var details = new GaiaDesktop.WinUI.Controls.LibraryMediaDetails();
+                details.Show(media);
+                var scroller = new ScrollViewer
+                {
+                    Style = (Style)Application.Current.Resources["MediaDialogScrollViewerStyle"],
+                    Content = details,
+                };
+                var fileDialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    RequestedTheme = ActualTheme,
+                    Title = "File details",
+                    CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
+                    Content = new Grid { Children = { scroller } },
+                };
+                GaiaDesktop.WinUI.Common.Behaviors.DialogViewportBehavior.SetContentWidth(fileDialog, 480);
+                await fileDialog.ShowAsync();
+                return;
+            }
+
+            using var dialog = new MediaPlaybackDialog(media)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
+            };
             _playbackDialog = dialog;
             try { await dialog.ShowAsync(); }
             finally { _playbackDialog = null; }
@@ -198,6 +363,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
         {
             base.OnNavigatingFrom(e);
+            _active = false;
+            Renders.Changed -= RendersChanged;
             _playbackDialog?.Hide();
             ViewModel.Dispose();
         }

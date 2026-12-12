@@ -42,6 +42,7 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <Link>ComputerViewer\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </Content>
+    <Content Include="Assets\LayerEditor\gaia-layer-editor.html" Link="LayerEditor\gaia-layer-editor.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\RealtimeViewer\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>Always</CopyToPublishDirectory>

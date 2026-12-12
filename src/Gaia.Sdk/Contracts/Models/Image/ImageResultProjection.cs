@@ -3,16 +3,24 @@ using Gaia.Sdk.Contracts.Dto.Chat;
 
 namespace Gaia.Sdk.Contracts.Models.Image;
 
-/// <summary>Projects only the canonical image-tool contract, never arbitrary URLs in tool text.</summary>
+/// <summary>Projects only the canonical media tool contracts, never arbitrary URLs in tool text.</summary>
 public static class ImageResultProjection
 {
     public static IReadOnlyList<MessageContentItem> Read(string? function, string? status, JsonElement? result)
     {
-        if (function is not ("generate_image" or "edit_image") || status != "completed" || !result.HasValue)
+        return ReadMedia(function is "generate_image" or "edit_image", "image", status, result);
+    }
+
+    public static IReadOnlyList<MessageContentItem> ReadVideos(string? function, string? status, JsonElement? result) =>
+        ReadMedia(function == "generate_video", "video", status, result);
+
+    private static List<MessageContentItem> ReadMedia(bool supported, string kind, string? status, JsonElement? result)
+    {
+        if (!supported || status != "completed" || !result.HasValue)
             return [];
         var value = result.Value;
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var wrapped)) value = wrapped;
-        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("images", out var images)
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(kind + "s", out var images)
             || images.ValueKind != JsonValueKind.Array) return [];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var output = new List<MessageContentItem>();
@@ -21,12 +29,12 @@ public static class ImageResultProjection
             if (image.ValueKind != JsonValueKind.Object) continue;
             var id = String(image, "mediaId");
             var type = String(image, "type");
-            if (string.IsNullOrWhiteSpace(id) || type is not (null or "image") || !seen.Add(id)) continue;
+            if (string.IsNullOrWhiteSpace(id) || (type != null && type != kind)) continue;
             var mime = String(image, "mimeType");
-            if (mime != null && !mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (mime != null && !mime.StartsWith(kind + "/", StringComparison.OrdinalIgnoreCase) || !seen.Add(id)) continue;
             output.Add(new MessageContentItem
             {
-                Type = "image", MediaId = id, Url = String(image, "url"), FileName = String(image, "fileName"), MimeType = mime,
+                Type = kind, MediaId = id, GenerationModel = String(image, "generationModel"), Url = String(image, "url"), FileName = String(image, "fileName"), MimeType = mime,
                 FileSize = image.TryGetProperty("fileSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var length) ? length : null,
                 UrlExpiresAt = DateTimeOffset.TryParse(String(image, "urlExpiresAt"), out var expiry) ? expiry : null,
             });

@@ -6,7 +6,7 @@
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
     layout:DialogViewportBehavior.ContentWidth="480"
     layout:DialogViewportBehavior.ContentHeight="560"
-    Title="Image tools" CloseButtonText="Done" DefaultButton="Close" Opened="DialogOpened"
+    Title="Media tools" CloseButtonText="Done" DefaultButton="Close" Opened="DialogOpened"
     Style="{StaticResource DefaultContentDialogStyle}">
     <ContentDialog.Resources>
         <converters:BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -16,7 +16,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   HorizontalScrollMode="Disabled" HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="16" MaxWidth="480" HorizontalAlignment="Stretch">
-            <TextBlock Text="Choose which image tools regular chats can use. Your selected chat model stays the same."
+            <TextBlock Text="Choose which media tools regular chats can use. Your selected chat model stays the same."
                        TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <ToggleSwitch Header="Allow tools in regular chats" IsOn="{Binding ToolsEnabled, Mode=TwoWay}" />
             <ProgressBar IsIndeterminate="True" Visibility="Collapsed" x:Name="LoadingProgress" />
@@ -47,9 +47,13 @@
                     </StackPanel>
                 </CheckBox>
             </Border>
+            <Border Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                <CheckBox IsChecked="{Binding Video.IsSelected, Mode=TwoWay}" IsEnabled="{Binding VideoAvailable}" Content="Generate video" />
+            </Border>
             <TextBlock Text="Nano Banana edits directly in conversation and does not use these tools. Assistants keep their own tool permissions."
                        TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBlock Text="Preferences save immediately. No image is generated or edited from this dialog."
+            <TextBlock Text="Preferences save immediately."
                        TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
     </ScrollViewer>

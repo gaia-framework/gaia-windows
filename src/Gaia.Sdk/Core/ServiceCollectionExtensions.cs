@@ -44,6 +44,12 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<IGaiaEndpointProvider>(), provider.GetRequiredService<IGaiaTokenProvider>(),
             provider.GetRequiredService<IGaiaAuthRefreshHandler>()));
         services.AddSingleton<IMediaClient, MediaClient>();
+        services.AddSingleton<MediaCreationTransport>();
+        services.AddSingleton(provider => new MediaCreationClient(
+            provider.GetRequiredService<MediaCreationTransport>().Client,
+            provider.GetRequiredService<IGaiaEndpointProvider>(),
+            provider.GetRequiredService<IGaiaTokenProvider>(),
+            provider.GetRequiredService<IGaiaAuthRefreshHandler>()));
         services.AddSingleton<IModelsClient, ModelsClient>();
         services.AddSingleton<IMemoriesClient, MemoriesClient>();
         services.AddSingleton<Gaia.Sdk.Identity.IdentityClient>();
@@ -74,6 +80,16 @@ internal sealed class GoogleIntegrationTransport : IDisposable
     public HttpClient Client { get; } = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(120)
+    };
+
+    public void Dispose() => Client.Dispose();
+}
+
+internal sealed class MediaCreationTransport : IDisposable
+{
+    public HttpClient Client { get; } = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromMinutes(30)
     };
 
     public void Dispose() => Client.Dispose();

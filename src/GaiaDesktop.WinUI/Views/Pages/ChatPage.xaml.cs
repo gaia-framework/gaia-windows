@@ -259,9 +259,76 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 ChatViewModel.ChangePaintEditor(editor.Id);
         }
 
+        private async void ChooseSavedImages(object sender, RoutedEventArgs e)
+        {
+            using var lifetime = new System.Threading.CancellationTokenSource();
+            var picker = new ListView
+            {
+                ItemTemplate = (DataTemplate)Application.Current.Resources["LibraryReferenceTemplate"],
+                SelectionMode = ListViewSelectionMode.Multiple,
+            };
+            var images = new System.Collections.ObjectModel.ObservableCollection<Gaia.Sdk.Contracts.Dto.Media.MediaDto>();
+            picker.ItemsSource = images;
+            var more = new Button { Content = "Load more images", Visibility = Visibility.Collapsed };
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            var layout = new Grid { RowSpacing = 6 };
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(picker, 1);
+            Grid.SetRow(more, 2);
+            layout.Children.Add(status);
+            layout.Children.Add(picker);
+            layout.Children.Add(more);
+            var dialog = new ContentDialog
+            {
+                Title = "Choose saved images", PrimaryButtonText = "Attach", CloseButtonText = "Cancel", Content = layout,
+                XamlRoot = XamlRoot, RequestedTheme = ActualTheme, IsPrimaryButtonEnabled = false,
+            };
+            Common.Behaviors.DialogViewportBehavior.SetContentWidth(dialog, 440);
+            Common.Behaviors.DialogViewportBehavior.SetContentHeight(dialog, 420);
+            string? cursor = null;
+            async System.Threading.Tasks.Task LoadPage()
+            {
+                more.IsEnabled = false;
+                try
+                {
+                    var page = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Media.IMediaService>()
+                        .ListAsync(new() { Type = "image", Cursor = cursor, Limit = 100 }, lifetime.Token);
+                    if (lifetime.IsCancellationRequested) return;
+                    foreach (var image in page.Items) images.Add(image);
+                    cursor = page.NextCursor;
+                    more.Visibility = cursor == null ? Visibility.Collapsed : Visibility.Visible;
+                    status.Text = images.Count == 0 ? "No saved images." : "";
+                }
+                catch (Exception) { if (!lifetime.IsCancellationRequested) status.Text = "Could not load saved images."; }
+                finally { more.IsEnabled = true; }
+            }
+            picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedItems.Count > 0;
+            dialog.Opened += async (_, _) => await LoadPage();
+            more.Click += async (_, _) => await LoadPage();
+            void ClosePicker(object page, RoutedEventArgs args) => dialog.Hide();
+            Unloaded += ClosePicker;
+            ContentDialogResult result;
+            try
+            {
+                result = await dialog.ShowAsync();
+            }
+            finally
+            {
+                Unloaded -= ClosePicker;
+                await lifetime.CancelAsync();
+            }
+
+            if (!IsLoaded || result != ContentDialogResult.Primary) return;
+            foreach (var image in picker.SelectedItems.OfType<Gaia.Sdk.Contracts.Dto.Media.MediaDto>())
+                ImageUseForEdit(sender, new MessageContentItem { Type = "image", MediaId = image.Id, FileName = image.FileName,
+                    MimeType = image.MimeType, FileSize = image.FileSize });
+        }
+
         private async void ImageToolSettings(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button button) return;
+            if (sender is not Control button) return;
             button.IsEnabled = false;
             try { await new Dialogs.ImageToolsDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme }.ShowAsync(); }
             finally { button.IsEnabled = true; }
