@@ -5,6 +5,7 @@ public sealed class MemoryItem
     public string Id { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
     public string UserId { get; set; } = string.Empty;
+    public string? ProjectId { get; set; }
     public DateTimeOffset? CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
 }

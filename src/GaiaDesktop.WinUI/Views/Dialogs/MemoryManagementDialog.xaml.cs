@@ -1,50 +1,80 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using Gaia.Sdk.Projects;
-
 using System.Threading.Tasks;
+using Gaia.Sdk.Contracts.Dto.Conversations;
 using Gaia.Sdk.Contracts.Models.Memories;
+using Gaia.Sdk.Projects;
+using GaiaDesktop.Shared.Enums;
+using GaiaDesktop.Shared.Services.Common.Navigation;
+using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.Services.Memories;
 using GaiaDesktop.Shared.ViewModels.Settings;
+using GaiaDesktop.WinUI.Common.Converters;
+using GaiaDesktop.WinUI.Views.Pages;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace GaiaDesktop.WinUI.Views.Dialogs;
 
+public enum MemorySection { Preferences, Learned, Saved }
+
 public sealed partial class MemoryManagementDialog : ContentDialog
 {
+    private const int LearnedCorrectionLimit = 1200;
     private MemoryItem? _selectedMemory;
     private LearnedMemory? _editingLearned;
     private string? _forgetLearnedId;
     private bool _mutationInProgress;
+    private bool _updatingLearning;
+    private string? _learnedCursor;
+    private Control? _returnFocus;
 
     public MemorySettingsViewModel ViewModel { get; }
 
     private readonly ProjectsClient _projects;
-    public MemoryManagementDialog(MemorySettingsViewModel viewModel, ProjectsClient projects)
+    private readonly SelectorBarItem _initialSection;
+
+    public MemoryManagementDialog(MemorySettingsViewModel viewModel, ProjectsClient projects, MemorySection section = MemorySection.Preferences)
     {
         ViewModel = viewModel;
         _projects = projects;
         InitializeComponent();
+        _initialSection = section switch
+        {
+            MemorySection.Learned => LearnedTab,
+            MemorySection.Saved => SavedTab,
+            _ => PreferencesTab
+        };
     }
 
     private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (PreferencesPane is null || SavedPane is null || LearnedPane is null) return;
+        if (PreferencesPane is null || SavedPane is null || LearnedPane is null || SavedPaging is null) return;
         PreferencesPane.Visibility = sender.SelectedItem == PreferencesTab ? Visibility.Visible : Visibility.Collapsed;
         LearnedPane.Visibility = sender.SelectedItem == LearnedTab ? Visibility.Visible : Visibility.Collapsed;
         SavedPane.Visibility = sender.SelectedItem == SavedTab ? Visibility.Visible : Visibility.Collapsed;
+        SavedPaging.Visibility = SavedPane.Visibility;
         if (!_mutationInProgress) HideInlineActions();
     }
 
     private async void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
+        MemorySections.SelectedItem = _initialSection;
+        SavedPaging.Visibility = SavedPane.Visibility;
         HideInlineActions();
-        await ViewModel.PrepareForManagerAsync();
+        MemoryFooter.Visibility = Visibility.Collapsed;
+        LearningProgress.Visibility = Visibility.Visible;
+        await Task.WhenAll(LoadScopesAsync(), ViewModel.PrepareForManagerAsync());
+        SavedItems.ItemsSource = ViewModel.Memories;
         await RefreshLearningAsync();
     }
 
     public sealed record ScopeChoice(string? Id, string Name);
+
     private async Task LoadScopesAsync()
     {
         var choices = new List<ScopeChoice> { new(null, "Personal") };
@@ -52,7 +82,12 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         try
         {
             var projects = await _projects.ListAsync(default);
-            choices.AddRange(projects.Select(project => new ScopeChoice(project.Id, project.Name)));
+            var labels = (MemoryMetadataConverter)Resources["MemoryMetadata"];
+            foreach (var project in projects)
+            {
+                labels.ProjectNames[project.Id] = project.Name;
+                choices.Add(new ScopeChoice(project.Id, project.Name));
+            }
         }
         catch
         {
@@ -87,7 +122,7 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         } catch { OrganizeStatus.Text = "Could not organize memories."; }
         finally { OrganizeButton.IsEnabled = OrganizeScope.IsEnabled = true; }
     }
-    private string? _learnedCursor;
+
     private async void OnOlderLearned(object sender, RoutedEventArgs args)
     {
         var cursor = _learnedCursor;
@@ -103,19 +138,38 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         finally { OlderLearned.IsEnabled = true; }
     }
 
-    private bool _updatingLearning;
     private async Task RefreshLearningAsync()
     {
         _updatingLearning = true;
+        MemoryFooter.Visibility = Visibility.Collapsed;
+        LearningProgress.Visibility = Visibility.Visible;
+        FreshDefaultToggle.IsEnabled = false;
+        LearningToggle.IsEnabled = false;
+        var freshLoaded = false;
+        var learningLoaded = false;
         try
         {
             FreshDefaultToggle.IsOn = (await ViewModel.GetChatDefaultAsync()).Fresh;
-            FreshDefaultToggle.IsEnabled = true;
+            freshLoaded = true;
             var preference = await ViewModel.GetLearningAsync();
-            OrganizeControls.Visibility = preference.Enabled && preference.Available ? Visibility.Visible : Visibility.Collapsed;
-            if (OrganizeControls.Visibility == Visibility.Visible && OrganizeScope.ItemsSource == null) await LoadScopesAsync();
+            bool historyOff = ViewModel.RecallAvailable && !ViewModel.RecallEnabled;
+            NoLearned.Text = historyOff
+                ? "Learned memories are hidden. Turn on Reference conversation history in Memory settings to use them."
+                : "No learned memories yet.";
+            HistoryNotice.Visibility = historyOff ? Visibility.Visible : Visibility.Collapsed;
+            OrganizeControls.Visibility = preference.Enabled && preference.Available && !historyOff ? Visibility.Visible : Visibility.Collapsed;
             LearningToggle.IsOn = preference.Enabled;
-            LearningToggle.IsEnabled = preference.Enabled || preference.Available;
+            learningLoaded = preference.Enabled || preference.Available;
+            if (historyOff)
+            {
+                LearnedItems.ItemsSource = null;
+                OlderLearned.Visibility = Visibility.Collapsed;
+                NoLearned.Visibility = Visibility.Visible;
+                _learnedCursor = null;
+                LearningError.Text = string.Empty;
+                return;
+            }
+
             var page = await ViewModel.ListLearnedAsync();
             LearnedItems.ItemsSource = page.Memories;
             NoLearned.Visibility = page.Memories.Count != 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -124,23 +178,86 @@ public sealed partial class MemoryManagementDialog : ContentDialog
             LearningError.Text = "";
         }
         catch { LearningError.Text = "Could not load learned memories."; }
-        finally { _updatingLearning = false; }
+        finally
+        {
+            FreshDefaultToggle.IsEnabled = freshLoaded;
+            LearningToggle.IsEnabled = learningLoaded;
+            _updatingLearning = false;
+            LearningProgress.Visibility = Visibility.Collapsed;
+            UpdateFooter();
+        }
     }
 
     private async void OnFreshDefaultToggled(object sender, RoutedEventArgs args)
     {
         if (_updatingLearning || !FreshDefaultToggle.IsEnabled) return;
-        FreshDefaultToggle.IsEnabled = false;
-        try { await ViewModel.SetChatDefaultAsync(FreshDefaultToggle.IsOn); await RefreshLearningAsync(); }
-        catch { await RefreshLearningAsync(); LearningError.Text = "Could not confirm the default for new chats."; }
+        await UpdatePreferenceAsync(
+            () => ViewModel.SetChatDefaultAsync(FreshDefaultToggle.IsOn),
+            "Could not confirm the default for new chats.");
     }
 
     private async void OnLearningToggled(object sender, RoutedEventArgs args)
     {
         if (_updatingLearning || !LearningToggle.IsEnabled) return;
+        await UpdatePreferenceAsync(
+            () => ViewModel.SetLearningAsync(LearningToggle.IsOn),
+            "Could not update background learning.");
+    }
+
+    private async Task UpdatePreferenceAsync(Func<Task> update, string error)
+    {
+        FreshDefaultToggle.IsEnabled = false;
         LearningToggle.IsEnabled = false;
-        try { await ViewModel.SetLearningAsync(LearningToggle.IsOn); await RefreshLearningAsync(); }
-        catch { await RefreshLearningAsync(); LearningError.Text = "Could not update background learning."; }
+        try
+        {
+            await update();
+            await RefreshLearningAsync();
+        }
+        catch
+        {
+            await RefreshLearningAsync();
+            LearningError.Text = error;
+        }
+    }
+
+    private async void OnOpenSource(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button button || _mutationInProgress || InlineHost.Visibility == Visibility.Visible) return;
+        var source = button.Tag;
+        var (conversationId, messageId) = source switch
+        {
+            LearnedMemory memory => (memory.ConversationId, memory.MessageId),
+            MemorySupport support => (support.ConversationId, support.MessageId),
+            _ => (null, null)
+        };
+        if (string.IsNullOrWhiteSpace(conversationId) || string.IsNullOrWhiteSpace(messageId)) return;
+
+        button.IsEnabled = false;
+        try
+        {
+            var services = App.Current.ServiceHost.Services;
+            var conversation = await services.GetRequiredService<IConversationService>()
+                .GetConversationByIdAsync(conversationId);
+            if (!button.IsLoaded || !ReferenceEquals(button.Tag, source) || MemorySections.SelectedItem != LearnedTab
+                || _mutationInProgress || InlineHost.Visibility == Visibility.Visible) return;
+            if (conversation is null)
+            {
+                LearningError.Text = "The source conversation is unavailable.";
+                return;
+            }
+
+            services.GetRequiredService<INavigationService>().NavigateTo(NavigationPageKeys.ChatPage,
+                new IdentitySourceTarget(ConversationDto.FromConversation(conversation), messageId));
+            Hide();
+        }
+        catch (Exception)
+        {
+            LearningError.Text = "Could not open the source conversation.";
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
     }
 
     private async void OnPinLearned(object sender, RoutedEventArgs args)
@@ -164,20 +281,24 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         if (sender is not Button { Tag: LearnedMemory item } || _mutationInProgress) return;
         _selectedMemory = null;
         _editingLearned = item;
+        EditTitle.Text = "Correct learned memory";
         EditTextBox.Text = item.Quote;
         SetEditError(null);
-        ShowInlineAction(EditPanel);
+        ShowInlineAction(EditPanel, sender);
+        EditTextBox.Focus(FocusState.Programmatic);
     }
 
     private void OnForgetLearned(object sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: string id } || _mutationInProgress) return;
+        if (sender is not Button { Tag: LearnedMemory item } || _mutationInProgress) return;
         _selectedMemory = null;
-        _forgetLearnedId = id;
+        _forgetLearnedId = item.Id;
+        RemovalPreview.Text = item.Quote;
         DeleteTitle.Text = "Forget this learned memory?";
         DeleteDescription.Text = "GAIA will stop using this learned memory. The original conversation stays in your history.";
         ConfirmRemoval.Content = "Forget";
-        ShowInlineAction(DeletePanel);
+        ShowInlineAction(DeletePanel, sender);
+        CancelRemoval.Focus(FocusState.Programmatic);
     }
 
     private void OnClosing(ContentDialog sender, ContentDialogClosingEventArgs args)
@@ -197,9 +318,10 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         if ((sender as FrameworkElement)?.Tag is not MemoryItem memory) return;
         _editingLearned = null;
         _selectedMemory = memory;
+        EditTitle.Text = "Edit memory";
         EditTextBox.Text = memory.Content;
         SetEditError(null);
-        ShowInlineAction(EditPanel);
+        ShowInlineAction(EditPanel, sender);
         EditTextBox.Focus(FocusState.Programmatic);
     }
 
@@ -210,6 +332,11 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         if (string.IsNullOrWhiteSpace(content))
         {
             SetEditError("Memory content cannot be blank.");
+            return;
+        }
+        if (_editingLearned is not null && content.Length > LearnedCorrectionLimit)
+        {
+            SetEditError($"Shorten the correction to {LearnedCorrectionLimit} characters or fewer.");
             return;
         }
 
@@ -245,10 +372,12 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         if ((sender as FrameworkElement)?.Tag is not MemoryItem memory) return;
         _forgetLearnedId = null;
         _selectedMemory = memory;
-        DeleteTitle.Text = "Delete this memory?";
-        DeleteDescription.Text = "This permanently removes the memory and its search index.";
+        RemovalPreview.Text = memory.Content;
+        DeleteTitle.Text = "Delete this saved memory?";
+        DeleteDescription.Text = "This permanently removes the saved memory. Learned memories and conversations will stay.";
         ConfirmRemoval.Content = "Delete";
-        ShowInlineAction(DeletePanel);
+        ShowInlineAction(DeletePanel, sender);
+        CancelRemoval.Focus(FocusState.Programmatic);
     }
 
     private async void OnConfirmDeleteClicked(object sender, RoutedEventArgs e)
@@ -274,9 +403,10 @@ public sealed partial class MemoryManagementDialog : ContentDialog
 
     private void OnClearClicked(object sender, RoutedEventArgs e)
     {
-        if (_mutationInProgress) return;
-        ClearConfirmationText.Text = $"This permanently deletes all {ViewModel.AllTotal} memories stored for your account.";
-        ShowInlineAction(ClearPanel);
+        if (_mutationInProgress || _updatingLearning) return;
+        ClearConfirmationText.Text = MemoryDisplay.ClearWarning(!string.IsNullOrWhiteSpace(ViewModel.SearchText));
+        ShowInlineAction(ClearPanel, sender);
+        CancelClear.Focus(FocusState.Programmatic);
     }
 
     private async void OnConfirmClearClicked(object sender, RoutedEventArgs e)
@@ -285,7 +415,16 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         try
         {
             _mutationInProgress = true;
-            if (await ViewModel.ClearAsync()) HideInlineActions();
+            if (await ViewModel.ClearAsync())
+            {
+                _learnedCursor = null;
+                LearnedItems.ItemsSource = null;
+                NoLearned.Visibility = Visibility.Visible;
+                OlderLearned.Visibility = Visibility.Collapsed;
+                OrganizeStatus.Text = string.Empty;
+                LearningError.Text = string.Empty;
+                HideInlineActions();
+            }
         }
         finally
         {
@@ -298,8 +437,37 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         if (!_mutationInProgress) HideInlineActions();
     }
 
-    private void ShowInlineAction(FrameworkElement panel)
+    private void OnContentSizeChanged(object sender, SizeChangedEventArgs args)
     {
+        if (InlineHost is null) return;
+        InlineHost.MaxHeight = Math.Max(80, args.NewSize.Height - MemorySections.ActualHeight - 48);
+    }
+
+    private void OnEditTextChanged(object sender, TextChangedEventArgs args)
+    {
+        if (EditLength is null || EditErrorText is null) return;
+        var count = EditTextBox.Text.Trim().Length;
+        var limit = _editingLearned is null ? EditTextBox.MaxLength : LearnedCorrectionLimit;
+        EditLength.Text = $"{count} / {limit}";
+        SetEditError(null);
+    }
+
+    private void OnActionPreviewKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Escape || InlineHost.Visibility != Visibility.Visible) return;
+        args.Handled = true;
+        if (!_mutationInProgress) HideInlineActions();
+    }
+
+    private void ShowInlineAction(FrameworkElement panel, object sender)
+    {
+        _returnFocus = sender as Control;
+        InlineHost.Visibility = Visibility.Visible;
+        InlineHost.ChangeView(null, 0, null, true);
+        MemoryFooter.Visibility = Visibility.Collapsed;
+        MemorySections.IsEnabled = false;
+        LearnedPane.IsEnabled = false;
+        SavedPane.IsEnabled = false;
         EditPanel.Visibility = Visibility.Collapsed;
         DeletePanel.Visibility = Visibility.Collapsed;
         ClearPanel.Visibility = Visibility.Collapsed;
@@ -314,7 +482,29 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         EditPanel.Visibility = Visibility.Collapsed;
         DeletePanel.Visibility = Visibility.Collapsed;
         ClearPanel.Visibility = Visibility.Collapsed;
+        InlineHost.Visibility = Visibility.Collapsed;
+        UpdateFooter();
+        MemorySections.IsEnabled = true;
+        LearnedPane.IsEnabled = true;
+        SavedPane.IsEnabled = true;
         SetEditError(null);
+
+        if (_returnFocus is not null && IsLoaded)
+        {
+            if (!_returnFocus.IsLoaded || !_returnFocus.Focus(FocusState.Programmatic))
+                MemorySections.Focus(FocusState.Programmatic);
+        }
+
+        _returnFocus = null;
+    }
+
+    private void UpdateFooter()
+    {
+        MemoryFooter.Visibility = MemorySections.SelectedItem != PreferencesTab
+            && LearningProgress.Visibility == Visibility.Collapsed
+            && InlineHost.Visibility == Visibility.Collapsed
+                ? Visibility.Visible
+                : Visibility.Collapsed;
     }
 
     private void SetEditError(string? message)

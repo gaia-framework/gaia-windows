@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
+using System.Threading.Tasks;
 
 namespace GaiaDesktop.WinUI.Views.Settings;
 
@@ -37,16 +38,28 @@ public sealed partial class MemorySettingsSection : UserControl
         }
         finally
         {
-            _recallUpdateInFlight = false;
             if (toggle.IsOn != ViewModel.RecallEnabled) toggle.IsOn = ViewModel.RecallEnabled;
+            _recallUpdateInFlight = false;
         }
     }
 
-    private async void OnManageMemoriesClicked(object sender, RoutedEventArgs e)
+    private async void OnManageMemoriesClicked(object sender, RoutedEventArgs e) =>
+        await OpenManagerAsync(MemorySection.Preferences);
+
+    private async void OnReviewLearnedClicked(object sender, RoutedEventArgs e) =>
+        await OpenManagerAsync(MemorySection.Learned);
+
+    private async void OnViewSavedClicked(object sender, RoutedEventArgs e) =>
+        await OpenManagerAsync(MemorySection.Saved);
+
+    private async Task OpenManagerAsync(MemorySection section)
     {
         if (_managerOpen) return;
         _managerOpen = true;
-        var dialog = new MemoryManagementDialog(ViewModel, App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>())
+        var dialog = new MemoryManagementDialog(
+            ViewModel,
+            App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>(),
+            section)
         {
             XamlRoot = XamlRoot,
         };

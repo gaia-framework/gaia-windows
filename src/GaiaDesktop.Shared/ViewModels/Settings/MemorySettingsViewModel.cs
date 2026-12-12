@@ -120,7 +120,7 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
                 ? "No memories stored"
                 : $"{AllTotal} {(AllTotal == 1 ? "memory" : "memories")} stored";
     public string CountLabel => string.IsNullOrWhiteSpace(SearchText)
-        ? $"{Total} {(Total == 1 ? "memory" : "memories")}"
+        ? $"{Total} saved"
         : $"{Total} matching";
     public bool IsEmpty => !IsBusy && Memories.Count == 0;
     public string EmptyMessage => string.IsNullOrWhiteSpace(SearchText)
