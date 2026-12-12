@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.9.0 - 2026-12-12
+
 - Attach audio, record a clip, and preview audio and MP4s before sending. Chat uses the model’s attachment limits and preserves drafts when switching models. Large uploads show progress and can resume on supported servers.
 - Choose a time range for one clip, review a full video timeline or use automatic audio segmentation on compatible models. Chat settings offer Fast mode and a choice of GAIA or provider video processing where available.
 - Dictation now stays active until stopped and releases the microphone when leaving the chat.
