@@ -14,7 +14,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
         <StackPanel Spacing="16">
             <TextBlock x:Name="ConditionText" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="6" Padding="12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <TextBlock x:Name="StatusText" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="SourceText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="NextCheckText" TextWrapping="Wrap" Visibility="Collapsed"/>

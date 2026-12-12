@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Large workflows open at a readable zoom. Zoom around the pointer and search for steps without leaving the canvas.
+- History opens the latest run, shows named steps and highlights decisions awaiting review. Switching workflows clears run input.
+- Review template replacements before import. If loading the new draft fails, GAIA confirms the import and explains how to reopen it.
+- Filter Watchers by status and see the next scheduled check in the list.
+
 ## v1.8.0 - 2026-12-11
 
 - Switching identity locations clears the previous location’s entries before loading. An open Changes view also refreshes after a correction, forget, or reset.

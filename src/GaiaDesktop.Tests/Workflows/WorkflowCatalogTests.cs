@@ -100,6 +100,28 @@ public sealed class WorkflowCatalogTests
         }
     }
 
+    [Fact]
+    public async Task WatcherFiltersCombineWithSearchAndSurviveRefresh()
+    {
+        using var http = new HttpClient(new WatcherSourceHandler(HttpStatusCode.OK));
+        var model = new WatchersPageViewModel(new WatchersClient(http, new Endpoint(), new Token(), new Refresh()));
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.Equal(2, model.Items.Count);
+
+        model.Search = " BATTERY ";
+        model.StatusFilter = "Needs attention";
+        Assert.Equal("stock", Assert.Single(model.Items).Id);
+
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.Equal("stock", Assert.Single(model.Items).Id);
+
+        model.StatusFilter = "Active";
+        Assert.Empty(model.Items);
+
+        model.Search = "";
+        Assert.Equal("tools", Assert.Single(model.Items).Id);
+    }
+
     private sealed class WatcherSourceHandler(HttpStatusCode status) : HttpMessageHandler
     {
         public List<string> Paths { get; } = [];
@@ -108,6 +130,16 @@ public sealed class WorkflowCatalogTests
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            if (path == "/api/v1/watchers")
+            {
+                var watchers = new[]
+                {
+                    new { id = "stock", name = "Battery", instruction = "Check stock", observe = new { }, status = "needs_attention" },
+                    new { id = "tools", name = "Tools", instruction = "Check tools", observe = new { }, status = "active" }
+                };
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { watchers }) });
+            }
+
             if (path == "/api/v1/watchers/watch")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
                     Content = JsonContent.Create(new { watcher = new { id = "watch", observe = new { }, status = "active" } })
@@ -240,12 +272,195 @@ public sealed class WorkflowCatalogTests
         Assert.Equal(["?after=0", "?after=1"], handler.EventQueries);
         Assert.Equal(["child1", "child2"], model.Children.Select(child => child.Id));
         Assert.Equal("third", model.ChildCursor);
-        Assert.Contains("1 · progress", model.Timeline);
-        Assert.Contains("2 · progress", model.Timeline);
+        Assert.Equal([1, 2], model.ActivityRows.Select(row => row.Sequence));
+        Assert.All(model.ActivityRows, row => Assert.Equal("Progress", row.Title));
+    }
+
+    [Fact]
+    public async Task HistoryUsesPublishedLabelsAndKeepsTheChosenStepOnRefresh()
+    {
+        using var handler = new UncertainHistory { WaitingForDecision = true };
+        using var http = new HttpClient(handler);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()));
+
+        await model.OpenAsync("workflow", CancellationToken.None);
+        Assert.Null(model.Active);
+        await model.OpenHistoryAsync(CancellationToken.None);
+
+        Assert.Equal("run", model.Active?.Id);
+        Assert.Equal("Review shipment", model.SelectedStepRow?.Title);
+        Assert.Equal("Waiting for your decision", model.ExecutionHeading);
+        Assert.Equal("Review decision", model.StepActionLabel);
+        Assert.Equal("1 of 2 recorded steps completed", model.ExecutionSummary);
+        Assert.Equal("Native", WorkflowsPageViewModel.RuntimeName("native"));
+        Assert.Equal("custom-queue", WorkflowsPageViewModel.RuntimeName("custom-queue"));
+
+        model.SelectedStepRow = model.StepRows[0];
+        handler.Sequence++;
+        await model.PollAsync(CancellationToken.None);
+
+        Assert.Equal("earlier", model.SelectedStep?.Id);
+        Assert.Equal("View step details", model.StepActionLabel);
+    }
+
+    [Fact]
+    public async Task OpeningHistoryRefreshesTheLatestRunAndPreservesAnExplicitSelection()
+    {
+        using var handler = new WorkspaceHandler();
+        using var http = new HttpClient(handler);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()));
+
+        await model.OpenAsync("one", CancellationToken.None);
+        Assert.Empty(model.Executions);
+
+        handler.HasNewExecution = true;
+        await model.OpenHistoryAsync(CancellationToken.None);
+        Assert.Equal("latest", model.Active?.Id);
+
+        await model.InspectAsync("previous", CancellationToken.None);
+        await model.OpenHistoryAsync(CancellationToken.None);
+        Assert.Equal("previous", model.Active?.Id);
+
+        await model.OpenAsync("two", CancellationToken.None, showHistory: true);
+        Assert.Equal("second", model.Active?.Id);
+        Assert.Equal("two", model.Active?.WorkflowId);
+    }
+
+    [Fact]
+    public async Task LateHistoryCannotSelectOrReopenThePreviousWorkflow()
+    {
+        using var handler = new WorkspaceHandler { HasNewExecution = true, DelayLatest = true };
+        using var http = new HttpClient(handler);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()));
+
+        await model.OpenAsync("one", CancellationToken.None);
+        var oldHistory = model.OpenHistoryAsync(CancellationToken.None);
+        await handler.Requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await model.OpenAsync("two", CancellationToken.None, showHistory: true);
+        handler.Release.SetResult();
+        await oldHistory;
+
+        Assert.Equal("two", model.Current?.Id);
+        Assert.Equal("second", model.Active?.Id);
+        Assert.Equal("second", Assert.Single(model.Executions).Id);
+    }
+
+    [Fact]
+    public async Task ChangingWorkflowsClearsLocalValuesBeforeLoadingAuxiliaryData()
+    {
+        using var handler = new WorkspaceHandler { FailBindings = true };
+        using var http = new HttpClient(handler);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()));
+
+        await model.OpenAsync("one", CancellationToken.None);
+        Assert.Single(model.Bindings);
+        model.Input = """{"account":"private"}""";
+        model.Template = "private";
+
+        await model.PerformAsync(token => model.OpenAsync("two", token), CancellationToken.None);
+        Assert.Equal("two", model.Current?.Id);
+        Assert.NotEmpty(model.Feedback);
+        Assert.Empty(model.Bindings);
+        Assert.Empty(model.Template);
+        Assert.Equal("{}", model.Input);
+
+        model.Input = """{"account":"second"}""";
+        await model.NewAsync(CancellationToken.None);
+        Assert.Equal("{}", model.Input);
+    }
+
+    [Fact]
+    public async Task AcceptedImportKeepsItsReceiptWhenRefreshingTheCatalogFails()
+    {
+        using var handler = new WorkspaceHandler();
+        using var http = new HttpClient(handler);
+        var model = new WorkflowsPageViewModel(new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh()))
+        {
+            Template = "original JSON",
+        };
+
+        await model.ImportAsync(new JsonObject(), new JsonObject(), CancellationToken.None);
+
+        Assert.Equal(1, handler.Imports);
+        Assert.Equal("imported", model.Current?.Id);
+        Assert.Empty(model.Template);
+        Assert.Contains("Imported", model.Feedback);
+        Assert.Contains("imported", model.Feedback);
+        Assert.Contains("Refresh", model.Feedback);
+    }
+
+    [Fact]
+    public void StepRowFallbackExcludesTheOperationAndPayload()
+    {
+        var step = new WorkflowStep("id", "task", "tool", "completed", "private-operation", "private-token",
+            new JsonObject { ["result"] = "private-output" }, MappedInput: new JsonObject { ["input"] = "private-input" });
+        var row = new WorkflowStepRow(step, "Check inventory", "Tool", "Completed");
+
+        Assert.Equal("Check inventory, Tool, Completed", row.ToString());
+    }
+
+    private sealed class WorkspaceHandler : HttpMessageHandler
+    {
+        public bool HasNewExecution { get; set; }
+        public bool DelayLatest { get; init; }
+        public bool FailBindings { get; init; }
+        public int Imports { get; private set; }
+        public TaskCompletionSource Requested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var uri = request.RequestUri!;
+            var path = uri.AbsolutePath;
+            if (DelayLatest && path == "/api/v1/workflow-executions/latest")
+            {
+                Requested.SetResult();
+                await Release.Task.WaitAsync(token);
+            }
+
+            if (request.Method == HttpMethod.Post && path == "/api/v1/workflows/imports") Imports++;
+
+            object response = path switch
+            {
+                "/api/v1/workflow-capabilities" => Capabilities,
+                "/api/v1/workflows/one" => new { workflow = Draft("one") },
+                "/api/v1/workflows/two" => new { workflow = Draft("two") },
+                "/api/v1/workflows/imports" => new { workflow = Draft("imported") },
+                "/api/v1/workflows" => throw new HttpRequestException("Catalog unavailable"),
+                "/api/v1/workflows/one/bindings" => new { bindings = new[] { new WorkflowBinding("only-one", "active", 1, new()) } },
+                "/api/v1/workflows/two/bindings" when FailBindings => throw new HttpRequestException("Bindings unavailable"),
+                "/api/v1/workflow-executions" => Page(uri.Query),
+                "/api/v1/workflow-executions/latest" => new { execution = Run("latest", "one") },
+                "/api/v1/workflow-executions/previous" => new { execution = Run("previous", "one") },
+                "/api/v1/workflow-executions/second" => new { execution = Run("second", "two") },
+                _ when path.EndsWith("/bindings", StringComparison.Ordinal) => new { bindings = Array.Empty<WorkflowBinding>() },
+                _ when path.EndsWith("/steps", StringComparison.Ordinal) => new { steps = Array.Empty<WorkflowStep>() },
+                _ when path.EndsWith("/events", StringComparison.Ordinal) => new WorkflowEventPage([], 0, 0),
+                _ => throw new InvalidOperationException(path),
+            };
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(response) };
+        }
+
+        private WorkflowExecutionPage Page(string query)
+        {
+            if (query.Contains("workflowId=two", StringComparison.Ordinal)) return new([Run("second", "two")], null);
+            if (HasNewExecution && query.Contains("workflowId=one", StringComparison.Ordinal))
+                return new([Run("latest", "one"), Run("previous", "one")], null);
+
+            return new([], null);
+        }
+
+        private static Workflow Draft(string id) => new(id, "Review", 1, null, "active", WorkflowDraftEditor.NewGraph());
+
+        private static WorkflowExecution Run(string id, string workflowId) =>
+            new(id, workflowId, 1, "completed", "native", null, null, DateTimeOffset.UnixEpoch, 0);
     }
 
     private sealed class UncertainHistory : HttpMessageHandler
     {
+        public bool WaitingForDecision { get; init; }
         public int Sequence { get; set; } = 1;
         public List<string> EventQueries { get; } = [];
 
@@ -254,11 +469,23 @@ public sealed class WorkflowCatalogTests
             var run = new WorkflowExecution("run", "workflow", 1, "needs_attention", "native", null, null, DateTimeOffset.UnixEpoch, Sequence);
             var current = new WorkflowStep("current", "send", "tool", "needs_attention", "operation", null, null);
             var earlier = current with { Id = "earlier", SupersededByOccurrenceId = current.Id };
+            if (WaitingForDecision)
+            {
+                run = run with { Status = "waiting" };
+                current = current with { Status = "waiting", Kind = "decision" };
+                earlier = earlier with { Status = "completed", NodeId = "start", SupersededByOccurrenceId = null };
+            }
+
+            var published = new JsonObject
+            {
+                ["nodes"] = new JsonArray(new JsonObject { ["id"] = "send", ["label"] = "Review shipment" })
+            };
             var path = request.RequestUri!.AbsolutePath;
             object result = path switch
             {
                 "/api/v1/workflow-capabilities" => Capabilities,
-                "/api/v1/workflows/workflow" => new { workflow = new Workflow("workflow", "Review", 1, null, "active", WorkflowDraftEditor.NewGraph()) },
+                "/api/v1/workflows/workflow" => new { workflow = new Workflow("workflow", "Review", 1, 2, "active", WorkflowDraftEditor.NewGraph()) },
+                "/api/v1/workflows/workflow/versions" => new { versions = new[] { new WorkflowVersion(2, WorkflowDraftEditor.NewGraph()), new WorkflowVersion(1, published) } },
                 "/api/v1/workflows/workflow/bindings" => new { bindings = Array.Empty<WorkflowBinding>() },
                 "/api/v1/workflow-executions" when request.RequestUri.Query.Contains("cursor=second") => new WorkflowExecutionPage([run with { Id = "child2" }], "third"),
                 "/api/v1/workflow-executions" when request.RequestUri.Query.Contains("parentExecutionId") => new WorkflowExecutionPage([run with { Id = "child1" }], "second"),

@@ -20,7 +20,7 @@ public sealed partial class WorkflowDiagram
 
     private void ConfigureNavigation()
     {
-        workspace.Children.Add(plot);
+        ConfigureZoom();
         viewport.Content = workspace;
         viewport.SizeChanged += (_, _) =>
         {
@@ -35,7 +35,7 @@ public sealed partial class WorkflowDiagram
             if (ReferenceEquals(args.OriginalSource, workspace)) ClearPan(args.Pointer.PointerId);
         };
         workspace.PointerCanceled += (_, args) => ClearPan(args.Pointer.PointerId);
-        AutomationProperties.SetHelpText(viewport, "Right-drag to pan. Fit centers the workflow.");
+        AutomationProperties.SetHelpText(viewport, "Right-drag to pan. Ctrl + wheel zooms around the pointer. Fit centers the workflow.");
     }
 
     private void ResizeWorkspace()
@@ -48,17 +48,20 @@ public sealed partial class WorkflowDiagram
         Canvas.SetTop(plot, vertical);
         workspace.Width = plot.Width * overview.ScaleX + horizontal * 2;
         workspace.Height = plot.Height * overview.ScaleY + vertical * 2;
+        zoomLayer.Width = workspace.Width;
+        zoomLayer.Height = workspace.Height;
     }
 
     private void StartPan(object sender, PointerRoutedEventArgs args)
     {
+        CommitZoom();
         if (rightPointer is not null || args.Pointer.PointerDeviceType != PointerDeviceType.Mouse) return;
         var point = args.GetCurrentPoint(viewport);
         if (!point.Properties.IsRightButtonPressed || point.Properties.IsLeftButtonPressed) return;
-        viewGeneration++;
         rightPointer = args.Pointer.PointerId;
         pointerStart = point.Position;
-        offsetStart = new Point(viewport.HorizontalOffset, viewport.VerticalOffset);
+        offsetStart = requestedOffset ?? new Point(viewport.HorizontalOffset, viewport.VerticalOffset);
+        ClearNativeTarget();
     }
 
     private void MovePan(object sender, PointerRoutedEventArgs args)

@@ -98,7 +98,7 @@ public sealed partial class WorkflowsPage
             if (args.ChosenSuggestion is Workflow choice && choice.Id != model.Current?.Id)
             {
                 if (!await CanLeaveDraftAsync(token)) return;
-                await model.OpenAsync(choice.Id, token);
+                await OpenSelectedWorkflowAsync(choice.Id, token);
             }
             await model.SearchAsync(query, token);
             submittedSearch = query;

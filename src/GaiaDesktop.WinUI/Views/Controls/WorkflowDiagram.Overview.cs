@@ -14,8 +14,10 @@ namespace GaiaDesktop.WinUI.Views.Controls;
 
 public sealed partial class WorkflowDiagram
 {
+    private const double LabelThreshold = 0.07;
+    private readonly Canvas overviewWires = new() { IsHitTestVisible = false, UseLayoutRounding = false };
     private readonly Canvas overviewLabels = new();
-    private readonly Dictionary<string, Grid> visibleLabels = [];
+    private readonly Dictionary<string, TextBlock> visibleLabels = [];
     private readonly Dictionary<(long X, long Y), List<WorkflowGraphNode>> buckets = [];
     private readonly TextBlock hintText = new() { TextWrapping = TextWrapping.WrapWholeWords, MaxWidth = 340, FontSize = 13 };
     private readonly Border hint = new()
@@ -32,7 +34,6 @@ public sealed partial class WorkflowDiagram
     private Path? overviewCards;
     private string? hoverId;
     private Rect? labelArea;
-    private bool labelsShown;
 
     private void ConfigureOverviewHint()
     {
@@ -158,23 +159,74 @@ public sealed partial class WorkflowDiagram
     private static bool Covers(Rect? area, Rect view) => area is Rect old &&
         old.Contains(new Point(view.Left, view.Top)) && old.Contains(new Point(view.Right, view.Bottom));
 
-    private static Rect Overscan(Rect view) => new(view.X - view.Width / 2, view.Y - view.Height / 2, view.Width * 2, view.Height * 2);
+    private Rect Overscan(Rect view)
+    {
+        // At low zoom one viewport already covers a substantial part of the graph.
+        var padding = EffectiveZoom < OverviewThreshold ? 0.125 : 0.5;
+        var x = view.Width * padding;
+        var y = view.Height * padding;
+
+        return new Rect(view.X - x, view.Y - y, view.Width + 2 * x, view.Height + 2 * y);
+    }
+
+    private void UpdateWireLayers()
+    {
+        // Below one pixel per port, draw just a path per color. Retain the spatially
+        // batched editing paths so returning to 100% does not restroke every connection.
+        var tiny = EffectiveZoom < LabelThreshold;
+        lines.Visibility = ports.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
+        overviewWires.Visibility = tiny ? Visibility.Visible : Visibility.Collapsed;
+        var stroke = EffectiveZoom < OverviewThreshold ? Math.Max(1.8, 0.7 / EffectiveZoom) : 1.8;
+        if (!tiny)
+        {
+            UpdateWireThickness(stroke);
+            return;
+        }
+
+        if (overviewWires.Children.Count == 0) BuildOverviewWires();
+        foreach (Path path in overviewWires.Children)
+            if (Math.Abs(path.StrokeThickness - stroke) > 0.01) path.StrokeThickness = stroke;
+    }
+
+    private void BuildOverviewWires()
+    {
+        var paths = routed.Values.SelectMany(routes => routes)
+            .GroupBy(wire => (wire.Color as SolidColorBrush)?.Color);
+        foreach (var group in paths)
+        {
+            var geometry = new PathGeometry();
+            foreach (var wire in group) geometry.Figures.Add(WireFigure(wire.Route));
+            overviewWires.Children.Add(new Path
+            {
+                UseLayoutRounding = false,
+                Data = geometry,
+                Stroke = group.First().Color,
+                StrokeLineJoin = PenLineJoin.Round
+            });
+        }
+    }
 
     private void UpdateOverviewTypography(bool overviewMode)
     {
         if (overviewCards is null) return;
-        if (!overviewMode) HideOverviewHint();
+        if (!overviewMode)
+        {
+            HideOverviewHint();
+            return;
+        }
+
         var stroke = Math.Max(2, 0.75 / EffectiveZoom);
         if (Math.Abs(overviewCards.StrokeThickness - stroke) > 0.01) overviewCards.StrokeThickness = stroke;
         // At less than one physical pixel per character, the outline and kind accent carry the overview.
-        bool show = overviewMode && EffectiveZoom >= 0.07;
-        if (!overviewMode) return;
-        if (labelsShown != show)
+        // The spatial index already handles taps and hover. Avoid allocating hundreds of
+        // transparent hit targets and hidden text elements when fitting a very large graph.
+        if (EffectiveZoom < LabelThreshold)
         {
-            labelsShown = show;
-            foreach (var card in visibleLabels.Values)
-                card.Children[0].Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            overviewLabels.Visibility = Visibility.Collapsed;
+            return;
         }
+
+        overviewLabels.Visibility = Visibility.Visible;
         var view = VisibleWorldArea();
         if (Covers(labelArea, view)) return;
         var area = Overscan(view);
@@ -202,26 +254,13 @@ public sealed partial class WorkflowDiagram
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 IsHitTestVisible = false
             };
-            AutomationProperties.SetAccessibilityView(label, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-            label.Margin = new Thickness(39, 10, 0, 0);
-            label.HorizontalAlignment = HorizontalAlignment.Left;
-            label.VerticalAlignment = VerticalAlignment.Top;
-            label.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            var target = new Grid
-            {
-                Width = rect.Width, Height = rect.Height,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent)
-            };
-            target.Children.Add(label);
-            target.PointerEntered += (_, _) => ShowCardName(node);
-            target.PointerMoved += (_, _) => { if (hoverId != node.Id) ShowCardName(node); };
-            target.PointerExited += (_, _) => { if (hoverId == node.Id) HideOverviewHint(); };
-            AutomationProperties.SetName(target, node.Name);
-            ToolTipService.SetToolTip(target, node.Name);
-            Canvas.SetLeft(target, rect.Left);
-            Canvas.SetTop(target, rect.Top);
-            overviewLabels.Children.Add(target);
-            visibleLabels[node.Id] = target;
+            // The plot already resolves taps and hover through OverviewNodeAt.
+            // Keep the accessible text without a second hit target for each label.
+            AutomationProperties.SetName(label, node.Name);
+            Canvas.SetLeft(label, rect.Left + 39);
+            Canvas.SetTop(label, rect.Top + 10);
+            overviewLabels.Children.Add(label);
+            visibleLabels[node.Id] = label;
         }
     }
 }

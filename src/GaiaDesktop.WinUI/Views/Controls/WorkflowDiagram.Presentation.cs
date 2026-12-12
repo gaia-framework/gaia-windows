@@ -140,6 +140,17 @@ public sealed partial class WorkflowDiagram
         card.Children.Add(rows);
     }
 
+    private int summaryZoom = -1;
+
+    private void UpdateSummary()
+    {
+        var steps = graph.Nodes.Count;
+        var connections = graph.Edges.Count;
+        summaryZoom = (int)Math.Round(EffectiveZoom * 100);
+        var zoom = summaryZoom > 0 ? $"{summaryZoom}%" : "<1%";
+        summary.Text = $"{steps} {(steps == 1 ? "step" : "steps")}  ·  {connections} {(connections == 1 ? "connection" : "connections")}  ·  {zoom} zoom";
+    }
+
     private void ConfigureCanvas()
     {
         surface.Background = CanvasFill;
@@ -149,7 +160,8 @@ public sealed partial class WorkflowDiagram
         Children.Add(surface);
         plot.Children.Add(guides);
         var footer = new Grid { Margin = new Thickness(4, 7, 4, 0), ColumnSpacing = 16 };
-        footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        footer.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        summary.TextWrapping = TextWrapping.WrapWholeWords;
         footer.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         summary.Opacity = 0.8;
         footer.Children.Add(summary);

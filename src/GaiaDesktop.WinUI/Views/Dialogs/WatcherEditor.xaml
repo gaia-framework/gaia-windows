@@ -8,9 +8,10 @@
     <ScrollViewer x:Name="Fields" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <StackPanel Spacing="12" MinWidth="280">
             <TextBlock x:Name="CompletedNotice" Visibility="Collapsed" Text="Edits keep this watcher completed." TextWrapping="Wrap" />
-            <TextBox x:Name="WatcherName" Header="Name" />
-            <TextBox x:Name="Instruction" Header="What should GAIA watch for?" AcceptsReturn="True" TextWrapping="Wrap" />
-            <ComboBox x:Name="Kind" Header="Observation" SelectionChanged="KindChanged" HorizontalAlignment="Stretch">
+            <TextBox x:Name="WatcherName" Header="Name" PlaceholderText="For example, Low stock alert" />
+            <TextBox x:Name="Instruction" Header="What should GAIA watch for?" MinHeight="72" PlaceholderText="Describe the condition that should notify you." AcceptsReturn="True" TextWrapping="Wrap" />
+            <TextBlock Text="Observation source" Style="{ThemeResource BodyStrongTextBlockStyle}" Margin="0,8,0,0"/>
+            <ComboBox x:Name="Kind" Header="Source type" SelectionChanged="KindChanged" HorizontalAlignment="Stretch">
                 <ComboBoxItem Content="Tool" />
                 <ComboBoxItem Content="Device event" />
             </ComboBox>
@@ -34,7 +35,8 @@
             <TextBox x:Name="Arguments" Header="Function arguments (JSON)" AcceptsReturn="True" TextWrapping="Wrap" />
             <Button x:Name="InsertRequired" Content="Insert missing required keys" Click="InsertRequiredClick" Visibility="Collapsed" />
             <TextBox x:Name="StreamKey" Header="Stream key (optional)" PlaceholderText="All streams" Description="Leave blank for all streams of this event. For example, bench follows the Pi workbench sensor." />
-            <TextBox x:Name="Cadence" Header="Check interval in seconds" />
+            <TextBlock Text="Timing and actions" Style="{ThemeResource BodyStrongTextBlockStyle}" Margin="0,8,0,0"/>
+            <TextBox x:Name="Cadence" Header="Check interval in seconds" Description="For example, 900 seconds is 15 minutes." />
             <CheckBox x:Name="Ongoing" Content="Keep watching after a match" />
             <Expander Header="Match settings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                 <StackPanel Spacing="10">

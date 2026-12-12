@@ -163,9 +163,14 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         if (WorkflowPicker.SelectedItem is Workflow item && model.Current?.Id != item.Id)
             await Act(async token =>
             {
-                if (await CanLeaveDraftAsync(token)) await model.OpenAsync(item.Id, token);
+                if (!await CanLeaveDraftAsync(token)) return;
+
+                await OpenSelectedWorkflowAsync(item.Id, token);
             });
     }
+
+    private Task OpenSelectedWorkflowAsync(string id, CancellationToken token) =>
+        model.OpenAsync(id, token, showHistory: WorkflowSections.SelectedItem == HistoryTab);
 
     private async void ExecutionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -184,7 +189,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         });
     }
 
-    private void SectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    private async void SectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         if (HistorySection is null || sender.SelectedItem is not { } tab) return;
         DesignerSection.Visibility = tab == DesignerTab ? Visibility.Visible : Visibility.Collapsed;
@@ -192,6 +197,20 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         TriggersSection.Visibility = tab == TriggersTab ? Visibility.Visible : Visibility.Collapsed;
         RunSection.Visibility = tab == RunTab ? Visibility.Visible : Visibility.Collapsed;
         HistorySection.Visibility = tab == HistoryTab ? Visibility.Visible : Visibility.Collapsed;
+
+        if (tab == HistoryTab && !model.Busy && model.Active is null && model.Current is not null)
+            await Act(model.OpenHistoryAsync);
+    }
+
+    private void StepSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ListView { SelectedItem: { } step } list) return;
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (IsLoaded && ReferenceEquals(list.SelectedItem, step))
+                list.ScrollIntoView(step);
+        });
     }
 
     private async void AddClick(object sender, RoutedEventArgs e)
@@ -202,6 +221,31 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             var node = WorkflowDraftEditor.NewStep(kind);
             if (await EditNodeFields(node, "Insert step", token, target)) model.Insert(node.ToJsonString(), target);
         });
+    }
+
+    private static TextBox EditorField(string name, JsonNode? value, bool step)
+    {
+        var header = name switch
+        {
+            "label" => "Step label (optional)",
+            "id" when step => "Step ID",
+            "prompt" => "Decision prompt",
+            "timeoutMs" => "Timeout (milliseconds)",
+            "delayMs" => "Delay (milliseconds)",
+            "maxConcurrency" => "Maximum concurrent tasks",
+            "when" => "Condition (JSON)",
+            "arguments" => "Arguments (JSON)",
+            _ => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..]
+        };
+
+        return new TextBox
+        {
+            Header = header,
+            Text = value?.ToString() ?? "null",
+            TextWrapping = TextWrapping.Wrap,
+            PlaceholderText = name == "label" ? "Name this step on the canvas" : "",
+            AcceptsReturn = name == "prompt"
+        };
     }
 
     private async Task<bool> EditFields(string title, JsonObject value, string verb, CancellationToken token,
@@ -231,9 +275,9 @@ public sealed partial class WorkflowsPage : Page, IDisposable
                 panel.Children.Add(expression);
                 continue;
             }
-            var input = new TextBox { Header = name, Text = property?.ToString() ?? "null", TextWrapping = TextWrapping.Wrap };
+            var input = EditorField(name, property, prior is not null);
             inputs[name] = input;
-            var target = HasCatalogPicker(kind, name) ? identifiers : panel;
+            var target = HasCatalogPicker(kind, name) || (prior is not null && name == "id") ? identifiers : panel;
             target.Children.Add(input);
         }
         AddDiscovery(panel, value, inputs, token);
@@ -242,7 +286,15 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             panel.Children.Add(new Expander { Header = "Advanced identifiers", Content = identifiers,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         var content = new ScrollViewer { Content = panel, MaxHeight = 420 };
-        if (await Show(title, content, verb, null, token) != ContentDialogResult.Primary) return false;
+        var editor = new ContentDialog
+        {
+            Title = title,
+            Content = content,
+            PrimaryButtonText = verb,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary
+        };
+        if (await Show(editor, token) != ContentDialogResult.Primary) return false;
         child?.Apply(value);
         if (branches is not null) value["branches"] = branches.Value();
         if (functions is not null)
@@ -292,6 +344,13 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         if (BindingPicker.SelectedItem is WorkflowBinding binding) await Act(token => model.ToggleBindingAsync(binding, token));
     }
 
+    private void OpenTemplatesClick(object sender, RoutedEventArgs e)
+    {
+        WorkflowSections.SelectedItem = VersionsTab;
+        TemplatesPanel.IsExpanded = true;
+        TemplatesPanel.StartBringIntoView();
+    }
+
     private async void ExportClick(object sender, RoutedEventArgs e) => await Act(model.ExportAsync);
     private async void ExportDraftClick(object sender, RoutedEventArgs e) => await Act(model.ExportDraftAsync);
 
@@ -303,10 +362,11 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
-            if ((await file.GetBasicPropertiesAsync()).Size > 2_097_152) throw new FormatException("Choose a template under 2 MiB.");
+            if ((await file.GetBasicPropertiesAsync()).Size > WorkflowTemplatePreview.FileLimit) throw new FormatException("Choose a template under 2 MiB.");
             var json = await FileIO.ReadTextAsync(file);
             token.ThrowIfCancellationRequested();
-            model.Template = WorkflowDraftEditor.Show(WorkflowDraftEditor.Parse(json));
+            WorkflowTemplatePreview.Parse(json);
+            model.Template = json;
         });
     }
 
@@ -314,7 +374,9 @@ public sealed partial class WorkflowsPage : Page, IDisposable
     {
         await Act(async token =>
         {
-            var json = WorkflowDraftEditor.Show(WorkflowDraftEditor.Parse(model.Template));
+            var json = model.Template;
+            WorkflowTemplatePreview.Parse(json);
+
             var picker = new FileSavePicker { SuggestedFileName = "workflow-template" };
             picker.FileTypeChoices.Add("Workflow template", [".json"]);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
@@ -328,17 +390,15 @@ public sealed partial class WorkflowsPage : Page, IDisposable
     {
         await Act(async token =>
         {
-            var template = WorkflowDraftEditor.Parse(model.Template);
+            var preview = WorkflowTemplatePreview.Parse(model.Template);
             if (!await CanLeaveDraftAsync(token)) return;
-            var bindings = new JsonObject();
-            foreach (var slot in template["slots"]?.AsArray() ?? new JsonArray())
-            {
-                var id = slot!["id"]!.GetValue<string>();
-                var field = new TextBox { Header = slot["label"]?.GetValue<string>() ?? id, AcceptsReturn = true };
-                if (await Show("Bind template slot", field, "Continue", null, token) != ContentDialogResult.Primary) return;
-                bindings[id] = slot["type"]?.GetValue<string>() == "string" ? JsonValue.Create(field.Text) : JsonNode.Parse(field.Text);
-            }
-            await model.ImportAsync(template, bindings, token);
+
+            var review = new WorkflowTemplateReview(preview);
+            if (await Show(review.Dialog, token) != ContentDialogResult.Primary) return;
+
+            var previous = model.Current?.Id;
+            await model.ImportAsync(preview.Template, review.Bindings, token);
+            if (model.Current?.Id != previous) WorkflowSections.SelectedItem = DesignerTab;
         });
     }
 
@@ -392,14 +452,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         WorkflowSections.SelectedItem = HistoryTab;
     });
 
-    private async void RefreshClick(object sender, RoutedEventArgs e)
-    {
-        await Act(async token =>
-        {
-            await model.LoadExecutionPageAsync(false, token);
-            if (model.Active is { } run) await model.InspectAsync(run.Id, token);
-        });
-    }
+    private async void RefreshClick(object sender, RoutedEventArgs e) => await Act(model.OpenHistoryAsync);
 
     private async void CancelClick(object sender, RoutedEventArgs e)
     {
@@ -449,12 +502,12 @@ public sealed partial class WorkflowsPage : Page, IDisposable
                     var receipt = await model.ApprovalAsync(step, token);
                     details += Environment.NewLine + DescribeApproval(receipt);
                 }
-                await Show(step.NodeId, ReadText(details), null, null, token);
+                await Show(model.SelectedStepRow?.Title ?? step.NodeId, ReadText(details), null, null, token);
                 return;
             }
             var preview = step.Kind == "decision" ? null : await model.ApprovalAsync(step, token);
             var text = preview is null ? await model.DecisionPromptAsync(step, token) : DescribeApproval(preview);
-            var choice = await Show("Review step", new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "Approve", "Reject", token);
+            var choice = await Show(model.SelectedStepRow?.Title ?? "Review step", new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "Approve", "Reject", token);
             if (choice != ContentDialogResult.None) await model.DecideAsync(step, choice == ContentDialogResult.Primary, preview, token);
         });
     }
