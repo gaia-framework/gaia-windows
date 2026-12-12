@@ -31,6 +31,9 @@ public sealed class ImageModelCapabilities
 {
     [JsonPropertyName("sizes")] public List<string> Sizes { get; set; } = [];
     [JsonPropertyName("maxOutputImages")] public int? MaxOutputImages { get; set; }
+    [JsonPropertyName("supportsLayerEditor")] public bool SupportsLayerEditor { get; set; }
+    [JsonPropertyName("sourceOperations")] public List<string> SourceOperations { get; set; } = [];
+    [JsonPropertyName("upscaleSizes")] public List<string> UpscaleSizes { get; set; } = [];
     [JsonPropertyName("qualities")] public List<string> Qualities { get; set; } = [];
     [JsonPropertyName("backgrounds")] public List<string> Backgrounds { get; set; } = [];
     [JsonPropertyName("outputFormats")] public List<string> OutputFormats { get; set; } = [];

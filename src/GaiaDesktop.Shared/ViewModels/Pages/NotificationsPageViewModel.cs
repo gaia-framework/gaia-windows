@@ -322,6 +322,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
             }
 
+            if (notification.OpensLibrary)
+            {
+                _navigationService.NavigateTo(NavigationPageKeys.LibraryPage, notification.VideoId);
+                RequestClose?.Invoke(this, EventArgs.Empty);
+                return;
+            }
             if (notification.WorkflowRunId is { } runId)
             {
                 _navigationService.NavigateTo(NavigationPageKeys.WorkflowsPage, runId);
@@ -413,10 +419,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string CreatedAtLabel => _notification.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
         public string? ActionType => _notification.Action?.Type;
         public string? Href => _notification.Action?.Href;
+        public bool OpensLibrary => ActionType == "open_url" && (Href == "/library" || Href?.StartsWith("/library?video=", StringComparison.Ordinal) == true);
+        public string? VideoId => OpensLibrary && Href?.StartsWith("/library?video=", StringComparison.Ordinal) == true
+            ? Uri.UnescapeDataString(Href["/library?video=".Length..]) : null;
         public string? WatcherId => ActionType == "open_watcher" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
         public string? WorkflowRunId => ActionType == "open_workflow_run" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
-        public string? TargetConversationId => WatcherId is null && WorkflowRunId is null ? _notification.Action?.TargetId ?? _notification.SourceId : null;
-        public bool CanOpen => !string.IsNullOrWhiteSpace(WatcherId) || !string.IsNullOrWhiteSpace(WorkflowRunId)
+        public string? TargetConversationId => !OpensLibrary && WatcherId is null && WorkflowRunId is null ? _notification.Action?.TargetId ?? _notification.SourceId : null;
+        public bool CanOpen => OpensLibrary || !string.IsNullOrWhiteSpace(WatcherId) || !string.IsNullOrWhiteSpace(WorkflowRunId)
             || !string.IsNullOrWhiteSpace(TargetConversationId)
             || string.Equals(ActionType, "open_settings", StringComparison.Ordinal)
             || (!string.IsNullOrWhiteSpace(Href) && Href.Contains("settings", StringComparison.OrdinalIgnoreCase));

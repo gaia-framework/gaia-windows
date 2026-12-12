@@ -86,6 +86,107 @@ public sealed class ModernizationTests
     }
 
     [Fact]
+    public async Task MemoryManagerNotifiesEmptyStateWhenAnEmptyPageFinishesLoading()
+    {
+        var service = new BlockingMemoryService();
+        using var model = new MemorySettingsViewModel(service, new UnusedConversationService(), new NullLogger());
+        var emptyStates = new List<bool>();
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.IsEmpty)) emptyStates.Add(model.IsEmpty);
+        };
+
+        var loading = model.RefreshAsync();
+        service.Complete(new MemoryPage());
+        await loading;
+
+        Assert.Contains(false, emptyStates);
+        Assert.True(emptyStates.Last());
+        Assert.Equal("No saved memories yet.", model.EmptyMessage);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingMemoryManagerIgnoresLateListAndSummaryFailures(bool summary)
+    {
+        var service = new BlockingMemoryService();
+        using var model = new MemorySettingsViewModel(service, new UnusedConversationService(), new NullLogger());
+        var loading = summary ? model.LoadSummaryAsync() : model.RefreshAsync();
+
+        model.CancelPendingRequests();
+        service.Fail();
+        await loading;
+
+        Assert.False(model.HasError);
+        Assert.False(model.HasSummaryError);
+        Assert.False(model.IsBusy);
+    }
+
+    [Fact]
+    public async Task ReplacingTheSearchImmediatelyInvalidatesThePreviousPage()
+    {
+        var service = new BlockingMemoryService();
+        using var model = new MemorySettingsViewModel(service, new UnusedConversationService(), new NullLogger());
+        var loading = model.RefreshAsync();
+        model.SearchText = "new query";
+
+        service.Complete(new MemoryPage { Memories = [new MemoryItem { Content = "Stale result" }], Total = 1 });
+        await loading;
+
+        Assert.True(model.IsBusy);
+        Assert.Empty(model.Memories);
+        model.CancelPendingRequests();
+        Assert.False(model.IsBusy);
+    }
+
+    [Fact]
+    public async Task FailedSearchDiscardsTheOldPageAndAllowsANewSearch()
+    {
+        var service = new BlockingMemoryService
+        {
+            UnfilteredPage = new MemoryPage
+            {
+                Memories = [new MemoryItem { Content = "Previous row" }],
+                NextCursor = "earlier",
+                Total = 51
+            }
+        };
+        using var model = new MemorySettingsViewModel(service, new UnusedConversationService(), new NullLogger());
+        await model.RefreshAsync();
+        Assert.True(model.LoadMoreCommand.CanExecute(null));
+
+        model.SearchText = "unavailable";
+        var search = model.RefreshAsync();
+        service.Fail();
+        await search;
+
+        Assert.True(model.HasError);
+        Assert.False(model.IsBusy);
+        Assert.False(model.IsEmpty);
+        Assert.Empty(model.Memories);
+        Assert.Empty(model.CountLabel);
+        Assert.Equal(0, model.Total);
+        Assert.Equal(51, model.AllTotal);
+        Assert.False(model.HasMore);
+        Assert.False(model.LoadMoreCommand.CanExecute(null));
+
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.IsBusy) && !model.IsBusy) completed.TrySetResult();
+        };
+        model.SearchText = string.Empty;
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(model.HasError);
+        Assert.True(model.RefreshCommand.CanExecute(null));
+        Assert.True(model.LoadMoreCommand.CanExecute(null));
+        Assert.Equal("51 saved", model.CountLabel);
+        Assert.Single(model.Memories);
+    }
+
+    [Fact]
     public void Dtos_DefaultMissingOptionalResponsesAndRejectMissingRequiredRequests()
     {
         var response = JsonSerializer.Deserialize<AuthResponseDto>("{}");
@@ -146,15 +247,22 @@ public sealed class ModernizationTests
     {
         private readonly TaskCompletionSource<MemoryPage> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public MemoryPage? UnfilteredPage { get; init; }
+
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<MemoryPage> ListAsync(string? query = null, int limit = 50, string? cursor = null, CancellationToken cancellationToken = default)
         {
+            if (string.IsNullOrWhiteSpace(query) && UnfilteredPage is not null)
+                return Task.FromResult(UnfilteredPage);
+
             Started.TrySetResult();
             return _result.Task.WaitAsync(cancellationToken);
         }
 
         public void Complete(MemoryPage page) => _result.TrySetResult(page);
+
+        public void Fail() => _result.TrySetException(new HttpRequestException("List unavailable"));
 
         public Task<MemoryItem> UpdateAsync(string memoryId, string content, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

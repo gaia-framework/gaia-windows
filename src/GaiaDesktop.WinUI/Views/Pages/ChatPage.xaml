@@ -181,6 +181,16 @@
                         </StackPanel>
                     </Grid>
                 </muxc:Expander>
+                <ProgressBar Margin="0,2,0,6" IsIndeterminate="True" AutomationProperties.Name="Creating video"
+                    Visibility="{Binding IsVideoToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <StackPanel Margin="0,2,0,6" Spacing="6" Visibility="{Binding HasToolVideos, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="Generated video" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding ToolVideos}">
+                        <ItemsControl.ItemTemplate><DataTemplate>
+                            <controls:SavedVideoView />
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
                 <StackPanel Margin="0,2,0,6" Orientation="Horizontal" Spacing="8"
                     Visibility="{Binding IsImageToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ProgressRing Width="20" Height="20" IsActive="{Binding IsImageToolRunning}"
@@ -1269,10 +1279,10 @@
                     <TextBlock Text="{x:Bind ChatViewModel.SavedImageSelectionSummary, Mode=OneWay}" FontSize="12"
                                FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                     <Button Grid.Column="1" Click="ImageToolSettings" Padding="8,4" MinHeight="32"
-                            AutomationProperties.Name="Image tool settings" ToolTipService.ToolTip="Choose image tools for regular chats">
+                            AutomationProperties.Name="Media tool settings" ToolTipService.ToolTip="Choose media tools for regular chats">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon FontSize="12" Glyph="&#xE713;" />
-                            <TextBlock Text="Image tools" FontSize="12" />
+                            <TextBlock Text="Media tools" FontSize="12" />
                         </StackPanel>
                     </Button>
                 </Grid>
@@ -1380,6 +1390,8 @@
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Text="Choose saved images" Click="ChooseSavedImages" />
+                            <MenuFlyoutItem Text="Media tools" Click="ImageToolSettings" />
                             <MenuFlyoutItem Text="Attach MP4" Command="{x:Bind ChatViewModel.AttachVideoCommand}" Visibility="{x:Bind ChatViewModel.SupportsVideo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                             <MenuFlyoutItem Command="{x:Bind ChatViewModel.AttachImageFromClipboardCommand}" Text="Paste">
                                 <MenuFlyoutItem.Icon>

@@ -2201,7 +2201,9 @@ public sealed class ToolStatusTests
 
         var independentContent = root.Elements().Where(element => element != header).ToArray();
 
-        Assert.Equal(3, independentContent.Length);
+        Assert.Equal(5, independentContent.Length);
+        Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolVideos", StringComparison.Ordinal) == true);
+        Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("IsVideoToolRunning", StringComparison.Ordinal) == true);
         Assert.All(independentContent, element => Assert.Equal("0,2,0,6", (string?)element.Attribute("Margin")));
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolImages", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("IsImageToolRunning", StringComparison.Ordinal) == true);
