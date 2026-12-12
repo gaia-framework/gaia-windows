@@ -207,9 +207,53 @@ namespace GaiaDesktop.WinUI.Views.Pages
             });
         }
 
-        private void RemoveVideo(object sender, RoutedEventArgs e)
+        private async void RecordChatAudio(object sender, RoutedEventArgs args)
         {
-            if (sender is FrameworkElement { DataContext: GaiaDesktop.Shared.ViewModels.Pages.ChatPageViewModel.VideoUpload clip })
+            var model = ChatViewModel;
+            var conversation = model.CurrentConversation;
+            if (!model.SupportsAudio || model.IsRecording || !model.TryGetRecordingLimits(out var limits)) return;
+            await using var dialog = new Dialogs.ChatAudioRecordingDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                InputLimits = limits,
+            };
+            void CloseRecorder(object page, RoutedEventArgs e) => dialog.Hide();
+            Unloaded += CloseRecorder;
+            string? path = null;
+            bool attached = false;
+            try
+            {
+                path = await dialog.CaptureAsync();
+                if (path != null && IsLoaded && ReferenceEquals(model, ChatViewModel) && ReferenceEquals(conversation, model.CurrentConversation))
+                    attached = await model.AddDraftFilesAsync([path]);
+            }
+            catch (Exception ex)
+            {
+                if (IsLoaded) App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>()
+                    .Display(ex is InvalidOperationException ? ex.Message : "Could not attach the recording.");
+            }
+            finally
+            {
+                Unloaded -= CloseRecorder;
+                if (!attached && path != null)
+                {
+                    try
+                    {
+                        var unused = await Windows.Storage.StorageFile.GetFileFromApplicationUriAsync(new Uri(path));
+                        await unused.DeleteAsync();
+                    }
+                    catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                    {
+                        // Windows also reclaims files in the per-app temporary folder.
+                    }
+                }
+            }
+        }
+
+        private void RemoveMediaAttachment(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: GaiaDesktop.Shared.ViewModels.Pages.ChatPageViewModel.MediaUpload clip })
                 ChatViewModel.RemoveDraftUpload(clip.Source);
         }
 
@@ -410,36 +454,51 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 .Display("This link could not be opened.");
         }
 
-        private async void PlayUserVideo(object sender, RoutedEventArgs e)
+        private async void PlayUserMedia(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button { DataContext: MessageContentItem item } button) return;
+            if (sender is not Button button) return;
+
+            var item = button.DataContext switch
+            {
+                ChatPageViewModel.MediaUpload clip => new MessageContentItem { Type = clip.Kind, Url = clip.Source },
+                MessageContentItem media => media,
+                _ => null,
+            };
+            if (item?.Type is not ("audio" or "video")) return;
             button.IsEnabled = false;
             try
             {
-                using var dialog = !string.IsNullOrEmpty(item.MediaId)
-                    ? new Dialogs.MediaPlaybackDialog(new Gaia.Sdk.Contracts.Dto.Media.MediaDto { Id = item.MediaId, Type = "video" })
-                    : item.DeliveryUri is { Scheme: "https" or "http", UserInfo.Length: 0 } remote
-                        ? new Dialogs.MediaPlaybackDialog(remote)
-                        : new Dialogs.MediaPlaybackDialog(await OpenLocalClipAsync(item));
+                using var dialog = await OpenUserMediaAsync(item);
+                if (!IsLoaded) return;
                 dialog.XamlRoot = XamlRoot;
                 dialog.RequestedTheme = ActualTheme;
                 await dialog.ShowAsync();
             }
             catch (Exception)
             {
+                var hint = button.DataContext is ChatPageViewModel.MediaUpload
+                    ? "Try selecting the file again."
+                    : "Reopen the conversation to load the saved copy.";
                 App.Current.ServiceHost.Services.GetRequiredService<IInAppNotificationService>()
-                    .Display("Could not open this video. Reopen the conversation to load the saved copy.");
+                    .Display($"Could not open this {item.Type}. {hint}");
             }
             finally { button.IsEnabled = true; }
         }
 
-        private static async Task<Windows.Storage.StorageFile> OpenLocalClipAsync(MessageContentItem item)
+        private static async Task<Dialogs.MediaPlaybackDialog> OpenUserMediaAsync(MessageContentItem item)
         {
+            bool audio = item.Type == "audio";
+            if (!string.IsNullOrWhiteSpace(item.MediaId))
+                return new(new Gaia.Sdk.Contracts.Dto.Media.MediaDto { Id = item.MediaId, Type = item.Type });
+            if (item.Url?.StartsWith("data:", StringComparison.OrdinalIgnoreCase) == true)
+                return Dialogs.MediaPlaybackDialog.FromDataUrl(item.Url, audio);
+            if (item.DeliveryUri is { Scheme: "https" or "http", UserInfo.Length: 0 } remote)
+                return new(remote, audio);
             if (item.DeliveryUri is not { Scheme: "ms-appdata", AbsolutePath: var path } uri
                 || !path.StartsWith("/temp/", StringComparison.OrdinalIgnoreCase)
-                || !path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("No local MP4 attachment.");
-            return await Windows.Storage.StorageFile.GetFileFromApplicationUriAsync(uri);
+                || GaiaDesktop.Shared.Services.Files.ChatMediaAttachment.Kind(path) != item.Type)
+                throw new InvalidOperationException("No playable media attachment.");
+            return new(await Windows.Storage.StorageFile.GetFileFromApplicationUriAsync(uri), audio);
         }
 
         private async void ChatDocumentClick(object sender, RoutedEventArgs e)
@@ -1043,7 +1102,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private async void MainView_Loaded(object sender, RoutedEventArgs e)
         {
             AttachChatScrollViewer();
-            await ChatViewModel.InitializeMediaCapture();
+            await ChatViewModel.LoadVoiceModelsAsync();
         }
     }
 }

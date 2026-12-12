@@ -82,7 +82,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private int _composerOperationActive;
         private bool _isRecording;
         private int newMessageIndex;
-        private readonly string _currentUploadIcon = "\uEB9F";
         private readonly Dictionary<string, long> _acknowledgedReadSequences = new();
         private readonly Dictionary<string, long> _inflightReadSequences = new();
         private ChatMessageViewModel? _activeRunAssistantMessage;
@@ -138,6 +137,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ICommand RecordCommand { get; set; }
 
         public ICommand AttachVideoCommand { get; }
+        public ICommand AttachAudioCommand { get; }
         public ICommand AttachImageCommand { get; set; }
 
         public ICommand AttachImageFromClipboardCommand { get; set; }
@@ -216,6 +216,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _mediaService = mediaService;
             _modelManagerService = modelManagerService;
             _composerDrafts = composerDrafts;
+            if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged += OnModelOptionsChanged;
             voiceCatalog = realtimeProviderService;
             voiceCallCoordinator = callCoordinator;
             LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory);
@@ -249,10 +250,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IsRecording = false;
             DeleteMessagesCommand = new AsyncRelayCommand(DeleteMessages, () => true);
             StopGeneratingResponseCommand = new AsyncRelayCommand(StopGeneratingResponseAsync, CanStopGeneratingResponse);
-            SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable && VideoIssue == null);
+            SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable && MediaIssue == null);
             RecordCommand = new AsyncRelayCommand(RecordAudio, () => true);
-            AttachVideoCommand = new AsyncRelayCommand(() => AttachImage(true));
-            AttachImageCommand = new AsyncRelayCommand(() => AttachImage(false), () => true);
+            AttachVideoCommand = new AsyncRelayCommand(() => AttachFilesAsync("video"));
+            AttachAudioCommand = new AsyncRelayCommand(() => AttachFilesAsync("audio"));
+            AttachImageCommand = new AsyncRelayCommand(() => AttachFilesAsync("image"), () => true);
             AttachImageFromClipboardCommand = new AsyncRelayCommand(AttachImageFromClipboard, () => true);
             EditChatCommand = new AsyncRelayCommand(EditChat, () => true);
             StartRealtimeCallCommand = new AsyncRelayCommand(StartRealtimeCallAsync, () => CanStartRealtimeCall);
@@ -275,6 +277,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             StopRunStatusClock();
             _runMetadata?.Dispose();
             PreserveComposerDraft();
+            if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged -= OnModelOptionsChanged;
             SavedImageReferences.Clear();
             _eventAggregator.ChatMessageReceived -= OnChatMessageReceived;
             _runService.RunMetadataChanged -= OnRunMetadataChanged;
@@ -286,6 +289,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _realtimeAudioSession.AudioChunkCaptured -= OnRealtimeAudioChunkCaptured;
             IsActiveViewModel = false;
             _userSessionService.SetActiveConversation(null);
+            if (IsRecording) _ = DiscardDictationAsync();
             _ = StopGeneratingResponseAsync();
             _ = EndRealtimeCallAsync();
             LiveCall.MessageUpdated -= ApplyLiveTimelineMessage;
@@ -304,9 +308,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public bool HasRunPauseNotice => _pausedRunId != null && !string.IsNullOrEmpty(RunPauseMessage);
         private bool HasActiveRun => IsTyping || _pausedRunId != null;
 
-        public string SendActionLabel => HasActiveRun ? "Stop response" : "Send message";
+        public string SendActionLabel => UploadingClip ? "Cancel upload" : HasActiveRun ? "Stop response" : "Send message";
 
-        public string RecordActionLabel => IsRecording ? "Stop recording" : "Record a message";
+        public string RecordActionLabel => IsRecording ? "Stop dictation" : "Dictate message text";
 
         public string CurrentIcon
         {
@@ -321,14 +325,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             get
             {
                 return IsRecording ? "\uF12E" : "\uE1D6";
-            }
-        }
-
-        public string CurrentUploadIcon
-        {
-            get
-            {
-                return _currentUploadIcon;
             }
         }
 
@@ -387,6 +383,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (ReferenceEquals(_currentConversation, value))
                     return;
 
+                if (IsRecording) _ = DiscardDictationAsync();
                 StopSubagentRecovery();
                 ResetVoiceContext();
                 InvalidateApprovalContext();
@@ -420,6 +417,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     ConfigureMessageActions(_messages);
                     _messages.CollectionChanged += Messages_CollectionChanged;
                     SynchronizeTimelineMessages();
+                    NotifyHistoryVideoChanged();
                 }
             }
         }
@@ -465,6 +463,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 SetProperty(ref _isRecording, value);
                 OnPropertyChanged(nameof(CurrentRecordIcon));
                 OnPropertyChanged(nameof(RecordActionLabel));
+                OnPropertyChanged(nameof(CanStartRealtimeCall));
+                StartRealtimeCallCommand?.NotifyCanExecuteChanged();
             }
         }
 
@@ -509,7 +509,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();
         }
 
-        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && ComposerAvailable && !IsRealtimeCallActive && !IsTyping;
+        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
 
         public bool CanEndRealtimeCall => IsRealtimeCallActive;
 
@@ -528,20 +528,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public async Task InitializeMediaCapture()
-        {
-            await LoadVoiceModelsAsync();
-
-            try
-            {
-                await _audioService.InitializeMediaCapture();
-            }
-            catch (Exception ex)
-            {
-                _inAppNotificationService.Display(ex.Message);
-            }
-        }
-
         public async Task RefreshModelCapabilitiesAsync()
         {
             await _modelManagerService.RefreshDynamicModelsAsync();
@@ -550,9 +536,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task RecordAudio()
         {
+            var conversation = CurrentConversation;
             try
             {
-                if (!IsSpeechToTextEnabled)
+                if (!IsRecording && (!IsSpeechToTextEnabled || IsRealtimeCallActive))
                 {
                     return;
                 }
@@ -560,6 +547,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!IsRecording)
                 {
                     await _audioService.RecordAudio();
+                    if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    {
+                        await DiscardDictationAsync();
+                        return;
+                    }
+
                     IsRecording = true;
 
                     return;
@@ -569,6 +562,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 await using var stream = await _audioService.StopRecordingAudio();
                 var text = await _speechService.RecognizeSpeechAsync(stream);
+                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation)) return;
 
                 if (string.IsNullOrWhiteSpace(text))
                 {
@@ -584,11 +578,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
-                _inAppNotificationService.Display(ex.Message);
+                if (!_isDisposed) _inAppNotificationService.Display(ex.Message);
             }
-            finally
+        }
+
+        private async Task DiscardDictationAsync()
+        {
+            IsRecording = false;
+
+            try
             {
-                IsRecording = false;
+                await using var unused = await _audioService.StopRecordingAudio();
+            }
+            catch (Exception)
+            {
+                // The microphone may have disconnected during navigation.
             }
         }
 
@@ -798,6 +802,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task StopGeneratingResponseAsync()
         {
+            if (_clipUpload is { } upload)
+            {
+                await upload.CancelAsync();
+                return;
+            }
+
             if (!CanStopGeneratingResponse())
             {
                 return;
@@ -1005,7 +1015,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public async Task SendMessage()
         {
-            if (_isDisposed || Interlocked.CompareExchange(ref _composerOperationActive, 1, 0) != 0)
+            if (_isDisposed || IsRecording || Interlocked.CompareExchange(ref _composerOperationActive, 1, 0) != 0)
                 return;
 
             try
@@ -1022,7 +1032,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task SendMessageCoreAsync()
         {
-            if (VideoIssue is { } issue) { _inAppNotificationService.Display(issue); return; }
+            if (MediaIssue is { } issue)
+            {
+                _inAppNotificationService.Display(issue);
+                return;
+            }
+
             if (_realtimeVoiceSession is ILiveVoiceSession live)
             {
                 if (HasPaintedArea)
@@ -1064,7 +1079,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(UserInput) && VideoUploads.Count == 0)
+            if (string.IsNullOrWhiteSpace(UserInput) && !AttachedImages.Any(IsClip))
                 return;
 
             if (SavedImageReferences.Count > SavedImageLimit)
@@ -1079,6 +1094,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
+            var videoOptions = VideoOptions;
+            var audioOptions = AudioOptions;
+            var fastMode = FastModeEnabled;
             var painted = PaintedArea;
             ImageEditSelection? selection = null;
             if (painted != null)
@@ -1100,10 +1118,28 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!await PrepareConversationAsync(message))
                 return;
 
-            var submittedDraftKey = CurrentConversation?.Id ?? _composerDraftKey;
+            if (videoOptions != VideoOptions)
+            {
+                _inAppNotificationService.Display("Video settings changed. Check the processing mode before sending again.");
+                return;
+            }
+
+            if (audioOptions != AudioOptions || fastMode != FastModeEnabled)
+            {
+                _inAppNotificationService.Display("Model settings changed. Check them before sending again.");
+                return;
+            }
+
+            var retainUntilAccepted = selection != null || attachedImageUris.Any(IsClip)
+                || (attachedImageUris.Count + savedImages.Count > 0 && InputLimits != null);
+            if (retainUntilAccepted && (MediaIssue != null || message != UserInput
+                || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
+
+            var sendingConversation = CurrentConversation;
+            var submittedDraftKey = sendingConversation?.Id ?? _composerDraftKey;
             void ClearSubmittedDraft()
             {
-                if (painted != null && _isDisposed)
+                if (retainUntilAccepted && (_isDisposed || !ReferenceEquals(CurrentConversation, sendingConversation)))
                 {
                     if (submittedDraftKey != null)
                         _composerDrafts?.RemoveAcceptedSelection(submittedDraftKey, message, attachedImageUris, savedImages, painted);
@@ -1119,9 +1155,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 NotifySavedImagesChanged();
             }
 
-            var retainUntilAccepted = selection != null || attachedImageUris.Any(IsMp4);
             if (!retainUntilAccepted) ClearSubmittedDraft();
-            await SendChatRequest(message, attachedImageUris, savedImages, selection,
+            await SendChatRequest(message, videoOptions, audioOptions, fastMode, attachedImageUris, savedImages, selection,
                 !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
@@ -2157,7 +2192,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return await _mediaService.GetAsync(mediaId);
         }
 
-        private async Task SendChatRequest(string message, List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
+        private async Task SendChatRequest(string message, VideoUnderstandingOptions? videoOptions,
+            AudioUnderstandingOptions? audioOptions, bool fastMode,
+            List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
             ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
         {
             var conversationId = CurrentConversation.Id;
@@ -2199,6 +2236,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var completedWithAssistantMessage = false;
             DefaultChatRequest? placementRequest = null;
             ComputerChatTarget? placementTarget = null;
+            CancellationTokenSource? upload = null;
 
             try
             {
@@ -2211,6 +2249,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
                     nativeRequest.ImageEditSelection = selection;
+                    nativeRequest.VideoUnderstanding = videoOptions;
+                    nativeRequest.AudioUnderstanding = audioOptions;
+                    nativeRequest.FastMode = fastMode;
+                    upload = BeginClipUpload(nativeRequest, imageUris);
                     if (onAccepted != null) nativeRequest.OnRunAccepted = async () =>
                     {
                         accepted = true;
@@ -2283,6 +2325,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     }
                 }
             }
+            catch (OperationCanceledException) when (upload?.IsCancellationRequested == true)
+            {
+                Messages.Remove(assistantMessageViewModel);
+                if (!_isDisposed) _inAppNotificationService.Display("Upload cancelled. Send again to resume.");
+            }
             catch (OperationCanceledException ex)
             {
                 await UpdateErrorMessageAsync("Operation timed out / cancelled. Please try again.", ex.Message);
@@ -2293,6 +2340,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             finally
             {
+                EndClipUpload(upload);
+                upload?.Dispose();
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
                     IsTyping = false;
@@ -3164,7 +3213,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (imageUris != null && imageUris.Count > 0)
             {
-                var imageContentItems = imageUris.Select(uri => new MessageContentItem { Type = IsMp4(uri) ? "video" : "image", Url = uri }).ToList();
+                var imageContentItems = imageUris.Select(uri => new MessageContentItem
+                {
+                    Type = ChatMediaAttachment.Kind(uri),
+                    FileName = Uri.UnescapeDataString(System.IO.Path.GetFileName(uri)),
+                    Url = uri,
+                    FileSize = _draftFiles.GetValueOrDefault(uri).VideoBytes ?? _draftFiles.GetValueOrDefault(uri).AudioBytes,
+                }).ToList();
                 var content = new List<MessageContentItem>
                 {
                     new MessageContentItem
@@ -3235,6 +3290,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void Messages_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
             SynchronizeTimelineMessages();
+            NotifyHistoryVideoChanged();
 
             if (e.NewItems != null)
             {
@@ -3262,28 +3318,65 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _windowsService.CopyToClipboard(messageDto);
         }
 
-        private async Task AttachImage(bool videos)
+        private async Task AttachFilesAsync(string kind)
         {
             var conversation = CurrentConversation;
 
             try
             {
-                var imagesToAttach = (videos ? await _imageFileService.ChooseVideosAsync() : await _imageFileService.ChooseImagesAsync()).ToList();
+                var limits = InputLimits;
+                var replacePhotos = kind == "image" && limits == null;
+                var existingKinds = AttachedImages.Where(path => !replacePhotos || IsClip(path))
+                    .Select(ChatMediaAttachment.Kind)
+                    .Concat(Enumerable.Repeat("image", SavedImageReferences.Count))
+                    .ToArray();
+                var files = await _imageFileService.ChooseChatFilesAsync(kind, limits, existingKinds);
+                var imagesToAttach = files.ToList();
 
                 if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation) || imagesToAttach.Count == 0)
                     return;
 
-                var retained = videos ? AttachedImages.AsEnumerable() : AttachedImages.Where(IsMp4);
-                AttachedImages = new ObservableCollection<string>(retained.Concat(imagesToAttach));
-                _inAppNotificationService.Display(VideoIssue ?? $"Attached {imagesToAttach.Count} file(s).");
+                if (!await AddDraftFilesAsync(imagesToAttach, replacePhotos)) return;
+                if (MediaIssue == null)
+                    _inAppNotificationService.Display(imagesToAttach.Count == 1 ? "File attached." : $"Attached {imagesToAttach.Count} files.");
             }
             catch (Exception exception)
             {
-                _loggerService.Warn($"Image picker unavailable: {exception.Message}");
+                _loggerService.Warn($"Attachment picker unavailable: {exception.GetType().Name}");
 
                 if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
                     _inAppNotificationService.Display(exception is InvalidOperationException ? exception.Message : "Could not open the file picker.");
             }
+        }
+
+        public async Task<bool> AddDraftFilesAsync(IReadOnlyList<string> paths, bool replacePhotos = false)
+        {
+            var conversation = CurrentConversation;
+            var previous = AttachedImages.ToArray();
+            var next = (replacePhotos ? previous.Where(IsClip) : previous).Concat(paths).ToList();
+            var savedCount = SavedImageReferences.Count;
+            var limits = InputLimits;
+            var countIssue = ChatMediaAttachment.CountIssue(limits, next.Select(ChatMediaAttachment.Kind), savedCount);
+            if (countIssue != null) throw new InvalidOperationException(countIssue);
+
+            var details = new Dictionary<string, ChatFileDetails>();
+            foreach (var path in next.Distinct())
+            {
+                details[path] = _draftFiles.TryGetValue(path, out var cached)
+                    ? cached
+                    : await _imageFileService.GetChatFileDetailsAsync(path);
+            }
+
+            if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation)
+                || savedCount != SavedImageReferences.Count || !previous.SequenceEqual(AttachedImages)) return false;
+
+            if (ChatMediaAttachment.InlineBudget(limits, next.Any(IsClip)) is int budget
+                && ChatMediaAttachment.FileIssue(limits, budget, next.Select(path => details[path])) is { } sizeIssue)
+                throw new InvalidOperationException(sizeIssue);
+
+            _draftFiles = details;
+            AttachedImages = new ObservableCollection<string>(next);
+            return true;
         }
 
         private async Task AttachImageFromClipboard()
@@ -3297,12 +3390,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 var path = await _imageFileService.SaveImageToTemporaryAsync(imageBuffer);
                 if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
-                    AttachedImages = new([.. AttachedImages, path]);
+                    await AddDraftFilesAsync([path]);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 if (!_isDisposed && ReferenceEquals(conversation, CurrentConversation))
-                    _inAppNotificationService.Display("Could not attach the clipboard image. Try copying it again.");
+                    _inAppNotificationService.Display(ex is InvalidOperationException ? ex.Message : "Could not attach the clipboard image. Try copying it again.");
             }
         }
 

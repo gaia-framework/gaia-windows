@@ -317,6 +317,9 @@ public sealed class SubagentSettingsProjectionTests
 
         private object Stub(Type contract)
         {
+            if (contract == typeof(GaiaDesktop.Shared.Models.Chat.ChatComposerDraftSession))
+                return new GaiaDesktop.Shared.Models.Chat.ChatComposerDraftSession(new GaiaDesktop.Services.Events.EventAggregator());
+
             if (contract == typeof(GaiaDesktop.Shared.Services.Events.IEventAggregator))
                 return new GaiaDesktop.Services.Events.EventAggregator();
             if (contract == typeof(ProjectsClient))

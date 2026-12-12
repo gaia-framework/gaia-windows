@@ -1,3 +1,7 @@
+using GaiaDesktop.Shared.Services.Files;
+using GaiaDesktop.Shared.Services.Models;
+using GaiaDesktop.Services.Common;
+using Gaia.Sdk.Contracts.Models.Model;
 using System.Net;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -7,6 +11,7 @@ using System.Xml.Linq;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Runs;
+using Gaia.Sdk.Media;
 using GaiaDesktop.Services.Events;
 using GaiaDesktop.Services.Runs;
 using Gaia.Sdk.Contracts.Dto.Chat;
@@ -2510,6 +2515,305 @@ public sealed class ToolStatusTests
         Assert.Null(clockField.GetValue(page));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MixedChatContentUsesTypedAudioAndHonorsTheEncodedBudgetBeforePosting(bool oversized)
+    {
+        var files = new AudioFiles(oversized);
+        JsonElement? sent = null;
+        var fixture = new Fixture(async request =>
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            sent = body.RootElement.GetProperty("content").Clone();
+            return Response("{}");
+        }, files);
+        var message = new DefaultChatRequest
+        {
+            ChatId = "chat",
+            Settings = new DefaultChatSettings(),
+            Messages = [new() { Role = "user", Content =
+            [
+                new() { Type = "audio", Url = "ms-appdata:///temp/recording.wav" },
+                new() { Type = "video", Url = "ms-appdata:///temp/movie.mp4" },
+            ] }],
+        };
+        try { await fixture.Service.SendMessageAsync(message); }
+        catch (InvalidOperationException) { /* The test transport does not start a run. */ }
+        if (oversized)
+        {
+            Assert.Empty(fixture.Requests);
+            Assert.False(message.RunAccepted);
+            return;
+        }
+        Assert.NotNull(sent);
+        Assert.Equal("audio", sent.Value[0].GetProperty("type").GetString());
+        Assert.Equal("data:audio/wav;base64,AQID", sent.Value[0].GetProperty("url").GetString());
+        Assert.Equal("video", sent.Value[1].GetProperty("type").GetString());
+        Assert.Equal("data:video/mp4;base64,BAUG", sent.Value[1].GetProperty("url").GetString());
+        Assert.True(files.Limits[1] < files.Limits[0]);
+    }
+
+    [Theory]
+    [InlineData(6, 6, 0, true)]
+    [InlineData(6, 5, 0, false)]
+    [InlineData(6, 6, -1, false)]
+    [InlineData(7, 7, 100, false)]
+    public async Task RunsEnforceTheSelectedModelsAttachmentLimitsBeforePosting(
+        int videoCount, int maxVideos, int spareBytes, bool expectedToPost)
+    {
+        var limits = new ModelInputLimits
+        {
+            MaxAttachments = 7,
+            MaxVideos = maxVideos,
+            MaxInlineBytes = 6 * "data:video/mp4;base64,BAUG".Length + spareBytes,
+        };
+        var manager = new ModelManagerService(new ChatCatalog(limits));
+        await manager.RefreshDynamicModelsAsync();
+        var files = new AudioFiles(false);
+        JsonElement? sent = null;
+
+        var fixture = new Fixture(async request =>
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            sent = body.RootElement.GetProperty("content").Clone();
+            return Response("{}");
+        }, files, manager);
+        var content = Enumerable.Range(1, videoCount)
+            .Select(index => new MessageContentItem { Type = "video", Url = $"ms-appdata:///temp/{index}.mp4" }).ToList();
+        content.Add(new() { Type = "image", MediaId = "saved" });
+
+        var request = new DefaultChatRequest
+        {
+            ChatId = "chat",
+            Model = "selected",
+            Settings = new DefaultChatSettings(),
+            Messages = [new() { Role = "user", Content = content }],
+        };
+
+        // Valid requests reach the stub HTTP handler, which deliberately returns no run ID.
+        var response = await fixture.Service.SendMessageAsync(request);
+        Assert.NotNull(response.Failure);
+        Assert.False(request.RunAccepted);
+        if (!expectedToPost)
+        {
+            Assert.Empty(fixture.Requests);
+            return;
+        }
+
+        Assert.Single(fixture.Requests);
+        Assert.NotNull(sent);
+        Assert.Equal(7, sent.Value.GetArrayLength());
+        Assert.All(sent.Value.EnumerateArray().Take(6), item =>
+            Assert.Equal("data:video/mp4;base64,BAUG", item.GetProperty("url").GetString()));
+        Assert.Equal("saved", sent.Value[6].GetProperty("mediaId").GetString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VideoRunsUploadBeforeCreatingAndOnlySendGaiaReferences(bool rejectUpload)
+    {
+        var manager = new ModelManagerService(new ChatCatalog(new ModelInputLimits
+        {
+            MaxVideoUploadBytes = 3,
+            MaxInlineBytes = 2,
+        }));
+        await manager.RefreshDynamicModelsAsync();
+
+        var files = new AudioFiles(false);
+        var uploads = 0;
+        using var http = new HttpClient(new Handler(req =>
+        {
+            uploads++;
+            return Task.FromResult(Response(rejectUpload ? "{}" : """{"id":"saved-mp4","type":"video"}"""));
+        }));
+        var client = new MediaCreationClient(http, new Endpoint(), null!, null!);
+        JsonElement? outgoing = null;
+        var fixture = new Fixture(async req =>
+        {
+            using var body = JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
+            outgoing = body.RootElement.Clone();
+            return Response("{}");
+        }, files, manager, client);
+        var options = new VideoUnderstandingOptions
+        {
+            Execution = "server", Review = "range", StartSeconds = 0.5, EndSeconds = 2.25,
+        };
+        var source = new MessageContentItem { Type = "video", Url = "ms-appdata:///temp/clip.mp4" };
+        var request = new DefaultChatRequest
+        {
+            ChatId = "chat",
+            Model = "selected",
+            VideoUnderstanding = options,
+            Settings = new DefaultChatSettings(),
+            Messages = [new() { Role = "user", Content = [source] }],
+        };
+
+        await fixture.Service.SendMessageAsync(request);
+        Assert.False(request.RunAccepted);
+        Assert.Equal("ms-appdata:///temp/clip.mp4", source.Url);
+        Assert.Empty(files.Limits);
+        Assert.Equal(1, uploads);
+        if (rejectUpload)
+        {
+            Assert.Empty(fixture.Requests);
+            return;
+        }
+
+        Assert.NotNull(outgoing);
+        Assert.Equal(options, outgoing.Value.GetProperty("videoUnderstanding").Deserialize<VideoUnderstandingOptions>());
+        var content = Assert.Single(outgoing.Value.GetProperty("content").EnumerateArray());
+        Assert.Equal("saved-mp4", content.GetProperty("mediaId").GetString());
+        Assert.False(content.TryGetProperty("url", out _));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AudioAndVideoUseResumableUploadsAndFastModeRequiresCatalogSupport(bool supportsFast)
+    {
+        var manager = new ModelManagerService(new ChatCatalog(new ModelInputLimits
+        {
+            MaxVideoUploadBytes = 3,
+            MaxAudioUploadBytes = 3,
+            UploadPartBytes = 2,
+            MaxInlineBytes = 1,
+            AudioSegmentSeconds = 900,
+        }, supportsFast));
+        await manager.RefreshDynamicModelsAsync();
+
+        var files = new AudioFiles(false);
+        var types = new List<string>();
+        var finalized = 0;
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/complete", StringComparison.Ordinal))
+                return Response(JsonSerializer.Serialize(new { id = "saved" + ++finalized, type = types.Last().Split('/')[0] }));
+
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            types.Add(body.RootElement.GetProperty("mimeType").GetString()!);
+            return Response("""{"uploadId":"resume","missingParts":[]}""");
+        }));
+        var client = new MediaCreationClient(http, new Endpoint(), null!, null!);
+        JsonElement? outgoing = null;
+        var fixture = new Fixture(async req =>
+        {
+            using var body = JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
+            outgoing = body.RootElement.Clone();
+            return Response("{}");
+        }, files, manager, client);
+        var request = new DefaultChatRequest
+        {
+            ChatId = "chat",
+            Model = "selected",
+            AudioUnderstanding = new(0.25, 1.5),
+            FastMode = true,
+            Settings = new DefaultChatSettings(),
+            Messages =
+            [
+                new()
+                {
+                    Role = "user",
+                    Content =
+                    [
+                        new() { Type = "audio", Url = "ms-appdata:///temp/Recording.wav" },
+                        new() { Type = "video", Url = "ms-appdata:///temp/video.mp4" },
+                    ],
+                },
+            ],
+        };
+
+        await fixture.Service.SendMessageAsync(request);
+
+        Assert.Empty(files.Limits);
+        Assert.Equal(["audio/wav", "video/mp4"], types);
+        Assert.Equal(2, finalized);
+        Assert.NotNull(outgoing);
+        var sent = outgoing.Value;
+        Assert.Equal(supportsFast, sent.TryGetProperty("fastMode", out var fast));
+        if (supportsFast) Assert.True(fast.GetBoolean());
+        var range = sent.GetProperty("audioUnderstanding");
+        Assert.Equal("range", range.GetProperty("review").GetString());
+        Assert.Equal(0.25, range.GetProperty("startSeconds").GetDouble());
+        Assert.Equal(1.5, range.GetProperty("endSeconds").GetDouble());
+        var content = sent.GetProperty("content");
+        Assert.Equal("saved1", content[0].GetProperty("mediaId").GetString());
+        Assert.Equal("saved2", content[1].GetProperty("mediaId").GetString());
+        Assert.DoesNotContain("ms-appdata", sent.GetRawText());
+    }
+
+    [Fact]
+    public async Task CancellingDuringPartsKeepsTheDraftAndDoesNotCreateARun()
+    {
+        var manager = new ModelManagerService(new ChatCatalog(new ModelInputLimits
+        {
+            MaxAudioUploadBytes = 3,
+            UploadPartBytes = 2,
+        }));
+        await manager.RefreshDynamicModelsAsync();
+        using var cancel = new CancellationTokenSource();
+        using var http = new HttpClient(new Handler(req =>
+        {
+            if (req.Method == HttpMethod.Put) cancel.Cancel();
+            return Task.FromResult(Response("""{"uploadId":"session","missingParts":[0,1]}"""));
+        }));
+        var client = new MediaCreationClient(http, new Endpoint(), null!, null!);
+        var fixture = new Fixture(null, new AudioFiles(false), manager, client);
+        var audio = new MessageContentItem { Type = "audio", Url = "ms-appdata:///temp/Recording.wav" };
+        var request = new DefaultChatRequest
+        {
+            ChatId = "chat",
+            Model = "selected",
+            UploadCancellation = cancel.Token,
+            Settings = new DefaultChatSettings(),
+            Messages = [new() { Role = "user", Content = [audio] }],
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Service.SendMessageAsync(request));
+        Assert.False(request.RunAccepted);
+        Assert.Empty(fixture.Requests);
+        Assert.Equal("ms-appdata:///temp/Recording.wav", audio.Url);
+        Assert.Null(audio.MediaId);
+    }
+
+    private sealed class ChatCatalog(ModelInputLimits limits, bool supportsFast = false) : IModelService
+    {
+        public Task<ModelApiResponse> GetModelCatalogAsync() => Task.FromResult(new ModelApiResponse
+        {
+            DefaultModel = "legacy",
+            Models = [new() { Id = "legacy" }, new() { Id = "selected", InputLimits = limits, SupportsFastMode = supportsFast }],
+        });
+
+        public Task<List<ModelInfo>> GetModelsAsync() => throw new NotSupportedException();
+
+        public Task<List<ModelInfo>> GetImageModelsAsync() => throw new NotSupportedException();
+    }
+
+    private sealed class AudioFiles(bool oversized) : IImageFileService
+    {
+        public List<int> Limits { get; } = [];
+
+        public Task<Stream> OpenChatVideoAsync(string path, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+
+        public Task<Stream> OpenChatClipAsync(string path, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream>(new MemoryStream([1, 2, 3]));
+
+        public Task<IEnumerable<string>> ChooseImagesAsync() => throw new NotSupportedException();
+        public Task<string> SaveImageToTemporaryAsync(byte[] imageBytes) => throw new NotSupportedException();
+        public Task<string> ConvertImageToDataUrl(string localUri) => throw new NotSupportedException();
+
+        public Task<string> ConvertImageToDataUrl(string localUri, int maximumBytes, CancellationToken cancellationToken)
+        {
+            Limits.Add(maximumBytes);
+            var data = localUri.EndsWith(".wav", StringComparison.Ordinal)
+                ? "data:audio/wav;base64," + (oversized ? new string('A', ChatMediaAttachment.MaximumEncodedBytes) : "AQID")
+                : "data:video/mp4;base64,BAUG";
+            return Task.FromResult(data);
+        }
+    }
+
     private sealed class Fixture
     {
         public EventAggregator Events { get; } = new();
@@ -2528,7 +2832,8 @@ public sealed class ToolStatusTests
 
         public Settings Settings { get; } = new();
 
-        public Fixture(Func<HttpRequestMessage, Task<HttpResponseMessage>>? callback = null)
+        public Fixture(Func<HttpRequestMessage, Task<HttpResponseMessage>>? callback = null,
+            IImageFileService? files = null, IModelManagerService? models = null, MediaCreationClient? mediaCreation = null)
         {
             var settings = Settings;
             var logger = new Logger();
@@ -2538,7 +2843,7 @@ public sealed class ToolStatusTests
 
                 return callback?.Invoke(request) ?? Task.FromResult(Response("{}"));
             })), new Endpoint(), null!, null!);
-            Service = new RunService(null!, settings, Events, Client, logger);
+            Service = new RunService(files!, settings, Events, Client, logger, models, mediaCreation);
             // Unused collaborators stay absent so accidental I/O outside this workflow fails the test.
             Page = CreatePage();
         }

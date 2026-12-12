@@ -1,3 +1,4 @@
+using Gaia.Sdk.Contracts.Models.Model;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -6,12 +7,29 @@ namespace GaiaDesktop.Shared.Services.Files
     public interface IImageFileService
     {
         /// <summary>
-                /// Allows the user to choose images and returns the tempoary file paths of the selected images
-                /// </summary>
-                /// <returns>Temporary file paths of the selected images</returns>
-                Task<IEnumerable<string>> ChooseImagesAsync();
+        /// Lets the user choose images and returns their temporary file paths.
+        /// </summary>
+        Task<IEnumerable<string>> ChooseImagesAsync();
 
-        Task<IEnumerable<string>> ChooseVideosAsync() => Task.FromResult<IEnumerable<string>>(System.Array.Empty<string>());
+        Task<IEnumerable<string>> ChooseVideosAsync() => Task.FromResult<IEnumerable<string>>([]);
+
+        Task<IEnumerable<string>> ChooseChatFilesAsync(string kind, ModelInputLimits? limits, IReadOnlyList<string> existingKinds) =>
+            kind switch
+            {
+                "image" => ChooseImagesAsync(),
+                "video" => ChooseVideosAsync(),
+                _ => Task.FromResult<IEnumerable<string>>([]),
+            };
+
+        Task<ChatFileDetails> GetChatFileDetailsAsync(string path) => Task.FromResult(default(ChatFileDetails));
+
+        Task<Stream> OpenChatVideoAsync(string path, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Video uploads are unavailable.");
+
+        Task<Stream> OpenChatClipAsync(string path, CancellationToken cancellationToken) =>
+            ChatMediaAttachment.Kind(path) == "video"
+                ? OpenChatVideoAsync(path, cancellationToken)
+                : throw new NotSupportedException("Audio uploads are unavailable.");
 
         Task<string> SaveImageToTemporaryAsync(byte[] imageBytes);
 

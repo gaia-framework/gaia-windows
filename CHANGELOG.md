@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Attach audio, record a clip, and preview audio and MP4s before sending. Chat uses the model’s attachment limits and preserves drafts when switching models. Large uploads show progress and can resume on supported servers.
+- Choose a time range for one clip, review a full video timeline or use automatic audio segmentation on compatible models. Chat settings offer Fast mode and a choice of GAIA or provider video processing where available.
+- Dictation now stays active until stopped and releases the microphone when leaving the chat.
+- The .NET SDK adds optional model limits, processing and review settings, and resumable clip uploads.
+
 - Generated media cards show their prompts. Image and video creation present saved references visually, and media details show the prompt above collapsible file information. Media dialogs keep the scrollbar clear of their controls when the window is short.
 
 - Media Library cards open a responsive Details viewer with labeled metadata and a copyable generation prompt. The library header keeps its progress row hidden until a video is generating.

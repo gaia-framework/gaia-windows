@@ -6,7 +6,7 @@ using Gaia.Sdk.Contracts.Dto.Media;
 
 namespace Gaia.Sdk.Media;
 
-public sealed class MediaCreationClient : GaiaApiClient
+public sealed partial class MediaCreationClient : GaiaApiClient
 {
     private readonly HttpClient _http;
     private readonly IGaiaTokenProvider _tokens;
@@ -62,6 +62,36 @@ public sealed class MediaCreationClient : GaiaApiClient
 
         return JsonSerializer.Deserialize<MediaDto>(await response.Content.ReadAsStringAsync(cancellation), JsonSerializerOptions.Web)
             ?? throw new InvalidDataException("The server returned no saved image.");
+    }
+
+    /// <summary>Streams one MP4 into GAIA. The caller owns the seekable stream and must keep it open until completion.</summary>
+    public async Task<MediaDto> UploadVideoAsync(Stream video, string name, long maximumBytes, CancellationToken cancellation = default)
+    {
+        if (!video.CanRead || !video.CanSeek || video.Length <= 0 || video.Length > maximumBytes)
+            throw new ArgumentException("Choose a nonempty MP4 within the model's upload limit.", nameof(video));
+
+        var fileName = Path.GetFileName(name);
+        if (!string.Equals(Path.GetExtension(fileName), ".mp4", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose an MP4 video.", nameof(name));
+
+        using var response = await SendAsync(token =>
+        {
+            // The SDK can renew authentication once before a successful upload.
+            video.Position = 0;
+            var request = CreateJsonRequest(HttpMethod.Post, "/media/videos", null, token);
+            var part = new StreamContent(video);
+            part.Headers.ContentType = new MediaTypeHeaderValue("video/mp4");
+            var form = new MultipartFormDataContent();
+            form.Add(part, "video", fileName);
+            request.Content = form;
+            return request;
+        }, cancellation);
+
+        var media = JsonSerializer.Deserialize<MediaDto>(await response.Content.ReadAsStringAsync(cancellation), JsonSerializerOptions.Web);
+        if (string.IsNullOrWhiteSpace(media?.Id) || !media.IsVideo)
+            throw new InvalidDataException("The server did not return a saved video.");
+
+        return media;
     }
 
     public Task CreateVideoNotificationAsync(string title, string detail, string? mediaId, CancellationToken cancellation = default)

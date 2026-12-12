@@ -161,7 +161,10 @@ namespace GaiaDesktop.WinUI.Factories
             };
 
             ContentDialogResult result = await dialog.ShowAsync();
-            return ContentDialogResult.Primary == result ? viewModel.CurrentChat : null;
+            if (result != ContentDialogResult.Primary) return null;
+
+            viewModel.SaveModelOptions();
+            return viewModel.CurrentChat;
         }
 
         public async Task ShowAssistantHelpDialog()

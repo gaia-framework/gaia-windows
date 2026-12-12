@@ -92,7 +92,20 @@
                         x:Name="ModelsComboBox" PlaceholderText="Choose a model"
                         HorizontalAlignment="Stretch"
                         ItemsSource="{x:Bind ViewModel.Models, Mode=OneWay}"
-                        SelectedItem="{x:Bind ViewModel.CurrentChat.Model, Mode=TwoWay}" />
+                        SelectedItem="{x:Bind ViewModel.SelectedModel, Mode=TwoWay}" />
+                    <StackPanel Margin="0,12,0,0" Spacing="4"
+                        Visibility="{x:Bind ViewModel.SupportsFastMode, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ToggleSwitch Header="Fast mode" IsOn="{x:Bind ViewModel.FastMode, Mode=TwoWay}" />
+                        <TextBlock Style="{StaticResource DetailCaptionStyle}"
+                            Text="Faster responses cost more. Applies to this model across chats until you sign out." />
+                    </StackPanel>
+                    <StackPanel Margin="0,12,0,0" Spacing="4"
+                        Visibility="{x:Bind ViewModel.CanChooseVideoExecution, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ToggleSwitch Header="Video processing" OnContent="Provider hosted" OffContent="GAIA"
+                            IsOn="{x:Bind ViewModel.HostedVideo, Mode=TwoWay}" />
+                        <TextBlock Style="{StaticResource DetailCaptionStyle}"
+                            Text="GAIA sends selected frames and audio. Provider hosting sends temporary copies of videos, including earlier clips. This choice applies to this model across chats until you sign out." />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="4">

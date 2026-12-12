@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,6 +8,7 @@ using System.Threading;
 using Windows.Storage.Streams;
 using Windows.Storage;
 using GaiaDesktop.Shared.Services.Files;
+using Gaia.Sdk.Contracts.Models.Model;
 using Windows.Storage.Pickers;
 using GaiaDesktop.Shared.Services.Common;
 using WinRT.Interop;
@@ -14,53 +17,126 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
 {
     public class ImageFileService(IWindowHandleService windowHandleService) : IImageFileService
     {
-        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseMediaAsync(false);
+        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseChatFilesAsync("image", null, []);
 
-        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseMediaAsync(true);
+        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseChatFilesAsync("video", null, []);
 
-        private async Task<IEnumerable<string>> ChooseMediaAsync(bool videos)
+        public async Task<IEnumerable<string>> ChooseChatFilesAsync(
+            string kind, ModelInputLimits? limits, IReadOnlyList<string> existingKinds)
         {
             var openPicker = new FileOpenPicker
             {
                 ViewMode = PickerViewMode.Thumbnail,
-                SuggestedStartLocation = videos ? PickerLocationId.VideosLibrary : PickerLocationId.PicturesLibrary,
+                SuggestedStartLocation = kind switch
+                {
+                    "audio" => PickerLocationId.MusicLibrary,
+                    "video" => PickerLocationId.VideosLibrary,
+                    _ => PickerLocationId.PicturesLibrary,
+                },
             };
-            foreach (var extension in videos ? new[] { ".mp4" } : new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif" })
+            string[] extensions = kind switch
+            {
+                "audio" => [".wav", ".mp3", ".m4a", ".ogg", ".webm"],
+                "video" => [".mp4"],
+                _ => [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"],
+            };
+            foreach (var extension in extensions)
                 openPicker.FileTypeFilter.Add(extension);
             InitializeWithWindow.Initialize(openPicker, windowHandleService.GetWindowHandle());
 
             var files = await openPicker.PickMultipleFilesAsync();
 
-            if (files.Count > 0)
-            {
-                if (videos)
-                {
-                    ulong total = 0;
-                    foreach (var file in files)
-                    {
-                        var size = (await file.GetBasicPropertiesAsync()).Size;
-                        if (size == 0) throw new InvalidOperationException("Choose a nonempty MP4 video.");
-                        total += size;
-                    }
-                    if (files.Count > 5 || total > 18 * 1024 * 1024)
-                        throw new InvalidOperationException("Video messages allow up to five attachments and 18 MiB.");
-                }
-                var tempFolder = ApplicationData.Current.TemporaryFolder;
-                List<string> imageUris = new List<string>();
+            if (files.Count == 0) return [];
 
+            var kinds = existingKinds.Concat(Enumerable.Repeat(kind, files.Count));
+            if (ChatMediaAttachment.CountIssue(limits, kinds) is { } issue)
+                throw new InvalidOperationException(issue);
+
+            // Reject an invalid batch before copying any files into the app's temporary folder.
+            var hasClips = kind != "image" || existingKinds.Any(item => item != "image");
+            if (ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget)
+            {
+                var details = new List<ChatFileDetails>();
                 foreach (var file in files)
                 {
-                    var copiedFile = await file.CopyAsync(tempFolder, file.Name, NameCollisionOption.GenerateUniqueName);
-                    string uri = $"ms-appdata:///temp/{Uri.EscapeDataString(copiedFile.Name)}";
-                    imageUris.Add(uri);
+                    details.Add(await GetFileDetailsAsync(file));
+
+                    if (kind == "audio" && file.FileType.Equals(".webm", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var stream = await file.OpenStreamForReadAsync();
+                        if (!await Task.Run(() => WebmAudioTracks.IsAudioOnly(stream)))
+                            throw new InvalidOperationException("Choose an audio-only WebM file.");
+                    }
                 }
 
-                return imageUris;
+                if (ChatMediaAttachment.FileIssue(limits, budget, details) is { } fileIssue)
+                    throw new InvalidOperationException(fileIssue);
             }
-            else
+
+            var tempFolder = ApplicationData.Current.TemporaryFolder;
+            List<string> paths = [];
+
+            foreach (var file in files)
             {
-                return Enumerable.Empty<string>();
+                // Keep the original filename in the manifest even when reselecting after a restart.
+                var folder = kind == "image" ? tempFolder : await tempFolder.CreateFolderAsync(Guid.NewGuid().ToString("N"));
+                var copy = await file.CopyAsync(folder, file.Name, NameCollisionOption.GenerateUniqueName);
+                var prefix = kind == "image" ? "" : folder.Name + "/";
+                paths.Add($"ms-appdata:///temp/{prefix}{Uri.EscapeDataString(copy.Name)}");
             }
+
+            return paths;
+        }
+
+        public async Task<Stream> OpenChatVideoAsync(string path, CancellationToken cancellationToken)
+        {
+            if (ChatMediaAttachment.Kind(path) != "video")
+                throw new InvalidOperationException("Choose an MP4 video.");
+
+            return await OpenChatClipAsync(path, cancellationToken);
+        }
+
+        public async Task<Stream> OpenChatClipAsync(string path, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = await OpenLocalFileAsync(path);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (ChatMediaAttachment.Kind(file.Name) == "image")
+                throw new InvalidOperationException("Choose an audio file or MP4.");
+
+            return await file.OpenStreamForReadAsync();
+        }
+
+        public async Task<ChatFileDetails> GetChatFileDetailsAsync(string path) =>
+            await GetFileDetailsAsync(await OpenLocalFileAsync(path));
+
+        private static async Task<ChatFileDetails> GetFileDetailsAsync(StorageFile file)
+        {
+            var size = (long)(await file.GetBasicPropertiesAsync()).Size;
+            if (size <= 0) throw new InvalidOperationException("Choose a nonempty file.");
+
+            var mime = ResolveImageMimeType(file);
+            var length = 4 * ((size + 2) / 3) + $"data:{mime};base64,".Length;
+            var isAudio = ChatMediaAttachment.AudioMime(file.Name) != null;
+            var isVideo = mime == "video/mp4";
+            TimeSpan? duration = null;
+            if (isAudio || isVideo)
+            {
+                try
+                {
+                    duration = isAudio
+                        ? (await file.Properties.GetMusicPropertiesAsync()).Duration
+                        : (await file.Properties.GetVideoPropertiesAsync()).Duration;
+                }
+                catch (Exception ex) when (ex is NotSupportedException or COMException)
+                {
+                    // Some containers have no Windows metadata handler. The server validates the recording.
+                }
+            }
+
+            return new ChatFileDetails(length, isAudio ? duration : null, isVideo ? size : null,
+                isAudio ? size : null, isVideo ? duration : null);
         }
 
         public async Task<string> SaveImageToTemporaryAsync(byte[] imageBytes)
@@ -88,13 +164,13 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var file = localUri.StartsWith("ms-appdata:///", StringComparison.OrdinalIgnoreCase) ? await StorageFile.GetFileFromApplicationUriAsync(new Uri(localUri)) : await GetLegacyLocalImageAsync(localUri);
+            var file = await OpenLocalFileAsync(localUri);
             using (IRandomAccessStream stream = await file.OpenReadAsync())
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (stream.Size > (ulong)maximumBytes)
-                    throw new InvalidOperationException("The selected image exceeds the size limit.");
+                    throw new InvalidOperationException("The selected attachment exceeds the size limit.");
 
                 using var reader = new DataReader(stream.GetInputStreamAt(0));
                 var bytes = new byte[stream.Size];
@@ -105,6 +181,9 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 return $"data:{ResolveImageMimeType(file)};base64,{Convert.ToBase64String(bytes)}";
             }
         }
+
+        private static async Task<StorageFile> OpenLocalFileAsync(string localUri) =>
+            localUri.StartsWith("ms-appdata:///", StringComparison.OrdinalIgnoreCase) ? await StorageFile.GetFileFromApplicationUriAsync(new Uri(localUri)) : await GetLegacyLocalImageAsync(localUri);
 
         private static async Task<StorageFile> GetLegacyLocalImageAsync(string localPath)
         {
@@ -124,7 +203,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 ".gif" => "image/gif",
                 ".avif" => "image/avif",
                 ".mp4" => "video/mp4",
-                _ => throw new InvalidOperationException("The selected file is not a supported image."),
+                _ => ChatMediaAttachment.AudioMime(file.Name) ?? throw new InvalidOperationException("Unsupported attachment format."),
             };
         }
     }

@@ -1,8 +1,12 @@
 using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Dto.Conversations;
+using Gaia.Sdk.Contracts.Models.Model;
+using GaiaDesktop.Shared.Services.Files;
 using GaiaDesktop.Shared.ViewModels;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Dialogs;
+using GaiaDesktop.Shared.Services.Models;
 using GaiaDesktop.Shared.Models.Chat;
 using GaiaDesktop.Services.Events;
 
@@ -83,31 +87,88 @@ public sealed class ChatImageDraftSettingsTests
         Assert.Null(Assert.Single(model.SavedImageReferences).UrlExpiresAt);
     }
 
-    [Fact]
-    public async Task ChangingModelsKeepsTheClipAndUpdatesTheComposerWarning()
+    [Theory]
+    [InlineData("video", "mp4")]
+    [InlineData("audio", "wav")]
+    [InlineData("audio", "mp3")]
+    [InlineData("audio", "m4a")]
+    [InlineData("audio", "ogg")]
+    [InlineData("audio", "webm")]
+    public async Task ChangingModelsKeepsTheClipAndUpdatesTheComposerWarning(string modality, string extension)
     {
         var nextModel = "text-only";
         object? Handle(MethodInfo method, object?[]? args) => method.Name switch
         {
-            "SupportsInput" => Equals(args?[0], "video-model") && Equals(args?[1], "video"),
+            "SupportsInput" => Equals(args?[0], "multimodal") && Equals(args?[1], modality),
             "ShowEditChatDialogAsync" => Task.FromResult<ConversationDto?>(new ConversationDto { Model = nextModel }),
             _ => InterfaceStub.Empty(method.ReturnType),
         };
         using var model = CreateViewModel(Handle);
-        model.CurrentConversation = new ConversationViewModel { Model = "video-model" };
+        model.CurrentConversation = new ConversationViewModel { Model = "multimodal" };
         model.UserInput = "What happens in the clip?";
-        model.AttachedImages = new(["ms-appdata:///temp/clip%20%231.mp4", "ms-appdata:///temp/photo.png"]);
-        Assert.Null(model.VideoIssue);
+        model.AttachedImages = new([$"ms-appdata:///temp/clip%20%231.{extension}", "ms-appdata:///temp/photo.png"]);
+        Assert.Null(model.MediaIssue);
         await model.EditChat();
-        Assert.True(model.HasVideoIssue);
+        Assert.True(model.HasMediaIssue);
+        Assert.True(model.ShowMediaSettingsAction);
         Assert.False(model.SendMessageCommand.CanExecute(null));
-        Assert.Equal("clip #1.mp4", Assert.Single(model.VideoUploads).FileName);
+        Assert.Equal($"clip #1.{extension}", Assert.Single(model.MediaUploads).FileName);
         Assert.Single(model.PhotoUploads);
-        nextModel = "video-model";
+        nextModel = "multimodal";
         await model.EditChat();
-        Assert.Null(model.VideoIssue);
+        Assert.Null(model.MediaIssue);
+        Assert.False(model.ShowMediaSettingsAction);
         Assert.Equal("What happens in the clip?", model.UserInput);
         Assert.Equal(2, model.AttachedImages.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DictationRemainsActiveUntilStoppedAndDiscardsAudioOnNavigation(bool navigate)
+    {
+        var starts = 0;
+        var stops = 0;
+        var transcriptions = 0;
+
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            switch (method.Name)
+            {
+                case "Get" when Equals(args?[0], GaiaDesktop.Shared.Models.Settings.UserSettings.SpeechToTextEnabled):
+                    return true;
+                case "RecordAudio":
+                    starts++;
+                    return Task.CompletedTask;
+                case "StopRecordingAudio":
+                    stops++;
+                    return Task.FromResult<Stream>(new MemoryStream([1, 2]));
+                case "RecognizeSpeechAsync":
+                    transcriptions++;
+                    return Task.FromResult("a test");
+                default:
+                    return InterfaceStub.Empty(method.ReturnType);
+            }
+        }
+
+        using var page = CreateViewModel(Handle);
+        var command = (CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)page.RecordCommand;
+        await command.ExecuteAsync(null);
+        Assert.True(page.IsRecording);
+        Assert.Equal("Stop dictation", page.RecordActionLabel);
+        Assert.False(page.CanStartRealtimeCall);
+
+        if (navigate)
+            page.CurrentConversation = new() { Model = "other" };
+        else
+            await command.ExecuteAsync(null);
+
+        Assert.Equal(1, starts);
+        Assert.Equal(1, stops);
+        Assert.False(page.IsRecording);
+        Assert.Equal(navigate ? 0 : 1, transcriptions);
+        Assert.Equal(navigate ? "" : "a test", page.UserInput ?? "");
+        Assert.Empty(page.MediaUploads);
     }
 
     [Theory]
@@ -137,6 +198,167 @@ public sealed class ChatImageDraftSettingsTests
     }
 
     [Fact]
+    public async Task MixedAttachmentsStayInTheOriginalDraftAndRespectTheCombinedCount()
+    {
+        using var page = CreateViewModel((method, args) => method.Name == "SupportsInput"
+            ? Equals(args?[0], "both")
+            : InterfaceStub.Empty(method.ReturnType));
+        page.CurrentConversation = new() { Id = "chat", Model = "both" };
+        page.UserInput = "Keep my caption";
+        await page.AddDraftFilesAsync(["one.wav", "two.mp4", "three.png", "four.mp3", "five.m4a"]);
+        Assert.Null(page.MediaIssue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => page.AddDraftFilesAsync(["six.wav"]));
+        Assert.Equal(5, page.AttachedImages.Count);
+        page.CurrentConversation.Model = "unknown";
+        Assert.NotNull(page.MediaIssue);
+        await page.SendMessage();
+        Assert.Equal(5, page.AttachedImages.Count);
+        Assert.Equal("Keep my caption", page.UserInput);
+        Assert.Equal("three.png", Assert.Single(page.PhotoUploads));
+    }
+
+    [Fact]
+    public async Task ModelLimitsRevalidateMixedDraftWithoutLosingAnyFiles()
+    {
+        var next = "videos";
+        var roomy = new ModelInputLimits
+        {
+            MaxAttachments = 7,
+            MaxImages = 2,
+            MaxVideos = 3,
+            MaxAudioFiles = 2,
+            MaxInlineBytes = 600,
+            MaxAudioDurationSeconds = 10,
+        };
+
+        ModelInputLimits? Limits(object? model) => model switch
+        {
+            "videos" => roomy with { MaxVideos = 2 },
+            "images" => roomy with { MaxImages = 1 },
+            "audio" => roomy with { MaxAudioFiles = 1 },
+            "total" => roomy with { MaxAttachments = 6 },
+            "size" => roomy with { MaxInlineBytes = 599 },
+            "duration" => roomy with { MaxAudioDurationSeconds = 9 },
+            "legacy" => null,
+            _ => roomy,
+        };
+
+        object? Handle(MethodInfo method, object?[]? args) => method.Name switch
+        {
+            "SupportsInput" => true,
+            "FindModel" => new ModelInfo { InputLimits = Limits(args?[0]) },
+            "GetChatFileDetailsAsync" => Task.FromResult(new ChatFileDetails(100,
+                args?[0] is string path && path.EndsWith(".wav", StringComparison.Ordinal) ? TimeSpan.FromSeconds(10) : null)),
+            "ShowEditChatDialogAsync" => Task.FromResult<ConversationDto?>(new ConversationDto { Model = next }),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        };
+
+        using var page = CreateViewModel(Handle);
+        page.CurrentConversation = new() { Model = "roomy" };
+        page.UserInput = "Compare every clip";
+
+        string[] files = ["one.mp4", "two.mp4", "three.mp4", "four.wav", "five.mp3", "six.png"];
+        Assert.True(await page.AddDraftFilesAsync(files));
+        Assert.True(page.UseImageForEdit(new() { Type = "image", MediaId = "saved" }));
+        Assert.Null(page.MediaIssue);
+
+        foreach (var (target, warning) in new[]
+        {
+            ("videos", "video"), ("images", "image"), ("audio", "audio"), ("total", "6 attachments"),
+            ("size", "599"), ("duration", "9 seconds"), ("legacy", "5 attachments"),
+        })
+        {
+            next = target;
+            await page.EditChat();
+
+            Assert.Contains(warning, page.MediaIssue);
+            Assert.False(page.SendMessageCommand.CanExecute(null));
+            Assert.Equal(files, page.AttachedImages);
+            Assert.Equal("saved", Assert.Single(page.SavedImageReferences).MediaId);
+            Assert.Equal("Compare every clip", page.UserInput);
+        }
+
+        next = "roomy";
+        await page.EditChat();
+        Assert.Null(page.MediaIssue);
+        Assert.False(page.UseImageForEdit(new() { Type = "image", MediaId = "extra" }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => page.AddDraftFilesAsync(["extra.wav"]));
+        Assert.Equal(files, page.AttachedImages);
+    }
+
+    [Fact]
+    public async Task PickerRejectsOverflowAsOneBatchAndKeepsTheOriginalDraft()
+    {
+        string[] picked = Enumerable.Range(1, 6).Select(index => $"clip-{index}.mp4").ToArray();
+        using var page = CreateViewModel((method, _) => method.Name switch
+        {
+            "SupportsInput" => true,
+            "FindModel" => new ModelInfo { InputLimits = new() { MaxAttachments = 6 } },
+            "ChooseChatFilesAsync" => Task.FromResult<IEnumerable<string>>(picked),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        });
+        page.CurrentConversation = new() { Model = "clips" };
+
+        var picker = Assert.IsAssignableFrom<CommunityToolkit.Mvvm.Input.IAsyncRelayCommand>(page.AttachVideoCommand);
+        await picker.ExecuteAsync(null);
+        Assert.Equal(picked, page.AttachedImages);
+
+        await picker.ExecuteAsync(null);
+        Assert.Equal(picked, page.AttachedImages);
+        Assert.Null(page.MediaIssue);
+        Assert.Equal("6 of 6 attachments", page.AttachmentSummary);
+        Assert.False(page.TryGetRecordingLimits(out _));
+    }
+
+    [Fact]
+    public async Task ImagePickerAppendsBatchesAndRecorderSeesRemainingInlineBudget()
+    {
+        var batch = 0;
+        using var page = CreateViewModel((method, _) => method.Name switch
+        {
+            "SupportsInput" => true,
+            "FindModel" => new ModelInfo { InputLimits = new() { MaxAttachments = 7, MaxInlineBytes = 1_000_000 } },
+            "GetChatFileDetailsAsync" => Task.FromResult(new ChatFileDetails(100_000)),
+            "ChooseChatFilesAsync" => Task.FromResult<IEnumerable<string>>(
+                Enumerable.Range(1, 3).Select(index => $"photo-{batch}-{index}.png").ToArray()),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        });
+        page.CurrentConversation = new() { Model = "photos" };
+
+        var picker = Assert.IsAssignableFrom<CommunityToolkit.Mvvm.Input.IAsyncRelayCommand>(page.AttachImageCommand);
+        await picker.ExecuteAsync(null);
+        batch++;
+        await picker.ExecuteAsync(null);
+
+        Assert.Equal(6, page.AttachedImages.Count);
+        Assert.Equal("photo-0-1.png", page.AttachedImages[0]);
+        Assert.Equal("photo-1-3.png", page.AttachedImages[^1]);
+        Assert.True(page.TryGetRecordingLimits(out var limits));
+        Assert.Equal(400_000, limits?.MaxInlineBytes);
+        Assert.Equal(1_000_000, page.InputLimits?.MaxInlineBytes);
+    }
+
+    [Fact]
+    public async Task ImageOnlyDraftUsesPublishedLimitsAndKeepsLegacyBehavior()
+    {
+        using var page = CreateViewModel((method, args) => method.Name switch
+        {
+            "FindModel" when Equals(args?[0], "images") => new ModelInfo { InputLimits = new() { MaxImages = 6 } },
+            _ => InterfaceStub.Empty(method.ReturnType),
+        });
+        page.CurrentConversation = new() { Model = "legacy" };
+
+        string[] photos = Enumerable.Range(0, 7).Select(index => $"photo-{index}.png").ToArray();
+        Assert.True(await page.AddDraftFilesAsync(photos));
+        Assert.Null(page.MediaIssue);
+        page.CurrentConversation.Model = "images";
+        Assert.Contains("6 images", page.MediaIssue);
+        page.RemoveDraftUpload(photos[0]);
+        Assert.Null(page.MediaIssue);
+        Assert.False(page.UseImageForEdit(new() { Type = "image", MediaId = "saved" }));
+    }
+
+    [Fact]
     public void RemovingOneUploadPreservesTheOtherAttachmentsAndText()
     {
         using var page = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
@@ -149,11 +371,418 @@ public sealed class ChatImageDraftSettingsTests
         Assert.Equal("Unsent caption", page.UserInput);
     }
 
-    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle)
+    [Fact]
+    public async Task VideoControlsFollowDraftHistoryAndModelWithoutLeakingHostedPreference()
+    {
+        var events = new EventAggregator();
+        using var drafts = new ChatComposerDraftSession(events);
+        var options = new VideoUnderstandingCapabilities
+        {
+            AllowedExecutionModes = ["client", "server"],
+            DefaultExecutionMode = "client",
+            HostedFileExpirySeconds = 3600,
+            ReviewModes = ["auto", "full", "range"],
+        };
+
+        object? Handle(MethodInfo method, object?[]? args) => method.Name switch
+        {
+            "SupportsInput" => !Equals(args?[0], "text"),
+            "FindModel" => new ModelInfo
+            {
+                VideoUnderstanding = args?[0] switch
+                {
+                    "legacy" => null,
+                    "fixed" => options with { AllowedExecutionModes = ["client"], ReviewModes = ["auto"] },
+                    _ => options,
+                },
+                InputLimits = new ModelInputLimits { MaxInlineBytes = 512, MaxVideoUploadBytes = 100_000_000 },
+            },
+            "GetChatFileDetailsAsync" => Task.FromResult(new ChatFileDetails(140_000_000,
+                VideoBytes: 100_000_000, VideoDuration: TimeSpan.FromSeconds(3800))),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        };
+
+        using var page = CreateViewModel(Handle, drafts);
+        page.CurrentConversation = new() { Model = "choice" };
+        Assert.False(page.ShowVideoSettings);
+        Assert.Null(page.VideoOptions);
+        Assert.True(await page.AddDraftFilesAsync(["scene.mp4"]));
+        var preview = Assert.Single(page.MediaUploads);
+        Assert.Equal("Preview scene.mp4", preview.PreviewLabel);
+        Assert.Equal("Remove scene.mp4", preview.RemoveLabel);
+        Assert.Contains("Video · 1:03:20", preview.Description);
+        Assert.Null(page.MediaIssue);
+        Assert.True(page.ShowVideoSettings);
+        Assert.Equal(new VideoUnderstandingOptions { Execution = "client" }, page.VideoOptions);
+
+        page.HostedVideo = true;
+        Assert.Equal("server", page.VideoOptions?.Execution);
+        Assert.Contains("1 hour", page.VideoProcessingHint);
+        page.ChooseVideoReviewCommand.Execute("range");
+        Assert.NotNull(page.MediaIssue);
+        Assert.False(page.SendMessageCommand.CanExecute(null));
+
+        page.VideoStart = "12.25";
+        foreach (var invalid in new[] { "-1", "NaN", "12.25", "12", "abc", "86400.1", "", "1:03:21", "2:60:00", "1::30", "00:30:00:00", "00:70", "NaN:01", "1.5:00:00" })
+        {
+            page.VideoEnd = invalid;
+            Assert.NotNull(page.MediaIssue);
+        }
+
+        page.VideoStart = "13:57";
+        page.VideoEnd = "13:59";
+        Assert.Equal(837, page.VideoOptions?.StartSeconds);
+        Assert.Equal(839, page.VideoOptions?.EndSeconds);
+        Assert.Contains("837–839 s", page.VideoSettingsLabel);
+        page.VideoEnd = "1:03:20";
+        Assert.Equal(3800, page.VideoOptions?.EndSeconds);
+
+        page.VideoStart = "12.25";
+        page.VideoEnd = "32.5";
+        Assert.Null(page.MediaIssue);
+        Assert.Equal(new VideoUnderstandingOptions
+        {
+            Execution = "server", Review = "range", StartSeconds = 12.25, EndSeconds = 32.5,
+        }, page.VideoOptions);
+
+        page.CurrentConversation.Model = "fixed";
+        Assert.False(page.CanChooseVideoExecution);
+        Assert.False(page.CanChooseVideoReview);
+        Assert.Equal(new VideoUnderstandingOptions { Execution = "client" }, page.VideoOptions);
+
+        page.CurrentConversation.Model = "text";
+        Assert.NotNull(page.MediaIssue);
+        Assert.False(page.ShowVideoSettings);
+        Assert.Null(page.VideoOptions);
+
+        page.CurrentConversation.Model = "legacy";
+        Assert.False(page.ShowVideoSettings);
+        Assert.Null(page.VideoOptions);
+
+        page.CurrentConversation.Model = "choice";
+        Assert.Equal(12.25, page.VideoOptions?.StartSeconds);
+        page.ChooseVideoReviewCommand.Execute("full");
+        Assert.Equal("full", page.VideoOptions?.Review);
+        Assert.Null(page.VideoOptions?.StartSeconds);
+
+        Assert.True(await page.AddDraftFilesAsync(["second.mp4"]));
+        Assert.False(page.CanChooseVideoReview);
+        Assert.Null(page.VideoOptions?.Review);
+        page.RemoveDraftUpload("scene.mp4");
+        Assert.True(page.ReviewVideoAutomatically);
+        page.RemoveDraftUpload("second.mp4");
+
+        using var next = CreateViewModel(Handle, drafts);
+        next.CurrentConversation = new() { Model = "choice" };
+        next.Messages.Add(new ChatMessageViewModel { Role = "user", Content = [new() { Type = "video", MediaId = "saved" }] });
+        Assert.True(next.ShowVideoSettings);
+        Assert.False(next.CanChooseVideoReview);
+        Assert.Equal("server", next.VideoOptions?.Execution);
+        var notified = false;
+        next.PropertyChanged += (_, change) => notified |= change.PropertyName == nameof(next.HostedVideo);
+        page.HostedVideo = false;
+        Assert.True(notified);
+        Assert.Equal(new VideoUnderstandingOptions { Execution = "client" }, next.VideoOptions);
+        page.HostedVideo = true;
+
+        next.CurrentConversation.Model = "other";
+        Assert.Equal("client", next.VideoOptions?.Execution);
+        next.CurrentConversation.Model = "choice";
+        Assert.Equal("server", next.VideoOptions?.Execution);
+        events.PublishLogoutRequested(new());
+        Assert.Equal("client", next.VideoOptions?.Execution);
+    }
+
+    [Theory]
+    [InlineData("client", "server")]
+    [InlineData("server", "client")]
+    public void VideoTurnsPinTheDisplayedDefaultBeforeTheDeploymentChanges(string displayed, string replacement)
+    {
+        var model = new ModelInfo
+        {
+            VideoUnderstanding = new VideoUnderstandingCapabilities
+            {
+                DefaultExecutionMode = displayed,
+                AllowedExecutionModes = ["client", "server"],
+                ReviewModes = ["auto"],
+            },
+        };
+
+        using var page = CreateViewModel((method, _) => method.Name switch
+        {
+            "SupportsInput" => true,
+            "FindModel" => model,
+            _ => InterfaceStub.Empty(method.ReturnType),
+        });
+        page.CurrentConversation = new() { Model = "choice" };
+        page.AttachedImages = new(["clip.mp4"]);
+        var newClip = page.VideoOptions;
+
+        page.RemoveDraftUpload("clip.mp4");
+        Assert.Null(page.VideoOptions);
+        page.Messages.Add(new ChatMessageViewModel { Role = "user", Content = [new() { Type = "video", MediaId = "video-id" }] });
+        var followUp = page.VideoOptions;
+
+        model.VideoUnderstanding = model.VideoUnderstanding with { DefaultExecutionMode = replacement };
+        Assert.Equal(replacement, page.VideoOptions?.Execution);
+        Assert.Equal(displayed, newClip?.Execution);
+        Assert.Equal(displayed, followUp?.Execution);
+    }
+
+    [Fact]
+    public async Task ChangingTheProcessingDefaultDuringChatPreparationKeepsTheVideoDraft()
+    {
+        var model = new ModelInfo
+        {
+            VideoUnderstanding = new VideoUnderstandingCapabilities
+            {
+                DefaultExecutionMode = "client",
+                AllowedExecutionModes = ["client", "server"],
+                ReviewModes = ["auto"],
+            },
+        };
+        string? notice = null;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            if (method.Name == "UpdateConversationAsync")
+            {
+                model.VideoUnderstanding = model.VideoUnderstanding with { DefaultExecutionMode = "server" };
+                return Task.FromResult(true);
+            }
+
+            if (method.Name == "Display") notice = args?[0] as string;
+            return method.Name switch
+            {
+                "SupportsInput" => true,
+                "FindModel" => model,
+                "GetChatFileDetailsAsync" => Task.FromResult(new ChatFileDetails(100, VideoBytes: 50)),
+                _ => InterfaceStub.Empty(method.ReturnType),
+            };
+        }
+
+        using var page = CreateViewModel(Handle);
+        page.CurrentConversation = ConversationViewModel.FromDto(new()
+        {
+            Id = "chat", ProjectId = "project", Model = "choice", Title = "New chat",
+        });
+        page.UserInput = "Review this scene";
+        Assert.True(await page.AddDraftFilesAsync(["scene.mp4"]));
+        Assert.Equal("client", page.VideoOptions?.Execution);
+
+        await page.SendMessage();
+
+        Assert.Equal("server", page.VideoOptions?.Execution);
+        Assert.Contains("Video settings changed", notice);
+        Assert.Equal("scene.mp4", Assert.Single(page.AttachedImages));
+        Assert.Equal("Review this scene", page.UserInput);
+        Assert.Empty(page.Messages);
+    }
+
+    [Fact]
+    public void MultipartLimitUsesRawFileSizeAndPreservesTheInlineBudgetForOtherFiles()
+    {
+        var limits = new ModelInputLimits { MaxVideoUploadBytes = 1000 };
+        var video = new ChatFileDetails(1358, VideoBytes: 1000);
+        Assert.Null(ChatMediaAttachment.FileIssue(limits, 128, [video, new ChatFileDetails(128)]));
+        Assert.NotNull(ChatMediaAttachment.FileIssue(limits, 128, [video, new ChatFileDetails(129)]));
+        Assert.NotNull(ChatMediaAttachment.FileIssue(limits, 128, [video with { VideoBytes = 1001 }]));
+        Assert.NotNull(ChatMediaAttachment.FileIssue(null, 128, [video]));
+    }
+
+    [Fact]
+    public async Task NewAudioReviewValidatesRangeKeepsTheDraftAndUsesSeparateRecordingLimits()
+    {
+        var limits = new ModelInputLimits
+        {
+            MaxAudioUploadBytes = 268435456,
+            MaxAudioDurationSeconds = 7200,
+            MaxAudioRecordingSeconds = 120,
+            AudioSegmentSeconds = 900,
+            UploadPartBytes = 8388608,
+            MaxInlineBytes = 1,
+        };
+        var file = new ChatFileDetails(357913969, TimeSpan.FromSeconds(2700), AudioBytes: 268435456);
+        object? Handle(MethodInfo method, object?[]? args) => method.Name switch
+        {
+            "SupportsInput" => true,
+            "FindModel" => new ModelInfo { InputLimits = Equals(args?[0], "old") ? null : limits },
+            "GetChatFileDetailsAsync" => Task.FromResult(file),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        };
+
+        using var page = CreateViewModel(Handle);
+        page.CurrentConversation = new() { Model = "capable" };
+        Assert.True(await page.AddDraftFilesAsync(["long.mp3"]));
+        Assert.True(page.CanReviewAudioRange);
+        Assert.Contains("15 minutes", page.AudioReviewHint);
+        Assert.Contains("cost", page.AudioReviewHint);
+        Assert.Contains("cost", page.AudioSegmentWarning);
+        Assert.Null(page.AudioOptions);
+        Assert.Null(page.MediaIssue);
+        Assert.True(page.TryGetRecordingLimits(out var recording));
+        Assert.Equal(TimeSpan.FromSeconds(120), ChatMediaAttachment.RecordingLimit(recording));
+        Assert.NotNull(ChatMediaAttachment.FileIssue(limits, 1, [file with { AudioBytes = 268435457 }]));
+        Assert.NotNull(ChatMediaAttachment.FileIssue(limits, 1, [file with { AudioDuration = TimeSpan.FromSeconds(7201) }]));
+        Assert.Equal(TimeSpan.FromSeconds(2), ChatMediaAttachment.RecordingLimit(limits with { MaxAudioUploadBytes = 65024 }));
+
+        page.ReviewAudioRange = true;
+        page.AudioStart = "0:04.5";
+        page.AudioEnd = "0:12";
+        Assert.Equal(4.5, page.AudioOptions?.StartSeconds);
+        Assert.Contains("12 s", page.AudioSettingsLabel);
+        Assert.Contains("Audio · 45:00", Assert.Single(page.MediaUploads).Description);
+        page.RealtimeCallStatus = "Ready";
+        Assert.False(page.SupportsAudio);
+        Assert.False(page.ShowMediaSettingsAction);
+        Assert.NotNull(page.MediaIssue);
+        page.RealtimeCallStatus = "Disconnected";
+        Assert.True(page.SupportsAudio);
+        Assert.Null(page.MediaIssue);
+
+        page.AudioStart = "100.25";
+        foreach (var invalid in new[] { "100.25", "0", "-1", "2700.01", "NaN", "abc", "" })
+        {
+            page.AudioEnd = invalid;
+            Assert.NotNull(page.MediaIssue);
+            Assert.False(page.SendMessageCommand.CanExecute(null));
+        }
+
+        page.AudioEnd = "110.5";
+        Assert.Equal(new AudioUnderstandingOptions(100.25, 110.5), page.AudioOptions);
+        Assert.Empty(page.AudioSegmentWarning);
+        page.CurrentConversation.Model = "old";
+        Assert.False(page.ShowAudioSettings);
+        Assert.NotNull(page.MediaIssue);
+        Assert.Null(page.AudioOptions);
+        page.CurrentConversation.Model = "capable";
+        Assert.Equal(100.25, page.AudioOptions?.StartSeconds);
+
+        Assert.True(await page.AddDraftFilesAsync(["another.wav"]));
+        Assert.False(page.CanReviewAudioRange);
+        Assert.Null(page.AudioOptions);
+        page.RemoveDraftUpload("long.mp3");
+        Assert.True(page.CanReviewAudioRange);
+        Assert.False(page.ReviewAudioRange);
+    }
+
+    [Fact]
+    public async Task HostedLimitsBlockOversizedDraftsAndHistoryWithoutChangingTheMode()
+    {
+        var model = new ModelInfo
+        {
+            InputLimits = new ModelInputLimits { MaxVideoUploadBytes = 1073741824, UploadPartBytes = 8388608 },
+            VideoUnderstanding = new VideoUnderstandingCapabilities
+            {
+                AllowedExecutionModes = ["client", "server"],
+                DefaultExecutionMode = "client",
+                MaxHostedVideoBytes = 500000000,
+            },
+        };
+        using var drafts = new ChatComposerDraftSession(new EventAggregator());
+        using var page = CreateViewModel((method, _) => method.Name switch
+        {
+            "SupportsInput" => true,
+            "FindModel" => model,
+            "GetChatFileDetailsAsync" => Task.FromResult(new ChatFileDetails(1431655790, VideoBytes: 1073741824)),
+            _ => InterfaceStub.Empty(method.ReturnType),
+        }, drafts);
+        page.CurrentConversation = new() { Model = "choice" };
+        Assert.True(await page.AddDraftFilesAsync(["one-gib.mp4"]));
+        Assert.Null(page.MediaIssue);
+        page.HostedVideo = true;
+        Assert.True(page.HostedVideo);
+        Assert.Contains("500 MB", page.MediaIssue);
+        Assert.False(page.SendMessageCommand.CanExecute(null));
+        page.RemoveDraftUpload("one-gib.mp4");
+        Assert.Null(page.MediaIssue);
+
+        page.Messages.Add(new ChatMessageViewModel
+        {
+            Role = "user",
+            Content = [new() { Type = "video", MediaId = "saved", FileSize = 500000001 }],
+        });
+        Assert.Contains("500 MB", page.MediaIssue);
+        page.HostedVideo = false;
+        Assert.Null(page.MediaIssue);
+    }
+
+    [Fact]
+    public async Task RefreshingTheCatalogPreservesUserChoicesInTheSettingsDialog()
+    {
+        var refresh = new TaskCompletionSource<List<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var drafts = new ChatComposerDraftSession(new EventAggregator());
+        var models = DispatchProxy.Create<IModelManagerService, InterfaceStub>();
+        ((InterfaceStub)models).Handler = (method, _) => method.Name switch
+        {
+            "FetchModelsFromApi" => refresh.Task,
+            "FindModel" => new ModelInfo
+            {
+                SupportsFastMode = true,
+                VideoUnderstanding = new() { AllowedExecutionModes = ["client", "server"], DefaultExecutionMode = "client" },
+            },
+            _ => InterfaceStub.Empty(method.ReturnType),
+        };
+        var settings = new EditChatDialogViewModel(models, null!, null!, drafts)
+        {
+            CurrentChat = new ConversationDto { Model = "choice" },
+        };
+
+        var pending = settings.RefreshModelsAsync();
+        settings.HostedVideo = true;
+        settings.FastMode = true;
+        refresh.SetResult(["choice"]);
+        await pending;
+
+        Assert.True(settings.HostedVideo);
+        Assert.True(settings.FastMode);
+        Assert.Null(drafts.GetVideoExecution("choice"));
+        Assert.False(drafts.UsesFastMode("choice"));
+        settings.SaveModelOptions();
+        Assert.Equal("server", drafts.GetVideoExecution("choice"));
+        Assert.True(drafts.UsesFastMode("choice"));
+    }
+
+    [Fact]
+    public void FastModeIsOptInPerModelAndOnlyPersistsAfterSavingUntilLogout()
+    {
+        var events = new EventAggregator();
+        using var drafts = new ChatComposerDraftSession(events);
+        object? Handle(MethodInfo method, object?[]? args) => method.Name == "FindModel"
+            ? new ModelInfo { SupportsFastMode = Equals(args?[0], "fast") }
+            : InterfaceStub.Empty(method.ReturnType);
+        var models = DispatchProxy.Create<IModelManagerService, InterfaceStub>();
+        ((InterfaceStub)models).Handler = Handle;
+
+        using var page = CreateViewModel(Handle, drafts);
+        page.CurrentConversation = new() { Model = "fast" };
+        var settings = new EditChatDialogViewModel(models, null!, null!, drafts)
+        {
+            CurrentChat = new ConversationDto { Model = "fast" },
+        };
+        Assert.True(settings.SupportsFastMode);
+        Assert.False(settings.FastMode);
+        settings.FastMode = true;
+        Assert.False(page.FastModeEnabled);
+        settings.SaveModelOptions();
+        Assert.True(page.FastModeEnabled);
+
+        settings.SelectedModel = "regular";
+        Assert.False(settings.SupportsFastMode);
+        Assert.False(settings.FastMode);
+        page.CurrentConversation.Model = "regular";
+        Assert.False(page.FastModeEnabled);
+        page.CurrentConversation.Model = "fast";
+        Assert.True(page.FastModeEnabled);
+        events.PublishLogoutRequested(new());
+        Assert.False(page.FastModeEnabled);
+    }
+
+    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle, ChatComposerDraftSession? drafts = null)
     {
         var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
         var dependencies = constructor.GetParameters().Select(parameter =>
         {
+            if (parameter.ParameterType == typeof(ChatComposerDraftSession)) return drafts;
             if (!parameter.ParameterType.IsInterface) return null;
             var proxy = DispatchProxy.Create(parameter.ParameterType, typeof(InterfaceStub));
             ((InterfaceStub)proxy).Handler = handle;
