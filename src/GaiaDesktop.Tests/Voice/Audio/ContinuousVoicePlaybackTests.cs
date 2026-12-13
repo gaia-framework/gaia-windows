@@ -79,7 +79,8 @@ public sealed class ContinuousVoicePlaybackTests
 
         var overflow = Assert.ThrowsAny<InvalidOperationException>(() => provider.Enqueue([9, 10]));
 
-        Assert.Equal("Voice playback exceeded its one-second queue limit.", overflow.Message);
+        Assert.Equal("Voice playback fell behind. Check your audio device and connection, then start a new call.", overflow.Message);
+        Assert.Contains("limitMs=1000", overflow.ToString());
         Assert.Contains("queuedBytes=8", overflow.ToString());
 
         var first = new byte[6];

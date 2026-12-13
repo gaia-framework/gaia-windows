@@ -11,6 +11,37 @@ namespace GaiaDesktop.Tests;
 public sealed class VoiceChatTimelineTests
 {
     [Fact]
+    public async Task PopOutShowsLatestTypedTurnImmediatelyAndCopyKeepsTheFullTranscript()
+    {
+        string? copied = null;
+        var clipboard = (ChatImageDraftSettingsTests.InterfaceStub)Stub(typeof(GaiaDesktop.Shared.Services.Common.IWindowsClipboardService));
+        clipboard.Handler = (method, args) =>
+        {
+            if (method.Name == "CopyToClipboard") copied = (string)args![0]!;
+            return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+        };
+        var constructor = typeof(VoiceChatViewModel).GetConstructors().Single();
+        using var page = (VoiceChatViewModel)constructor.Invoke(constructor.GetParameters()
+            .Select(p => p.IsOptional ? null : p.ParameterType.IsInstanceOfType(clipboard) ? clipboard : Stub(p.ParameterType)).ToArray());
+        page.LiveCall.Begin((ILiveVoiceSession)Stub(typeof(ILiveVoiceSession)));
+        await page.LiveCall.ApplyAsync(Ready());
+        var first = new string('a', 220) + "😀" + new string('b', 177);
+        await page.LiveCall.ApplyAsync(Caption("assistant", 1, first));
+        Assert.EndsWith(new string('b', 177), page.TranscriptPreview);
+        Assert.True(page.TranscriptPreview.Length <= 180);
+        Assert.DoesNotContain('\uDE00', page.TranscriptPreview);
+        await page.LiveCall.ApplyAsync(JsonSerializer.SerializeToElement(new
+        {
+            type = "message.persisted", sessionId = "session", conversationId = "conversation",
+            payload = new { role = "user", provenance = "typed", messageId = "typed",
+                content = new[] { new { type = "text", text = "Can we start again?" } } }
+        }));
+        Assert.Equal("… user: Can we start again?", page.TranscriptPreview);
+        page.CopyTranscriptCommand.Execute(null);
+        Assert.Equal($"assistant: {first}\nuser: Can we start again?", copied);
+    }
+
+    [Fact]
     public async Task LiveCaptionsUseCanonicalChatRowsAndPreserveMediaThroughRevisionsAndRecovery()
     {
         using var page = Create();

@@ -374,7 +374,7 @@ public partial class ChatPageViewModel
                 if (ReferenceEquals(_activeApprovalMessage, approval))
                     _activeApprovalMessage = null;
 
-                IsTyping = true;
+                SetTyping(true, resuming: true);
             });
 
             if (!IsCurrentApproval(approval, version))

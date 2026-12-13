@@ -179,6 +179,7 @@ public sealed partial class MarkdownRenderer : UserControl
             if (!pending.IsCancellationRequested)
             {
                 ResetContentWidth();
+                SelectLayout(source.Length, document.Count, reset: true);
                 Blocks.ItemsSource = document;
                 _preview.Clear();
                 InvalidateMeasure();
@@ -208,6 +209,7 @@ public sealed partial class MarkdownRenderer : UserControl
         bool newStream = !ReferenceEquals(Blocks.ItemsSource, _preview.Chunks);
         int revision = _preview.Revision;
         int firstChanged = _preview.Update(source);
+        SelectLayout(source.Length, _preview.Chunks.Count, newStream || revision != _preview.Revision);
         if (newStream || revision != _preview.Revision)
             ResetContentWidth();
         if (newStream)
@@ -223,6 +225,19 @@ public sealed partial class MarkdownRenderer : UserControl
 
         if (_preview.Chunks.Count > 1)
             QueueContentWidth();
+    }
+
+    private void SelectLayout(int length, int count, bool reset)
+    {
+        // The conversation already virtualizes messages. For bounded replies,
+        // measure the blocks exactly so two nested viewport estimators cannot
+        // keep invalidating each other when the stream changes height.
+        if (MarkdownLayoutPolicy.MeasureAll(length, count))
+        {
+            if (Blocks.Layout is not MarkdownColumnLayout) Blocks.Layout = new MarkdownColumnLayout();
+        }
+        else if (reset || Blocks.Layout is not VirtualMarkdownColumnLayout)
+            Blocks.Layout = new VirtualMarkdownColumnLayout();
     }
 
     private void OnElementPrepared(ItemsRepeater sender, ItemsRepeaterElementPreparedEventArgs args)

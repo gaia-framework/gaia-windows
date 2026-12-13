@@ -21,10 +21,10 @@
             <Button x:Name="RecordingsButton" Content="Recordings" Click="Recordings_Click" />
         </controls:WrapPanel>
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
-        <ScrollViewer Grid.Row="2" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,16,8" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="CallDetails" Grid.Row="2" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,16,8" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="10">
                 <StackPanel Visibility="{x:Bind ShowInput, Mode=OneWay, Converter={StaticResource Visible}}">
-                    <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}">
+                    <StackPanel x:Name="CallEditor" Spacing="6" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}">
                         <TextBox Text="{x:Bind ViewModel.Input.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                             PlaceholderText="Message, correction, or question about an image" AutomationProperties.Name="Voice message or correction" />
                         <ListView x:Name="InputImages" ItemsSource="{x:Bind ViewModel.Input.Images, Mode=OneWay}" DisplayMemberPath="Name" MaxHeight="140" SelectionMode="Single" />

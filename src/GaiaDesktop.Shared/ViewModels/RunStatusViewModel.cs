@@ -19,6 +19,8 @@ public sealed class RunStatusViewModel : ObservableObject
     }
 
     public string RunId => _run.Id;
+    public string ConversationId => _run.ConversationId;
+    public bool WaitingForApproval => _pendingApproval || _run.StatusDetail == "waiting_for_approval";
     public string? TriggerMessageId => _run.TriggerMessageId;
 
     public string Text

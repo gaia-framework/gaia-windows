@@ -2,6 +2,8 @@
 <Window
     x:Class="GaiaDesktop.WinUI.Views.Companion.VoiceCompanionWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:companion="using:GaiaDesktop.WinUI.Views.Companion"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -15,9 +17,13 @@
     <Grid
         x:Name="LayoutRoot"
         RowSpacing="16">
+        <Grid.Resources>
+            <converters:BooleanToVisibilityConverter x:Key="Visible" />
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition x:Name="TitleBarRow" Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Grid
@@ -49,6 +55,7 @@
 
         <ScrollViewer Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="16">
+                <companion:CompanionStage Role="Auxiliary" Margin="20,0" />
                 <Border
                     Background="{ThemeResource CardStrokeColorDefaultBrush}" />
 
@@ -109,6 +116,7 @@
 
                 <StackPanel
                     Margin="20,0,20,0"
+                    Visibility="{Binding CanEditSessionConfiguration, Converter={StaticResource Visible}}"
                     Spacing="8">
                     <TextBlock FontWeight="SemiBold" Text="Session Instructions" />
                     <TextBox
@@ -185,30 +193,31 @@
                     </Grid>
                 </StackPanel>
 
-                <Grid
-                    Margin="20,0,20,20">
-                    <StackPanel
-                        x:Name="ActionButtonsPanel"
-                        Orientation="Horizontal"
-                        Spacing="10">
-
-                        <Button
-                            x:Name="ConnectButton"
-                            Command="{Binding StartSessionCommand}"
-                            Content="Connect"
-                            IsEnabled="{Binding CanConnect}" />
-                        <Button
-                            x:Name="DisconnectButton"
-                            Command="{Binding EndSessionCommand}"
-                            Content="Disconnect"
-                            IsEnabled="{Binding CanDisconnect}" />
-                        <Button
-                            x:Name="OpenVoiceButton"
-                            Click="OpenVoicePageButton_Click"
-                            Content="Open Full Voice" />
-                    </StackPanel>
-                </Grid>
             </StackPanel>
         </ScrollViewer>
+
+        <StackPanel
+            x:Name="ActionButtonsPanel"
+            Grid.Row="2"
+            Margin="20,0,20,16"
+            Orientation="Horizontal"
+            Spacing="10">
+            <Button
+                x:Name="ConnectButton"
+                Command="{Binding StartSessionCommand}"
+                Content="Connect"
+                Visibility="{Binding CanEditSessionConfiguration, Converter={StaticResource Visible}}"
+                IsEnabled="{Binding CanConnect}" />
+            <Button
+                x:Name="DisconnectButton"
+                Command="{Binding EndSessionCommand}"
+                Content="End call"
+                Visibility="{Binding CanDisconnect, Converter={StaticResource Visible}}"
+                IsEnabled="{Binding CanDisconnect}" />
+            <Button
+                x:Name="OpenVoiceButton"
+                Click="OpenVoicePageButton_Click"
+                Content="Open Voice Chat" />
+        </StackPanel>
     </Grid>
 </Window>

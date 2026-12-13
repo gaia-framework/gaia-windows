@@ -1,6 +1,7 @@
 <Page
     x:Class="GaiaDesktop.WinUI.Views.Pages.ShellPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:companion="using:GaiaDesktop.WinUI.Views.Companion"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -172,7 +173,11 @@
                     </muxc:NavigationViewItem>
 
                 </muxc:NavigationView.MenuItems>
-                <Frame x:Name="ContentFrame" />
+                <Grid>
+                    <Frame x:Name="ContentFrame" />
+                    <companion:CompanionStage Role="Dock" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        MaxWidth="294" Margin="16,12,16,18" />
+                </Grid>
             </muxc:NavigationView>
 
         </Grid>

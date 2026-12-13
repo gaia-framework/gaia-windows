@@ -34,7 +34,14 @@ public sealed partial class LiveVoicePanel : UserControl
 
     private bool activityOpen;
 
-    public LiveVoicePanel() => InitializeComponent();
+    public LiveVoicePanel()
+    {
+        InitializeComponent();
+        // The scroll viewer is shared by saved audio and the next call's editor.
+        // Reset only when switching modes, never on a caption or recording refresh.
+        CallEditor.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+            CallDetails.ChangeView(null, 0, null, disableAnimation: true));
+    }
 
     private async void Recordings_Click(object sender, RoutedEventArgs args)
     {

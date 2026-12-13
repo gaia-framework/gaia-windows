@@ -15,6 +15,10 @@ namespace GaiaDesktop.WinUI.Views.Pages
         public VoiceChatPage()
         {
             this.InitializeComponent();
+            LiveHeader.PresentationChanged += visible =>
+            {
+                HeaderIcon.Visibility = HeaderIntro.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+            };
 
             this.DataContext =
                 App.Current.ServiceHost.Services.GetService<VoiceChatViewModel>();

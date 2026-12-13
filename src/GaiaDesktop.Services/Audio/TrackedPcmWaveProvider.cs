@@ -164,7 +164,8 @@ public sealed class TrackedPcmWaveProvider : IWaveProvider
     }
 }
 
-internal sealed class VoicePlaybackOverflowException(string diagnostic) : InvalidOperationException("Voice playback exceeded its one-second queue limit.")
+internal sealed class VoicePlaybackOverflowException(string diagnostic) : InvalidOperationException(
+    "Voice playback fell behind. Check your audio device and connection, then start a new call.")
 {
-    public override string ToString() => base.ToString() + "\nPlayback timing: " + diagnostic;
+    public override string ToString() => base.ToString() + "\nPlayback timing: limitMs=1000; " + diagnostic;
 }

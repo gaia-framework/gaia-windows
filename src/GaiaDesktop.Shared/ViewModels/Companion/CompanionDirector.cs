@@ -1,0 +1,284 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using GaiaDesktop.Shared.ViewModels.Voice;
+
+namespace GaiaDesktop.Shared.ViewModels.Companion;
+
+/// <summary>One optional, cancellable direction stream per call or visible chat. Never blocks playback or chat.</summary>
+public sealed class CompanionDirector(ICompanionDirectionService service) : IDisposable
+{
+    private readonly List<CompanionPose> recent = [];
+    private readonly HashSet<string> used = [];
+    private CancellationTokenSource? pending;
+    private string? run;
+    private string? lastUser;
+    private string? lastActivity;
+    private string? speaking;
+    private string? observed;
+    private long lastRequest;
+    private long changed;
+    private long lastSpoken;
+    private LiveCallViewModel? monitored;
+    private long audibleAt;
+    private long taskChanged;
+    private int clears;
+    private int firstCaption;
+    private bool started;
+    private CompanionStep? previous;
+
+    public int Interrupt { get; private set; }
+    public int CueId { get; private set; }
+    public string Phase { get; private set; } = "idle";
+    public CompanionDirection? Direction { get; private set; }
+
+    public void Stop()
+    {
+        pending?.Cancel();
+        pending = null;
+        Direction = null;
+        Interrupt++;
+    }
+
+    public void Suspend()
+    {
+        StopMonitoring();
+        if (Direction != null || pending != null) Stop();
+        started = false;
+    }
+
+    public static string? ToolActivity(string? status, string? function) => status switch
+    {
+        "requires_approval" => "approval",
+        "executing" or "started" or "running" or "in_progress" =>
+            function is "web_search" or "web_find" or "web_open" or "web_follow_link" ? "researching" : "tool",
+        _ => null
+    };
+
+    public void Text(string id, bool waiting, string? tool, bool allowDialogue, CompanionPreferences preferences, long now)
+    {
+        Phase = waiting ? "attend" : "busy";
+        if (run != id)
+        {
+            Stop();
+            used.Clear();
+            observed = null;
+            changed = now;
+            run = id;
+        }
+
+        if (waiting) used.Add("dialogue");
+        var action = waiting ? "approval" : allowDialogue && !used.Contains("dialogue") && now - changed < 9500
+            ? "dialogue" : tool;
+        if (action != observed)
+        {
+            observed = action;
+            taskChanged = now;
+        }
+
+        if (action == null || used.Contains(action) || now - lastRequest < 2400
+            || action is "tool" or "researching" && (used.Contains("tool") || used.Contains("researching"))
+            || now - taskChanged < (waiting ? 450 : action == "dialogue" ? 650 : 1400)) return;
+
+        used.Add(action);
+        var dialogue = action == "dialogue";
+        Request(false, id, new
+        {
+            style = preferences.StyleName,
+            previous,
+            recent = recent.ToArray(),
+            dialogue = dialogue ? true : (bool?)null,
+            personalize = dialogue ? preferences.Personalize : (bool?)null,
+            activity = dialogue ? null : action
+        }, now);
+    }
+
+    public void Begin(LiveCallViewModel call)
+    {
+        StopMonitoring();
+        monitored = call;
+        call.PlaybackQueued += ObservePlayback;
+        // No transcript from before the user enabled the companion is eligible.
+        firstCaption = call.Captions.Count;
+        clears = call.PlaybackInterrupts;
+        started = true;
+    }
+
+    private void StopMonitoring()
+    {
+        if (monitored != null) monitored.PlaybackQueued -= ObservePlayback;
+        monitored = null;
+        Interlocked.Exchange(ref audibleAt, 0);
+    }
+
+    // Live transports can maintain a continuous stream of silence between turns.
+    // Match VoicePresence's PCM16 sampling and threshold, without changing playout.
+    private void ObservePlayback(string encoded)
+    {
+        if (encoded.Length == 0) return;
+        var buffer = ArrayPool<byte>.Shared.Rent(encoded.Length);
+        try
+        {
+            if (!Convert.TryFromBase64String(encoded, buffer, out var count)) return;
+            const double threshold = 4100 * 0.035;
+            for (var offset = 0; offset < count; offset += 1920)
+            {
+                var end = Math.Min(offset + 1920, count);
+                long energy = 0;
+                for (var i = offset; i + 1 < end; i += 16)
+                {
+                    var sample = BinaryPrimitives.ReadInt16LittleEndian(buffer.AsSpan(i, 2));
+                    energy += sample * sample;
+                }
+
+                if (energy <= threshold * threshold * ((end - offset + 15) / 16)) continue;
+                Interlocked.Exchange(ref audibleAt, Environment.TickCount64);
+                break;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
+    }
+
+    public void Voice(LiveCallViewModel call, CompanionPreferences preferences, long now, bool renderReady)
+    {
+        if (!started) Begin(call);
+        if (clears != call.PlaybackInterrupts)
+        {
+            Interlocked.Exchange(ref audibleAt, 0);
+            clears = call.PlaybackInterrupts;
+            Stop();
+            Phase = "attend";
+            lastSpoken = 0;
+        }
+
+        if (!call.Ready || string.IsNullOrEmpty(call.SessionId))
+        {
+            Suspend();
+            Phase = "idle";
+            return;
+        }
+
+        var entries = call.Captions;
+        if (entries.Count < firstCaption) firstCaption = entries.Count;
+        var current = entries.Count > firstCaption ? entries[^1] : null;
+        var revision = current == null ? null : current.Id + "/" + current.Revision;
+        if (current != null && revision != speaking)
+        {
+            speaking = revision;
+            lastSpoken = now;
+            if (current.Speaker == "user")
+            {
+                // A gesture can outlast the audio, including a pause between two user turns.
+                if (current.Id != observed && (Phase == "speaking" || pending != null || Direction != null)) Stop();
+                observed = current.Id;
+                changed = now;
+            }
+        }
+
+        var lastAudio = Interlocked.Read(ref audibleAt);
+        Phase = !call.OutputMuted && lastAudio > 0 && now - lastAudio < 270
+            || current?.Speaker == "assistant" && now - lastSpoken < 1250 ? "speaking" : "attend";
+
+        if (!renderReady)
+        {
+            // A replacement WebView starts with an empty cue history. Do not replay
+            // the previous turn when moving between the page and the pop-out.
+            if (Direction != null || pending != null) Stop();
+            return;
+        }
+
+        // Scan only the most recent four captions during long calls. Never send an assistant-only window.
+        var start = Math.Max(firstCaption, entries.Count - 4);
+        var user = entries.Skip(start).LastOrDefault(entry => entry.Speaker == "user" && !string.IsNullOrWhiteSpace(entry.Text));
+        if (user != null && user.Id != lastUser)
+        {
+            if (user.Id != observed)
+            {
+                observed = user.Id;
+                changed = now;
+            }
+            if (user.Partial && current?.Speaker != "assistant" || now - changed < 180 || now - lastRequest < 650) return;
+
+            lastUser = user.Id;
+            var lines = entries.Skip(start).Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
+                .TakeLast(4).Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
+            Request(true, call.SessionId, new
+            {
+                style = previous?.Style ?? preferences.StyleName,
+                previous,
+                recent = recent.ToArray(),
+                lines,
+                personalize = preferences.Personalize
+            }, now);
+            return;
+        }
+
+        var task = call.Tasks.LastOrDefault();
+        if (task == null) return;
+
+        var tool = task.Content.LastOrDefault(item => item.IsTool)?.Item;
+        var activity = task.PendingApproval ? "approval" : task.Active ? ToolActivity(tool?.Status, tool?.FunctionName) ?? "working"
+            : task.Status is "completed" or "cancelled" or "failed" ? task.Status : null;
+        if (task.Active && !task.NeedsAttention && Phase != "speaking") Phase = "busy";
+        if (activity == null) return;
+        var key = task.RunId + "/" + activity;
+        if (key != lastActivity)
+        {
+            lastActivity = key;
+            taskChanged = now;
+        }
+        if (pending != null || now - lastRequest < 2400 || now - taskChanged < 850 || !used.Add(key)) return;
+
+        Request(true, call.SessionId, new
+        {
+            style = previous?.Style ?? preferences.StyleName,
+            previous,
+            recent = recent.ToArray(),
+            activity,
+            lines = Array.Empty<CompanionLine>()
+        }, now);
+    }
+
+    public static string Clip(string text)
+    {
+        text = text.Trim();
+        if (text.Length <= 480) return text;
+
+        return text[(char.IsLowSurrogate(text[^480]) ? ^479 : ^480)..];
+    }
+
+    private async void Request(bool voice, string id, object payload, long now)
+    {
+        pending?.Cancel();
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(3.2));
+        pending = request;
+        lastRequest = now;
+        try
+        {
+            var result = await service.DecideAsync(voice, id, payload, request.Token);
+            if (request.IsCancellationRequested || !ReferenceEquals(request, pending) || result is not { Valid: true }) return;
+
+            Direction = result;
+            previous = result.Main;
+            CueId++;
+            if (recent.Count == 4) recent.RemoveAt(0);
+            recent.Add(new(result.Gesture, result.Face));
+        }
+        catch (Exception)
+        {
+            // Missing endpoint, timeout and failed decisions leave the local activity pose intact.
+        }
+        finally
+        {
+            if (ReferenceEquals(request, pending)) pending = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        StopMonitoring();
+        Stop();
+    }
+}

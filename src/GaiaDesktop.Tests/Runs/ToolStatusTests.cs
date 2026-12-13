@@ -35,8 +35,42 @@ using JsonSerializerSettings = Newtonsoft.Json.JsonSerializerSettings;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class ToolStatusTests
+public sealed partial class ToolStatusTests
 {
+    [Fact]
+    public void CompanionSharesTheRunSlotAsTheQueuedReplyStartsStreaming()
+    {
+        const string run = """{"id":"run","conversationId":"chat","triggerMessageId":"first","status":"queued"}""";
+        var fixture = new Fixture(request => Task.FromResult(Response(request.RequestUri!.Query.Contains("conversationId")
+            ? "{\"runs\":[" + run + "]}" : run)));
+        using var page = fixture.Page;
+        var first = new ChatMessageViewModel { Id = "first", Role = "user" };
+        page.Messages = [first];
+        page.SetCompanionMode(true, false, inline: true);
+        page.IsTyping = true;
+        page.IsRunStatusViewVisible = true;
+        // A history snapshot alone must never attach the companion to an old run.
+        Assert.DoesNotContain(page.TimelineMessages, item => item.HasCompanion);
+        var observe = typeof(ChatPageViewModel).GetMethod("ObserveRunMetadata", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        observe.Invoke(page, [new RunMetadataUpdate(JsonSerializer.Deserialize<RunDto>(run, JsonSerializerOptions.Web)!)]);
+
+        var queued = page.TimelineMessages.Last();
+        Assert.True(queued.HasCompanion);
+        Assert.False(queued.HasMessageBody);
+
+        var reply = new ChatMessageViewModel { Role = "assistant", SourceRunId = "run", IsAwaitingResponse = true };
+        page.Messages.Add(reply);
+        Assert.False(queued.HasCompanion);
+        Assert.True(reply.HasCompanion);
+        Assert.False(reply.HasMessageBody);
+        reply.IsAwaitingResponse = false;
+        Assert.True(reply.HasMessageBody);
+        Assert.False(first.HasCompanion);
+        page.SetCompanionMode(false, false);
+        Assert.False(reply.HasCompanion);
+        Assert.Equal("run", reply.RunStatus?.RunId);
+    }
+
     [Theory]
     [InlineData("completed")]
     [InlineData("cancelled")]

@@ -38,6 +38,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
     public sealed partial class ChatPage : Page
     {
         public ChatPageViewModel ChatViewModel => (ChatPageViewModel)DataContext;
+        private static GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel Companion =>
+            App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel>();
         private readonly IUserSessionService _userSessionService;
         private INotifyCollectionChanged? _trackedMessages;
         private bool _pendingInitialScrollToBottom;
@@ -119,6 +121,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
             _runStatusWindow = App.MainWindow?.AppWindow;
             if (_runStatusWindow != null) _runStatusWindow.Changed += RunStatusWindowChanged;
             UpdateRunStatusVisibility();
+            AttachChatScrollViewer();
+            if (_pendingInitialScrollToBottom) ScheduleScrollToBottom();
         }
 
         private void RunStatusPageUnloaded(object sender, RoutedEventArgs args)
@@ -153,7 +157,21 @@ namespace GaiaDesktop.WinUI.Views.Pages
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
             base.OnNavigatedFrom(e);
-            ChatViewModel.Dispose();
+            ReleaseConversation();
+        }
+
+        private bool _conversationReleased;
+
+        internal void ReleaseConversation()
+        {
+            if (_conversationReleased) return;
+            _conversationReleased = true;
+            if (Companion.Detach(ChatViewModel))
+            {
+                ChatViewModel.IsRunStatusViewVisible = false;
+                _userSessionService.SetActiveConversation(null);
+            }
+            else ChatViewModel.Dispose();
 
             ChatViewModel.PropertyChanged -= ChatViewModel_PropertyChanged;
             _toolHeaders.Clear();
@@ -522,9 +540,39 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             base.OnNavigatedTo(e);
 
-            ChatViewModel.IsActiveViewModel = true;
             _identityCitationId = (e.Parameter as IdentitySourceTarget)?.MessageId;
             _navigationParameter = e.Parameter is IdentitySourceTarget target ? target.Conversation : e.Parameter;
+            var conversationId = _navigationParameter switch
+            {
+                ConversationDto conversation => conversation.Id,
+                GaiaDesktop.Shared.Models.Chat.ComputerChatTarget computer => computer.ConversationId,
+                _ => null
+            };
+            var held = Companion.Restore(conversationId);
+            if (held != null)
+            {
+                _pendingInitialScrollToBottom = _identityCitationId is null;
+                if (_pendingInitialScrollToBottom) _viewportFollow.FollowLatest();
+                ChatViewModel.PropertyChanged -= ChatViewModel_PropertyChanged;
+                TrackMessagesCollection(null);
+                ChatViewModel.Dispose();
+                DataContext = held;
+                held.PropertyChanged += ChatViewModel_PropertyChanged;
+                TrackMessagesCollection(held.TimelineMessages);
+                _userSessionService.SetActiveConversation(conversationId);
+                Bindings.Update();
+            }
+            Companion.Attach(ChatViewModel);
+            ChatViewModel.IsActiveViewModel = true;
+            if (held != null)
+            {
+                if (_navigationParameter is GaiaDesktop.Shared.Models.Chat.ComputerChatTarget selected)
+                    held.SetComputerTarget(selected);
+                AttachChatScrollViewer();
+                if (_identityCitationId is { } id) RevealIdentityCitation(id);
+                else ScheduleScrollToBottom();
+                return;
+            }
             await LoadChatPageAsync();
         }
 
@@ -1003,8 +1051,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ScheduleScrollToBottom()
         {
-            if (_identityCitationId is not null && _isInitializingChat) return;
-            if (_isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
+            if (_isInitializingChat || _conversationReleased || !IsLoaded || !ChatViewModel.IsActiveViewModel) return;
             if (_scrollScheduled) return;
             if (DispatcherQueue == null)
             {
@@ -1013,18 +1060,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
 
             _scrollScheduled = true;
-            if (!DispatcherQueue.TryEnqueue(() =>
+            if (!DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                ChatListView.UpdateLayout();
-
-                if (!DispatcherQueue.TryEnqueue(() =>
-                {
-                    try
-                    {
-                        if (_pendingInitialScrollToBottom || _viewportFollow.IsFollowingLatest) ScrollToBottom();
-                    }
-                    finally { _scrollScheduled = false; }
-                })) _scrollScheduled = false;
+                _scrollScheduled = false;
+                if (IsLoaded && !_conversationReleased && !_isInitializingChat && ChatViewModel.IsActiveViewModel
+                    && (_pendingInitialScrollToBottom || _viewportFollow.IsFollowingLatest)) ScrollToBottom();
             })) _scrollScheduled = false;
         }
 
@@ -1046,14 +1086,18 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 return;
             }
 
-            ChatListView.ScrollIntoView(lastMessage);
-            ChatListView.UpdateLayout();
-
-            if (FindDescendant<ScrollViewer>(ChatListView) is ScrollViewer scrollViewer)
+            // Let WinUI realize a virtualized row before measuring its final offset.
+            // Forcing layout while the nested Markdown list replaces the streaming
+            // preview can reenter measure and scroll an oversized row back to its top.
+            if (ChatListView.ContainerFromItem(lastMessage) is null)
             {
-                scrollViewer.ChangeView(null, scrollViewer.ScrollableHeight, null, true);
+                ChatListView.ScrollIntoView(lastMessage);
+                return;
             }
 
+            if (_chatScrollViewer is not { } viewer) return;
+            if (viewer.ScrollableHeight - viewer.VerticalOffset > 0.5)
+                viewer.ChangeView(null, viewer.ScrollableHeight, null, true);
             _pendingInitialScrollToBottom = false;
         }
 

@@ -46,6 +46,14 @@ namespace GaiaDesktop.WinUI.Views.Pages
             ViewModel.Dispose();
         }
 
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            base.OnNavigatedFrom(e);
+            // Navigating the shell away from Chats does not navigate its nested
+            // frame. Hand over the selected conversation just as Instant Chat does.
+            if (ContentFrame.Content is ChatPage page) page.ReleaseConversation();
+        }
+
         private void ChatsListView_ItemClick(object sender, ItemClickEventArgs e)
         {
             if (e.ClickedItem is not ConversationViewModel clickedChat)

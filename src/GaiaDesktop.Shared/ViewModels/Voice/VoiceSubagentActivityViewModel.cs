@@ -16,6 +16,7 @@ public sealed class VoiceSubagentActivityViewModel(
     private readonly SemaphoreSlim gate = new(1, 1);
     private bool disposed;
     private bool settled;
+    internal bool NeedsRefresh => !disposed && !settled;
     private string error = "";
     public string ParentRunId { get; } = parentRunId;
     public string ConversationId { get; } = conversationId;

@@ -288,7 +288,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _runService.ActiveRunRegistered -= OnActiveRunRegistered;
             _realtimeAudioSession.AudioChunkCaptured -= OnRealtimeAudioChunkCaptured;
             IsActiveViewModel = false;
-            _userSessionService.SetActiveConversation(null);
+            if (_userSessionService.ActiveConversationId == CurrentConversation?.Id)
+                _userSessionService.SetActiveConversation(null);
             if (IsRecording) _ = DiscardDictationAsync();
             _ = StopGeneratingResponseAsync();
             _ = EndRealtimeCallAsync();
@@ -307,6 +308,29 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string RunPauseMessage { get => _runPauseMessage; private set { SetProperty(ref _runPauseMessage, value); OnPropertyChanged(nameof(HasRunPauseNotice)); } }
         public bool HasRunPauseNotice => _pausedRunId != null && !string.IsNullOrEmpty(RunPauseMessage);
         private bool HasActiveRun => IsTyping || _pausedRunId != null;
+
+        public bool HasCompanionWork => !_isDisposed && !IsRealtimeCallActive && (HasActiveRun || IsCompanionWaiting);
+
+        // A new page can attach to this same response while it is streaming.
+        // Keep the fallback clock here until the server supplies run timing.
+        public long CompanionWorkStartedAt { get; private set; }
+
+        public bool IsDetachedForCompanion { get; private set; }
+
+        public void SetCompanionDetached(bool detached)
+        {
+            IsDetachedForCompanion = detached;
+            if (detached)
+            {
+                _messageReadAloudService.Stop();
+                if (IsRecording) _ = DiscardDictationAsync();
+            }
+            else _ = MarkConversationReadIfNeededAsync();
+        }
+
+        public bool IsCompanionWaiting => _activeApprovalMessage?.CanSubmitDecision == true
+            || _currentRunId != null && Messages.OfType<ToolApprovalMessageViewModel>().Any(approval =>
+                approval.RunId == _currentRunId && approval.CanSubmitDecision);
 
         public string SendActionLabel => UploadingClip ? "Cancel upload" : HasActiveRun ? "Stop response" : "Send message";
 
@@ -431,19 +455,27 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public bool IsTyping
         {
             get => _isTyping;
+            set => SetTyping(value, resuming: false);
+        }
 
-            set
+        private void SetTyping(bool value, bool resuming)
+        {
+            if (!value && _activeRunAssistantMessage != null)
+                _activeRunAssistantMessage.IsStreamingText = false;
+
+            if (value && !_isTyping && !IsCompanionWaiting && (!resuming || CompanionWorkStartedAt == 0))
             {
-                if (!value && _activeRunAssistantMessage != null)
-                    _activeRunAssistantMessage.IsStreamingText = false;
-
-                SetProperty(ref _isTyping, value);
-                OnPropertyChanged(nameof(CurrentIcon));
-                OnPropertyChanged(nameof(CurrentCommand));
-                OnPropertyChanged(nameof(SendActionLabel));
-                (StopGeneratingResponseCommand as IRelayCommand)?.NotifyCanExecuteChanged();
-                _ = UpdateRealtimeCallBindingsAsync();
+                CompanionStatus = null;
+                _finishUntil = 0;
+                CompanionWorkStartedAt = Environment.TickCount64;
             }
+            SetProperty(ref _isTyping, value, nameof(IsTyping));
+            UpdateCompanionAnchor();
+            OnPropertyChanged(nameof(CurrentIcon));
+            OnPropertyChanged(nameof(CurrentCommand));
+            OnPropertyChanged(nameof(SendActionLabel));
+            (StopGeneratingResponseCommand as IRelayCommand)?.NotifyCanExecuteChanged();
+            _ = UpdateRealtimeCallBindingsAsync();
         }
 
         public bool IsStreamingEnabled
@@ -851,147 +883,125 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private async void OnChatMessageReceived(object? sender, MessageReceivedEvent message)
         {
             var contextVersion = _approvalContextVersion;
-
-            // Due to event publishing, when we leave the page after sending a chat and come back
-            // before the response is received, the response will be received here and we need to
-            // handle it properly. In this case, we ignore the response. Eventually update VM
-            // to send a cancellation request to the chat service API when leaving the page
-            if (IsActiveViewModel == false || CurrentConversation.Id == null)
+            if (message.Message is not ChatResponseDto chatResponseDto || message.ChatId == null ||
+                !IsCurrentResponse(contextVersion, message.ChatId))
                 return;
 
-            // If the message is not for the current conversation, ignore it
-            if (message.ChatId != CurrentConversation.Id)
-                return;
-
-            List<MessageContentItem> newStreamingContentItems = new();
-
-            if (message.Message is ChatResponseDto chatResponseDto)
+            if (chatResponseDto.SubagentActivityChanged)
             {
-                if (chatResponseDto.SubagentActivityChanged) { await RefreshSubagentsSafelyAsync(); return; }
-                if (!AcceptRunResponse(chatResponseDto))
+                await RefreshSubagentsSafelyAsync();
+                return;
+            }
+
+            var content = chatResponseDto.Content.ToList();
+            if (content.Any(item => !string.IsNullOrWhiteSpace(item.MediaId)) &&
+                chatResponseDto.SettledRunStatus == null && chatResponseDto.Pause == null &&
+                chatResponseDto.Failure == null && chatResponseDto.PendingApproval == null)
+            {
+                if (_currentRunId != null && !string.IsNullOrEmpty(chatResponseDto.RunId) && chatResponseDto.RunId != _currentRunId)
+                    return;
+                await RefreshExpiredMediaUrlsAsync(content);
+            }
+
+            // Run events may arrive on a worker. Accepting a run sets the bound
+            // SourceRunId, so accept and apply each update in the same UI queue slot.
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (!IsCurrentResponse(contextVersion, message.ChatId) || !AcceptRunResponse(chatResponseDto))
                     return;
 
                 if (chatResponseDto.SettledRunStatus is { } settledStatus)
                 {
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    _pausedRunId = null;
+                    RunPauseMessage = "";
+                    if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
+                    if (_activeRunAssistantMessage != null)
                     {
-                        if (!IsCurrentResponse(contextVersion, message.ChatId)) return;
-                        _pausedRunId = null;
-                        RunPauseMessage = "";
-                        if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
-                        if (_activeRunAssistantMessage != null)
-                        {
-                            _activeRunAssistantMessage.IsAwaitingResponse = false;
-                            _activeRunAssistantMessage.IsStreamingText = false;
-                            _activeRunAssistantMessage.IsIncomplete = settledStatus != "completed";
-                        }
-                        IsTyping = false;
-                    });
+                        _activeRunAssistantMessage.IsAwaitingResponse = false;
+                        _activeRunAssistantMessage.IsStreamingText = false;
+                        _activeRunAssistantMessage.IsIncomplete = settledStatus != "completed";
+                    }
+                    IsTyping = false;
                     return;
                 }
 
                 if (chatResponseDto.Pause != null)
                 {
-                    await PresentRunPauseAsync(chatResponseDto.Pause);
+                    PresentRunPause(chatResponseDto.Pause);
                     return;
                 }
+
                 if (chatResponseDto.RunId is { } resumedId && _pausedRunId == resumedId)
                 {
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
-                    {
-                        if (!IsCurrentResponse(contextVersion, message.ChatId) || _pausedRunId != resumedId) return;
-                        _pausedRunId = null;
-                        RunPauseMessage = "";
-                        IsTyping = true;
-                    });
+                    _pausedRunId = null;
+                    RunPauseMessage = "";
+                    SetTyping(true, resuming: true);
                 }
 
                 if (chatResponseDto.Failure != null)
                 {
-                    await PresentRunFailureAsync(chatResponseDto.Failure);
-
+                    PresentRunFailure(chatResponseDto.Failure);
                     return;
                 }
 
                 if (chatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(chatResponseDto.RunId))
                 {
                     var approvalMessage = CreateToolApprovalMessage(chatResponseDto.RunId, chatResponseDto.PendingApproval, chatResponseDto.LatestSequence);
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
-                    {
-                        if (IsCurrentResponse(contextVersion, message.ChatId))
-                            AddOrReplaceApprovalMessage(approvalMessage);
-                    });
-
+                    AddOrReplaceApprovalMessage(approvalMessage);
                     return;
                 }
-
-                await RefreshExpiredMediaUrlsAsync(chatResponseDto.Content);
-                newStreamingContentItems = chatResponseDto.Content.Where(content => !string.IsNullOrEmpty(content.Text)).ToList();
 
                 if (chatResponseDto.IsIntermediateMessageComplete)
                 {
-                    var completedContent = chatResponseDto.Content.ToList();
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    if (chatResponseDto.ReplaceContent)
                     {
-                        if (!IsCurrentResponse(contextVersion, message.ChatId))
-                            return;
+                        ReplaceAssistantContent(content, chatResponseDto.RunId, chatResponseDto.LatestSequence);
+                        if (_activeRunAssistantMessage is { } answer && chatResponseDto.WebSources is { } sources)
+                            answer.WebSources = sources.Clone();
 
-                        if (chatResponseDto.ReplaceContent)
+                        return;
+                    }
+
+                    foreach (var contentItem in content)
+                    {
+                        if (contentItem.Type == "reasoning_text" && !string.IsNullOrEmpty(contentItem.Text))
                         {
-                            ReplaceAssistantContent(completedContent, chatResponseDto.RunId, chatResponseDto.LatestSequence);
-                            if (_activeRunAssistantMessage is { } answer && chatResponseDto.WebSources is { } sources)
-                                answer.WebSources = sources.Clone();
-
-                            return;
+                            CompleteAssistantReasoningItem(contentItem.Text, contentItem.ContentItemId);
+                            continue;
                         }
 
-                        foreach (var contentItem in completedContent)
+                        if (contentItem.Type == "intermediate_text" && !string.IsNullOrEmpty(contentItem.Text))
                         {
-                            if (contentItem.Type == "reasoning_text" && !string.IsNullOrEmpty(contentItem.Text))
-                            {
-                                CompleteAssistantReasoningItem(contentItem.Text, contentItem.ContentItemId);
-                                continue;
-                            }
-
-                            if (contentItem.Type == "intermediate_text" && !string.IsNullOrEmpty(contentItem.Text))
-                            {
-                                SetAssistantContentText("intermediate_text", contentItem.Text, contentItem.ContentItemId);
-                                continue;
-                            }
-
-                            if (contentItem.Type == "text" && !string.IsNullOrEmpty(contentItem.Text))
-                            {
-                                SetAssistantContentText("text", contentItem.Text, contentItem.ContentItemId);
-                                continue;
-                            }
-
-                            if (contentItem.Type == "tool_invocation")
-                            {
-                                UpsertAssistantContentItem(contentItem, runId: chatResponseDto.RunId, sequence: chatResponseDto.LatestSequence);
-                                continue;
-                            }
-
-                            if (contentItem.Type is "image" or "audio" or "video" or "document" or "file")
-                            {
-                                UpsertAssistantContentItem(contentItem);
-                            }
+                            SetAssistantContentText("intermediate_text", contentItem.Text, contentItem.ContentItemId);
+                            continue;
                         }
-                        if (_activeRunAssistantMessage is { } recovered && chatResponseDto.WebSources is { } recoveredSources &&
-                            recovered.SourceRunId == chatResponseDto.RunId)
-                            recovered.WebSources = recoveredSources.Clone();
-                    });
 
+                        if (contentItem.Type == "text" && !string.IsNullOrEmpty(contentItem.Text))
+                        {
+                            SetAssistantContentText("text", contentItem.Text, contentItem.ContentItemId);
+                            continue;
+                        }
+
+                        if (contentItem.Type == "tool_invocation")
+                        {
+                            UpsertAssistantContentItem(contentItem, runId: chatResponseDto.RunId, sequence: chatResponseDto.LatestSequence);
+                            continue;
+                        }
+
+                        if (contentItem.Type is "image" or "audio" or "video" or "document" or "file")
+                        {
+                            UpsertAssistantContentItem(contentItem);
+                        }
+                    }
+                    if (_activeRunAssistantMessage is { } recovered && chatResponseDto.WebSources is { } recoveredSources &&
+                        recovered.SourceRunId == chatResponseDto.RunId)
+                        recovered.WebSources = recoveredSources.Clone();
                     return;
                 }
-            }
 
-            await _dispatcherService.RunOnUIThreadAsync(() =>
-            {
-                if (!IsCurrentResponse(contextVersion, message.ChatId))
-                    return;
-
-                foreach (var contentItem in newStreamingContentItems)
+                foreach (var contentItem in content)
                 {
+                    if (string.IsNullOrEmpty(contentItem.Text)) continue;
                     if (contentItem.Type == "text")
                     {
                         ApplyAssistantContentDelta("text", contentItem.Text ?? string.Empty, contentItem.ContentItemId);
@@ -2206,6 +2216,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            // Only newly submitted text is eligible. Recovery and replay don't create a consent boundary.
+            CompanionDialogueEligible = _expressive && !string.IsNullOrWhiteSpace(message);
             IsTyping = true;
 
             var userMessageViewModel = CreateNewUserMessage(message, imageUris);
@@ -2536,58 +2548,64 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var conversationId = CurrentConversation.Id;
             return _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                if (!IsCurrentResponse(contextVersion, conversationId)) return;
-                _pausedRunId = pause.RunId;
-                _currentRunId = pause.RunId;
-                RunPauseMessage = $"{pause.Title}. {pause.Message}";
-                if (_activeRunAssistantMessage != null)
-                {
-                    _activeRunAssistantMessage.IsAwaitingResponse = false;
-                    _activeRunAssistantMessage.IsStreamingText = false;
-                    if (IsEmptyAssistantMessage(_activeRunAssistantMessage)) Messages.Remove(_activeRunAssistantMessage);
-                    else _activeRunAssistantMessage.IsIncomplete = true;
-                }
-                IsTyping = false;
+                if (IsCurrentResponse(contextVersion, conversationId)) PresentRunPause(pause);
             });
         }
 
-        private async Task PresentRunFailureAsync(RunFailureDto failure)
+        private void PresentRunPause(RunPauseDto pause)
+        {
+            _pausedRunId = pause.RunId;
+            _currentRunId = pause.RunId;
+            RunPauseMessage = $"{pause.Title}. {pause.Message}";
+            if (_activeRunAssistantMessage != null)
+            {
+                _activeRunAssistantMessage.IsAwaitingResponse = false;
+                _activeRunAssistantMessage.IsStreamingText = false;
+                if (IsEmptyAssistantMessage(_activeRunAssistantMessage)) Messages.Remove(_activeRunAssistantMessage);
+                else _activeRunAssistantMessage.IsIncomplete = true;
+            }
+            IsTyping = false;
+        }
+
+        private Task PresentRunFailureAsync(RunFailureDto failure)
         {
             var contextVersion = _approvalContextVersion;
             var conversationId = CurrentConversation.Id;
-            _loggerService.Error($"GAIA run failed with code '{failure.Code}'.");
-            await _dispatcherService.RunOnUIThreadAsync(() =>
+            return _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                if (!IsCurrentResponse(contextVersion, conversationId))
-                    return;
-
-                if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
-                {
-                    if (IsEmptyAssistantMessage(_activeRunAssistantMessage))
-                    {
-                        Messages.Remove(_activeRunAssistantMessage);
-                    }
-                    else
-                    {
-                        _activeRunAssistantMessage.IsIncomplete = true;
-                    }
-                }
-
-                var errorDto = new ChatErrorMessageDto
-                {
-                    Role = "system",
-                    Content = new List<MessageContentItem>(),
-                    ErrorMessage = failure.Message,
-                    ErrorCode = failure.Code,
-                    ErrorRetryable = failure.Retryable,
-                    RunId = failure.RunId,
-                    ConversationId = CurrentConversation.Id ?? string.Empty,
-                };
-                var errorMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(errorDto);
-                Messages.Add(errorMessageViewModel);
-                newMessageIndex = Messages.IndexOf(errorMessageViewModel);
-                SetActiveRunAssistantMessage(null);
+                if (IsCurrentResponse(contextVersion, conversationId)) PresentRunFailure(failure);
             });
+        }
+
+        private void PresentRunFailure(RunFailureDto failure)
+        {
+            _loggerService.Error($"GAIA run failed with code '{failure.Code}'.");
+            if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
+            {
+                if (IsEmptyAssistantMessage(_activeRunAssistantMessage))
+                {
+                    Messages.Remove(_activeRunAssistantMessage);
+                }
+                else
+                {
+                    _activeRunAssistantMessage.IsIncomplete = true;
+                }
+            }
+
+            var errorDto = new ChatErrorMessageDto
+            {
+                Role = "system",
+                Content = new List<MessageContentItem>(),
+                ErrorMessage = failure.Message,
+                ErrorCode = failure.Code,
+                ErrorRetryable = failure.Retryable,
+                RunId = failure.RunId,
+                ConversationId = CurrentConversation.Id ?? string.Empty,
+            };
+            var errorMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(errorDto);
+            Messages.Add(errorMessageViewModel);
+            newMessageIndex = Messages.IndexOf(errorMessageViewModel);
+            SetActiveRunAssistantMessage(null);
         }
 
         private string GetCurrentAssistantText()
@@ -3153,6 +3171,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _activeRunAssistantMessage.IsStreamingText = false;
 
             _activeRunAssistantMessage = message;
+            UpdateCompanionAnchor();
         }
 
         private void RemoveActiveRunAssistantMessage()
@@ -3418,7 +3437,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             var conversationId = CurrentConversation?.Id;
 
-            if (!IsActiveViewModel || string.IsNullOrWhiteSpace(conversationId) || CurrentConversation?.HasUnread != true)
+            if (!IsActiveViewModel || IsDetachedForCompanion || string.IsNullOrWhiteSpace(conversationId) || CurrentConversation?.HasUnread != true)
             {
                 return;
             }
@@ -3487,7 +3506,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            _ = HandleDeletedConversationAsync();
+            if (IsDetachedForCompanion) Dispose();
+            else _ = HandleDeletedConversationAsync();
         }
 
         private async Task HandleDeletedConversationAsync()

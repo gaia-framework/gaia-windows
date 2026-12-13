@@ -20,10 +20,15 @@ public sealed class ChatViewportFollowPolicy
         var offsetChanged = Math.Abs(offset - _offset) > 0.5;
         // An image decoding (or composer resizing) changes the extent without reader intent.
         // Repeated layout notifications must not turn that growth into a scroll-away gesture.
-        var nearLatest = scrollableHeight - offset <= 32;
-        var layoutClamp = scrollableHeight < _extent && nearLatest;
-        var movedUp = _offset >= 0 && offset < _offset - 0.5 && !layoutClamp;
-        if (offsetChanged && (!extentChanged || movedUp || nearLatest))
+        const double followTolerance = 32;
+        var nearLatest = scrollableHeight - offset <= followTolerance;
+        // When the virtualized document settles, the scroll extent and its
+        // anchored offset can shrink together. A previous ChangeView can also
+        // land below the new end after additional text arrived. Neither is a
+        // reader scrolling away from the latest reply.
+        var movingAway = _offset >= 0 && offset < _offset - (extentChanged ? followTolerance : 0.5)
+            && scrollableHeight - offset > _extent - _offset + 0.5;
+        if (offsetChanged && (movingAway || nearLatest))
             IsFollowingLatest = nearLatest;
         _offset = offset;
         _extent = scrollableHeight;
