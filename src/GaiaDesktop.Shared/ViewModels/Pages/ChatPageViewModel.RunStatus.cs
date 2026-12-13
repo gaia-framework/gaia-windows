@@ -77,7 +77,8 @@ public partial class ChatPageViewModel
     private async Task FinishInlineAsync(RunStatusViewModel status)
     {
         var until = _finishUntil = Environment.TickCount64 + 1200;
-        await Task.Delay(1200);
+        // The run clock stops on completion. The final pose has its own deadline.
+        await Task.Delay(1200, CancellationToken.None);
         if (_isDisposed || until != _finishUntil || !ReferenceEquals(status, CompanionStatus)) return;
 
         _finishUntil = 0;

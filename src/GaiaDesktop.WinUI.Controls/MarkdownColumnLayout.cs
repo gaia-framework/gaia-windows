@@ -47,8 +47,10 @@ internal sealed partial class VirtualMarkdownColumnLayout : VirtualizingLayout
     {
         rows.Clear();
         var count = context.ItemCount;
-        offsets.Prepare(count, measuredWidth != availableSize.Width);
-        measuredWidth = availableSize.Width;
+        // Ignore subpixel layout noise, but measure cumulative changes against the last reset.
+        var widthChanged = double.IsNaN(measuredWidth) || Math.Abs(measuredWidth - availableSize.Width) > 0.01;
+        offsets.Prepare(count, widthChanged);
+        if (widthChanged) measuredWidth = availableSize.Width;
         if (count == 0) return new Size();
 
         var viewport = context.RealizationRect;

@@ -31,10 +31,16 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
     public string Phase { get; private set; } = "idle";
     public CompanionDirection? Direction { get; private set; }
 
+    private void CancelPending()
+    {
+        var request = pending;
+        pending = null;
+        request?.Cancel();
+    }
+
     public void Stop()
     {
-        pending?.Cancel();
-        pending = null;
+        CancelPending();
         Direction = null;
         Interrupt++;
     }
@@ -81,7 +87,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
 
         used.Add(action);
         var dialogue = action == "dialogue";
-        Request(false, id, new
+        _ = RequestAsync(false, id, new
         {
             style = preferences.StyleName,
             previous,
@@ -204,7 +210,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             lastUser = user.Id;
             var lines = entries.Skip(start).Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
                 .TakeLast(4).Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
-            Request(true, call.SessionId, new
+            _ = RequestAsync(true, call.SessionId, new
             {
                 style = previous?.Style ?? preferences.StyleName,
                 previous,
@@ -231,7 +237,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
         if (pending != null || now - lastRequest < 2400 || now - taskChanged < 850 || !used.Add(key)) return;
 
-        Request(true, call.SessionId, new
+        _ = RequestAsync(true, call.SessionId, new
         {
             style = previous?.Style ?? preferences.StyleName,
             previous,
@@ -249,9 +255,9 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         return text[(char.IsLowSurrogate(text[^480]) ? ^479 : ^480)..];
     }
 
-    private async void Request(bool voice, string id, object payload, long now)
+    private async Task RequestAsync(bool voice, string id, object payload, long now)
     {
-        pending?.Cancel();
+        CancelPending();
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(3.2));
         pending = request;
         lastRequest = now;
