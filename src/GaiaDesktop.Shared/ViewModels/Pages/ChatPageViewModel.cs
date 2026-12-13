@@ -1139,6 +1139,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             _userSessionService.ReportInteraction();
 
+            // Creating a conversation, writing its title or preparing media may yield
+            // while preferences load or change. A later opt-in applies to the next send.
+            var consent = _expressiveConsent;
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
@@ -1204,6 +1207,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             if (!retainUntilAccepted) ClearSubmittedDraft();
+            CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
+                && !string.IsNullOrWhiteSpace(message);
             await SendChatRequest(message, videoOptions, audioOptions, fastMode, attachedImageUris, savedImages, selection,
                 !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
@@ -2254,8 +2259,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            // Only newly submitted text is eligible. Recovery and replay don't create a consent boundary.
-            CompanionDialogueEligible = _expressive && !string.IsNullOrWhiteSpace(message);
             IsTyping = true;
 
             var userMessageViewModel = CreateNewUserMessage(message, imageUris);

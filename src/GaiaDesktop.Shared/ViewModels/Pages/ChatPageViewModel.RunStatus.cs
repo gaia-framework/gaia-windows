@@ -18,13 +18,13 @@ public partial class ChatPageViewModel
 
     public RunStatusViewModel? CompanionStatus { get; private set; }
     private bool _trackCompanion;
-    private bool _expressive;
+    private object? _expressiveConsent;
     public bool CompanionDialogueEligible { get; private set; }
 
     public void SetCompanionMode(bool track, bool expressive, bool inline = false)
     {
         _trackCompanion = track;
-        _expressive = expressive;
+        _expressiveConsent = expressive ? _expressiveConsent ?? new object() : null;
         if (!expressive) CompanionDialogueEligible = false;
         if (!track) CompanionStatus = null;
         _inlineCompanion = inline;
