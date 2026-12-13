@@ -408,8 +408,14 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CreateWorkflowBindingResponse> CreateWorkflowBindingAsync(string id, Wire.CreateWorkflowBindingBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CreateWorkflowBindingResponse>(() => WorkflowsRequests.CreateWorkflowBinding(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.DecideRunCompanionResponse> DecideRunCompanionAsync(string runId, Wire.DecideRunCompanionBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.DecideRunCompanionResponse>(() => RunsRequests.DecideRunCompanion(runId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<Wire.DecideToolOperationApprovalResponse> DecideToolOperationApprovalAsync(string id, Wire.DecideToolOperationApprovalBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.DecideToolOperationApprovalResponse>(() => WorkflowsRequests.DecideToolOperationApproval(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
+    public Task<Wire.DecideVoiceCompanionResponse> DecideVoiceCompanionAsync(string sessionId, Wire.DecideVoiceCompanionBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.DecideVoiceCompanionResponse>(() => VoiceSessionsRequests.DecideVoiceCompanion(sessionId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.DeleteAssistantResponse> DeleteAssistantAsync(string assistantId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.DeleteAssistantResponse>(() => AssistantsRequests.DeleteAssistant(assistantId), cancellationToken: cancellationToken);

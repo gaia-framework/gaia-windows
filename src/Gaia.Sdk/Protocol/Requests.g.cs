@@ -2502,6 +2502,13 @@ public static class RunsRequests
         return new HttpRequestMessage(HttpMethod.Post, "runs") { Content = content };
     }
 
+    /// <summary>Builds POST /api/v1/runs/{runId}/companion/decisions.</summary>
+    public static HttpRequestMessage DecideRunCompanion(string runId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/companion/decisions") { Content = content };
+    }
+
     /// <summary>Builds POST /api/v1/runs/{runId}/execution/extend.</summary>
     public static HttpRequestMessage ExtendRunExecutionPolicy(string runId, HttpContent content)
     {
@@ -2997,6 +3004,13 @@ public static class VoiceSessionsRequests
     {
         ArgumentNullException.ThrowIfNull(content);
         return new HttpRequestMessage(HttpMethod.Post, $"voice/sessions/{Segment(sessionId)}/requests/{Segment(requestId)}/cancel") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/voice/sessions/{sessionId}/companion-direction.</summary>
+    public static HttpRequestMessage DecideVoiceCompanion(string sessionId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"voice/sessions/{Segment(sessionId)}/companion-direction") { Content = content };
     }
 
     /// <summary>Builds GET /api/v1/voice/sessions/{sessionId}/recordings/export.</summary>
