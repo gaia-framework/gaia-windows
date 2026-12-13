@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep companion controls clear of the composer, let users cycle through background updates, and retain pending approvals through connection problems. Paused runs stop requesting reactions and refresh when reopened.
 - Add typed `DecideRunCompanionAsync` and `DecideVoiceCompanionAsync` methods to the .NET protocol client for optional AI reactions.
 - Prepare the laptop shader during companion startup to reduce pauses on the first typing gesture.
 - Align the chat companion with the reply and restore the normal run status above the answer after completion.

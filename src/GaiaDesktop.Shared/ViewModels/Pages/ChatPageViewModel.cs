@@ -303,11 +303,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GC.SuppressFinalize(this);
         }
 
-        private string? _pausedRunId;
+        private RunPauseDto? _pausedRun;
         private string _runPauseMessage = "";
         public string RunPauseMessage { get => _runPauseMessage; private set { SetProperty(ref _runPauseMessage, value); OnPropertyChanged(nameof(HasRunPauseNotice)); } }
-        public bool HasRunPauseNotice => _pausedRunId != null && !string.IsNullOrEmpty(RunPauseMessage);
-        private bool HasActiveRun => IsTyping || _pausedRunId != null;
+        public bool HasRunPauseNotice => _pausedRun != null && !string.IsNullOrEmpty(RunPauseMessage);
+        private bool HasActiveRun => IsTyping || _pausedRun != null;
 
         public bool HasCompanionWork => !_isDisposed && !IsRealtimeCallActive && (HasActiveRun || IsCompanionWaiting);
 
@@ -325,12 +325,39 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _messageReadAloudService.Stop();
                 if (IsRecording) _ = DiscardDictationAsync();
             }
-            else _ = MarkConversationReadIfNeededAsync();
+            else
+            {
+                _ = MarkConversationReadIfNeededAsync();
+                if (_pausedRun != null && _conversationRecoveryCts == null)
+                    _ = RecoverPendingApprovalForCurrentConversationAsync(_pausedRun);
+            }
         }
 
-        public bool IsCompanionWaiting => _activeApprovalMessage?.CanSubmitDecision == true
-            || _currentRunId != null && Messages.OfType<ToolApprovalMessageViewModel>().Any(approval =>
-                approval.RunId == _currentRunId && approval.CanSubmitDecision);
+        // A pending decision retains its owner while polling, submitting or recovering.
+        // CanSubmitDecision describes button availability, not the task lifetime.
+        public ToolApprovalMessageViewModel? CompanionApproval
+        {
+            get
+            {
+                if (_activeApprovalMessage is { } active && active.ConversationId == CurrentConversation.Id
+                    && (active.IsPending || active.NeedsRecovery)) return active;
+
+                // Recovery can outlive the active card. Only inspect history if this
+                // conversation and run have actually received an approval.
+                if (_currentRunId == null || CurrentConversation.Id is not { } id ||
+                    !_approvalRevisions.TryGetValue((id, _currentRunId), out var revision)) return null;
+
+                return Messages.OfType<ToolApprovalMessageViewModel>().LastOrDefault(approval =>
+                    approval.ConversationId == id && approval.RunId == _currentRunId &&
+                    approval.Approval.ApprovalRequestId == revision.RequestId && (approval.IsPending || approval.NeedsRecovery));
+            }
+        }
+
+        public bool IsCompanionWaiting => CompanionApproval != null;
+
+        public string? CompanionHoldTitle => CompanionApproval?.NeedsRecovery == true
+            ? "Check approval status"
+            : _pausedRun?.Title ?? CompanionStatus?.PauseTitle;
 
         public string SendActionLabel => UploadingClip ? "Cancel upload" : HasActiveRun ? "Stop response" : "Send message";
 
@@ -412,7 +439,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 ResetVoiceContext();
                 InvalidateApprovalContext();
                 _currentRunId = null;
-                _pausedRunId = null;
+                _pausedRun = null;
                 RunPauseMessage = "";
                 _currentConversation = value;
                 OnPropertyChanged(nameof(IdentityName));
@@ -742,7 +769,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private bool _conversationRecoveryOwnsTyping;
         private bool _conversationRecoveryRunRegistered;
 
-        private async Task RecoverPendingApprovalForCurrentConversationAsync()
+        private async Task RecoverPendingApprovalForCurrentConversationAsync(RunPauseDto? restoring = null)
         {
             var contextVersion = _approvalContextVersion;
             var conversationId = CurrentConversation?.Id;
@@ -757,11 +784,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             using var recoveryCts = CancellationTokenSource.CreateLinkedTokenSource(_approvalContextCts.Token);
             _conversationRecoveryCts = recoveryCts;
             _conversationRecoveryOwnsTyping = true;
-            _conversationRecoveryRunRegistered = false;
-            IsTyping = true;
+            _conversationRecoveryRunRegistered = restoring != null;
+            if (restoring == null) IsTyping = true;
 
             try
             {
+                if (restoring != null)
+                {
+                    // Re-read only the held run. This does not extend a budget, resume
+                    // execution or submit an approval. An external resume reconnects its stream.
+                    await _runService.ContinueRunStreamAsync(restoring.RunId, conversationId, recoveryCts.Token);
+                    return;
+                }
+
                 var recovered = await _runService.RecoverPendingRunForConversationAsync(conversationId, recoveryCts.Token);
 
                 if (recoveryCts.IsCancellationRequested || contextVersion != _approvalContextVersion || _isDisposed)
@@ -784,7 +819,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
-                _loggerService.Warn($"Failed to recover pending run approval for conversation {conversationId}: {ex.Message}");
+                _loggerService.Warn($"Failed to recover the run for conversation {conversationId}: {ex.Message}");
             }
             finally
             {
@@ -849,9 +884,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 try
                 {
+                    // A user stop supersedes an in-flight snapshot read. Do not
+                    // reconnect its stale pre-cancel stream after the cancel response.
+                    if (_pausedRun != null) _conversationRecoveryCts?.Cancel();
                     if (!await _runService.CancelActiveRunAsync(CurrentConversation.Id))
                         _inAppNotificationService.Display("No active response is available to stop. Refresh the chat to recover its current status.");
-                    else if (_pausedRunId is { } pausedRunId)
+                    else if (_pausedRun?.RunId is { } pausedRunId)
                         await _runService.ContinueRunStreamAsync(pausedRunId, CurrentConversation.Id);
                 }
                 catch (Exception ex)
@@ -912,7 +950,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatResponseDto.SettledRunStatus is { } settledStatus)
                 {
-                    _pausedRunId = null;
+                    _pausedRun = null;
                     RunPauseMessage = "";
                     if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
                     if (_activeRunAssistantMessage != null)
@@ -931,9 +969,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                if (chatResponseDto.RunId is { } resumedId && _pausedRunId == resumedId)
+                if (chatResponseDto.RunId is { } resumedId && _pausedRun?.RunId == resumedId)
                 {
-                    _pausedRunId = null;
+                    _pausedRun = null;
                     RunPauseMessage = "";
                     SetTyping(true, resuming: true);
                 }
@@ -2286,7 +2324,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     // Streaming: the UI will be updated via OnChatMessageReceived event
                     await GenerateChatResponseStreamAsync((DefaultChatRequest)chatRequest);
                     isWaitingForApproval = _activeApprovalMessage != null;
-                    completedWithAssistantMessage = !isWaitingForApproval && _pausedRunId == null;
+                    completedWithAssistantMessage = !isWaitingForApproval && _pausedRun == null;
                 }
                 else
                 {
@@ -2554,7 +2592,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void PresentRunPause(RunPauseDto pause)
         {
-            _pausedRunId = pause.RunId;
+            _pausedRun = pause;
             _currentRunId = pause.RunId;
             RunPauseMessage = $"{pause.Title}. {pause.Message}";
             if (_activeRunAssistantMessage != null)

@@ -146,6 +146,14 @@ public partial class ChatPageViewModel
     private void ObserveRunMetadata(RunMetadataUpdate update)
     {
         var run = update.Run;
+        if (_conversationRecoveryOwnsTyping && _pausedRun?.RunId == run.Id && RunStatusViewModel.IsActiveRun(run)
+            && !RunPauseDto.IsPaused(run.Status, run.StatusDetail) && run.StatusDetail != "cancelling")
+        {
+            _pausedRun = null;
+            RunPauseMessage = "";
+            SetTyping(true, resuming: true);
+        }
+
         if (_trackCompanion && !IsRealtimeCallActive && (RunStatusViewModel.IsActiveRun(run) || CompanionStatus?.RunId == run.Id)
             && string.IsNullOrEmpty(run.ParentRunId))
         {
@@ -226,7 +234,7 @@ public partial class ChatPageViewModel
             }
 
             var pendingApproval = Messages.OfType<ToolApprovalMessageViewModel>()
-                .Any(approval => approval.RunId == run.Id && approval.CanSubmitDecision);
+                .Any(approval => approval.RunId == run.Id && approval.IsPending);
 
             row.Update(run, now, pendingApproval, _reconnectingRunIds.Contains(run.Id));
         }

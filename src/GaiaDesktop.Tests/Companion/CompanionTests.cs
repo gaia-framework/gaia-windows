@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Xml.Linq;
+using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Dto.Users;
 using Gaia.Sdk.Core;
@@ -278,6 +280,271 @@ public sealed partial class LiveCallViewModelTests
 
 public sealed partial class ToolStatusTests
 {
+    private static async Task<CompanionViewModel> EnableBackgroundAsync(Fixture fixture, int background = 1)
+    {
+        var model = new CompanionViewModel(fixture.Settings, new AccountAccessPageViewModelTests.AuthServiceFake(new() { Id = "first" }),
+            new Endpoint(), new CompanionProbe(), fixture.Events, fixture.Dispatcher);
+        await model.InitializeAsync();
+        model.Background = background;
+        model.Text = 2;
+        model.Attach(fixture.Page);
+        return model;
+    }
+
+    [Fact]
+    public void CompanionDockHasAnIndependentAutoRowAndWrappingControls()
+    {
+        var pages = Path.GetDirectoryName(GetChatPageXamlPath())!;
+        var shell = XDocument.Load(Path.Combine(pages, "ShellPage.xaml"));
+        var dock = Assert.Single(shell.Descendants(), element => (string?)element.Attribute("Role") == "Dock");
+        var frame = Assert.Single(dock.Parent!.Elements(), element => element.Name.LocalName == "Frame");
+        var rows = dock.Parent.Elements().Single(element => element.Name.LocalName == "Grid.RowDefinitions").Elements().ToList();
+        Assert.Equal("0", (string?)frame.Attribute("Grid.Row"));
+        Assert.Equal("*", (string?)rows[0].Attribute("Height"));
+        Assert.Equal("1", (string?)dock.Attribute("Grid.Row"));
+        Assert.Equal("Auto", (string?)rows[1].Attribute("Height"));
+        Assert.Null(dock.Attribute("Margin"));
+
+        var stage = XDocument.Load(Path.Combine(pages, "..", "Companion", "CompanionStage.xaml"));
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var actions = Assert.Single(stage.Descendants(), element => (string?)element.Attribute(x + "Name") == "Actions");
+        Assert.Equal("WrapPanel", actions.Name.LocalName);
+        Assert.Contains(actions.Elements(), element => (string?)element.Attribute(x + "Name") == "NextUpdate");
+    }
+
+    [Fact]
+    public async Task FailedApprovalPollKeepsTheSameDetachedChatUntilStatusRecovery()
+    {
+        var polls = 0;
+        var fixture = new Fixture(_ => Task.FromResult(++polls == 1 ? Unavailable() : Response(Recovery("running", pending: true))));
+        var model = await EnableBackgroundAsync(fixture);
+        var approval = fixture.PublishApproval();
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        approval.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(approval.NeedsRecovery) && approval.NeedsRecovery)
+                failed.TrySetResult();
+        };
+        try
+        {
+            Assert.True(model.Detach(fixture.Page));
+            Assert.Same(fixture.Page, model.BackgroundItem(0));
+            await failed.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.False(approval.CanSubmitDecision);
+            Assert.True(fixture.Page.IsCompanionWaiting);
+            Assert.Equal("Check approval status", fixture.Page.CompanionHoldTitle);
+            Assert.Same(fixture.Page, model.BackgroundItem(2000));
+            Assert.Same(fixture.Page, model.BackgroundItem(3600000));
+            Assert.Same(fixture.Page, model.Restore("chat"));
+            model.Attach(fixture.Page);
+            await approval.RecoverCommand.ExecuteAsync(null);
+            Assert.Same(approval, fixture.Page.CompanionApproval);
+            Assert.True(approval.CanSubmitDecision);
+            Assert.Null(fixture.Page.CompanionHoldTitle);
+            Assert.All(fixture.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
+        }
+        finally
+        {
+            fixture.Page.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData("waiting_for_budget", "Run paused for budget", 1)]
+    [InlineData("waiting_for_recovery", "Run paused for recovery", 2)]
+    public async Task HeldPauseSuspendsDecisionsAndReopensOnlyTheSameRun(string detail, string title, int background)
+    {
+        var resumed = false;
+        var fixture = new Fixture(request => Task.FromResult(Response(request.RequestUri!.AbsolutePath.EndsWith("result", StringComparison.Ordinal)
+            ? """{"runId":"run","status":"completed"}"""
+            : JsonSerializer.Serialize(new RunRecoveryResponseDto { RunId = "run", ConversationId = "chat",
+                Status = resumed ? "completed" : "running", StatusDetail = resumed ? null : detail, LatestSequence = 4 }))));
+        var model = await EnableBackgroundAsync(fixture, background);
+        var page = fixture.Page;
+        await fixture.Service.ContinueRunStreamAsync("run", "chat");
+        Assert.Equal(title, page.CompanionHoldTitle);
+        Assert.Null(model.TextDirector(page.CompanionStatus!));
+        Assert.True(model.Detach(page));
+        Assert.Same(page, model.BackgroundItem(0));
+        Assert.Same(page, model.BackgroundItem(3600000));
+        Assert.Single(fixture.Requests);
+        Assert.Same(page, model.Restore("chat"));
+        model.Attach(page);
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.Equal(title, page.CompanionHoldTitle);
+        Assert.True(page.StopGeneratingResponseCommand.CanExecute(null));
+        Assert.True(model.Detach(page));
+        resumed = true;
+        Assert.Same(page, model.Restore("chat"));
+        model.Attach(page);
+        Assert.False(page.HasRunPauseNotice);
+        Assert.False(page.HasCompanionWork);
+        Assert.True(page.CompanionStatus?.IsCompleted);
+        Assert.All(fixture.Requests, request =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Contains("/runs/run/", request.Uri);
+        });
+        page.Dispose();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReopeningAPausedRunFollowsExternalResumeButAStopOverridesALateSnapshot(bool stop)
+    {
+        const string paused = """{"runId":"run","conversationId":"chat","status":"running","statusDetail":"waiting_for_recovery","latestSequence":1}""";
+        var late = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var fixture = new Fixture(request =>
+        {
+            if (request.Method == HttpMethod.Post) return Task.FromResult(Response("{}"));
+            if (request.RequestUri!.AbsolutePath.EndsWith("events", StringComparison.Ordinal))
+            {
+                requested.TrySetResult();
+                return events.Task;
+            }
+            return ++reads switch
+            {
+                1 => Task.FromResult(Response(paused)),
+                2 => late.Task,
+                _ => Task.FromResult(Response(Recovery("cancelled")))
+            };
+        });
+        var model = await EnableBackgroundAsync(fixture);
+        using var page = fixture.Page;
+        await fixture.Service.ContinueRunStreamAsync("run", "chat");
+        Assert.True(model.Detach(page));
+        Assert.Same(page, model.Restore("chat"));
+        model.Attach(page);
+        Assert.True(page.HasRunPauseNotice);
+        Assert.Equal(2, reads);
+        if (stop) await ((IAsyncRelayCommand)page.StopGeneratingResponseCommand).ExecuteAsync(null);
+        page.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(page.CurrentIcon) && !page.HasRunPauseNotice && !page.IsTyping)
+                settled.TrySetResult();
+        };
+        late.SetResult(Response(Recovery("running")));
+        if (!stop)
+        {
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(page.HasRunPauseNotice);
+            Assert.True(page.IsTyping);
+            Assert.Null(page.CompanionHoldTitle);
+            Assert.Single(fixture.Requests, request => request.Uri.Contains("/events", StringComparison.Ordinal));
+        }
+        events.SetResult(Response("id: 3\nevent: run.cancelled\ndata: {}\n\n"));
+        await settled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(page.HasRunPauseNotice);
+        Assert.False(page.IsTyping);
+        Assert.False(page.HasCompanionWork);
+        Assert.Equal(stop ? 1 : 0, fixture.Requests.Count(request => request.Method == HttpMethod.Post));
+        if (stop) Assert.DoesNotContain(fixture.Requests, request => request.Uri.Contains("/events", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BackgroundUpdatesCyclePastApprovalsAndOnlyVisibleOutcomesExpire()
+    {
+        var first = new Fixture();
+        var second = new Fixture();
+        var third = new Fixture();
+        var model = await EnableBackgroundAsync(first);
+        first.PublishApproval();
+        Assert.True(model.Detach(first.Page));
+        model.Attach(second.Page);
+        second.PublishApproval();
+        Assert.True(model.Detach(second.Page));
+        model.Attach(third.Page);
+        third.Page.IsTyping = true;
+        Assert.True(model.Detach(third.Page));
+        third.Page.IsTyping = false;
+
+        Assert.Same(first.Page, model.BackgroundItem(0));
+        Assert.Equal(3, model.BackgroundCount);
+        model.NextBackground(first.Page);
+        Assert.Same(second.Page, model.BackgroundItem(5000));
+        Assert.Equal(2, model.BackgroundPosition);
+        model.DismissBackground(second.Page);
+        Assert.Same(first.Page, model.BackgroundItem(10000));
+        Assert.Equal(2, model.BackgroundCount);
+        model.DismissBackground(first.Page);
+        Assert.Same(third.Page, model.BackgroundItem(15000));
+        Assert.Null(model.BackgroundItem(16000, canPresent: false));
+        Assert.Same(third.Page, model.BackgroundItem(120000));
+        Assert.Same(third.Page, model.BackgroundItem(124499));
+        Assert.Null(model.BackgroundItem(124500));
+        Assert.False(third.Page.IsActiveViewModel);
+        Assert.True(first.Page.IsActiveViewModel);
+        Assert.True(second.Page.IsActiveViewModel);
+        first.PublishApproval("new-approval", 9);
+        Assert.Same(first.Page, model.BackgroundItem(125000));
+        model.Logout();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompanionReleasesOnlyTheDeletedConversationWhileItIsInTheDock(bool voice)
+    {
+        var fixture = new Fixture();
+        var model = await EnableBackgroundAsync(fixture);
+        var chat = fixture.Page;
+        if (voice)
+        {
+            model.Auto = true;
+            await LiveCallViewModelTests.StartCompanionCall(chat.LiveCall);
+            model.ObserveCall(chat.LiveCall);
+        }
+        else
+        {
+            fixture.PublishApproval();
+        }
+
+        Assert.True(model.Detach(chat));
+        fixture.Events.PublishConversationDeleted(new("other"));
+        Assert.Same(chat, model.BackgroundItem(0));
+        Assert.True(voice ? chat.LiveCall.Ready : chat.IsCompanionWaiting);
+
+        // Device deletion and the server session event deliver the same notification.
+        fixture.Events.PublishConversationDeleted(new("chat"));
+        fixture.Events.PublishConversationDeleted(new("chat"));
+        model.CheckEnded();
+        Assert.False(chat.IsActiveViewModel);
+        Assert.False(chat.LiveCall.Ready);
+        Assert.False(model.ShowVoice);
+        Assert.Null(model.BackgroundItem(1000));
+        Assert.Null(model.Restore("chat"));
+        Assert.False(model.HasDetached);
+    }
+
+    [Fact]
+    public async Task VoiceOwnsTheDockUntilHangupAndThenRevealsAQueuedResult()
+    {
+        var task = new Fixture();
+        var call = new Fixture();
+        var model = await EnableBackgroundAsync(task);
+        task.Page.IsTyping = true;
+        Assert.True(model.Detach(task.Page));
+        model.Auto = true;
+        model.Attach(call.Page);
+        await LiveCallViewModelTests.StartCompanionCall(call.Page.LiveCall);
+        model.ObserveCall(call.Page.LiveCall);
+        Assert.True(model.Detach(call.Page));
+        task.Page.IsTyping = false;
+        Assert.Same(call.Page, model.BackgroundItem(0));
+        Assert.Same(call.Page, model.BackgroundItem(30000));
+        call.Page.LiveCall.StopAudio();
+        model.CheckEnded();
+        Assert.Same(task.Page, model.BackgroundItem(31000));
+        Assert.Same(task.Page, model.BackgroundItem(35000));
+        Assert.Null(model.BackgroundItem(35500));
+        Assert.False(model.HasDetached);
+    }
+
     private sealed class CompanionBearer : IGaiaTokenProvider
     {
         public string GetAccessToken() => "local-test-token";

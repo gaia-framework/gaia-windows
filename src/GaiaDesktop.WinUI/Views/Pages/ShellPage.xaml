@@ -174,9 +174,13 @@
 
                 </muxc:NavigationView.MenuItems>
                 <Grid>
-                    <Frame x:Name="ContentFrame" />
-                    <companion:CompanionStage Role="Dock" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        MaxWidth="294" Margin="16,12,16,18" />
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Frame x:Name="ContentFrame" Grid.Row="0" />
+                    <companion:CompanionStage Grid.Row="1" Role="Dock" HorizontalAlignment="Right"
+                        MaxWidth="340" />
                 </Grid>
             </muxc:NavigationView>
 

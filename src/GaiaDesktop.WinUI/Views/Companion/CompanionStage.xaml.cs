@@ -27,7 +27,6 @@ public sealed partial class CompanionStage : UserControl
     private readonly UISettings system = new();
     private LiveCallViewModel? voice;
     private ChatPageViewModel? item;
-    private (string? Id, string? Run, bool Waiting, bool Active)? dismissed;
     private INotifyPropertyChanged? context;
     private ChatPageViewModel? chat;
     private VoiceChatViewModel? standalone;
@@ -77,6 +76,8 @@ public sealed partial class CompanionStage : UserControl
     {
         if (running) return;
         running = true;
+        // Place the margin inside the collapsed root so an empty dock reserves no space.
+        if (Role == "Dock") PanelRoot.Margin = new Thickness(8, 4, 12, 8);
         windowRoot = XamlRoot;
         hostVisible = windowRoot?.IsHostVisible == true;
         if (windowRoot != null) windowRoot.Changed += WindowChanged;
@@ -135,7 +136,6 @@ public sealed partial class CompanionStage : UserControl
         voice = null;
         standalone = null;
         item = null;
-        dismissed = null;
     }
 
     private void Stop(object sender, RoutedEventArgs args)
@@ -185,23 +185,24 @@ public sealed partial class CompanionStage : UserControl
                     DataContext is GaiaDesktop.Shared.ViewModels.ChatMessageViewModel { HasCompanion: true };
                 done = anchored && status?.IsCompleted == true;
                 var active = anchored && !done && chat.HasCompanionWork;
-                if (working && !active || hidden || !motion) model.PauseText();
-                working = active;
+                var hold = chat.CompanionHoldTitle;
+                if (working && (!active || hold != null) || hidden || !motion) model.PauseText();
+                working = active && hold == null;
                 show = animate = active || done;
                 if (show)
                 {
                     var tool = chat.CompanionToolActivity;
                     var waiting = chat.IsCompanionWaiting || status?.WaitingForApproval == true || tool == "approval";
-                    phase = done ? "idle" : waiting ? "attend" : "busy";
+                    phase = done ? "idle" : hold != null || waiting ? "attend" : "busy";
                     status?.Tick(DateTimeOffset.UtcNow);
-                    title = done ? "Completed" : waiting ? "Waiting for approval" : tool == "researching"
-                        ? "Researching" : tool == "tool" ? "Using a tool" : "Working on your request";
+                    title = done ? "Completed" : hold ?? (waiting ? "Waiting for approval" : tool == "researching"
+                        ? "Researching" : tool == "tool" ? "Using a tool" : "Working on your request");
                     if (!done)
                     {
                         var seconds = chat.CompanionWorkStartedAt > 0 ? Math.Max(0, now - chat.CompanionWorkStartedAt) / 1000 : 0;
                         title += status?.Text.Split('·') is [_, var duration] ? $"  ·  {duration.Trim()}" : $"  ·  {seconds / 60}:{seconds % 60:00}";
                     }
-                    if (active && motion && scene.Ready && !hidden && status != null)
+                    if (working && motion && scene.Ready && !hidden && status != null)
                     {
                         director = model.TextDirector(status);
                         director?.Text(status.RunId, waiting, tool, chat.CompanionDialogueEligible, model.Preferences, now);
@@ -210,9 +211,13 @@ public sealed partial class CompanionStage : UserControl
             }
             else
             {
+                var shellEntry = (DataContext as ShellPageViewModel)?.ShowVoiceChromeEntry == true;
                 if (dock)
                 {
-                    item = model.BackgroundItem(now);
+                    // A standalone call can become ready after leaving Voice Chat.
+                    if (shellEntry && !model.HasDetachedCall && model.Enabled && call is { Ready: true, Enabled: true })
+                        model.ObserveCall(call);
+                    item = model.BackgroundItem(now, !hidden && !(shellEntry && model.ShowVoice));
                     keepAlive = model.HasDetached;
                 }
 
@@ -223,13 +228,6 @@ public sealed partial class CompanionStage : UserControl
                 }
                 else
                 {
-                    var shellEntry = (DataContext as ShellPageViewModel)?.ShowVoiceChromeEntry == true;
-                    // A standalone call can become ready after leaving Voice Chat.
-                    // Initialize auto-show before using it to select the dock.
-                    if (dock && shellEntry && model.Enabled && call is { Ready: true, Enabled: true })
-                        model.ObserveCall(call);
-
-                    if (dock && shellEntry && model.ShowVoice) item = null;
                     if (!VoiceCompanionWindowState.OwnsCall(Role, popOut?.IsVisible == true, shellEntry) ||
                         dock && !model.ShowVoice)
                         call = null;
@@ -271,10 +269,11 @@ public sealed partial class CompanionStage : UserControl
                     Show.IsChecked = animate;
                     Show.IsEnabled = call.Ready;
                 }
-                else if (dock && item != null && dismissed != TaskKey(item))
+                else if (dock && item != null)
                 {
                     done = !item.HasCompanionWork;
-                    phase = done ? "idle" : item.IsCompanionWaiting ? "attend" : "busy";
+                    var hold = item.CompanionHoldTitle;
+                    phase = done ? "idle" : hold != null || item.IsCompanionWaiting ? "attend" : "busy";
                     title = done ? item.CompanionStatus switch
                     {
                         { IsCompleted: true } => "Task completed",
@@ -282,7 +281,7 @@ public sealed partial class CompanionStage : UserControl
                         { IsCancelled: true } => "Task cancelled",
                         _ => "Task finished"
                     }
-                        : item.IsCompanionWaiting ? "Waiting for approval" : "Working in the background";
+                        : hold ?? (item.IsCompanionWaiting ? "Waiting for approval" : "Working in the background");
                     description = item.CurrentConversation?.Title;
                     show = animate = model.Enabled;
                 }
@@ -317,6 +316,9 @@ public sealed partial class CompanionStage : UserControl
                 Open.Visibility = Visible(dock);
                 Mic.Visibility = Audio.Visibility = End.Visibility = Visible(dock && call != null);
                 Dismiss.Visibility = Visible(dock && call == null);
+                NextUpdate.Visibility = Visible(dock && call == null && model.BackgroundCount > 1);
+                if (NextUpdate.Visibility == Visibility.Visible)
+                    Position.Text = $"{model.BackgroundPosition}/{model.BackgroundCount}";
                 if (animate && !hidden)
                 {
                     scene.Update(new(phase, model.Preferences.StyleName, !motion, preview, director?.Interrupt ?? 0,
@@ -354,12 +356,15 @@ public sealed partial class CompanionStage : UserControl
         if (target != null) model.Toggle(target);
     }
 
-    private static (string?, string?, bool, bool) TaskKey(ChatPageViewModel task) =>
-        (task.CurrentConversation?.Id, task.CompanionStatus?.RunId, task.IsCompanionWaiting, task.HasCompanionWork);
+    private void NextUpdate_Click(object sender, RoutedEventArgs args)
+    {
+        if (item != null) model.NextBackground(item);
+        Refresh();
+    }
 
     private void Dismiss_Click(object sender, RoutedEventArgs args)
     {
-        if (item != null) dismissed = TaskKey(item);
+        if (item != null) model.DismissBackground(item);
         Refresh();
     }
 

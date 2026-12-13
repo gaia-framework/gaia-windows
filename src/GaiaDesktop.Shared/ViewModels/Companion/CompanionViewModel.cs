@@ -30,7 +30,11 @@ public sealed class CompanionViewModel : ObservableObject
     private readonly IGaiaEndpointProvider endpoint;
     private readonly ICompanionDirectionService decisions;
     private readonly List<ChatPageViewModel> detached = [];
-    private readonly Dictionary<ChatPageViewModel, long> finished = [];
+    private readonly List<ChatPageViewModel> queue = [];
+    private readonly Dictionary<ChatPageViewModel, BackgroundState> dismissed = [];
+    private ChatPageViewModel? selected;
+    private ChatPageViewModel? reading;
+    private long readingSince;
     private ChatPageViewModel? detachedCall;
     private string? key;
     private int generation;
@@ -62,6 +66,7 @@ public sealed class CompanionViewModel : ObservableObject
     public int Text { get => prefs.Text; set => Save(prefs with { Text = value }); }
     public int Background { get => prefs.Background; set => Save(prefs with { Background = value }); }
     public bool HasDetached => detached.Count != 0;
+    public bool HasDetachedCall => detachedCall?.IsRealtimeCallActive == true;
     public int MoodReset { get; private set; }
     public ChatPageViewModel? Chat { get; private set; }
     public bool ShowVoice => Enabled && visible;
@@ -196,8 +201,15 @@ public sealed class CompanionViewModel : ObservableObject
 
     public CompanionDirector? TextDirector(RunStatusViewModel status)
     {
-        if (!ShowText || Still || Text != 2 || !status.IsActive || Chat?.CurrentConversation?.Id != status.ConversationId)
+        if (!ShowText || Still || Text != 2 || !status.IsActive || Chat == null ||
+            Chat.CurrentConversation?.Id != status.ConversationId)
             return null;
+        if (status.PauseTitle != null || Chat.CompanionHoldTitle != null)
+        {
+            PauseText();
+            return null;
+        }
+
         return textDirector ??= new CompanionDirector(decisions);
     }
 
@@ -209,9 +221,7 @@ public sealed class CompanionViewModel : ObservableObject
         var chat = detached.Find(item => item.IsActiveViewModel && item.CurrentConversation?.Id == conversationId);
         if (chat == null) return null;
 
-        if (chat == detachedCall) detachedCall = null;
-        detached.Remove(chat);
-        finished.Remove(chat);
+        Forget(chat);
         chat.SetCompanionDetached(false);
         return chat;
     }
@@ -246,38 +256,96 @@ public sealed class CompanionViewModel : ObservableObject
         return keep;
     }
 
-    public ChatPageViewModel? BackgroundItem(long now)
+    private readonly record struct BackgroundState(string? Run, string? Approval, string? Hold, bool Active)
     {
-        ChatPageViewModel? active = null;
-        ChatPageViewModel? important = null;
-        ChatPageViewModel? voice = null;
+        public static BackgroundState Of(ChatPageViewModel item) =>
+            new(item.CompanionStatus?.RunId, item.CompanionApproval?.Approval.ApprovalRequestId,
+                item.CompanionHoldTitle, item.HasCompanionWork);
+    }
+
+    public int BackgroundCount => queue.Count;
+    public int BackgroundPosition { get; private set; }
+
+    public void NextBackground(ChatPageViewModel current)
+    {
+        var index = queue.IndexOf(current);
+        if (index >= 0) selected = queue[(index + 1) % queue.Count];
+    }
+
+    public void DismissBackground(ChatPageViewModel current)
+    {
+        if (!queue.Contains(current) || current.IsRealtimeCallActive) return;
+        if (current.HasCompanionWork) dismissed[current] = BackgroundState.Of(current);
+        else Release(current);
+    }
+
+    private bool IsQueued(ChatPageViewModel item)
+    {
+        if (dismissed.TryGetValue(item, out var state))
+        {
+            if (state == BackgroundState.Of(item)) return false;
+            dismissed.Remove(item);
+        }
+
+        return Background == 2 || item.IsCompanionWaiting || item.CompanionHoldTitle != null || !item.HasCompanionWork;
+    }
+
+    private ChatPageViewModel? CurrentBackground()
+    {
+        if (selected != null && !queue.Contains(selected)) selected = null;
+        return selected ?? queue.Find(task => task.IsCompanionWaiting)
+            ?? queue.Find(task => task.CompanionHoldTitle != null)
+            ?? queue.Find(task => !task.HasCompanionWork) ?? queue.FirstOrDefault();
+    }
+
+    public ChatPageViewModel? BackgroundItem(long now, bool canPresent = true)
+    {
+        queue.Clear();
+        BackgroundPosition = 0;
+        var showTasks = canPresent && Enabled && Background != 0;
         foreach (var item in detached.ToArray())
         {
             if (!item.IsActiveViewModel || item == detachedCall && !item.IsRealtimeCallActive) Release(item);
-            else if (item.IsRealtimeCallActive) voice = item;
-            else if (item.HasCompanionWork)
-            {
-                finished.Remove(item);
-                if (item.IsCompanionWaiting) important = item;
-                else active = item;
-            }
-            else
-            {
-                finished.TryAdd(item, now);
-                if (now - finished[item] > 4500) Release(item);
-                else important ??= item;
-            }
+            else if (item.IsRealtimeCallActive) detachedCall = item;
+            else if (!item.HasCompanionWork && (!Enabled || Background == 0)) Release(item);
+            else if (showTasks && IsQueued(item)) queue.Add(item);
         }
 
-        // A detached call always retains native controls until the user ends it.
-        return voice ?? (Enabled && Background != 0 ? important ?? (Background == 2 ? active : null) : null);
+        // Only count uninterrupted, visible time for the outcome being read.
+        // A minimized window or a call can occupy the dock for hours.
+        if (detachedCall != null || !showTasks)
+        {
+            reading = null;
+            return detachedCall;
+        }
+
+        var current = CurrentBackground();
+        if (reading != null && reading == current && !reading.HasCompanionWork && now - readingSince >= 4500)
+        {
+            Release(reading);
+            current = CurrentBackground();
+        }
+
+        if (reading != current) readingSince = now;
+        reading = current is { HasCompanionWork: false } ? current : null;
+
+        if (current != null) BackgroundPosition = queue.IndexOf(current) + 1;
+        return current;
+    }
+
+    private void Forget(ChatPageViewModel item)
+    {
+        if (item == detachedCall) detachedCall = null;
+        if (item == reading) reading = null;
+        if (item == selected) selected = null;
+        detached.Remove(item);
+        dismissed.Remove(item);
+        queue.Remove(item);
     }
 
     private void Release(ChatPageViewModel item)
     {
-        if (item == detachedCall) detachedCall = null;
-        detached.Remove(item);
-        finished.Remove(item);
+        Forget(item);
         item.Dispose();
     }
 }
