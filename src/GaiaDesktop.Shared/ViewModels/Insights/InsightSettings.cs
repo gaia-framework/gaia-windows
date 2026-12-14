@@ -320,8 +320,13 @@ public sealed partial class InsightSettings : ObservableObject
 
     public InsightPreferences ToRequest()
     {
-        if (string.IsNullOrWhiteSpace(TimeZone) || !TimeZoneInfo.TryFindSystemTimeZoneById(TimeZone.Trim(), out _))
+        var zone = TimeZone?.Trim();
+        if (string.IsNullOrEmpty(zone) || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
             throw new ArgumentException("Choose a valid time zone, such as America/New_York.");
+
+        // The server's Intl formatter accepts IANA names, including UTC, but not Windows zone IDs.
+        if (zone != "UTC" && TimeZoneInfo.TryConvertWindowsIdToIanaId(zone, out var iana))
+            zone = iana;
 
         if (!double.IsInteger(DailyLimit) || DailyLimit < 0 || DailyLimit > NotificationCeiling)
             throw new ArgumentException($"In Delivery, set a whole number from 0 to {NotificationCeiling}. Use zero for no interruptions.");
@@ -339,11 +344,11 @@ public sealed partial class InsightSettings : ObservableObject
             Level = LevelValues.ElementAtOrDefault(Level) ?? original.Level,
             Categories = Selected(Categories),
             Sources = Selected(Sources),
-            TimeZone = TimeZone.Trim(),
+            TimeZone = zone,
             QuietStart = Format(QuietStart),
             QuietEnd = Format(QuietEnd),
             DailyLimit = (int)DailyLimit,
-            DailyModelLimit = HasModelLimit && (original.DailyModelLimit.HasValue || DailyModelLimit != ModelRequestCeiling)
+            DailyModelLimit = HasModelLimit && (original.DailyModelLimit.HasValue || (int)DailyModelLimit != ModelRequestCeiling)
                 ? (int)DailyModelLimit : null,
             BriefingTime = ScheduleBriefing ? Format(BriefingTime) : null,
             Voice = CanChangeVoice && Voice,

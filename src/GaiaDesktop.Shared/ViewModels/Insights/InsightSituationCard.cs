@@ -102,5 +102,5 @@ public sealed partial class InsightInvestigationBudget : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanSave))]
     public partial double Limit { get; set; }
 
-    public bool CanSave => Limit is >= 0 and <= 12 && double.IsInteger(Limit) && Limit != original;
+    public bool CanSave => Limit is >= 0 and <= 12 && double.IsInteger(Limit) && (int)Limit != original;
 }

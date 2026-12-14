@@ -45,7 +45,18 @@ internal sealed partial class IdentityPageSmoke
     // Keep OS registration, real toast delivery and foreground changes outside this test.
     private sealed class NotificationCapture : IWindowManagerService, IAppNotificationService, IInAppNotificationService
     {
-        public bool IsWindowActive { get; set; }
+        public int FocusChecks { get; private set; }
+
+        public bool IsWindowActive
+        {
+            get
+            {
+                FocusChecks++;
+                return field;
+            }
+            set;
+        }
+
         public int ForegroundRequests { get; private set; }
         public int Alerts { get; private set; }
         public int InApp { get; private set; }
@@ -74,6 +85,7 @@ internal sealed partial class IdentityPageSmoke
         public Action? BeforeItem { get; set; }
         public bool Shadow { get; set; }
         public bool Paused { get; set; }
+        public bool AllowPush { get; set; } = true;
         public string? CurrentDelivery { get; set; }
         public int Receipts { get; private set; }
         private int reviewed;
@@ -156,7 +168,7 @@ internal sealed partial class IdentityPageSmoke
                 },
                 "/api/v1/me/insights/preferences" => new InsightPreferences
                 {
-                    Enabled = true, Paused = Paused, Toast = true, Push = true, DailyLimit = 3,
+                    Enabled = true, Paused = Paused, Toast = true, Push = AllowPush, DailyLimit = 3,
                     QuietStart = "00:00", QuietEnd = "00:00", Sources = ["learned", "identity"],
                     Categories = ["commitment", "dependency"],
                     Reliability = new() { RetryLimit = 1, RetryMinutes = 10, LearnOutcomes = true },
@@ -171,7 +183,7 @@ internal sealed partial class IdentityPageSmoke
         }
     }
 
-    private async Task VerifyActivationAsync(INavigationService navigation)
+    private async Task VerifyActivationAsync(INavigationService navigation, Access access)
     {
         var services = ServiceHost.Services;
         var feed = services.GetRequiredService<INotificationService>();
@@ -234,7 +246,11 @@ internal sealed partial class IdentityPageSmoke
         Require(frame.Content == beforeSwitch, "A change of account during validation must stop navigation.");
         server.BeforeItem = null;
         token.SaveToken("synthetic", DateTime.MaxValue);
-        Trace("Wrong owner, dismissal, pause, replaced delivery and account change during verification were rejected.");
+        server.BeforeItem = access.Invalidate;
+        await clicks.ActivateAsync(click);
+        Require(frame.Content == beforeSwitch, "An authorization change must stop navigation even with the same token.");
+        server.BeforeItem = null;
+        Trace("Wrong owner, dismissal, pause, replaced delivery and account or authorization changes were rejected.");
 
         server.Notice.Action!.TargetId = null;
         await clicks.ActivateAsync((AppNotificationTarget.InsightsInbox with { NotificationId = "notice" }).ToArguments());
@@ -253,6 +269,13 @@ internal sealed partial class IdentityPageSmoke
         server.BeforeItem = null;
         Require(capture.Alerts == 1 && feed.Notifications.Count == 0, "A suppressed notice must not be presented.");
         Trace("Preview only, pause and withdrawal while awaiting the API prevented alerts.");
+        server.AllowPush = false;
+        var previousChecks = capture.FocusChecks;
+        feed.ApplyCreated(server.Notice, replayed: false, isWindowActive: true, activeConversationId: null);
+        await Until(() => capture.FocusChecks > previousChecks);
+        Require(capture.Alerts == 1 && capture.InApp == 0, "An in-app grant cannot interrupt a background window.");
+        Trace("The in-app grant did not allow a background notification after the window lost focus.");
+        server.AllowPush = true;
         capture.IsWindowActive = true;
         await channel.ReceiveAsync(raw);
         feed.ApplyCreated(server.Notice, replayed: false, isWindowActive: true, activeConversationId: null);

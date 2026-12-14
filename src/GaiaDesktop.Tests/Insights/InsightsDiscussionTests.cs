@@ -56,6 +56,7 @@ public sealed partial class InsightsTests
     [InlineData("scope")]
     [InlineData("summary")]
     [InlineData("disabled")]
+    [InlineData("preview")]
     public async Task DiscussionRechecksAccessAndRevisionAfterReview(string change)
     {
         using var api = new Fixture();
@@ -71,6 +72,7 @@ public sealed partial class InsightsTests
                 case "scope": api.ItemScope = new("other"); break;
                 case "summary": api.Summary = "changed"; break;
                 case "disabled": api.Available = false; break;
+                case "preview": api.BeforePreferences = () => api.Shadow = true; break;
             }
             return Task.FromResult(true);
         }, default);

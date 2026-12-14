@@ -35,9 +35,9 @@ public partial class NotificationService
         }
     }
 
-    private Task OnInsightReceived(string id) => VerifyInsightAsync(id, isWindowActive: false, push: true);
+    private Task OnInsightReceived(string id) => VerifyInsightAsync(id, fromPush: true);
 
-    private async Task VerifyInsightAsync(string id, bool isWindowActive, bool push)
+    private async Task VerifyInsightAsync(string id, bool fromPush)
     {
         try
         {
@@ -52,7 +52,13 @@ public partial class NotificationService
             var preferences = await _notificationsClient.GetPreferencesAsync(timeout.Token);
             var feed = await _notificationsClient.ListNotificationsAsync(false, timeout.Token);
             var item = feed.Notifications.FirstOrDefault(entry => entry.Id == id);
-            if (item == null || !InsightPush.Eligible(preferences, item, DateTimeOffset.UtcNow, push))
+            if (item == null)
+                return;
+
+            var now = DateTimeOffset.UtcNow;
+            var canPush = InsightPush.Eligible(preferences, item, now);
+            var canToast = !fromPush && InsightPush.Eligible(preferences, item, now, push: false);
+            if (!canPush && !canToast)
                 return;
 
             var status = await _insights.GetStatusAsync(timeout.Token);
@@ -60,7 +66,9 @@ public partial class NotificationService
                 return;
 
             var settings = await _insights.GetPreferencesAsync(timeout.Token);
-            if (!settings.Enabled || settings.Paused || !(push ? settings.Push : settings.Toast))
+            canPush &= settings.Push;
+            canToast &= settings.Toast;
+            if (!settings.Enabled || settings.Paused || (!canPush && !canToast))
                 return;
 
             Insight? current = null;
@@ -84,26 +92,27 @@ public partial class NotificationService
                 server == _endpoint?.ApiBaseUrl && generation == _authorization?.AuthorizationGeneration &&
                 token == _tokenStorageService.GetToken() && !_tokenStorageService.IsTokenExpired();
 
-            var shown = false;
+            var receipt = Task.CompletedTask;
             await _dispatcher.RunOnUIThreadAsync(() =>
             {
                 if (!SessionMatches())
                     return;
 
-                if (push)
-                {
+                if (fromPush)
                     ApplyCreated(item, replayed: true, isWindowActive: false, activeConversationId: null);
-                    // A foreground alert requires the separate in-app toast grant. Let the
-                    // live session present it so an earlier raw push cannot consume the ID.
-                    if (_appNotificationService.IsWindowActive)
-                        return;
-                }
-                shown = ShowInsight(item, isWindowActive);
+
+                // Window focus can change during verification. A live event must never use
+                // the in-app grant to generate an OS notification in the background.
+                var foreground = _appNotificationService.IsWindowActive;
+                if (!(foreground ? canToast : canPush))
+                    return;
+
+                if (ShowInsight(item, foreground) && current is { Delivery.NotificationId: { } active } &&
+                    active == id && Guid.TryParse(id, out var notificationId) && SessionMatches())
+                    receipt = _insights.ConfirmReceiptAsync(current.Id, current.Revision, notificationId, timeout.Token);
             });
 
-            if (shown && current?.Delivery?.NotificationId == id && current != null && SessionMatches() &&
-                Guid.TryParse(id, out var notificationId))
-                await _insights.ConfirmReceiptAsync(current.Id, current.Revision, notificationId, timeout.Token);
+            await receipt;
         }
         catch (Exception)
         {

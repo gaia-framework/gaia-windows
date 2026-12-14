@@ -190,16 +190,16 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         this.roomFactory = roomFactory;
         Input = new(data, imageFiles, clipboard);
         audio.AudioFailed += OnAudioFailed;
-        MicrophoneCommand = new AsyncRelayCommand(() => ControlAsync(async current =>
+        MicrophoneCommand = new AsyncRelayCommand(() => ControlAsync(async (current, token) =>
         {
             callCoordinator?.CancelInsightOffer();
             microphoneMuted = !microphoneMuted;
             audio.SetMicrophoneMuted(microphoneMuted);
             roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
             OnPropertyChanged(nameof(MicrophoneLabel));
-            await current.SetMicrophoneMutedAsync(microphoneMuted);
+            await current.SetMicrophoneMutedAsync(microphoneMuted, token);
         }), () => Ready);
-        OutputCommand = new AsyncRelayCommand(() => ControlAsync(async current =>
+        OutputCommand = new AsyncRelayCommand(() => ControlAsync(async (current, token) =>
         {
             callCoordinator?.CancelInsightOffer();
             outputMuted = !outputMuted;
@@ -209,12 +209,12 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
 
             roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
             OnPropertyChanged(nameof(OutputLabel));
-            await current.SetOutputMutedAsync(outputMuted);
+            await current.SetOutputMutedAsync(outputMuted, token);
         }), () => Ready);
-        RecordingCommand = new AsyncRelayCommand(() => ControlAsync(current =>
+        RecordingCommand = new AsyncRelayCommand(() => ControlAsync((current, token) =>
         {
             callCoordinator?.CancelInsightOffer();
-            return current.SetRecordingAsync(!recording);
+            return current.SetRecordingAsync(!recording, token);
         }), () => Ready && recordingAllowed);
         ReplayCommand = new AsyncRelayCommand<VoiceRecordingDto>(async segment =>
         {
@@ -1153,16 +1153,20 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         NotifyActivity();
     }
 
-    private async Task ControlAsync(Func<ILiveVoiceSession, Task> action)
+    private async Task ControlAsync(Func<ILiveVoiceSession, CancellationToken, Task> action)
     {
+        if (session == null || !Ready || lifetime == null)
+            return;
+
+        var token = lifetime.Token;
         try
         {
-            if (session != null && Ready)
-                await action(session);
+            await action(session, token);
         }
         catch (Exception exception)
         {
-            Error = exception.Message;
+            if (!token.IsCancellationRequested)
+                Error = exception.Message;
         }
     }
 

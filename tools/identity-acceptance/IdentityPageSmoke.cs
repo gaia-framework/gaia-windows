@@ -64,8 +64,15 @@ internal sealed partial class IdentityPageSmoke : App
 
     private sealed record Access(string ApiBaseUrl, string Token) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler, IGaiaAuthorizationNotifications
     {
-        public long AuthorizationGeneration => 1;
-        public event Action? AuthorizationChanged { add { } remove { } }
+        public long AuthorizationGeneration { get; private set; } = 1;
+
+        public event Action? AuthorizationChanged;
+
+        public void Invalidate()
+        {
+            AuthorizationGeneration++;
+            AuthorizationChanged?.Invoke();
+        }
 
         public string? GetAccessToken() => Token;
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
@@ -163,7 +170,7 @@ internal sealed partial class IdentityPageSmoke : App
         var navigation = ServiceHost.Services.GetRequiredService<INavigationService>();
         if (syntheticActivation)
         {
-            await VerifyActivationAsync(navigation);
+            await VerifyActivationAsync(navigation, access);
             return;
         }
         if (TestInsights)

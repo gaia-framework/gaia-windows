@@ -450,6 +450,10 @@ public sealed partial class LiveCallViewModelTests
 
         Assert.Equal("Stop full-call recording", model.RecordingLabel);
         Assert.Equal("active", model.RecordingStatus);
+        Assert.False(session.RecordingToken.IsCancellationRequested);
+
+        model.Begin(null);
+        Assert.True(session.RecordingToken.IsCancellationRequested);
     }
 
     [Theory]
@@ -1176,6 +1180,7 @@ public sealed partial class LiveCallViewModelTests
 
         public TaskCompletionSource? Mute;
         public bool RecordingRequested;
+        public CancellationToken RecordingToken;
         public int Closes;
         public Exception? CloseError;
 
@@ -1213,6 +1218,7 @@ public sealed partial class LiveCallViewModelTests
         public Task SetRecordingAsync(bool enabled, CancellationToken cancellationToken = default)
         {
             RecordingRequested = enabled;
+            RecordingToken = cancellationToken;
 
             return Task.CompletedTask;
         }

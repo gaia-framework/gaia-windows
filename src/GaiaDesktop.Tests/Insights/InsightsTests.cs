@@ -693,7 +693,9 @@ public sealed partial class InsightsTests
 
         public bool? TimedReminders { get; init; }
 
-        public bool? Shadow { get; init; }
+        public bool? Shadow { get; set; }
+
+        public Action? BeforePreferences { get; set; }
 
         public bool ServerShadow { get; init; }
 
@@ -772,6 +774,9 @@ public sealed partial class InsightsTests
 
             if (path == "voice")
                 Leases++;
+
+            if (path == "preferences" && request.Method == HttpMethod.Get)
+                BeforePreferences?.Invoke();
 
             if (path == "preferences" && request.Method == HttpMethod.Patch)
                 LastSaved = await request.Content!.ReadFromJsonAsync<InsightPreferences>(cancellationToken);

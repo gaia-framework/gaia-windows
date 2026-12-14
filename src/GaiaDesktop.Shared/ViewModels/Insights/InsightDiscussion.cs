@@ -82,7 +82,7 @@ public sealed class InsightDiscussion
             return null;
 
         var saved = await client.GetPreferencesAsync(token);
-        if (!Current || !saved.Enabled || saved.Paused ||
+        if (!Current || !saved.Enabled || saved.Paused || saved.Shadow == true ||
             (Scope.ProjectId != null && !saved.Sources.Contains("project:" + Scope.ProjectId)) ||
             (Scope.AssistantId != null && !saved.Sources.Contains("assistant:" + Scope.AssistantId)))
             return null;

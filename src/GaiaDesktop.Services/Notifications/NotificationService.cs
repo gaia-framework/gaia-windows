@@ -298,7 +298,7 @@ namespace GaiaDesktop.Services.Notifications
             {
                 InvalidateInsights(InsightChange.Items);
                 if (!replayed)
-                    _ = VerifyInsightAsync(notification.Id, isWindowActive, push: false);
+                    _ = VerifyInsightAsync(notification.Id, fromPush: false);
             }
             else if (!replayed)
             {

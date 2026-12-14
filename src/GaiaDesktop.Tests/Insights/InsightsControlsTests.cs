@@ -85,6 +85,17 @@ public sealed partial class InsightsTests
         Assert.Empty(draft.ToRequest().Sources);
     }
 
+    [Theory]
+    [InlineData(" Pacific Standard Time ", "America/Los_Angeles")]
+    [InlineData("America/New_York", "America/New_York")]
+    [InlineData("UTC", "UTC")]
+    public void SettingsSendServerCompatibleTimeZones(string input, string expected)
+    {
+        var draft = new InsightSettings(new(), [], false) { TimeZone = input };
+
+        Assert.Equal(expected, draft.ToRequest().TimeZone);
+    }
+
     [Fact]
     public void PauseStartsAtSaveUsesOwnerTimeZoneAndCanBeCleared()
     {
