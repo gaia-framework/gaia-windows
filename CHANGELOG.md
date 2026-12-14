@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.10.0 - 2026-12-13
+
 - Require uninterrupted Expressive mode from the moment a message is sent before using it for companion reactions.
 - Keep companion controls clear of the composer, let users cycle through background updates, and retain pending approvals through connection problems. Paused runs stop requesting reactions and refresh when reopened.
 - Add typed `DecideRunCompanionAsync` and `DecideVoiceCompanionAsync` methods to the .NET protocol client for optional AI reactions.
