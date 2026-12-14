@@ -709,6 +709,12 @@ public sealed partial class InsightsTests
 
         public InsightScope ItemScope { get; set; } = new();
 
+        public InsightReliability? Policy { get; init; }
+
+        public bool? AutomaticRemindersEnabled { get; init; }
+
+        public InsightDelivery? Delivery { get; init; }
+
         public void Revise() => revision++;
 
         public long AuthorizationGeneration { get; private set; }
@@ -737,6 +743,7 @@ public sealed partial class InsightsTests
             {
                 Id = "item", Revision = revision, Title = "Meeting", Summary = Summary,
                 ProjectId = ItemScope.ProjectId, AssistantId = ItemScope.AssistantId,
+                Delivery = Delivery, Priority = Delivery != null ? "critical" : null,
                 Why = "Tomorrow", State = "active", Kind = "meeting", Classification = "verified",
                 Investigation = ContinuityEnabled == true ? "Related evidence" : null,
                 Actions = ["draft", "create_reminder"], ExpiresAt = now.AddHours(1), ConfirmedDueAt = now.AddHours(1)
@@ -744,7 +751,9 @@ public sealed partial class InsightsTests
             var path = request.RequestUri!.Segments[^1];
             if (path == "continuity")
                 return await ContinuityAsync(request, cancellationToken);
-            if (path is "actions" or "feedback" or "import" or "acknowledge")
+            if (Situations?.Any(situation => situation.Links.Any(link => link.ItemId == path)) == true)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(item with { Id = path, State = SituationItemState }) };
+            if (path is "actions" or "feedback" or "import" or "acknowledge" or "response")
                 Writes++;
 
             if (path is "quiet" or "catch-up")
@@ -777,6 +786,8 @@ public sealed partial class InsightsTests
                 {
                     ServerShadow = ServerShadow,
                     ContinuityEnabled = ContinuityEnabled,
+                    ReliabilityEnabled = Policy != null,
+                    AutomaticRemindersEnabled = AutomaticRemindersEnabled,
                     TimedReminders = TimedReminders,
                     NotificationCeiling = NotificationCeiling,
                     NotificationsEnabled = NotificationsEnabled,
@@ -790,9 +801,14 @@ public sealed partial class InsightsTests
                     new("project:ungranted", "Unapproved", "project", "")
                 } },
                 "preferences" => new InsightPreferences { Enabled = Enabled, Paused = Paused, Voice = true,
+                    Reliability = Policy,
                     Shadow = Shadow,
                     ClarifyDates = ClarifyDates,
-                    Sources = ["memory", "project:project", "assistant:who"], QuietEnd = "22:00" },
+                    Categories = Policy == null ? [] : ["commitment"],
+                    Sources = Policy == null
+                        ? ["memory", "project:project", "assistant:who"]
+                        : ["memory", "project:project", "assistant:who", "learned", "activity"],
+                    QuietEnd = "22:00" },
                 "catch-up" when Writes > 0 && !StaleCheckpoint => new InsightCatchUp([], now, now, null, 0),
                 "catch-up" => new InsightCatchUp([
                     item with { Id = "suggestion", Classification = "suggestion" }, item,
@@ -804,7 +820,7 @@ public sealed partial class InsightsTests
                 "insights" or "briefing" => new InsightPage([item,
                     item with { Id = "project-only", ProjectId = "project" },
                     item with { Id = "assistant-only", AssistantId = "who" }], null),
-                "item" => item with
+                "item" or "response" => item with
                 {
                     Evidence = [new("Message", "Hello", now, "memory", "chat", "entry")],
                     Revisions = [new(revision, now, "evidence_changed")]

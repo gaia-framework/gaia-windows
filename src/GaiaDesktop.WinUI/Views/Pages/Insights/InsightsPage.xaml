@@ -8,6 +8,7 @@
     <Page.Resources>
         <converters:BooleanToVisibilityConverter x:Key="Show"/>
         <converters:StringNullOrEmptyToVisibilityConverter x:Key="ShowText"/>
+        <local:InsightSectionIconConverter x:Key="SectionIcon"/>
         <Style x:Key="PanelCard" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
@@ -19,6 +20,28 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
         </Style>
+        <DataTemplate x:Key="ItemStatus">
+            <toolkit:WrapPanel HorizontalSpacing="10" VerticalSpacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                            Visibility="{Binding Unread, Converter={StaticResource Show}}">
+                    <Ellipse Width="7" Height="7" Fill="{ThemeResource AccentFillColorDefaultBrush}"/>
+                    <TextBlock Text="Unread" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                </StackPanel>
+                <Border Background="{ThemeResource ControlFillColorTertiaryBrush}" BorderThickness="1" CornerRadius="5"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Padding="7,2"
+                        Visibility="{Binding PriorityLabel, Converter={StaticResource ShowText}}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                  AutomationProperties.AccessibilityView="Raw" Visibility="{Binding IsCritical, Converter={StaticResource Show}}"/>
+                        <TextBlock Text="{Binding PriorityLabel}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="Investigated" Style="{StaticResource Secondary}" VerticalAlignment="Center"
+                           Visibility="{Binding Investigation, Converter={StaticResource ShowText}}"/>
+                <TextBlock Text="{Binding ContextLabel}" Style="{StaticResource Secondary}" VerticalAlignment="Center"/>
+            </toolkit:WrapPanel>
+        </DataTemplate>
         <DataTemplate x:Key="DeliverySummary">
             <StackPanel Spacing="10">
                 <TextBlock Text="{Binding Headline}" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
@@ -38,14 +61,14 @@
         </DataTemplate>
     </Page.Resources>
 
-    <Grid x:Name="Workspace" Padding="20,16,0,12" RowSpacing="8" SizeChanged="SizeUpdated" RowDefinitions="Auto,Auto,*">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,0,20,0">
-            <Button x:Name="Back" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}"
+    <Grid x:Name="Workspace" Padding="20,20,0,16" RowSpacing="8" SizeChanged="SizeUpdated" RowDefinitions="Auto,Auto,*">
+        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,20,0">
+            <Button x:Name="Back" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" Margin="0,0,8,0"
                     AutomationProperties.Name="Back" Click="GoBack">
                 <FontIcon Glyph="&#xE72B;" FontSize="16"/>
             </Button>
-            <StackPanel Grid.Column="1" Spacing="2">
-                <TextBlock Text="Insights" Style="{StaticResource PageTitleStyle}" AutomationProperties.HeadingLevel="Level1"/>
+            <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock x:Name="Heading" Text="Insights" TextWrapping="Wrap" Style="{StaticResource PageTitleStyle}" AutomationProperties.HeadingLevel="Level1"/>
                 <TextBlock Text="{Binding Health}" Style="{StaticResource Secondary}"
                            Visibility="{Binding Health, Converter={StaticResource ShowText}}"/>
             </StackPanel>
@@ -58,7 +81,7 @@
                         AutomationProperties.Name="Refresh Insights" ToolTipService.ToolTip="Refresh Insights">
                     <FontIcon Glyph="&#xE72C;" FontSize="16"/>
                 </Button>
-                <Button Click="OpenSettings" x:Name="SettingsButton" Style="{StaticResource SubtleButtonStyle}"
+                <Button Click="OpenSettings" x:Name="SettingsButton" Margin="4,0,0,0"
                         AutomationProperties.Name="Insight settings" ToolTipService.ToolTip="Insight settings">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE713;" FontSize="16"/>
@@ -95,7 +118,8 @@
                                          AutomationProperties.Name="Why was GAIA quiet?">
                             <SelectorBarItem.Icon><FontIcon Glyph="&#xE708;"/></SelectorBarItem.Icon>
                         </SelectorBarItem>
-                        <SelectorBarItem Text="Goals &amp; learning" x:Name="ContinuityTab" Visibility="Collapsed">
+                        <SelectorBarItem Text="Goals &amp; learning" x:Name="ContinuityTab" Visibility="Collapsed"
+                                         ToolTipService.ToolTip="Follow situations, goals and feedback in this view">
                             <SelectorBarItem.Icon><FontIcon Glyph="&#xE7C1;"/></SelectorBarItem.Icon>
                         </SelectorBarItem>
                     </SelectorBar>
@@ -140,13 +164,27 @@
                               SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OpenItem">
                         <ListView.Header>
                             <StackPanel Margin="0,0,24,0">
+                                <Border Style="{StaticResource PanelCard}" MaxWidth="660" HorizontalAlignment="Left"
+                                        Visibility="{Binding ShowSetup, Converter={StaticResource Show}}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                                        <FontIcon Glyph="&#xE715;" FontSize="22" VerticalAlignment="Top" Margin="0,4,0,0"
+                                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                                        <StackPanel Grid.Column="1" Spacing="10">
+                                            <TextBlock Text="Your private inbox" Style="{ThemeResource SubtitleTextBlockStyle}"
+                                                       TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+                                            <TextBlock Text="Keep track of upcoming commitments, schedule changes and failed checks. GAIA only reviews sources you choose." TextWrapping="Wrap"/>
+                                            <TextBlock Text="Turn on Insights, choose your sources and save. Alerts are optional. Fresh chats and calls stay private." Style="{StaticResource Secondary}"/>
+                                            <Button x:Name="StartSetup" Content="Set up Insights" Click="OpenSettings" Style="{ThemeResource AccentButtonStyle}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="4,4,0,16"
                                       Visibility="{Binding DeliverySummary, Converter={StaticResource ShowText}}">
                                     <FontIcon Glyph="&#xE72E;" FontSize="18" Margin="0,2,0,0" VerticalAlignment="Top"
                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
                                     <StackPanel Grid.Column="1" Spacing="4">
-                                        <TextBlock Text="Your private inbox" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
-                                        <TextBlock Text="GAIA delivers updates here without starting a chat." TextWrapping="Wrap"/>
+                                        <TextBlock Text="Private inbox" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
+                                        <TextBlock Text="Updates appear here without starting a chat." TextWrapping="Wrap"/>
                                         <TextBlock Text="{Binding DeliverySummary}" Style="{StaticResource Secondary}"/>
                                     </StackPanel>
                                 </Grid>
@@ -172,8 +210,7 @@
                                     <Border Style="{StaticResource PanelCard}">
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                                             <StackPanel Spacing="6">
-                                                <TextBlock Text="{Binding Status}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
+                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ItemStatus}" HorizontalContentAlignment="Stretch"/>
                                                 <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}"
                                                            TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
@@ -255,22 +292,38 @@
                 </ScrollViewer>
             </Grid>
 
-            <ScrollViewer x:Name="Detail" Grid.Column="1" Visibility="Collapsed">
+            <ScrollViewer x:Name="Detail" Grid.Column="1" Visibility="Collapsed" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                 <StackPanel Margin="0,0,24,16" Spacing="14">
-                    <Button x:Name="CloseItem" Content="Back to list" Style="{StaticResource SubtleButtonStyle}" Click="CloseDetail"/>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <ContentControl x:Name="DetailStatus" Content="{Binding Selected}" ContentTemplate="{StaticResource ItemStatus}"
+                                        VerticalAlignment="Center" HorizontalContentAlignment="Stretch"/>
+                        <Button Grid.Column="1" x:Name="CloseItem" Style="{StaticResource SubtleButtonStyle}" Click="CloseDetail"
+                                AutomationProperties.Name="Close details" ToolTipService.ToolTip="Close details">
+                            <FontIcon Glyph="&#xE711;" FontSize="14"/>
+                        </Button>
+                    </Grid>
                     <StackPanel DataContext="{Binding Selected}" Spacing="8">
-                        <TextBlock Text="{Binding Status}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap"/>
                         <TextBlock Text="{Binding Title}" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
                                    AutomationProperties.HeadingLevel="Level2" IsTextSelectionEnabled="True"/>
                         <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         <TextBlock Text="Why now" Margin="0,6,0,0" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                         <TextBlock Text="{Binding Why}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Checked}" Style="{StaticResource Secondary}"/>
-                        <TextBlock Text="{Binding Lifetime}" Style="{StaticResource Secondary}"/>
+                        <TextBlock Text="{Binding PlanningNote}" TextWrapping="Wrap"
+                                   Visibility="{Binding PlanningNote, Converter={StaticResource ShowText}}"/>
+                        <toolkit:WrapPanel HorizontalSpacing="16" VerticalSpacing="4">
+                            <TextBlock Text="{Binding Checked}" Style="{StaticResource Secondary}"/>
+                            <TextBlock Text="{Binding Lifetime}" Style="{StaticResource Secondary}"/>
+                        </toolkit:WrapPanel>
                         <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Margin="0,6,0,0"
                                            Visibility="{Binding Active, Converter={StaticResource Show}}">
-                            <Button x:Name="DiscussButton" Content="Discuss with GAIA" Click="Discuss"
-                                    AutomationProperties.HelpText="Review a draft for a new regular chat. Nothing is sent automatically."/>
+                            <Button x:Name="DiscussButton" Click="Discuss" AutomationProperties.Name="Discuss with GAIA"
+                                    ToolTipService.ToolTip="Preview a new chat. You decide whether to send."
+                                    AutomationProperties.HelpText="Review a draft for a new regular chat. Nothing is sent automatically.">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE8BD;" FontSize="15"/>
+                                    <TextBlock Text="Discuss with GAIA"/>
+                                </StackPanel>
+                            </Button>
                             <Button Content="Resolve" Click="Feedback" Tag="resolve"/>
                             <Button Content="Snooze">
                                 <Button.Flyout>
@@ -296,6 +349,46 @@
                             </Button>
                         </toolkit:WrapPanel>
                         <Button Content="Undo" Click="Feedback" Tag="undo" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"/>
+                        <Border Style="{StaticResource PanelCard}" Margin="0,6,0,0" Visibility="{Binding HasDelivery, Converter={StaticResource Show}}">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,0,0,4">
+                                    <FontIcon Glyph="&#xEA8F;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                              AutomationProperties.AccessibilityView="Raw"/>
+                                    <StackPanel Grid.Column="1" Spacing="3">
+                                        <TextBlock Text="Delivery" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3"/>
+                                        <TextBlock Text="{Binding DeliveryStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                </Grid>
+                                <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Visibility="{Binding Active, Converter={StaticResource Show}}">
+                                    <Button x:Name="AcknowledgeAlert" Content="Acknowledge" Click="Respond" Tag="acknowledge"
+                                            AutomationProperties.HelpText="Stop follow-ups for this alert and keep it in the inbox."
+                                            Visibility="{Binding CanAcknowledge, Converter={StaticResource Show}}"/>
+                                    <Button x:Name="ProtectAlert" Content="Always remind me" Click="Respond" Tag="protect"
+                                            Visibility="{Binding CanProtect, Converter={StaticResource Show}}"/>
+                                    <Button x:Name="UnprotectAlert" Content="Stop protecting" Click="Respond" Tag="unprotect"
+                                            Visibility="{Binding CanUnprotect, Converter={StaticResource Show}}"/>
+                                    <Button x:Name="RateAlert" Content="{Binding FeedbackLabel}" Click="ShowFeedback"
+                                            Visibility="{Binding CanRate, Converter={StaticResource Show}}"/>
+                                </toolkit:WrapPanel>
+                                <Expander x:Name="DeliveryEvents" Header="Delivery history" HorizontalAlignment="Stretch"
+                                          HorizontalContentAlignment="Stretch" Visibility="{Binding HasTimeline, Converter={StaticResource Show}}">
+                                    <ItemsControl ItemsSource="{Binding Timeline}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,0,0,14">
+                                                    <Ellipse Width="7" Height="7" Margin="0,5,0,0" VerticalAlignment="Top"
+                                                             Fill="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                                    <StackPanel Grid.Column="1" Spacing="3">
+                                                        <TextBlock Text="{Binding Label}" Style="{StaticResource Secondary}"/>
+                                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel Spacing="8" Visibility="{Binding ShowActions, Converter={StaticResource Show}}">
@@ -384,29 +477,41 @@
             </ScrollViewer>
         </Grid>
 
-        <Grid Grid.Row="2" x:Name="SettingsPanel" RowDefinitions="Auto,*,Auto" Visibility="Collapsed">
-            <StackPanel x:Name="SettingsHeader" Spacing="6" Margin="0,0,20,10">
-                <TextBlock Text="Insight settings" Style="{ThemeResource SubtitleTextBlockStyle}" AutomationProperties.HeadingLevel="Level2"/>
-                <TextBlock Text="Save changes to apply them across your devices." Style="{StaticResource Secondary}"/>
-                <SelectorBar x:Name="SettingsTabs" SelectionChanged="SettingsTabChanged" AutomationProperties.Name="Insight settings sections">
-                    <SelectorBarItem Text="General" Tag="General" IsSelected="True"/>
-                    <SelectorBarItem Text="Sources" Tag="Sources"/>
-                    <SelectorBarItem Text="Delivery" Tag="Delivery"/>
-                    <SelectorBarItem Text="Model use" Tag="Models"/>
-                </SelectorBar>
+        <Grid Grid.Row="2" x:Name="SettingsPanel" ColumnDefinitions="Auto,*" RowDefinitions="Auto,*,Auto" Visibility="Collapsed">
+            <StackPanel Grid.ColumnSpan="2" x:Name="SettingsHeader" Margin="0,0,24,0">
+                <ComboBox x:Name="CompactSettings" SelectionChanged="SettingsTabChanged" HorizontalAlignment="Stretch" Margin="0,0,0,12"
+                          AutomationProperties.Name="Insight settings section"/>
             </StackPanel>
-            <ScrollViewer Grid.Row="1" x:Name="SettingsScroll">
+            <ListView Grid.Row="1" x:Name="SettingsTabs" Width="268" Margin="0,0,16,0" SelectionChanged="SettingsTabChanged"
+                      AutomationProperties.Name="Insight settings sections" SelectionMode="Single" SingleSelectionFollowsFocus="True">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="2,9,12,9">
+                            <FontIcon Glyph="{Binding Converter={StaticResource SectionIcon}}" FontSize="16"
+                                      AutomationProperties.AccessibilityView="Raw"/>
+                            <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <ScrollViewer Grid.Row="1" Grid.Column="1" x:Name="SettingsScroll">
                 <StackPanel Spacing="12" Margin="0,0,24,16">
-                    <local:InsightPreferencesView x:Name="PreferencesEditor" DataContext="{Binding Settings}" SourcesRequested="OpenSources"/>
+                    <local:InsightPreferencesView x:Name="PreferencesEditor" DataContext="{Binding Settings}"
+                                                  SourcesRequested="OpenSources" DeliveryRequested="OpenDelivery"/>
+                    <Button Content="View check status" x:Name="SettingsStatus" Click="ShowDiagnostics" Visibility="Collapsed"/>
                     <Button Content="Remove all Insights permissions" Click="RevokeAll"
                             Visibility="{Binding CanRevokeAll, Converter={StaticResource Show}}"/>
                 </StackPanel>
             </ScrollViewer>
-            <toolkit:WrapPanel Grid.Row="2" Margin="0,12,24,0" HorizontalSpacing="8" VerticalSpacing="6">
-                <Button x:Name="SaveSettings" Content="Save settings" Click="Save" Style="{ThemeResource AccentButtonStyle}"/>
-                <Button Content="Cancel" Click="CancelSettings"/>
-                <Button Content="Clear history" Style="{StaticResource SubtleButtonStyle}" Click="Clear"/>
-            </toolkit:WrapPanel>
+            <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,8,24,0" Spacing="8" Padding="0,10,0,0"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+                <TextBlock x:Name="SaveHint" Text="Saved changes apply across your devices." Style="{StaticResource Secondary}"/>
+                <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                    <Button x:Name="SaveSettings" Content="Save settings" Click="Save" Style="{ThemeResource AccentButtonStyle}"/>
+                    <Button Content="Cancel" Click="CancelSettings"/>
+                    <Button Content="Clear history" Style="{StaticResource SubtleButtonStyle}" Click="Clear" Margin="8,0,0,0"/>
+                </toolkit:WrapPanel>
+            </StackPanel>
         </Grid>
     </Grid>
 </Page>

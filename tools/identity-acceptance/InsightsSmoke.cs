@@ -44,6 +44,34 @@ internal sealed partial class IdentityPageSmoke
         var page = (InsightsPage)frame.Content;
         var vm = (InsightsViewModel)page.DataContext;
         await Until(() => !vm.Busy && (vm.Health.Length > 0 || vm.Message.Length > 0));
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_SETUP") == "true")
+        {
+            await VerifySetupAsync(window, page, vm, client, saved);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_SITUATIONS") == "true")
+        {
+            await VerifySituationsAsync(window, frame, page, vm, client);
+            if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_QUESTIONS") == "true")
+                await VerifyClarificationAsync(window, page, vm, client);
+
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_TIMING") == "true")
+        {
+            await VerifyTimingAsync(page, vm, client, saved);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_RANKING") == "true")
+        {
+            await VerifyRankingAsync(page, vm, client, saved);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_RELIABILITY") == "true")
+        {
+            await VerifyReliabilityAsync(window, frame, page, vm, client, saved);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONTINUITY") == "true")
         {
             await VerifyContinuityAsync(window, frame, page, vm, client);
@@ -108,7 +136,7 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => vm.Settings != null);
         Require(vm.Settings!.DailyLimit == saved.DailyLimit && (await client.GetPreferencesAsync()).Revision == saved.Revision,
             "The simulation changed saved preferences.");
-        var settingsTabs = (SelectorBar)page.FindName("SettingsTabs");
+        var settingsTabs = (ListView)page.FindName("SettingsTabs");
         var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
         var dateQuestions = (StackPanel)editor.FindName("DateQuestions");
         var clarify = (CheckBox)editor.FindName("ClarifyDates");
@@ -151,14 +179,14 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => vm.Settings!.Paused);
         await Shot(page, "pause-controls.png");
         pause.IsOn = false;
-        settingsTabs.SelectedItem = settingsTabs.Items[1];
+        settingsTabs.SelectedItem = "Connected sources";
         await Shot(page, "sources-and-scope.png");
         surface.RequestedTheme = ElementTheme.Light;
-        settingsTabs.SelectedItem = settingsTabs.Items[2];
+        settingsTabs.SelectedItem = "Delivery and escalation";
         await Shot(page, "delivery-and-quiet-hours.png");
         window.AppWindow.Resize(new(460, 840));
         await Shot(page, "compact-delivery.png");
-        settingsTabs.SelectedItem = settingsTabs.Items[3];
+        settingsTabs.SelectedItem = "Background activity and diagnostics";
         await Shot(page, "compact-model-permissions.png");
         var modelLimit = (NumberBox)editor.FindName("ModelLimit");
         var status = await client.GetStatusAsync();
@@ -174,7 +202,7 @@ internal sealed partial class IdentityPageSmoke
         }
         else
             Require(modelLimit.ActualHeight == 0, "Daily model budget should be hidden on a legacy server.");
-        settingsTabs.SelectedItem = settingsTabs.Items[0];
+        settingsTabs.SelectedItem = "General behavior";
         await Shot(page, "compact-controls.png");
         Require((await client.GetPreferencesAsync()).Revision == saved.Revision,
             "Unsaved channel choices changed permissions.");
@@ -188,6 +216,44 @@ internal sealed partial class IdentityPageSmoke
             await VerifyReviewEventAsync(page, vm, client);
         else
             await VerifyDiscussionAsync(frame, page, vm);
+    }
+
+    private static async Task VerifySetupAsync(Window window, InsightsPage page, InsightsViewModel vm,
+        InsightsClient client, InsightPreferences saved)
+    {
+        Require(!saved.Enabled && saved.Sources.Length == 0 && vm.ShowSetup, "Start with Insights off and no permissions.");
+        await Shot(page, "setup.png");
+        Invoke((Button)page.FindName("StartSetup"));
+        await Until(() => !vm.Busy && vm.Settings != null);
+        var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
+        var tabs = (ListView)page.FindName("SettingsTabs");
+        var master = (ToggleSwitch)editor.FindName("Master");
+        Require(!master.IsOn, "Opening setup silently enabled Insights.");
+        master.IsOn = true;
+        await Until(() => vm.Settings!.Enabled);
+        Invoke((Button)editor.FindName("ChooseSources"));
+        await Until(() => tabs.SelectedItem as string == "Connected sources");
+        var memory = Desc<CheckBox>(editor).First(box => box.DataContext is InsightOption { Id: "memory" } && box.IsEnabled);
+        memory.IsChecked = true;
+        await Until(() => vm.Settings!.ToRequest().Sources.SequenceEqual(["memory"]));
+        await Shot(page, "setup-source.png");
+        tabs.SelectedItem = "General behavior";
+        window.AppWindow.Resize(new(460, 860));
+        ((Grid)window.Content).RequestedTheme = ElementTheme.Light;
+        await Shot(page, "setup-compact.png");
+        var delivery = (HyperlinkButton)editor.FindName("ChooseDelivery");
+        ((IInvokeProvider)new HyperlinkButtonAutomationPeer(delivery).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Until(() => tabs.SelectedItem as string == "Delivery and escalation");
+        await Shot(page, "setup-delivery.png");
+        var draft = vm.Settings!.ToRequest();
+        Require(!draft.Push && !draft.Toast && !draft.Voice && !draft.Personalize && !draft.Model,
+            "Choosing memory should not opt into alerts, personalization or model use.");
+        Invoke(Desc<Button>(page).First(button => button.Content as string == "Cancel"));
+        await Until(() => vm.ShowSetup && !vm.Busy);
+        var after = await client.GetPreferencesAsync();
+        Require(after.Revision == saved.Revision && !after.Enabled && after.Sources.Length == 0,
+            "Cancelling setup persisted permissions.");
+        Trace("First setup stayed opt-in. Chose saved memory, reviewed channels and cancelled without granting access.");
     }
 
     private static async Task<InsightPreferences> SaveDateQuestionsAsync(InsightsPage page, InsightsViewModel vm,

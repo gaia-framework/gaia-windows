@@ -186,7 +186,7 @@ internal sealed partial class IdentityPageSmoke : App
         await Until(() => shell.IsLoaded && frame.ActualWidth > 0);
         _ = ServiceHost.Services.GetRequiredService<MemorySettingsViewModel>();
         navigation.NavigateTo(NavigationPageKeys.AssistantsPage);
-        await Until(() => frame.Content is AssistantsPage list && list.ViewModel.Assistants.Any());
+        await Until(() => frame.Content is AssistantsPage list && list.ViewModel.Assistants.Count > 0);
         async Task CompareCanvasAsync(string size, int width)
         {
             window.AppWindow.Resize(new(width, 850));
@@ -212,7 +212,7 @@ internal sealed partial class IdentityPageSmoke : App
             Trace($"{size} shell {shell.ActualWidth:F0} DIP: Assistants and Identity both {available:F0} DIP wide, left insets {root.Padding.Left:F0}/{workspace.Padding.Left:F0}, Identity right gutter {frameRight - optionRight:F0} DIP, scroll region {scroller.ActualWidth:F0} DIP, settings width {options.ActualWidth:F0} DIP.");
             await Shot(identity, size + "-identity-shell.png");
             Invoke((Button)identity.FindName("BackToOrigin"));
-            await Until(() => frame.Content is AssistantsPage again && again.ViewModel.Assistants.Any());
+            await Until(() => frame.Content is AssistantsPage again && again.ViewModel.Assistants.Count > 0);
         }
         await CompareCanvasAsync("wide", 1500);
         await CompareCanvasAsync("narrow", 600);
@@ -373,7 +373,7 @@ internal sealed partial class IdentityPageSmoke : App
         Trace("Returned to the Settings origin.");
 
         navigation.NavigateTo(NavigationPageKeys.AssistantsPage);
-        await Until(() => frame.Content is AssistantsPage a && a.ViewModel.Assistants.Any());
+        await Until(() => frame.Content is AssistantsPage a && a.ViewModel.Assistants.Count > 0);
         var assistantList = (AssistantsPage)frame.Content;
         var choice = assistantList.ViewModel.Assistants.First();
         var assistant = choice.ToAssistant();

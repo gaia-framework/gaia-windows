@@ -27,6 +27,10 @@ public sealed record InsightStatus(
     public bool? TimedReminders { get; init; }
 
     public bool? ContinuityEnabled { get; init; }
+
+    public bool? ReliabilityEnabled { get; init; }
+
+    public bool? AutomaticRemindersEnabled { get; init; }
 }
 
 public sealed record InsightPreferences
@@ -100,6 +104,9 @@ public sealed record InsightPreferences
     public bool Toast { get; init; }
 
     public bool Push { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InsightReliability? Reliability { get; init; }
 }
 
 public sealed record InsightSource(string Id, string Label, string Kind, string Description);
@@ -132,6 +139,12 @@ public sealed record Insight
     public required string State { get; init; }
 
     public bool Urgent { get; init; }
+
+    public string? Priority { get; init; }
+
+    public string? PlanningNote { get; init; }
+
+    public InsightDelivery? Delivery { get; init; }
 
     public bool Read { get; init; }
 

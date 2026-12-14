@@ -554,16 +554,16 @@ namespace GaiaDesktop.Services.Notifications
                 target);
         }
 
-        private void ShowInsight(NotificationItem notification, bool isWindowActive)
+        private bool ShowInsight(NotificationItem notification, bool isWindowActive)
         {
             if (!FirstPresentation(notification.Id))
-                return;
+                return false;
 
             const string message = "You have an update to review in Insights.";
             if (isWindowActive)
             {
                 _inAppNotificationService.Display(message);
-                return;
+                return true;
             }
 
             var id = notification.Action?.TargetId;
@@ -572,6 +572,7 @@ namespace GaiaDesktop.Services.Notifications
                 : AppNotificationTarget.InsightsInbox;
 
             _appNotificationService.ShowNotification("GAIA", message, target with { NotificationId = notification.Id });
+            return true;
         }
 
         private static string? ResolveConversationId(NotificationItem notification)

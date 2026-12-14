@@ -169,11 +169,18 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 if (!status.Available || status.Shadow)
                     return false;
 
+                var settings = await _insights.GetPreferencesAsync(deadline.Token);
+                if (!settings.Enabled || settings.Paused || settings.Shadow == true)
+                    return false;
+
                 if (target.TargetId is not { } id)
                     return true;
 
                 var item = await _insights.GetAsync(id, deadline.Token);
-                return InsightPush.CanOpen(item, id, status.ServerTime);
+                if (item.Delivery?.NotificationId is { } currentId && currentId != target.NotificationId)
+                    return false;
+
+                return InsightPush.CanOpen(item, id, status.ServerTime, settings);
             }
             catch (Exception)
             {

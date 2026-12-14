@@ -26,6 +26,33 @@ public sealed partial class InsightsViewModel
                 choice.Enabled ? "Account option turned off." : "Account option turned on.", token)
             : Task.CompletedTask;
 
+    public Task SaveInvestigationBudgetAsync(InsightContinuityPanel panel, CancellationToken token)
+    {
+        if (panel.Budget is not { CanSave: true } budget)
+            return Task.CompletedTask;
+
+        var update = new InsightLearningUpdate { InvestigationLimit = (int)budget.Limit };
+        return ApplyContinuityAsync(panel, () => client.UpdateLearningAsync(panel.Revision, update, Scope, token),
+            "Daily investigation limit updated.", token);
+    }
+
+    public Task ReviewSituationLinkAsync(InsightContinuityPanel panel, InsightSituationConnection link,
+        string decision, CancellationToken token)
+    {
+        if (!link.Allows(decision) || !panel.Situations.Any(situation => situation.Includes(link)))
+            return Task.CompletedTask;
+
+        var message = decision switch
+        {
+            "confirm" => "Insight linked to this goal.",
+            "exclude" => "Insight excluded. You can restore it in Manage links.",
+            _ => "Insight available for consideration again."
+        };
+        return ApplyContinuityAsync(panel,
+            () => client.ReviewSituationLinkAsync(panel.Revision, link.Situation.Id, link.Data.ItemId, decision, Scope, token),
+            message, token);
+    }
+
     public Task SaveGoalAsync(InsightContinuityPanel panel, InsightGoalUpdate update, CancellationToken token) =>
         (update.Id == null ? panel.CanCreate : panel.Goals.Any(goal => goal.Data.Id == update.Id))
             ? ApplyContinuityAsync(panel, () => client.SaveGoalAsync(panel.Revision, update, Scope, token),
@@ -47,6 +74,14 @@ public sealed partial class InsightsViewModel
         panel.HasSignals && (signal == null || panel.Signals.Any(card => ReferenceEquals(signal, card)))
             ? ApplyContinuityAsync(panel, () => client.ResetSignalsAsync(panel.Revision, signal?.Data.Id, Scope, token),
                 signal == null ? "Feedback forgotten for this view." : "Feedback forgotten.", token)
+            : Task.CompletedTask;
+
+    public Task ReviewSuggestionAsync(InsightContinuityPanel panel, InsightSuggestionCard suggestion, bool accept,
+        CancellationToken token) =>
+        (accept ? suggestion.CanApply : suggestion.CanDismiss) && panel.Suggestions.Any(item => ReferenceEquals(item, suggestion))
+            ? ApplyContinuityAsync(panel,
+                () => client.ReviewSuggestionAsync(panel.Revision, suggestion.Data.Id, accept, Scope, token),
+                accept ? suggestion.Confirmation : "Suggestion dismissed.", token)
             : Task.CompletedTask;
 
     private Task ApplyContinuityAsync(InsightContinuityPanel panel, Func<Task<InsightContinuity>> send,

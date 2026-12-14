@@ -6,7 +6,10 @@
     <Compile Include="$(MSBuildThisFileDirectory)IdentityPageSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsControlsSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InsightsReliabilitySmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InsightsTimingSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsActivationSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsContinuitySmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InsightsSituationSmoke.cs" />
   </ItemGroup>
 </Project>

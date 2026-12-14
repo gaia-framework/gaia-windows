@@ -6,6 +6,23 @@ namespace GaiaDesktop.Tests.Insights;
 public sealed partial class InsightsTests
 {
     [Fact]
+    public void SourceSummaryTracksExplicitGrantsAndTopicsIndependentlyOfDestinations()
+    {
+        var settings = new InsightSettings(new InsightPreferences { Categories = ["commitment"] },
+            [new("project:p", "Work", "project", ""), new("memory", "Memory", "memory", ""),
+             new("calendar:c", "Calendar", "calendar", "")], true);
+        Assert.Single(settings.Destinations).Selected = true;
+        Assert.Contains("No sources", settings.SelectionSummary, StringComparison.Ordinal);
+        Assert.Single(settings.SourceOptions).Selected = true;
+        Assert.Equal("1 source · 1 topic selected", settings.SelectionSummary);
+        Assert.Single(settings.Integrations).Selected = true;
+        Assert.Equal("2 sources · 1 topic selected", settings.SelectionSummary);
+        settings.Categories.First(option => option.Id == "commitment").Selected = false;
+        Assert.Contains("No topics", settings.SelectionSummary, StringComparison.Ordinal);
+        Assert.False(settings.ToRequest().Enabled);
+    }
+
+    [Fact]
     public void PersonalizationAndIdentityAccessMustBeGrantedSeparately()
     {
         var settings = new InsightSettings(new InsightPreferences

@@ -233,8 +233,8 @@ public sealed partial class InsightsPage : Page, IDisposable
             if (token.IsCancellationRequested)
                 return;
 
-            Project.SelectedItem = viewModel.Projects.FirstOrDefault(filter => filter.Id == scope.ProjectId);
-            Assistant.SelectedItem = viewModel.Assistants.FirstOrDefault(filter => filter.Id == scope.AssistantId);
+            Project.SelectedItem = viewModel.Projects.FirstOrDefault(filter => filter.Id == viewModel.Scope.ProjectId);
+            Assistant.SelectedItem = viewModel.Assistants.FirstOrDefault(filter => filter.Id == viewModel.Scope.AssistantId);
             ArrangePanels();
 
             if (viewModel.Tab != InsightTab.Settings)
@@ -247,7 +247,7 @@ public sealed partial class InsightsPage : Page, IDisposable
             {
                 if (tab == InsightTab.Settings)
                 {
-                    SettingsTabs.SelectedItem = SettingsTabs.Items[0];
+                    SelectSettingsSection("General");
                     SettingsScroll.ChangeView(null, 0, null, true);
                 }
 
@@ -278,6 +278,8 @@ public sealed partial class InsightsPage : Page, IDisposable
         Panels.ColumnDefinitions[1].Width = split ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumn(Detail, detailColumn);
         Detail.Visibility = Visible(detail);
+        Detail.BorderThickness = split ? new Thickness(1, 0, 0, 0) : default;
+        Detail.Padding = split ? new Thickness(20, 0, 0, 0) : default;
         InboxPanel.Visibility = Visible(split || !detail);
         var width = split ? (Workspace.ActualWidth - Workspace.Padding.Left) / 2.2 : Workspace.ActualWidth;
         var compact = width < (viewModel.CanUseContinuity ? 742 : viewModel.CanReview ? 550 : 390);
@@ -299,7 +301,9 @@ public sealed partial class InsightsPage : Page, IDisposable
         Assistant.Visibility = Visible(viewModel.Assistants.Count > 0);
         Panels.Visibility = Visible(!settings);
         SettingsPanel.Visibility = Visible(settings && (viewModel.Settings != null || viewModel.CanRevokeAll));
-        SettingsHeader.Visibility = PreferencesEditor.Visibility = SaveSettings.Visibility = Visible(viewModel.Settings != null);
+        Heading.Text = settings ? "Insight settings" : "Insights";
+        SettingsHeader.Visibility = PreferencesEditor.Visibility = SaveSettings.Visibility = SaveHint.Visibility = Visible(viewModel.Settings != null);
+        ArrangeSettings();
         SettingsLabel.Visibility = Visible(Workspace.ActualWidth >= 520);
         Back.Visibility = Visible(settings || (visit != null && Frame.CanGoBack));
         SettingsButton.Visibility = Visible(!settings);
@@ -387,27 +391,17 @@ public sealed partial class InsightsPage : Page, IDisposable
         await LoadAsync(InsightTab.Settings, viewModel.Scope);
     }
 
-    private void SettingsTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        if (PreferencesEditor == null || sender.SelectedItem?.Tag is not string section)
-            return;
-
-        PreferencesEditor.ShowSection(section);
-        SettingsScroll.ChangeView(null, 0, null, true);
-    }
-
-    private void OpenSources(object? sender, EventArgs args)
-    {
-        SettingsTabs.SelectedItem = SettingsTabs.Items.First(item => item.Tag as string == "Sources");
-        SettingsTabs.Focus(FocusState.Programmatic);
-    }
-
     private async void Save(object sender, RoutedEventArgs args)
     {
         var draft = viewModel.Settings;
         if (draft?.TurningOff == true && !await ConfirmAsync("Turn off Insights?",
             "This deletes your goals and Insights history and removes permissions across devices. Source records and separate tasks stay in place. To keep your goals, settings and history, cancel and choose Pause checks.",
             "Turn off and clear"))
+            return;
+
+        if (draft?.Reliability?.GrantingReminders == true && !await ConfirmAsync("Schedule reminders automatically?",
+            "GAIA may create reminder tasks for new Personal commitments with a confirmed time from eligible chats. " +
+            "Turning this permission off later keeps scheduled tasks. You can manage them in Scheduled tasks.", "Allow and save"))
             return;
 
         if (draft == null || viewModel.Settings != draft || !viewModel.Current)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Set up Insights from the inbox, review selected sources and topics before saving and jump directly to delivery or learning settings. Windows checks for paused access and newer alerts before opening a notification.
+- Follow situations alongside goals, review evidence and proposed connections, restore excluded insights and set a daily investigation limit in Windows and the .NET SDK.
+- Choose whether Insights may estimate when to start and learn from how you handle updates. Review timing suggestions, restore normal delivery or open delivery settings without changing permissions.
+- Scan unread and critical Insights at a glance, review delivery events alongside your inbox, and switch settings sections on wide or compact windows.
+- On compatible servers, set Insights priorities, planning estimates, critical alerts, follow-ups and optional automatic reminders. Windows and the .NET SDK can show delivery history, acknowledge an alert, protect an individual deadline and review learning suggestions.
 - On supported servers, Windows and the .NET SDK let you track goals and releases, open grouped updates, review remembered feedback and behavior summaries, and choose whether GAIA can investigate in the background.
 - Windows checks Insights notifications against the signed-in account before opening them, including clicks forwarded to a running app. Background pushes can alert from the tray without opening a window.
 - Preview Insights privately, pause alerts for a set time, and manage availability, feedback learning and daily limits. Windows and the .NET SDK support choosing a reminder time before confirmation on compatible servers.

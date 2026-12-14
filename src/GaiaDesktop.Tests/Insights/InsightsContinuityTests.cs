@@ -20,6 +20,12 @@ public sealed partial class InsightsTests
 
         public List<JsonElement> ContinuityWrites { get; } = [];
 
+        public InsightSuggestion[] Suggestions { get; init; } = [new("suggestion", "Group meetings")];
+
+        public InsightSituation[]? Situations { get; init; }
+
+        public int? InvestigationLimit { get; init; }
+
         private async Task<HttpResponseMessage> ContinuityAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Post)
@@ -37,7 +43,7 @@ public sealed partial class InsightsTests
                     [new("Write notes", false, ""), new("pr owner/repo#23", true, "Merged")], ["item"])],
                 [new("signal", "meeting", "Less often", Clock.GetUtcNow().AddDays(1))],
                 [new("Upcoming", "Tomorrow", ["item"], false), new("Urgent", "Today", ["urgent"], true)],
-                ["Review meetings"]);
+                ["Review meetings"]) { Suggestions = Suggestions, Situations = Situations, InvestigationLimit = InvestigationLimit };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(view) };
         }
     }
@@ -164,7 +170,7 @@ public sealed partial class InsightsTests
         Assert.True(active.Steps[0].ShowCheck);
         Assert.False(active.Steps[0].CanCheck);
         Assert.Contains("Dependencies", Panel("active", category: false).Goals[0].TrackingNote);
-        Assert.Contains("Model use", Panel("active", investigate: false).Goals[0].TrackingNote);
+        Assert.Contains("Background activity", Panel("active", investigate: false).Goals[0].TrackingNote);
         Assert.Contains("Background investigations", Panel("active", background: false).Goals[0].TrackingNote);
         foreach (var goal in new[] { Panel("paused").Goals[0], Panel("completed").Goals[0], Panel("active", background: false).Goals[0] })
         {

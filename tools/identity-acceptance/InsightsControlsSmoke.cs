@@ -22,7 +22,7 @@ internal sealed partial class IdentityPageSmoke
             "Use a disposable Insights owner with idle delivery controls and all channels disabled.");
         Invoke((Button)page.FindName("SettingsButton"));
         await Until(() => vm.Settings != null && !vm.Busy);
-        var tabs = (SelectorBar)page.FindName("SettingsTabs");
+        var tabs = (ListView)page.FindName("SettingsTabs");
         var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
         var shadow = (ToggleSwitch)editor.FindName("PreviewOnly");
         var availability = (CheckBox)editor.FindName("RespectAvailability");
@@ -40,19 +40,20 @@ internal sealed partial class IdentityPageSmoke
 
         shadow.IsOn = true;
         await Shot(page, "preview-only.png");
-        tabs.SelectedItem = tabs.Items[1];
+        tabs.SelectedItem = "Connected sources";
         await Shot(page, "connected-sources.png");
-        tabs.SelectedItem = tabs.Items[2];
+        tabs.SelectedItem = "Delivery and escalation";
+        limit.Value = 0;
+        tabs.SelectedItem = "Availability and interruptions";
         focus.SelectedIndex = 1;
         availability.IsChecked = true;
-        limit.Value = 0;
         await Shot(page, "pause-alerts.png");
         Require(focus.ActualHeight > 0 && availability.ActualHeight > 0 && limit.Maximum == status.NotificationCeiling,
             "Missing pause controls or server limit.");
         window.AppWindow.Resize(new(460, 850));
         ((Grid)frame.Parent).RequestedTheme = ElementTheme.Light;
         await Shot(page, "compact-delivery.png");
-        tabs.SelectedItem = tabs.Items[3];
+        tabs.SelectedItem = "Background activity and diagnostics";
         model.Value = 0;
         await Shot(page, "compact-feedback.png");
         Require(model.Maximum == status.ModelRequestCeiling && !reflections.IsEnabled,

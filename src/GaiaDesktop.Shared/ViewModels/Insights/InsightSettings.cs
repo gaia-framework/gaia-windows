@@ -39,7 +39,8 @@ public sealed partial class InsightSettings : ObservableObject
 
     public InsightSettings(InsightPreferences preferences, IEnumerable<InsightSource> sources, bool modelAvailable,
         bool notificationsAvailable = true, bool voiceAvailable = true, int? modelRequestCeiling = null,
-        int? notificationCeiling = null, bool serverShadow = false, Func<DateTimeOffset>? clock = null)
+        int? notificationCeiling = null, bool serverShadow = false, Func<DateTimeOffset>? clock = null,
+        bool actionsAvailable = true)
     {
         original = preferences;
         now = clock ?? (() => DateTimeOffset.UtcNow);
@@ -105,6 +106,8 @@ public sealed partial class InsightSettings : ObservableObject
         SourceOptions = Sources.Where(option => !scopes.Contains(option.Id) && !IsIntegration(option)).ToList();
         Integrations = Sources.Where(IsIntegration).ToList();
         Destinations = Sources.Where(option => scopes.Contains(option.Id)).ToList();
+        foreach (var option in Sources.Concat(Categories))
+            option.PropertyChanged += (_, _) => OnPropertyChanged(nameof(SelectionSummary));
 
         if (HasReflections && Sources.FirstOrDefault(option => option.Id == "identity") is { } identity)
             identity.PropertyChanged += (_, _) => RefreshReflections();
@@ -123,7 +126,13 @@ public sealed partial class InsightSettings : ObservableObject
             recall.PropertyChanged += (_, _) => RefreshSemanticPermission();
         Investigate = preferences.Investigate;
         Semantic = CanChangeSemantic && preferences.Semantic == true;
+        if (preferences.Reliability != null)
+            Reliability = new(this, preferences.Reliability, actionsAvailable);
     }
+
+    public InsightReliabilityEditor? Reliability { get; }
+
+    public bool HasReliability => Reliability != null;
 
     internal static string[] LevelValues { get; } = ["minimal", "balanced", "proactive", "custom"];
 
@@ -146,10 +155,28 @@ public sealed partial class InsightSettings : ObservableObject
     public IReadOnlyList<InsightOption> Destinations { get; }
 
     public string ScopeNote => Destinations.Count > 0
-        ? "Each allowed project or assistant has its own private view. Switch views with the inbox filters. These updates don’t trigger personal alerts."
+        ? "Each project or assistant has its own private view. Switch views with the inbox filters." +
+            (HasReliability ? " Project alerts need separate permission under Important alerts." : " These updates don’t trigger personal alerts.")
         : "No projects or assistants are available to add. Personal sources stay in your private inbox.";
 
     public IReadOnlyList<InsightOption> Categories { get; }
+
+    public string SelectionSummary
+    {
+        get
+        {
+            var sources = SourceOptions.Concat(Integrations).Count(option => option.Selected);
+            var topics = Categories.Count(option => option.Selected);
+            if (sources == 0)
+                return "No sources selected. Choose what GAIA can check in Connected sources.";
+            if (topics == 0)
+                return "No topics selected. Choose at least one under General behavior to receive updates.";
+
+            var sourceCount = sources == 1 ? "1 source" : $"{sources} sources";
+            var topicCount = topics == 1 ? "1 topic" : $"{topics} topics";
+            return $"{sourceCount} · {topicCount} selected";
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionNote))]
@@ -198,6 +225,7 @@ public sealed partial class InsightSettings : ObservableObject
         (true, true) => "While paused, GAIA stops checks and alerts and hides your inbox. Your permissions and history stay in place.",
         _ when ServerShadow => "Your server currently requires Preview only. Changing your preference won’t make the inbox available until the server allows it.",
         _ when Shadow => "Switch off Preview only and save to see your inbox again.",
+        _ when !original.Enabled => "Save to start checking selected sources. You can pause later without losing your goals or history.",
         _ => "Pause to keep your goals and stop checks and alerts temporarily. Turning off Insights removes permissions, goals and history."
     };
 
@@ -209,7 +237,8 @@ public sealed partial class InsightSettings : ObservableObject
     {
         "minimal" => "Check the inbox yourself or schedule a briefing. Individual alerts and voice offers stay off.",
         "proactive" => "Allow alerts for eligible updates, including those that can wait.",
-        _ => "Individual alerts are reserved for time-sensitive updates."
+        _ => HasReliability ? "Individual alerts are reserved for urgent and critical updates."
+            : "Individual alerts are reserved for time-sensitive updates."
     };
 
     public string TimeZone { get; set; }
@@ -218,7 +247,8 @@ public sealed partial class InsightSettings : ObservableObject
 
     public TimeSpan QuietEnd { get; set; }
 
-    public double DailyLimit { get; set; }
+    [ObservableProperty]
+    public partial double DailyLimit { get; set; }
 
     public bool HasModelLimit { get; }
 
@@ -297,7 +327,7 @@ public sealed partial class InsightSettings : ObservableObject
             throw new ArgumentException($"In Delivery, set a whole number from 0 to {NotificationCeiling}. Use zero for no interruptions.");
 
         if (HasModelLimit && (!double.IsInteger(DailyModelLimit) || DailyModelLimit < 0 || DailyModelLimit > ModelRequestCeiling))
-            throw new ArgumentException($"In Model use, set a whole number from 0 to {ModelRequestCeiling}.");
+            throw new ArgumentException($"In Background activity, set a whole number from 0 to {ModelRequestCeiling}.");
 
         var request = original with
         {
@@ -323,7 +353,8 @@ public sealed partial class InsightSettings : ObservableObject
             Investigate = Investigate,
             Semantic = original.Semantic.HasValue ? CanChangeSemantic && Semantic : null,
             Toast = CanChangeToast && Toast,
-            Push = CanChangePush && Push
+            Push = CanChangePush && Push,
+            Reliability = Reliability?.ToRequest()
         };
         return HasFocus ? request with { FocusUntil = Enabled ? ResolveFocus() : null } : request;
     }

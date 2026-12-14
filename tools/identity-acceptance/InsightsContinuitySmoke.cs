@@ -26,7 +26,9 @@ internal sealed partial class IdentityPageSmoke
         var scroll = (ScrollViewer)pane.FindName("Scroll");
         scroll.ChangeView(null, scroll.ScrollableHeight, null, true);
         await Shot(surface, "synthetic-learning-summary.png");
+        await ReviewRankingAsync(vm, pane);
         scroll.ChangeView(null, 0, null, true);
+        await Until(() => Desc<CheckBox>(pane).Count(box => box.DataContext is InsightStepRow) == 7);
         Require(Desc<CheckBox>(pane).Count(box => box.DataContext is InsightStepRow { Automatic: true } &&
             box.Visibility == Visibility.Visible && !box.IsEnabled) == 4,
             "Automatic verification allowed manual progress.");

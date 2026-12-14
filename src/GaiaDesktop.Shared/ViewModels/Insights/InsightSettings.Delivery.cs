@@ -24,9 +24,15 @@ public sealed partial class InsightSettings
 
     internal static int Limit(int? ceiling) => ceiling is >= 0 and <= 100 ? ceiling.Value : 100;
 
-    public static bool SuppressInterruptions(InsightStatus service, InsightPreferences preferences) =>
+    public static bool SuppressInterruptions(InsightStatus service, InsightPreferences preferences, Insight? alert = null) =>
         service.Shadow || preferences.Shadow == true || service.NotificationCeiling == 0 ||
-        preferences.DailyLimit < 1 || preferences.FocusUntil > service.ServerTime || IsQuiet(preferences, service.ServerTime);
+        preferences.DailyLimit < 1 || preferences.FocusUntil > service.ServerTime ||
+        (IsQuiet(preferences, service.ServerTime) && !CanInterruptQuiet(service, preferences, alert));
+
+    private static bool CanInterruptQuiet(InsightStatus service, InsightPreferences preferences, Insight? alert) =>
+        service.ReliabilityEnabled == true && preferences.Reliability?.CriticalQuiet == true &&
+        alert is { Priority: "critical", Classification: not "suggestion", Delivery.NotificationId: not null } &&
+        TimeZoneInfo.TryFindSystemTimeZoneById(preferences.TimeZone, out _);
 
     private DateTimeOffset? ResolveFocus()
     {
@@ -38,7 +44,7 @@ public sealed partial class InsightSettings
             2 => current.AddHours(4),
             3 => Tomorrow(current, TimeZoneInfo.FindSystemTimeZoneById(TimeZone.Trim())),
             4 when original.FocusUntil.HasValue => original.FocusUntil > current ? original.FocusUntil : null,
-            _ => throw new ArgumentException("Choose how long to pause alerts in Delivery.")
+            _ => throw new ArgumentException("Choose how long to pause alerts in Availability.")
         };
     }
 

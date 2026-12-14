@@ -29,6 +29,39 @@ public sealed partial class InsightsPage
             ArrangePanels();
     }
 
+    private async void Respond(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { DataContext: InsightRow row, Tag: string action })
+            return;
+
+        if (action == "protect" && !await ConfirmAsync("Always remind me?",
+            $"Treat “{row.Title}” as critical as its deadline approaches. Alerts still require an enabled channel and room in your daily limit. " +
+            "Your critical alert exceptions apply. This won’t create a scheduled task.", "Protect commitment"))
+            return;
+
+        await viewModel.RespondAsync(row, action, token);
+        ArrangePanels();
+    }
+
+    private void ShowFeedback(object sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { DataContext: InsightRow row } button)
+            return;
+
+        var menu = new MenuFlyout();
+        foreach (var outcome in row.OutcomeChoices)
+        {
+            var choice = new MenuFlyoutItem { Text = outcome.Label };
+            choice.Click += async (_, _) =>
+            {
+                await viewModel.RespondAsync(row, outcome.Id, token);
+                ArrangePanels();
+            };
+            menu.Items.Add(choice);
+        }
+        menu.ShowAt(button);
+    }
+
     private async void Feedback(object sender, RoutedEventArgs args)
     {
         if (sender is not FrameworkElement { Tag: string action })

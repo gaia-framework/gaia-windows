@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -73,6 +74,9 @@ internal sealed partial class IdentityPageSmoke
         public Action? BeforeItem { get; set; }
         public bool Shadow { get; set; }
         public bool Paused { get; set; }
+        public string? CurrentDelivery { get; set; }
+        public int Receipts { get; private set; }
+        private int reviewed;
         public string State { get; set; } = "active";
         public NotificationItem Notice { get; } = new()
         {
@@ -81,10 +85,10 @@ internal sealed partial class IdentityPageSmoke
             Action = new() { Type = "open_insight", TargetId = "observation" }
         };
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            Require(request.Method == HttpMethod.Get && request.RequestUri.IsLoopback, "Unexpected network request.");
+            Require(request.RequestUri.IsLoopback, "Unexpected network request.");
             var now = DateTimeOffset.UtcNow;
             var settings = new NotificationPreferences { UserId = "owner" };
             settings.Categories["insights"] = new() { Push = true, Toast = true };
@@ -93,46 +97,77 @@ internal sealed partial class IdentityPageSmoke
                 Id = "observation", Title = "Observatory report", Summary = "Check the observation schedule.",
                 Why = "The report is due tomorrow.", State = State, Kind = "commitment",
                 Revision = 1, Classification = "verified", ExpiresAt = now.AddHours(2),
+                Read = CurrentDelivery != null, Priority = "critical",
+                Delivery = CurrentDelivery == null ? null :
+                    new("accepted", 2, false, true, true, Array.Empty<InsightDeliveryEvent>(), NotificationId: CurrentDelivery),
                 CreatedAt = now, VerifiedAt = now,
                 Investigation = "The observation schedule also lists the report as due tomorrow.",
-                Evidence = [new("Commitment", "I will send the observatory report tomorrow.", now, "learned")]
+                Evidence = (InsightEvidence[])[new("Commitment", "I will send the observatory report tomorrow.", now, "learned")]
             };
             if (path.EndsWith("/observation", StringComparison.Ordinal))
                 BeforeItem?.Invoke();
 
+            if (request.Method == HttpMethod.Post && path == "/api/v1/me/insights/observation/response")
+            {
+                var receipt = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+                Require(receipt.GetProperty("action").GetString() == "received" &&
+                    receipt.GetProperty("notificationId").GetString() == CurrentDelivery &&
+                    receipt.GetProperty("revision").GetInt32() == 1, "Unexpected delivery receipt.");
+                Receipts++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(item) };
+            }
+
+            if (request.Method == HttpMethod.Post && path == "/api/v1/me/insights/continuity")
+            {
+                var review = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
+                Require(review.GetProperty("revision").GetInt32() == 1 + reviewed &&
+                    review.GetProperty("id").GetString() == "order-" + reviewed &&
+                    review.GetProperty("action").GetString() == (reviewed == 2 ? "dismiss_suggestion" : "accept_suggestion") &&
+                    !review.TryGetProperty("projectId", out _) && !review.TryGetProperty("assistantId", out _),
+                    "Unexpected review request.");
+                reviewed++;
+            }
+            else
+                Require(request.Method == HttpMethod.Get, "Unexpected network request.");
             object body = path switch
             {
                 "/api/v1/notifications/preferences" => settings,
                 "/api/v1/notifications" => new NotificationListResponse { Notifications = [Notice], UnreadCount = 1 },
                 "/api/v1/notifications/push/config" => new NotificationPushConfig(),
                 "/api/v1/me/insights/status" => new InsightStatus(true, Shadow, true, null, true, true, now)
-                    { ReviewEnabled = true, ContinuityEnabled = true },
-                "/api/v1/me/insights/continuity" => new InsightContinuity(1, true, true, true, true,
-                    [new("goal", "Publish the observatory report", "active",
-                        [new("Check the observation schedule", true, ""), new("pr owner/repo#123", false, "Awaiting a review"),
+                    { ReviewEnabled = true, ContinuityEnabled = true, ReliabilityEnabled = true },
+                "/api/v1/me/insights/continuity" => new InsightContinuity(1 + reviewed, true, true, true, true,
+                    (InsightGoal[])[new("goal", "Publish the observatory report", "active",
+                        (InsightMilestone[])[new("Check the observation schedule", true, ""), new("pr owner/repo#123", false, "Awaiting a review"),
                          new("release owner/repo v1.2.3", false, "Release not found"),
                          new("npm @scope/pkg@1.2.3", true, "Published"),
-                         new("consumer owner/app @scope/pkg@1.2.3", false, "Version not verified")], ["observation"]),
+                         new("consumer owner/app @scope/pkg@1.2.3", false, "Version not verified")], (string[])["observation"]),
                      new("paused", "Monitor the next release", "paused",
-                        [new("release owner/repo v1.2.4", false, "Tracking stopped.")], []),
+                        (InsightMilestone[])[new("release owner/repo v1.2.4", false, "Tracking stopped.")], Array.Empty<string>()),
                      new("complete", "Publish the archive", "completed",
-                        [new("npm @scope/archive@1.0.0", false, "Tracking stopped.")], [])],
-                    [new("signal", "commitment", "You asked to see fewer similar suggestions.", now.AddDays(5))],
-                    [new("Upcoming commitments", "The observatory report is due tomorrow.", ["observation"], true)],
-                    ["This week you asked for fewer interruptions while preparing reports."]),
+                        (InsightMilestone[])[new("npm @scope/archive@1.0.0", false, "Tracking stopped.")], Array.Empty<string>())],
+                    (InsightSignal[])[new("signal", "commitment", "You asked to see fewer similar suggestions.", now.AddDays(5))],
+                    (InsightGroup[])[new("Upcoming commitments", "The observatory report is due tomorrow.", (string[])["observation"], true)],
+                    (string[])["This week you asked for fewer interruptions while preparing reports."])
+                {
+                    Suggestions = reviewed < 3
+                        ? (InsightSuggestion[])[new("order-" + reviewed, "Group related updates about the report.", reviewed == 1)]
+                        : Array.Empty<InsightSuggestion>()
+                },
                 "/api/v1/me/insights/preferences" => new InsightPreferences
                 {
                     Enabled = true, Paused = Paused, Toast = true, Push = true, DailyLimit = 3,
                     QuietStart = "00:00", QuietEnd = "00:00", Sources = ["learned", "identity"],
                     Categories = ["commitment", "dependency"],
+                    Reliability = new() { RetryLimit = 1, RetryMinutes = 10, LearnOutcomes = true },
                     Personalize = true, Investigate = true, ReflectOnFeedback = true
                 },
                 "/api/v1/me/insights/sources" => new { sources = Array.Empty<InsightSource>() },
-                "/api/v1/me/insights" => new InsightPage([item], null),
+                "/api/v1/me/insights" => new InsightPage((Insight[])[item], null),
                 "/api/v1/me/insights/observation" => item,
                 _ => throw new InvalidOperationException("Unexpected synthetic route: " + path)
             };
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) });
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
         }
     }
 
@@ -185,13 +220,21 @@ internal sealed partial class IdentityPageSmoke
         await clicks.ActivateAsync(click);
         Require(frame.Content is NotificationsPage, "A withdrawn item must stay in the bell.");
         server.State = "active";
+        server.Paused = true;
+        await clicks.ActivateAsync(click);
+        Require(frame.Content is NotificationsPage, "A paused inbox cannot open a stale alert.");
+        server.Paused = false;
+        server.CurrentDelivery = Guid.NewGuid().ToString();
+        await clicks.ActivateAsync(click);
+        Require(frame.Content is NotificationsPage, "A replaced alert cannot open a newer delivery.");
+        server.CurrentDelivery = null;
         var beforeSwitch = frame.Content;
         server.BeforeItem = () => token.SaveToken("changed", DateTime.MaxValue);
         await clicks.ActivateAsync(click);
         Require(frame.Content == beforeSwitch, "A change of account during validation must stop navigation.");
         server.BeforeItem = null;
         token.SaveToken("synthetic", DateTime.MaxValue);
-        Trace("Wrong owner, dismissed target and account change during verification were rejected.");
+        Trace("Wrong owner, dismissal, pause, replaced delivery and account change during verification were rejected.");
 
         server.Notice.Action!.TargetId = null;
         await clicks.ActivateAsync((AppNotificationTarget.InsightsInbox with { NotificationId = "notice" }).ToArguments());
@@ -217,6 +260,20 @@ internal sealed partial class IdentityPageSmoke
         feed.ApplyCreated(server.Notice, replayed: true, isWindowActive: true, activeConversationId: null);
         Require(capture.Alerts == 1 && capture.InApp == 1, "Push and live delivery should not double-alert.");
         Trace("Foreground push followed by a live event and replay yielded one in-app toast.");
+        capture.IsWindowActive = false;
+        server.Notice.Id = Guid.NewGuid().ToString();
+        server.CurrentDelivery = Guid.NewGuid().ToString();
+        var retry = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            data = new { notificationType = "insight.available", notificationId = server.Notice.Id }
+        });
+        await channel.ReceiveAsync(retry);
+        Require(server.Receipts == 0 && capture.Alerts == 1, "A stale follow-up must stay silent.");
+        server.CurrentDelivery = server.Notice.Id;
+        await channel.ReceiveAsync(retry);
+        await channel.ReceiveAsync(retry);
+        Require(server.Receipts == 1 && capture.Alerts == 2, "Expected one new alert and one matching receipt.");
+        Trace("A read, protected commitment produced one verified retry and device receipt. A stale ID remained silent.");
         await VerifyContinuityExampleAsync(frame, surface);
     }
 }

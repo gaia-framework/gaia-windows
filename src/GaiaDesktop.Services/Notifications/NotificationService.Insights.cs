@@ -60,27 +60,34 @@ public partial class NotificationService
                 return;
 
             var settings = await _insights.GetPreferencesAsync(timeout.Token);
-            if (!settings.Enabled || settings.Paused || InsightSettings.SuppressInterruptions(status, settings)
-                || !(push ? settings.Push : settings.Toast))
+            if (!settings.Enabled || settings.Paused || !(push ? settings.Push : settings.Toast))
                 return;
 
+            Insight? current = null;
             if (item.Action?.TargetId is { } target)
             {
                 if (!AppNotificationTarget.IsInsightId(target))
                     return;
 
-                var current = await _insights.GetAsync(target, timeout.Token);
-                if (current.Id != target || !InsightPush.IsCurrent(current, status.ServerTime))
+                current = await _insights.GetAsync(target, timeout.Token);
+                if (current.Id != target || !InsightPush.IsCurrent(current, status.ServerTime, settings, id) ||
+                    (current.Delivery?.NotificationId is { } activeId && activeId != id))
                     return;
             }
             else if (!(await _insights.BriefingAsync(token: timeout.Token)).Items.Any(row => InsightPush.IsCurrent(row, status.ServerTime)))
                 return;
 
+            if (InsightSettings.SuppressInterruptions(status, settings, current))
+                return;
+
+            bool SessionMatches() => version == Interlocked.Read(ref permissionVersion) &&
+                server == _endpoint?.ApiBaseUrl && generation == _authorization?.AuthorizationGeneration &&
+                token == _tokenStorageService.GetToken() && !_tokenStorageService.IsTokenExpired();
+
+            var shown = false;
             await _dispatcher.RunOnUIThreadAsync(() =>
             {
-                if (version != Interlocked.Read(ref permissionVersion) ||
-                    server != _endpoint?.ApiBaseUrl || generation != _authorization?.AuthorizationGeneration ||
-                    token != _tokenStorageService.GetToken() || _tokenStorageService.IsTokenExpired())
+                if (!SessionMatches())
                     return;
 
                 if (push)
@@ -91,8 +98,12 @@ public partial class NotificationService
                     if (_appNotificationService.IsWindowActive)
                         return;
                 }
-                ShowInsight(item, isWindowActive);
+                shown = ShowInsight(item, isWindowActive);
             });
+
+            if (shown && current?.Delivery?.NotificationId == id && current != null && SessionMatches() &&
+                Guid.TryParse(id, out var notificationId))
+                await _insights.ConfirmReceiptAsync(current.Id, current.Revision, notificationId, timeout.Token);
         }
         catch (Exception)
         {

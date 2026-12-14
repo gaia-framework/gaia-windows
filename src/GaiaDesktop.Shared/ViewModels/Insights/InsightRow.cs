@@ -62,7 +62,7 @@ public sealed record InsightCitation(InsightEvidence Data)
     public string Website => $"Review link to {WebSource?.IdnHost}";
 }
 
-public sealed record InsightRow(Insight Data)
+public sealed partial record InsightRow(Insight Data)
 {
     public string GroupHeading { get; init; } = "";
 
@@ -75,6 +75,13 @@ public sealed record InsightRow(Insight Data)
     public string Investigation => Data.Investigation?.Trim() ?? "";
 
     public string Status => string.Join(" · ", Labels());
+
+    public string PriorityLabel => !string.IsNullOrWhiteSpace(Data.Priority)
+        ? Humanize(Data.Priority) : Data.Urgent && Active ? "Time sensitive" : "";
+
+    public bool IsCritical => Data.Priority == "critical";
+
+    public string ContextLabel => string.Join(" · ", ContextLabels());
 
     public string Checked => $"Checked {Data.VerifiedAt.ToLocalTime():g}";
 
@@ -96,7 +103,7 @@ public sealed record InsightRow(Insight Data)
 
     public bool Active => Data.State == "active";
 
-    public bool Unread => Active && !Data.Read;
+    public bool Unread => Active && !Data.Read && Data.Delivery?.Acknowledged != true;
 
     public bool CanUndo => Data.State is "snoozed" or "dismissed" or "resolved";
 
@@ -124,9 +131,14 @@ public sealed record InsightRow(Insight Data)
         if (Unread)
             yield return "Unread";
 
-        if (Data.Urgent && Active)
-            yield return "Time sensitive";
+        if (PriorityLabel.Length > 0)
+            yield return PriorityLabel;
 
+        yield return ContextLabel;
+    }
+
+    private IEnumerable<string> ContextLabels()
+    {
         if (!Active)
             yield return Humanize(Data.State);
 

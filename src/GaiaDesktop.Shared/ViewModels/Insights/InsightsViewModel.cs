@@ -4,6 +4,7 @@ using Gaia.Sdk.Assistants;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Insights;
 using Gaia.Sdk.Projects;
+using GaiaDesktop.Shared.Models.Notifications;
 using GaiaDesktop.Shared.Services.Notifications;
 
 namespace GaiaDesktop.Shared.ViewModels.Insights;
@@ -87,6 +88,9 @@ public sealed partial class InsightsViewModel(
     public partial string EmptyMessage { get; private set; } = "";
 
     [ObservableProperty]
+    public partial bool ShowSetup { get; private set; }
+
+    [ObservableProperty]
     public partial bool CanRefresh { get; private set; }
 
     [ObservableProperty]
@@ -133,7 +137,8 @@ public sealed partial class InsightsViewModel(
 
             Tab = tab;
             Scope = scope;
-            await ReloadAsync(token, target ?? Selected?.Data.Id);
+            await ReloadAsync(token, target ?? Selected?.Data.Id,
+                fromAlert: target != null && tab == InsightTab.Inbox && scope == new InsightScope());
         }, token);
 
     public Task LoadMoreAsync(CancellationToken token) =>
@@ -157,13 +162,14 @@ public sealed partial class InsightsViewModel(
         OnPropertyChanged(nameof(CanInteract));
     }
 
-    private async Task ReloadAsync(CancellationToken token, string? target = null)
+    private async Task ReloadAsync(CancellationToken token, string? target = null, bool fromAlert = false)
     {
         var service = await client.GetStatusAsync(token);
         Check(token);
         status = service;
         checkedAt = time.GetUtcNow();
         CanRefresh = false;
+        ShowSetup = false;
         CanReview = service.ReviewEnabled == true;
         CanUseContinuity = service is { ContinuityEnabled: true, Available: true, Shadow: false };
         if (!CanUseContinuity && Tab == InsightTab.Continuity)
@@ -222,7 +228,9 @@ public sealed partial class InsightsViewModel(
             Settings = new(saved, sources, service.ModelEnabled,
                 !service.Shadow && service.NotificationsEnabled != false,
                 !service.Shadow && service.VoiceEnabled != false, service.ModelRequestCeiling,
-                service.NotificationCeiling, service.ServerShadow ?? (service.Shadow && saved.Shadow != true), () => Now);
+                service.NotificationCeiling, service.ServerShadow ?? (service.Shadow && saved.Shadow != true), () => Now,
+                service.ActionsEnabled && service.AutomaticRemindersEnabled != false);
+            Health = "Saved status · " + Health;
             return;
         }
 
@@ -232,7 +240,9 @@ public sealed partial class InsightsViewModel(
             Projects = [];
             Assistants = [];
             initialized = false;
-            EmptyMessage = InactiveText(service, saved);
+            ShowSetup = Tab == InsightTab.Inbox && !saved.Enabled && !service.Shadow;
+            if (!ShowSetup)
+                EmptyMessage = InactiveText(service, saved);
             return;
         }
 
@@ -256,7 +266,7 @@ public sealed partial class InsightsViewModel(
         await ReadListAsync(token);
 
         if (target != null && (Tab != InsightTab.CatchUp || Rows.Any(row => row.Data.Id == target)))
-            await ReadItemAsync(target, token);
+            await ReadItemAsync(target, token, fromAlert);
         else
             CloseDetail();
     }
@@ -334,7 +344,7 @@ public sealed partial class InsightsViewModel(
         EmptyMessage = Rows.Count == 0 ? EmptyText(Tab) : "";
     }
 
-    private async Task ReadItemAsync(string id, CancellationToken token)
+    private async Task ReadItemAsync(string id, CancellationToken token, bool fromAlert = false)
     {
         if (Tab == InsightTab.Continuity && Continuity?.Contains(id) != true)
         {
@@ -359,8 +369,15 @@ public sealed partial class InsightsViewModel(
         }
         Check(token);
 
-        if (item.Id != id || !InScope(item) ||
-            (Tab == InsightTab.Continuity && (item.State != "active" || item.ExpiresAt <= Now)))
+        if (fromAlert && item.ProjectId != null && Projects.Any(project => project.Id == item.ProjectId) &&
+            InsightPush.CanOpen(item, id, Now, preferences))
+        {
+            Scope = new(item.ProjectId);
+            DeliverySummary = DescribeDelivery(status, preferences, Scope);
+            await ReadListAsync(token);
+        }
+
+        if (item.Id != id || !InScope(item) || (Tab == InsightTab.Continuity && !CanOpenContinuityItem(item)))
         {
             Withdraw(id);
             return;
@@ -369,12 +386,16 @@ public sealed partial class InsightsViewModel(
         if (Selected?.Data.Id != item.Id || Selected.Data.Revision != item.Revision || item.State != "active")
             Receipt = null;
 
-        Selected = new(item);
+        Selected = new(item) { LearnOutcomes = preferences?.Reliability?.LearnOutcomes == true };
         ShowActions = item.State == "active" && item.ExpiresAt > Now && status?.ActionsEnabled == true
             && preferences?.Paused == false && Receipt?.Status is not ("uncertain" or "pending");
     }
 
     private bool InScope(Insight item) => Scope.ProjectId == item.ProjectId && Scope.AssistantId == item.AssistantId;
+
+    private bool CanOpenContinuityItem(Insight item) =>
+        item.ExpiresAt > Now && (item.State == "active" ||
+            (item.State is "resolved" or "snoozed" or "dismissed" && Continuity?.HasSituationItem(item.Id) == true));
 
     private void Withdraw(string id)
     {
@@ -459,14 +480,15 @@ public sealed partial class InsightsViewModel(
 
     private static string DescribeDelivery(InsightStatus service, InsightPreferences saved, InsightScope scope)
     {
-        if (scope.ProjectId != null || scope.AssistantId != null)
-            return "Updates stay in this view. Project and assistant updates don’t trigger alerts or voice offers.";
+        if (scope.AssistantId != null || (scope.ProjectId != null &&
+            saved.Reliability?.AlertProjects.Contains(scope.ProjectId) != true))
+            return "Updates in this view don’t trigger alerts or voice offers.";
 
         if (service.NotificationCeiling == 0)
             return "Your server allows inbox updates only.";
 
         if (saved.FocusUntil > service.ServerTime)
-            return $"Alerts paused until {saved.FocusUntil.Value.ToLocalTime():g} (device time). Change this in Delivery.";
+            return $"Alerts paused until {saved.FocusUntil.Value.ToLocalTime():g} (device time). Change this in Availability.";
 
         if (saved.DailyLimit == 0)
             return "Your daily limit is zero. GAIA won’t interrupt you.";
@@ -485,7 +507,7 @@ public sealed partial class InsightsViewModel(
                 channels.Add($"briefing at {time} ({saved.TimeZone})");
         }
 
-        if (service.VoiceEnabled != false && saved.Voice && saved.Level != "minimal")
+        if (scope.ProjectId == null && service.VoiceEnabled != false && saved.Voice && saved.Level != "minimal")
             channels.Add("voice offers");
 
         return channels.Count == 0 ? "Inbox only. Choose optional alerts and briefings in Settings."
@@ -504,6 +526,7 @@ public sealed partial class InsightsViewModel(
         HasMore = false;
         CanImport = false;
         CanRevokeAll = false;
+        ShowSetup = false;
         Settings = null;
         EmptyMessage = "";
     }

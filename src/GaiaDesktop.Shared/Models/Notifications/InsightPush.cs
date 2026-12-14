@@ -30,12 +30,18 @@ public static class InsightPush
         }
     }
 
-    public static bool IsCurrent(Insight item, DateTimeOffset now) =>
-        !item.Read && CanOpen(item, item.Id, now);
+    public static bool IsCurrent(Insight item, DateTimeOffset now, InsightPreferences? preferences = null,
+        string? notificationId = null) =>
+        item.Delivery?.Acknowledged != true && CanOpen(item, item.Id, now, preferences) &&
+        (!item.Read || (notificationId != null && item.Delivery?.NotificationId == notificationId &&
+            (item.Delivery.Protected || (item.Priority == "critical" && preferences?.Reliability?.RetryLimit > 0))));
 
-    // Opening a prior alert may revisit a read item, but must never show history or scoped content.
-    public static bool CanOpen(Insight item, string targetId, DateTimeOffset now) =>
-        item.Id == targetId && item is { State: "active", AssistantId: null, ProjectId: null } && item.ExpiresAt > now;
+    // An alert may revisit a read item. Projects require both source and delivery permission.
+    public static bool CanOpen(Insight item, string targetId, DateTimeOffset now, InsightPreferences? preferences = null) =>
+        item.Id == targetId && item is { State: "active", AssistantId: null } && item.ExpiresAt > now &&
+        (item.ProjectId == null || (preferences is { Enabled: true, Paused: false, Shadow: not true } &&
+            preferences.Sources.Contains("project:" + item.ProjectId) &&
+            preferences.Reliability?.AlertProjects.Contains(item.ProjectId) == true));
 
     public static bool MatchesActivation(AppNotificationTarget target, string? owner, IEnumerable<NotificationItem> feed)
     {

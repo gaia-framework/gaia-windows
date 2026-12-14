@@ -17,6 +17,7 @@ public sealed partial class InsightsViewModel
                 Shadow = existing.Shadow.HasValue ? false : null,
                 RespectAvailability = existing.RespectAvailability.HasValue ? false : null,
                 ReflectOnFeedback = existing.ReflectOnFeedback.HasValue ? false : null,
+                Reliability = existing.Reliability == null ? null : new(),
                 Model = false, Investigate = false, Personalize = false, Semantic = existing.Semantic.HasValue ? false : null
             };
             await client.SavePreferencesAsync(existing.HasFocusUntil ? revoked with { FocusUntil = null } : revoked, token);
@@ -44,6 +45,15 @@ public sealed partial class InsightsViewModel
 
             var latest = await client.GetStatusAsync(token);
             Check(token);
+            var remindersUnavailable = !latest.ActionsEnabled || latest.AutomaticRemindersEnabled == false;
+            if (latest.ReliabilityEnabled != status?.ReliabilityEnabled ||
+                (change.Reliability?.AutoReminders == true && remindersUnavailable && preferences?.Reliability?.AutoReminders != true))
+            {
+                await ReloadAsync(token);
+                Message = "Alert options changed on the server. Review your settings before saving.";
+                return;
+            }
+
             if (latest.NotificationCeiling != status?.NotificationCeiling)
             {
                 await ReloadAsync(token);
@@ -54,7 +64,7 @@ public sealed partial class InsightsViewModel
             if (change.DailyModelLimit.HasValue && latest.ModelRequestCeiling != status?.ModelRequestCeiling)
             {
                 await ReloadAsync(token);
-                Message = "The server’s model limit changed. Check Model use and review your settings before saving.";
+                Message = "The server’s model limit changed. Review Background activity before saving.";
                 return;
             }
 
@@ -106,6 +116,37 @@ public sealed partial class InsightsViewModel
             ResetContent();
             await ReloadAsync(token);
             Message = $"Cleared history. Items removed: {cleared}.";
+        }, token);
+
+    public Task RespondAsync(InsightRow row, string action, CancellationToken token) =>
+        RunAsync(async () =>
+        {
+            var item = row.Data;
+            if (!ReferenceEquals(Selected, row) || !InScope(item) || !row.CanRespond(action) || item.ExpiresAt <= Now)
+            {
+                Message = "This insight changed. Review it before responding.";
+                return;
+            }
+
+            var result = await client.RespondAsync(item.Id, item.Revision, action, token);
+            Check(token);
+            if (result.Id != item.Id || !InScope(result))
+            {
+                Withdraw(item.Id);
+                return;
+            }
+
+            await ReadListAsync(token);
+            await ReadItemAsync(item.Id, token);
+            if (Selected != null)
+                Message = action switch
+                {
+                    "protect" => "Always remind me is on for this commitment.",
+                    "unprotect" => "Always remind me is off. Scheduled tasks stay in place.",
+                    "acknowledge" => "Acknowledged. No more follow-ups for this alert.",
+                    "clear_outcome" => "Feedback removed.",
+                    _ => "Feedback saved."
+                };
         }, token);
 
     public Task FeedbackAsync(string action, CancellationToken token, TimeSpan? snooze = null) =>

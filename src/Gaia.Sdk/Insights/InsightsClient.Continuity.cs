@@ -14,11 +14,31 @@ public sealed partial class InsightsClient
         ArgumentNullException.ThrowIfNull(update);
         if (update == new InsightLearningUpdate())
             throw new ArgumentException("Choose at least one learning setting.", nameof(update));
+        if (update.InvestigationLimit is < 0 or > 12)
+            throw new ArgumentOutOfRangeException(nameof(update), "Choose 0 to 12 checks per day.");
 
         return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, new
         {
             revision, scope?.ProjectId, scope?.AssistantId, action = "settings",
-            update.RememberFeedback, update.SmartCatchUp, update.BackgroundInvestigations, update.ReviewBehavior
+            update.RememberFeedback, update.SmartCatchUp, update.BackgroundInvestigations, update.ReviewBehavior,
+            update.InvestigationLimit
+        }, token);
+    }
+
+    /// <summary>Confirm a connection, exclude it from this goal or restore it for consideration.</summary>
+    public Task<InsightContinuity> ReviewSituationLinkAsync(int revision, string id, string itemId, string decision,
+        InsightScope? scope = null, CancellationToken token = default)
+    {
+        if (!Guid.TryParseExact(id, "D", out _))
+            throw new ArgumentException("Choose a valid goal ID.", nameof(id));
+        if (!Guid.TryParseExact(itemId, "D", out _))
+            throw new ArgumentException("Choose a valid insight ID.", nameof(itemId));
+        if (decision is not ("confirm" or "exclude" or "restore"))
+            throw new ArgumentException("Choose confirm, exclude or restore.", nameof(decision));
+
+        return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, new
+        {
+            revision, scope?.ProjectId, scope?.AssistantId, action = "situation_link", id, itemId, decision
         }, token);
     }
 

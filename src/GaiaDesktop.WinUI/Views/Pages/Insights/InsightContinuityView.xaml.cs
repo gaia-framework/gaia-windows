@@ -17,6 +17,26 @@ public sealed partial class InsightContinuityView : UserControl
     internal event Action<InsightSignalCard?>? ForgetRequested;
     internal event Action<InsightLearningChoice>? ChangeRequested;
     internal event Action<InsightRelatedItem>? FollowRequested;
+    internal event Action<InsightSuggestionCard, bool>? SuggestionRequested;
+    internal event Action<InsightSituationConnection, string>? LinkRequested;
+    internal event Action? BudgetRequested;
+    internal event Action? LearningRequested;
+
+    private void OpenLearning(object sender, RoutedEventArgs args) => LearningRequested?.Invoke();
+
+    private void ReviewLink(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: InsightSituationConnection link, Tag: string action })
+            LinkRequested?.Invoke(link, action);
+    }
+
+    private void SaveLimit(object sender, RoutedEventArgs args) => BudgetRequested?.Invoke();
+
+    private void ReviewSuggestion(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: InsightSuggestionCard suggestion, Tag: string action })
+            SuggestionRequested?.Invoke(suggestion, action == "apply");
+    }
 
     internal void ScrollToTop() => Scroll.ChangeView(null, 0, null, true);
 

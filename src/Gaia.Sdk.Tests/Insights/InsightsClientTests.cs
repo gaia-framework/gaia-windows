@@ -9,6 +9,94 @@ namespace Gaia.Sdk.Tests.Insights;
 public sealed class InsightsClientTests
 {
     [Fact]
+    public async Task SituationDecisionsPreserveRevisionScopeAndSendOnlyTheRequestedChange()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var scope = new InsightScope("project", "assistant");
+        var view = await client.GetContinuityAsync(scope);
+        var situation = Assert.Single(view.Situations!);
+        var link = Assert.Single(situation.Links);
+        Assert.Equal("suggested", link.Relationship);
+        Assert.Equal("Check the manifest", situation.Plan);
+        Assert.Equal("Checks pending", situation.Investigation);
+        Assert.Equal("Publisher changed", Assert.Single(situation.History).Detail);
+        Assert.Equal(5, view.InvestigationLimit);
+        var suggestion = Assert.Single(view.Suggestions);
+        Assert.True(suggestion.Question);
+        Assert.Equal("Two timing reports", suggestion.Evidence);
+
+        foreach (var decision in new[] { "confirm", "exclude", "restore" })
+        {
+            await client.ReviewSituationLinkAsync(view.Revision, situation.Id, link.ItemId, decision, scope);
+            using var body = JsonDocument.Parse(handler.Bodies[^1]!);
+            var change = body.RootElement;
+            Assert.Equal(7, change.EnumerateObject().Count());
+            Assert.Equal("situation_link", change.GetProperty("action").GetString());
+            Assert.Equal(situation.Id, change.GetProperty("id").GetString());
+            Assert.Equal(link.ItemId, change.GetProperty("itemId").GetString());
+            Assert.Equal(decision, change.GetProperty("decision").GetString());
+            Assert.Equal("project", change.GetProperty("projectId").GetString());
+            Assert.Equal("assistant", change.GetProperty("assistantId").GetString());
+            Assert.Equal(7, change.GetProperty("revision").GetInt32());
+        }
+
+        await client.UpdateLearningAsync(9, new() { InvestigationLimit = 0 });
+        using var settings = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal(3, settings.RootElement.EnumerateObject().Count());
+        Assert.Equal(0, settings.RootElement.GetProperty("investigationLimit").GetInt32());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => client.UpdateLearningAsync(9, new() { InvestigationLimit = 13 }));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ReviewSituationLinkAsync(9, situation.Id, link.ItemId, "unknown"));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ReviewSituationLinkAsync(9, "", link.ItemId, "exclude"));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ReviewSituationLinkAsync(9, situation.Id, "..", "confirm"));
+    }
+
+    [Fact]
+    public async Task PriorityAndResponseRequestsKeepTheCurrentRevisionAndSeparateReceiptsFromUserConsent()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var preferences = await client.GetPreferencesAsync();
+        await client.SavePreferencesAsync(preferences);
+        Assert.DoesNotContain("reliability", handler.Bodies[^1]);
+        await client.SavePreferencesAsync(preferences with
+        {
+            Reliability = new() { Priorities = ["Releases", "Deadlines"], Reserve = 1, AlertProjects = ["p"] }
+        });
+        using var update = JsonDocument.Parse(handler.Bodies[^1]!);
+        var policy = update.RootElement.GetProperty("reliability");
+        Assert.Equal(17, policy.EnumerateObject().Count());
+        Assert.Equal("Releases", policy.GetProperty("priorities")[0].GetString());
+        Assert.Equal(1, policy.GetProperty("reserve").GetInt32());
+        Assert.False(policy.GetProperty("autoReminders").GetBoolean());
+        Assert.Equal("p", policy.GetProperty("alertProjects")[0].GetString());
+        var item = await client.RespondAsync("abc", 2, "protect");
+        Assert.Equal("POST /api/v1/me/insights/abc/response", handler.Paths[^1]);
+        Assert.Equal("""{"revision":2,"action":"protect"}""", handler.Bodies[^1]);
+        Assert.True(item.Delivery?.Protected);
+        Assert.Equal("critical", item.Priority);
+        Assert.Equal("Scheduled", Assert.Single(item.Delivery!.Events).Detail);
+        var notification = Guid.NewGuid();
+        await client.ConfirmReceiptAsync("abc", 3, notification);
+        using var receipt = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("received", receipt.RootElement.GetProperty("action").GetString());
+        Assert.Equal(notification, receipt.RootElement.GetProperty("notificationId").GetGuid());
+        await Assert.ThrowsAsync<ArgumentException>(() => client.RespondAsync("abc", 3, "received"));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ConfirmReceiptAsync("abc", 3, Guid.Empty));
+        await client.ReviewSuggestionAsync(4, "change", true, new("project"));
+        using var review = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("accept_suggestion", review.RootElement.GetProperty("action").GetString());
+        Assert.Equal("project", review.RootElement.GetProperty("projectId").GetString());
+        Assert.Equal(4, review.RootElement.GetProperty("revision").GetInt32());
+        await client.ReviewSuggestionAsync(5, "change", false);
+        Assert.Contains("dismiss_suggestion", handler.Bodies[^1]);
+    }
+
+    [Fact]
     public async Task ContinuityUsesScopeAndRevisionAndSendsOnlyTheRequestedChange()
     {
         using var handler = new Transport();
@@ -282,6 +370,18 @@ public sealed class InsightsClientTests
                 {
                     revision = 7, rememberFeedback = false, smartCatchUp = true, backgroundInvestigations = true,
                     reviewBehavior = true, reflections = new[] { "Recent lesson" },
+                    investigationLimit = 5,
+                    suggestions = new[] { new { id = "proposal", text = "Wait for the summary?", question = true, evidence = "Two timing reports" } },
+                    situations = new[]
+                    {
+                        new
+                        {
+                            id = Guid.NewGuid(), title = "Publish", summary = "New SDK", updatedAt = DateTimeOffset.UtcNow,
+                            links = new[] { new { itemId = Guid.NewGuid(), title = "Test", reason = "Shared topic", relationship = "suggested" } },
+                            history = new[] { new { at = DateTimeOffset.UtcNow, detail = "Publisher changed" } },
+                            plan = "Check the manifest", investigation = "Checks pending"
+                        }
+                    },
                     goals = new[] { new { id = "goal", title = "Publish", state = "active", matches = new[] { "item" },
                         steps = new[] { new { label = "pr owner/repo#1", done = true, detail = "Verified" } } } },
                     signals = new[] { new { id = "signal", kind = "fewer", reason = "Earlier feedback", expiresAt = DateTimeOffset.UtcNow } },
@@ -295,6 +395,10 @@ public sealed class InsightsClientTests
                     preview = new { eligible = 0, reasons = new[] { new { code = "limit", label = "Daily limit", count = 1 } } } },
                 "feedback" => new { id = "abc", title = "Title", summary = "Summary", why = "Now", state = "snoozed",
                     kind = "commitment", classification = "verified" },
+                "response" => new { id = "abc", title = "Title", summary = "Summary", why = "Now", state = "active",
+                    kind = "commitment", classification = "verified", priority = "critical",
+                    delivery = new InsightDelivery("scheduled", 1, false, true, true,
+                        [new("scheduled", DateTimeOffset.UnixEpoch, "Scheduled")]) },
                 "preview" => new { id = "preview", requiresApproval = true },
                 "history" => new { cleared = 2 },
                 _ => new { items = Array.Empty<Insight>() }

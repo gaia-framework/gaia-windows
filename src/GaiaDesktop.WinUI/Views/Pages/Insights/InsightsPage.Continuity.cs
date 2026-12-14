@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Threading.Tasks;
 using Gaia.Sdk.Insights;
 using GaiaDesktop.Shared.ViewModels.Insights;
 using Microsoft.UI.Xaml;
@@ -16,6 +18,59 @@ public sealed partial class InsightsPage
         ContinuityPane.DeleteRequested += DeleteGoal;
         ContinuityPane.ForgetRequested += Forget;
         ContinuityPane.FollowRequested += FollowInsight;
+        ContinuityPane.SuggestionRequested += ReviewSuggestion;
+        ContinuityPane.LinkRequested += ReviewLink;
+        ContinuityPane.BudgetRequested += SaveBudget;
+        ContinuityPane.LearningRequested += OpenLearning;
+    }
+
+    private async void OpenLearning() => await OpenSectionAsync("Learning");
+
+    private async Task OpenSectionAsync(string key)
+    {
+        beforeSettings = viewModel.Tab;
+        await LoadAsync(InsightTab.Settings, viewModel.Scope);
+        if (!token.IsCancellationRequested && viewModel.Tab == InsightTab.Settings && viewModel.Settings != null)
+            FocusSettingsSection(key);
+    }
+
+    private async void SaveBudget()
+    {
+        if (viewModel.Continuity is not { } panel)
+            return;
+
+        await viewModel.SaveInvestigationBudgetAsync(panel, token);
+        ArrangePanels();
+    }
+
+    private async void ReviewLink(InsightSituationConnection link, string decision)
+    {
+        if (viewModel.Continuity is not { } panel || !link.Allows(decision) ||
+            !panel.Situations.Any(card => card.Includes(link)))
+            return;
+
+        if (decision == "exclude" && !await ConfirmAsync("Exclude this insight?",
+            $"GAIA will stop connecting “{link.Data.Title}” to “{link.Situation.Title}”. You can restore it for consideration from Manage links.",
+            "Exclude"))
+            return;
+
+        await viewModel.ReviewSituationLinkAsync(panel, link, decision, token);
+        ArrangePanels();
+    }
+
+    private async void ReviewSuggestion(InsightSuggestionCard suggestion, bool accept)
+    {
+        if (viewModel.Continuity is not { } panel || !panel.Suggestions.Any(item => ReferenceEquals(item, suggestion)))
+            return;
+
+        if (accept && suggestion.ReviewChannels)
+        {
+            await OpenSectionAsync("Delivery");
+            return;
+        }
+
+        await viewModel.ReviewSuggestionAsync(panel, suggestion, accept, token);
+        ArrangePanels();
     }
 
     private async void OpenContinuity(object sender, RoutedEventArgs args) =>
@@ -59,9 +114,10 @@ public sealed partial class InsightsPage
             return;
 
         var description = signal == null
-            ? $"Forget all remembered feedback in {panel.Destination}? Other views will keep their feedback."
-            : $"Forget this feedback in {panel.Destination}?\n\n{signal.Data.Reason}";
-        if (await ConfirmAsync("Forget feedback?", description, signal == null ? "Forget all" : "Forget"))
+            ? $"Forget all saved feedback and activity in {panel.Destination}? Other views keep their entries."
+            : $"Forget this entry in {panel.Destination}?\n\n{signal.Reason}";
+        if (await ConfirmAsync(signal == null ? "Forget feedback and activity?" : "Forget this entry?",
+            description, signal == null ? "Forget all" : "Forget"))
         {
             await viewModel.ForgetSignalsAsync(panel, signal, token);
             ArrangePanels();

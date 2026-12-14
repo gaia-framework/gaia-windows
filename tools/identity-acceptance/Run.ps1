@@ -4,21 +4,46 @@ param(
     [string] $Api = 'http://127.0.0.1:3001/api/v1',
     [string] $EntryId,
     [switch] $Insights,
+    [switch] $ReviewSetup,
     [switch] $SyntheticInsightActivation,
     [switch] $MarkReviewed,
     [switch] $RoundTripDateQuestions,
     [switch] $RoundTripInsightControls,
+    [switch] $RoundTripReliability,
+    [switch] $RoundTripRanking,
+    [switch] $RoundTripTiming,
     [switch] $RoundTripContinuity,
+    [switch] $RoundTripSituations,
+    [switch] $RoundTripQuestions,
     [switch] $ConfirmTestReminder
 )
 $ErrorActionPreference = 'Stop'
+if ($ReviewSetup -and (!$Insights -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
+    throw 'Use -ReviewSetup separately with -Insights on a disposable owner with Insights off.'
+}
+$env:GAIA_INSIGHTS_SMOKE_SETUP = if ($ReviewSetup) { 'true' } else { 'false' }
 if ($SyntheticInsightActivation -and ($Insights -or $LoginFile)) { throw 'Run the synthetic notification check separately without a login.' }
 if (!$SyntheticInsightActivation -and !$LoginFile) { throw 'Supply a disposable login file.' }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVATION = if ($SyntheticInsightActivation) { 'true' } else { 'false' }
+if (($RoundTripReliability -or $RoundTripRanking) -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or ($RoundTripRanking -and $RoundTripReliability))) {
+    throw 'Use -RoundTripReliability or -RoundTripRanking separately with -Insights and a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_RELIABILITY = if ($RoundTripReliability) { 'true' } else { 'false' }
+$env:GAIA_INSIGHTS_SMOKE_RANKING = if ($RoundTripRanking) { 'true' } else { 'false' }
+if ($RoundTripTiming -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or $RoundTripRanking -or $RoundTripReliability)) {
+    throw 'Use -RoundTripTiming separately with -Insights and a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_TIMING = if ($RoundTripTiming) { 'true' } else { 'false' }
 if ($RoundTripContinuity -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $MarkReviewed)) {
     throw 'Use -RoundTripContinuity separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_CONTINUITY = if ($RoundTripContinuity) { 'true' } else { 'false' }
+if ($RoundTripSituations -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripReliability)) {
+    throw 'Use -RoundTripSituations separately with -Insights on a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_SITUATIONS = if ($RoundTripSituations) { 'true' } else { 'false' }
+if ($RoundTripQuestions -and !$RoundTripSituations) { throw 'Use -RoundTripQuestions with -Insights -RoundTripSituations.' }
+$env:GAIA_INSIGHTS_SMOKE_QUESTIONS = if ($RoundTripQuestions) { 'true' } else { 'false' }
 if (-not ([Uri]$Api).IsLoopback) { throw 'Use a disposable loopback server.' }
 if ($MarkReviewed -and !$Insights) { throw 'Use -MarkReviewed only with -Insights.' }
 if ($RoundTripDateQuestions -and !$Insights) { throw 'Use -RoundTripDateQuestions only with -Insights.' }

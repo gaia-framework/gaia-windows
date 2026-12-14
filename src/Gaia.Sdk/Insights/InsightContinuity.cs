@@ -10,7 +10,25 @@ public sealed record InsightContinuity(
     IReadOnlyList<InsightGoal> Goals,
     IReadOnlyList<InsightSignal> Signals,
     IReadOnlyList<InsightGroup> Groups,
-    IReadOnlyList<string> Reflections);
+    IReadOnlyList<string> Reflections)
+{
+    public IReadOnlyList<InsightSuggestion> Suggestions { get; init; } = [];
+
+    /// <summary>Null when the server does not support situations.</summary>
+    public IReadOnlyList<InsightSituation>? Situations { get; init; }
+
+    /// <summary>Account-wide checks per day. Zero pauses background investigation.</summary>
+    public int? InvestigationLimit { get; init; }
+}
+
+public sealed record InsightSuggestion(string Id, string Text, bool Undo = false)
+{
+    public string? Effect { get; init; }
+
+    public bool Question { get; init; }
+
+    public string? Evidence { get; init; }
+}
 
 public sealed record InsightGoal(string Id, string Title, string State,
     IReadOnlyList<InsightMilestone> Steps, IReadOnlyList<string> Matches);
@@ -26,7 +44,10 @@ public sealed record InsightLearningUpdate(
     bool? RememberFeedback = null,
     bool? SmartCatchUp = null,
     bool? BackgroundInvestigations = null,
-    bool? ReviewBehavior = null);
+    bool? ReviewBehavior = null)
+{
+    public int? InvestigationLimit { get; init; }
+}
 
 /// <summary>Omit the ID when creating a goal. Only the server supplies verification details and matches.</summary>
 public sealed record InsightGoalUpdate(string Title, string State, IReadOnlyList<InsightMilestoneUpdate> Steps, string? Id = null);
