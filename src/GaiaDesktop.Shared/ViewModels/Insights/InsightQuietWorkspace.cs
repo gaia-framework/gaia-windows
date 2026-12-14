@@ -24,14 +24,15 @@ public sealed record InsightDeliverySummary(int Eligible, IReadOnlyList<InsightQ
 /// <summary>Local simulation. This editor cannot grant permission or save preferences.</summary>
 public sealed partial class InsightQuietWorkspace : ObservableObject
 {
-    public InsightQuietWorkspace(InsightPreferences saved, InsightQuietReport report)
+    public InsightQuietWorkspace(InsightPreferences saved, InsightQuietReport report, int notificationCeiling = 100)
     {
         Revision = saved.Revision;
         TimeZone = $"Quiet hours use {saved.TimeZone}.";
         QuietStart = InsightSettings.Parse(saved.QuietStart);
         QuietEnd = InsightSettings.Parse(saved.QuietEnd);
         Level = Array.IndexOf(InsightSettings.LevelValues, saved.Level);
-        DailyLimit = saved.DailyLimit;
+        NotificationCeiling = notificationCeiling;
+        DailyLimit = Math.Clamp(saved.DailyLimit, 0, NotificationCeiling);
         Toast = saved.Toast;
         Push = saved.Push;
         Voice = saved.Voice;
@@ -39,6 +40,8 @@ public sealed partial class InsightQuietWorkspace : ObservableObject
     }
 
     public int Revision { get; }
+
+    public int NotificationCeiling { get; }
 
     public string TimeZone { get; }
 
@@ -88,7 +91,7 @@ public sealed partial class InsightQuietWorkspace : ObservableObject
 
     internal InsightQuietPreview? Draft()
     {
-        if (!double.IsInteger(DailyLimit) || DailyLimit is < 0 or > 100 ||
+        if (!double.IsInteger(DailyLimit) || DailyLimit < 0 || DailyLimit > NotificationCeiling ||
             InsightSettings.LevelValues.ElementAtOrDefault(Level) is not { } level)
             return null;
 

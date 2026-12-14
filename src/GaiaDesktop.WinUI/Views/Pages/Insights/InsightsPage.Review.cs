@@ -77,7 +77,7 @@ public sealed partial class InsightsPage
     {
         if (sender is Button { Tag: InsightAction action })
         {
-            await viewModel.ReviewAsync(action.Id, ReviewPreviewAsync, token);
+            await viewModel.ReviewAsync(action.Id, ReviewPreviewAsync, token, ChooseReminderTimeAsync);
             ArrangePanels();
         }
     }

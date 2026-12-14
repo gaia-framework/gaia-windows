@@ -43,7 +43,7 @@ public sealed partial class InsightsViewModel
 
             if (workspace.Draft() is not { } preview)
             {
-                Message = "Choose an activity level and a whole daily limit from 0 to 100.";
+                Message = $"Choose an activity level and a whole daily limit from 0 to {workspace.NotificationCeiling}.";
                 return;
             }
 
@@ -58,10 +58,11 @@ public sealed partial class InsightsViewModel
         var report = await client.QuietAsync(Scope, token: token);
         Check(token);
 
-        if (Quiet?.Revision == saved.Revision)
+        var ceiling = InsightSettings.Limit(status?.NotificationCeiling);
+        if (Quiet?.Revision == saved.Revision && Quiet.NotificationCeiling == ceiling)
             Quiet.Update(report);
         else
-            Quiet = new(saved, report);
+            Quiet = new(saved, report, ceiling);
     }
 
     private void ClearCheckpoint()

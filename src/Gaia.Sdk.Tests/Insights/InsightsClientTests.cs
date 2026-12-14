@@ -9,6 +9,63 @@ namespace Gaia.Sdk.Tests.Insights;
 public sealed class InsightsClientTests
 {
     [Fact]
+    public async Task OptionalControlsPreserveAnExplicitFocusResetAndOmitUnsupportedFields()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var legacy = await client.GetPreferencesAsync();
+        Assert.False(legacy.HasFocusUntil);
+        await client.SavePreferencesAsync(legacy);
+        using var missing = JsonDocument.Parse(handler.Bodies[^1]!);
+        foreach (var field in new[] { "shadow", "focusUntil", "respectAvailability", "reflectOnFeedback" })
+            Assert.False(missing.RootElement.TryGetProperty(field, out _));
+
+        var current = await client.GetPreferencesAsync();
+        Assert.True(current.HasFocusUntil);
+        Assert.Null(current.FocusUntil);
+        var until = new DateTimeOffset(2027, 3, 5, 18, 10, 0, TimeSpan.FromHours(-5));
+        await client.SavePreferencesAsync(current with { Shadow = true, FocusUntil = until, RespectAvailability = true });
+        using var enabled = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("2027-03-05T23:10:00.000Z", enabled.RootElement.GetProperty("focusUntil").GetString());
+        Assert.True(enabled.RootElement.GetProperty("shadow").GetBoolean());
+        Assert.True(enabled.RootElement.GetProperty("respectAvailability").GetBoolean());
+        Assert.False(enabled.RootElement.GetProperty("reflectOnFeedback").GetBoolean());
+        await client.SavePreferencesAsync(current with { FocusUntil = null });
+        using var cleared = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("focusUntil").ValueKind);
+    }
+
+    [Fact]
+    public async Task ReminderPreviewBindsOnlyCustomTimesAndNeverConfirms()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var instant = new DateTimeOffset(2027, 3, 5, 18, 10, 0, TimeSpan.FromHours(-5));
+        foreach (var timing in new[] { "deadline", "before_15m", "before_1h", "morning", "in_1h", "custom" })
+        {
+            await client.PreviewReminderAsync("item", 7, timing, timing == "custom" ? instant : null);
+            using var body = JsonDocument.Parse(handler.Bodies[^1]!);
+            var root = body.RootElement;
+            Assert.Equal(7, root.GetProperty("revision").GetInt32());
+            Assert.Equal("create_reminder", root.GetProperty("action").GetString());
+            Assert.Equal(timing, root.GetProperty("reminderTiming").GetString());
+            if (timing == "custom")
+                Assert.Equal("2027-03-05T23:10:00.000Z", root.GetProperty("remindAt").GetString());
+            else
+                Assert.False(root.TryGetProperty("remindAt", out _));
+        }
+
+        Assert.Throws<ArgumentException>(() => { _ = client.PreviewReminderAsync("item", 7, "custom"); });
+        Assert.Throws<ArgumentException>(() => { _ = client.PreviewReminderAsync("item", 7, "deadline", instant); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = client.PreviewReminderAsync("item", 7, "other"); });
+        Assert.All(handler.Paths, path => Assert.Equal("POST /api/v1/me/insights/item/actions/preview", path));
+    }
+
+    [Fact]
     public async Task DateQuestionConsentRoundTripsExplicitFalseAndOmitsUnsupportedValues()
     {
         using var handler = new Transport();
@@ -44,7 +101,13 @@ public sealed class InsightsClientTests
         Assert.Null(old.NotificationsEnabled);
         Assert.Null(old.ReviewEnabled);
         Assert.Null(old.ModelRequestCeiling);
+        Assert.Null(old.TimedReminders);
+        Assert.Null(old.NotificationCeiling);
+        Assert.Null(old.ServerShadow);
         var status = await client.GetStatusAsync();
+        Assert.True(status.TimedReminders);
+        Assert.Equal(10, status.NotificationCeiling);
+        Assert.False(status.ServerShadow);
         Assert.False(status.VoiceEnabled);
         Assert.True(status.NotificationsEnabled);
         Assert.True(status.ReviewEnabled);
@@ -159,8 +222,10 @@ public sealed class InsightsClientTests
             {
                 "status" when Paths.Count == 1 => new { available = true },
                 "preferences" when Paths.Count == 1 => new { revision = 4 },
-                "preferences" => new { revision = 5, clarifyDates = false, voice = false },
-                "status" => new { available = true, voiceEnabled = false, notificationsEnabled = true, reviewEnabled = true, modelRequestCeiling = 42 },
+                "preferences" => new { revision = 5, clarifyDates = false, voice = false, reflectOnFeedback = false,
+                    shadow = false, respectAvailability = false, focusUntil = (DateTimeOffset?)null },
+                "status" => new { available = true, voiceEnabled = false, notificationsEnabled = true, reviewEnabled = true,
+                    modelRequestCeiling = 42, serverShadow = false, notificationCeiling = 10, timedReminders = true },
                 "catch-up" => new { items = Array.Empty<Insight>(), checkpoint = "opaque", remaining = 3 },
                 "acknowledge" => new { reviewed = 2 },
                 "sources" => new { sources = Array.Empty<InsightSource>() },

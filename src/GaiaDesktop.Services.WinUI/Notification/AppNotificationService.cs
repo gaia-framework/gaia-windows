@@ -1,13 +1,11 @@
 ﻿using GaiaDesktop.Shared.Services.Common;
 using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.Windows.AppNotifications;
-using Microsoft.Windows.AppLifecycle;
+using Gaia.Sdk.Insights;
 using GaiaDesktop.Shared.Services.Authentication;
 using GaiaDesktop.Shared.Services.Auth;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.UI.Windowing;
 using Microsoft.UI;
@@ -33,6 +31,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
         private readonly IAuthService _auth;
         private readonly INotificationsClient _notifications;
         private readonly IGaiaEndpointProvider _endpoint;
+        private readonly IGaiaAuthorizationNotifications? _authorization;
+        private readonly InsightsClient _insights;
 
         private bool _isInitialized;
 
@@ -43,7 +43,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
             IConversationService conversationService,
             IDispatcherService dispatcherService,
             ITokenStorageService tokens, IAuthService auth,
-            INotificationsClient notifications, IGaiaEndpointProvider endpoint)
+            INotificationsClient notifications, IGaiaEndpointProvider endpoint,
+            IGaiaTokenProvider tokenProvider, InsightsClient insights)
         {
             _windowHandleService = windowHandleService;
             _windowManagerService = windowManagerService;
@@ -54,18 +55,23 @@ namespace GaiaDesktop.Services.WinUI.Notification
             _auth = auth;
             _notifications = notifications;
             _endpoint = endpoint;
-            _isInitialized = false;
-
-            AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
+            _authorization = tokenProvider as IGaiaAuthorizationNotifications;
+            _insights = insights;
         }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        public bool IsWindowActive => GetForegroundWindow() == _windowHandleService.GetWindowHandle();
 
         private void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
         {
-            _ = HandleNotificationInvokedAsync(args);
+            _ = ActivateAsync(args.Argument);
         }
 
-        private async Task HandleNotificationInvokedAsync(AppNotificationActivatedEventArgs args)
+        public async Task ActivateAsync(string arguments)
         {
+            var server = _endpoint.ApiBaseUrl;
             if (_tokens.IsTokenExpired())
             {
                 var refreshed = false;
@@ -81,9 +87,9 @@ namespace GaiaDesktop.Services.WinUI.Notification
                     return;
                 }
             }
-            var target = AppNotificationTarget.Parse(args.Argument);
+            var target = AppNotificationTarget.Parse(arguments);
             var token = _tokens.GetToken();
-            var server = _endpoint.ApiBaseUrl;
+            var generation = _authorization?.AuthorizationGeneration;
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
 
@@ -131,7 +137,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
             {
                 _windowManagerService.BringToForeground();
                 if (target.Kind is "insights" or "insight" &&
-                    (server != _endpoint.ApiBaseUrl || token != _tokens.GetToken() || _tokens.IsTokenExpired()))
+                    (server != _endpoint.ApiBaseUrl || token != _tokens.GetToken() || _tokens.IsTokenExpired() ||
+                     generation != _authorization?.AuthorizationGeneration))
                     return;
 
                 if (parameter == null)
@@ -155,7 +162,18 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 var preferences = await _notifications.GetPreferencesAsync(deadline.Token);
                 var feed = await _notifications.ListNotificationsAsync(false, deadline.Token);
-                return InsightPush.MatchesActivation(target, preferences.UserId, feed.Notifications);
+                if (!InsightPush.MatchesActivation(target, preferences.UserId, feed.Notifications))
+                    return false;
+
+                var status = await _insights.GetStatusAsync(deadline.Token);
+                if (!status.Available || status.Shadow)
+                    return false;
+
+                if (target.TargetId is not { } id)
+                    return true;
+
+                var item = await _insights.GetAsync(id, deadline.Token);
+                return InsightPush.CanOpen(item, id, status.ServerTime);
             }
             catch (Exception)
             {
@@ -175,20 +193,16 @@ namespace GaiaDesktop.Services.WinUI.Notification
 
             try
             {
-                // Registers the application for notifications so it can show and receive them
+                AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
                 AppNotificationManager.Default.Register();
             }
             catch (Exception ex)
             {
+                AppNotificationManager.Default.NotificationInvoked -= OnNotificationInvoked;
                 throw new InvalidOperationException("Windows app notification registration failed.", ex);
             }
 
             _isInitialized = true;
-            var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-            if (activation.Kind == ExtendedActivationKind.AppNotification && activation.Data is AppNotificationActivatedEventArgs notification)
-            {
-                _ = HandleNotificationInvokedAsync(notification);
-            }
         }
 
         /// <summary>
@@ -202,32 +216,35 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 throw new InvalidOperationException("AppNotificationService not initialized. Call Initialize() first.");
             }
 
-            // For now, only display notifications if the application is in a minimized state
-            // If we change in the future, verify it doesn't conflict with the custom PiP mode
+            // Verified Insights may also arrive while hidden in the tray or behind another window.
             var windowId = Win32Interop.GetWindowIdFromWindow(_windowHandleService.GetWindowHandle());
             var aw = AppWindow.GetFromWindowId(windowId);
             
             if (aw.Presenter is OverlappedPresenter presenter)
             {
-                if (presenter.State == OverlappedPresenterState.Minimized)
+                if (presenter.State == OverlappedPresenterState.Minimized ||
+                    (target?.Kind is "insight" or "insights" && !IsWindowActive))
                 {
-                    var builder = new AppNotificationBuilder()
-                                    .AddText(title)
-                                    .AddText(message);
-                    target ??= AppNotificationTarget.NotificationsFeed;
-                    builder.AddArgument("kind", target.Kind);
-                    if (!string.IsNullOrWhiteSpace(target.TargetId))
-                    {
-                        builder.AddArgument("targetId", target.TargetId);
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(target.NotificationId))
-                        builder.AddArgument("notificationId", target.NotificationId);
-
-                    var notification = builder.BuildNotification();
-                    AppNotificationManager.Default.Show(notification);
+                    AppNotificationManager.Default.Show(BuildNotification(title, message, target));
                 }
             }
+        }
+
+        public static AppNotification BuildNotification(string title, string message, AppNotificationTarget? target)
+        {
+            target ??= AppNotificationTarget.NotificationsFeed;
+            var builder = new AppNotificationBuilder()
+                .AddText(title)
+                .AddText(message)
+                .AddArgument("kind", target.Kind);
+
+            if (!string.IsNullOrWhiteSpace(target.TargetId))
+                builder.AddArgument("targetId", target.TargetId);
+
+            if (!string.IsNullOrWhiteSpace(target.NotificationId))
+                builder.AddArgument("notificationId", target.NotificationId);
+
+            return builder.BuildNotification();
         }
 
         public void Unregister()
@@ -235,6 +252,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
             if (_isInitialized)
             {
                 AppNotificationManager.Default.Unregister();
+                AppNotificationManager.Default.NotificationInvoked -= OnNotificationInvoked;
                 _isInitialized = false;
             }
         }

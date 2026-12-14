@@ -365,6 +365,12 @@ public sealed partial class InsightsTests
         Assert.False(InsightPush.IsCurrent(item with { Read = true }, now));
         Assert.False(InsightPush.IsCurrent(item with { State = "snoozed" }, now));
         Assert.False(InsightPush.IsCurrent(item, item.ExpiresAt));
+        Assert.True(InsightPush.CanOpen(item with { Read = true }, "item", now));
+        Assert.False(InsightPush.CanOpen(item, "other", now));
+        Assert.False(InsightPush.CanOpen(item with { State = "dismissed" }, "item", now));
+        Assert.False(InsightPush.CanOpen(item with { ProjectId = "p" }, "item", now));
+        Assert.False(InsightPush.CanOpen(item with { AssistantId = "a" }, "item", now));
+        Assert.False(InsightPush.CanOpen(item, "item", item.ExpiresAt));
     }
 
     [Fact]
@@ -683,6 +689,16 @@ public sealed partial class InsightsTests
 
         public int? ModelRequestCeiling { get; set; }
 
+        public int? NotificationCeiling { get; set; }
+
+        public bool? TimedReminders { get; init; }
+
+        public bool? Shadow { get; init; }
+
+        public bool ServerShadow { get; init; }
+
+        public string? PreviewRequest { get; private set; }
+
         public bool? ClarifyDates { get; init; }
 
         public InsightPreferences? LastSaved { get; private set; }
@@ -722,7 +738,7 @@ public sealed partial class InsightsTests
                 Id = "item", Revision = revision, Title = "Meeting", Summary = Summary,
                 ProjectId = ItemScope.ProjectId, AssistantId = ItemScope.AssistantId,
                 Why = "Tomorrow", State = "active", Kind = "meeting", Classification = "verified",
-                Actions = ["draft"], ExpiresAt = now.AddHours(1)
+                Actions = ["draft", "create_reminder"], ExpiresAt = now.AddHours(1), ConfirmedDueAt = now.AddHours(1)
             };
             var path = request.RequestUri!.Segments[^1];
             if (path is "actions" or "feedback" or "import" or "acknowledge")
@@ -748,11 +764,17 @@ public sealed partial class InsightsTests
             if (path == "preferences" && request.Method == HttpMethod.Patch)
                 LastSaved = await request.Content!.ReadFromJsonAsync<InsightPreferences>(cancellationToken);
 
+            if (path == "preview")
+                PreviewRequest = await request.Content!.ReadAsStringAsync(cancellationToken);
+
             object data = path switch
             {
                 "who" => new { id = "who", name = "Assistant", model = "model" },
-                "status" => new InsightStatus(Available, false, true, null, true, true, now)
+                "status" => new InsightStatus(Available, ServerShadow || Shadow == true, true, null, true, true, now)
                 {
+                    ServerShadow = ServerShadow,
+                    TimedReminders = TimedReminders,
+                    NotificationCeiling = NotificationCeiling,
                     NotificationsEnabled = NotificationsEnabled,
                     ModelRequestCeiling = ModelRequestCeiling,
                     ReviewEnabled = ReviewEnabled
@@ -764,6 +786,7 @@ public sealed partial class InsightsTests
                     new("project:ungranted", "Unapproved", "project", "")
                 } },
                 "preferences" => new InsightPreferences { Enabled = Enabled, Paused = Paused, Voice = true,
+                    Shadow = Shadow,
                     ClarifyDates = ClarifyDates,
                     Sources = ["memory", "project:project", "assistant:who"], QuietEnd = "22:00" },
                 "catch-up" when Writes > 0 && !StaleCheckpoint => new InsightCatchUp([], now, now, null, 0),

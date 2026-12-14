@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Gaia.Sdk.Core;
 
 namespace Gaia.Sdk.Insights;
@@ -31,8 +32,15 @@ public sealed class InsightsClient(
     public Task<InsightPreferences> GetPreferencesAsync(CancellationToken token = default) =>
         GetJsonAsync<InsightPreferences>($"{Root}/preferences", token);
 
-    public Task<InsightPreferences> SavePreferencesAsync(InsightPreferences preferences, CancellationToken token = default) =>
-        SendJsonAsync<InsightPreferences>(HttpMethod.Patch, $"{Root}/preferences", preferences, token);
+    public Task<InsightPreferences> SavePreferencesAsync(InsightPreferences preferences, CancellationToken token = default)
+    {
+        if (!preferences.HasFocusUntil)
+            return SendJsonAsync<InsightPreferences>(HttpMethod.Patch, $"{Root}/preferences", preferences, token);
+
+        var patch = JsonSerializer.SerializeToNode(preferences, GaiaJson.Options)!.AsObject();
+        patch["focusUntil"] = Instant(preferences.FocusUntil);
+        return SendJsonAsync<InsightPreferences>(HttpMethod.Patch, $"{Root}/preferences", patch, token);
+    }
 
     public async Task<IReadOnlyList<InsightSource>> GetSourcesAsync(CancellationToken token = default) =>
         (await GetJsonAsync<SourceList>($"{Root}/sources", token)).Sources;
@@ -76,7 +84,7 @@ public sealed class InsightsClient(
     public Task<Insight> FeedbackAsync(string id, int revision, string action, DateTimeOffset? until = null,
         CancellationToken token = default) =>
         SendJsonAsync<Insight>(HttpMethod.Post, $"{ItemPath(id)}/feedback",
-            new { revision, action, until = until?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) }, token);
+            new { revision, action, until = Instant(until) }, token);
 
     public async Task<int> RefreshAsync(InsightScope? scope = null, CancellationToken token = default) =>
         (await SendJsonAsync<RefreshReceipt>(HttpMethod.Post, $"{Root}/refresh", scope ?? new InsightScope(), token)).Queued;
@@ -86,6 +94,22 @@ public sealed class InsightsClient(
 
     public Task<InsightPreview> PreviewAsync(string id, int revision, string action, CancellationToken token = default) =>
         SendJsonAsync<InsightPreview>(HttpMethod.Post, $"{ItemPath(id)}/actions/preview", new { revision, action }, token);
+
+    /// <summary>Preview a reminder without scheduling it. Only custom timing accepts an explicit instant.</summary>
+    public Task<InsightPreview> PreviewReminderAsync(string id, int revision, string reminderTiming,
+        DateTimeOffset? remindAt = null, CancellationToken token = default)
+    {
+        if (reminderTiming is not ("deadline" or "before_15m" or "before_1h" or "morning" or "custom" or "in_1h"))
+            throw new ArgumentOutOfRangeException(nameof(reminderTiming));
+        if ((reminderTiming == "custom") != remindAt.HasValue)
+            throw new ArgumentException("Supply an instant only for a custom reminder.", nameof(remindAt));
+
+        return SendJsonAsync<InsightPreview>(HttpMethod.Post, $"{ItemPath(id)}/actions/preview",
+            new { revision, action = "create_reminder", reminderTiming, remindAt = Instant(remindAt) }, token);
+    }
+
+    private static string? Instant(DateTimeOffset? time) =>
+        time?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
     public Task<InsightReceipt> ConfirmAsync(string id, int revision, string previewId, CancellationToken token = default) =>
         SendJsonAsync<InsightReceipt>(HttpMethod.Post, $"{ItemPath(id)}/actions", new { revision, previewId }, token);

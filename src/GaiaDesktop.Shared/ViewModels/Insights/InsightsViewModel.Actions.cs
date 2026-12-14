@@ -10,12 +10,16 @@ public sealed partial class InsightsViewModel
             if (!CanRevokeAll || preferences is not { } existing)
                 return;
 
-            await client.SavePreferencesAsync(existing with
+            var revoked = existing with
             {
                 Enabled = false, Sources = [], Voice = false, Toast = false, Push = false, BriefingTime = null,
                 ClarifyDates = existing.ClarifyDates.HasValue ? false : null,
+                Shadow = existing.Shadow.HasValue ? false : null,
+                RespectAvailability = existing.RespectAvailability.HasValue ? false : null,
+                ReflectOnFeedback = existing.ReflectOnFeedback.HasValue ? false : null,
                 Model = false, Investigate = false, Personalize = false, Semantic = existing.Semantic.HasValue ? false : null
-            }, token);
+            };
+            await client.SavePreferencesAsync(existing.HasFocusUntil ? revoked with { FocusUntil = null } : revoked, token);
             Check(token);
             await ReloadAsync(token);
             Message = "Insight permissions removed.";
@@ -40,6 +44,13 @@ public sealed partial class InsightsViewModel
 
             var latest = await client.GetStatusAsync(token);
             Check(token);
+            if (latest.NotificationCeiling != status?.NotificationCeiling)
+            {
+                await ReloadAsync(token);
+                Message = "The server’s daily interruption limit changed. Review Delivery before saving.";
+                return;
+            }
+
             if (change.DailyModelLimit.HasValue && latest.ModelRequestCeiling != status?.ModelRequestCeiling)
             {
                 await ReloadAsync(token);
@@ -134,7 +145,8 @@ public sealed partial class InsightsViewModel
             };
         }, token);
 
-    public Task ReviewAsync(string action, Func<InsightPreview, Task<bool>> review, CancellationToken token) =>
+    public Task ReviewAsync(string action, Func<InsightPreview, Task<bool>> review, CancellationToken token,
+        Func<InsightReminderSchedule, Task<InsightReminderChoice?>>? chooseTime = null) =>
         RunAsync(async () =>
         {
             if (!ShowActions || Selected?.Data is not { } item || !item.Actions.Contains(action) || !InScope(item))
@@ -146,7 +158,38 @@ public sealed partial class InsightsViewModel
                 return;
             }
 
-            var preview = await client.PreviewAsync(item.Id, item.Revision, action, token);
+            InsightReminderChoice? choice = null;
+            if (action == "create_reminder" && status?.TimedReminders == true)
+            {
+                if (chooseTime == null || preferences == null || !TimeZoneInfo.TryFindSystemTimeZoneById(preferences.TimeZone, out var zone))
+                {
+                    Message = "Check your Insights time zone in Delivery before choosing a reminder time.";
+                    return;
+                }
+
+                var schedule = new InsightReminderSchedule(item.ConfirmedDueAt, zone, () => Now);
+                if (!schedule.Options.Any(option => option.Available))
+                {
+                    Message = "The deadline has passed. Refresh to see current items.";
+                    return;
+                }
+
+                choice = await chooseTime(schedule);
+                Check(token);
+                if (choice == null || Selected?.Data != item || !ShowActions)
+                    return;
+
+                if (item.ExpiresAt <= Now || choice.At <= Now || choice.At > item.ConfirmedDueAt)
+                {
+                    Message = "This time is no longer available. Choose a new reminder time.";
+                    return;
+                }
+            }
+
+            var preview = choice == null
+                ? await client.PreviewAsync(item.Id, item.Revision, action, token)
+                : await client.PreviewReminderAsync(item.Id, item.Revision, choice.Timing,
+                    choice.Timing == "custom" ? choice.At : null, token);
             Check(token);
             if (preview.ExpiresAt <= Now)
             {
@@ -158,7 +201,7 @@ public sealed partial class InsightsViewModel
                 return;
 
             Check(token);
-            if (item.ExpiresAt <= Now || preview.ExpiresAt <= Now || Selected?.Data != item || !ShowActions)
+            if (item.ExpiresAt <= Now || preview.ExpiresAt <= Now || choice?.At <= Now || Selected?.Data != item || !ShowActions)
             {
                 Message = "This preview is outdated. Review the action again.";
                 return;

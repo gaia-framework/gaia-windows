@@ -12,6 +12,8 @@ public sealed partial class InsightOption(string id, string label, string descri
 
     public string Description => description;
 
+    public bool CanChoose { get; init; } = true;
+
     [ObservableProperty]
     public partial bool Selected { get; set; } = selected;
 }
@@ -36,23 +38,33 @@ public sealed partial class InsightSettings : ObservableObject
     private readonly InsightPreferences original;
 
     public InsightSettings(InsightPreferences preferences, IEnumerable<InsightSource> sources, bool modelAvailable,
-        bool notificationsAvailable = true, bool voiceAvailable = true, int? modelRequestCeiling = null)
+        bool notificationsAvailable = true, bool voiceAvailable = true, int? modelRequestCeiling = null,
+        int? notificationCeiling = null, bool serverShadow = false, Func<DateTimeOffset>? clock = null)
     {
         original = preferences;
+        now = clock ?? (() => DateTimeOffset.UtcNow);
+        ServerShadow = serverShadow;
         Enabled = preferences.Enabled;
         Paused = preferences.Paused;
+        Shadow = preferences.Shadow == true;
+        RespectAvailability = preferences.RespectAvailability == true;
         Level = Array.IndexOf(LevelValues, preferences.Level);
         TimeZone = preferences.TimeZone;
         QuietStart = Parse(preferences.QuietStart);
         QuietEnd = Parse(preferences.QuietEnd);
-        DailyLimit = preferences.DailyLimit;
+        NotificationCeiling = Limit(notificationCeiling);
+        DailyLimit = Math.Clamp(preferences.DailyLimit, 0, NotificationCeiling);
+        if (preferences.FocusUntil is { } until && until > now())
+        {
+            FocusChoices = [.. FocusChoices, $"Keep until {until.ToLocalTime():g} (device time)"];
+            FocusChoice = 4;
+        }
         HasModelLimit = modelRequestCeiling is >= 0 and <= 1000;
         ModelRequestCeiling = HasModelLimit ? modelRequestCeiling.GetValueOrDefault() : 0;
         DailyModelLimit = Math.Clamp(preferences.DailyModelLimit ?? ModelRequestCeiling, 0, ModelRequestCeiling);
         ScheduleBriefing = preferences.BriefingTime != null;
         BriefingTime = Parse(preferences.BriefingTime ?? "08:30");
         Voice = preferences.Voice;
-        Personalize = preferences.Personalize;
         Model = preferences.Model;
         CanChangeModel = modelAvailable || Model;
         Toast = preferences.Toast;
@@ -81,14 +93,23 @@ public sealed partial class InsightSettings : ObservableObject
                 "project" => $"Project · {source.Label}",
                 _ => source.Label
             }, source.Description,
-                preferences.Sources.Contains(source.Id)))
+                preferences.Sources.Contains(source.Id))
+            {
+                CanChoose = source.Kind != "unavailable" || preferences.Sources.Contains(source.Id)
+            })
             .Concat(preferences.Sources.Except(available.Select(source => source.Id))
                 .Select(id => new InsightOption(id, "Unavailable source", "Clear to remove this permission.", true)))
             .ToList();
 
         var scopes = available.Where(source => source.Kind is "assistant" or "project").Select(source => source.Id).ToHashSet();
-        SourceOptions = Sources.Where(option => !scopes.Contains(option.Id)).ToList();
+        SourceOptions = Sources.Where(option => !scopes.Contains(option.Id) && !IsIntegration(option)).ToList();
+        Integrations = Sources.Where(IsIntegration).ToList();
         Destinations = Sources.Where(option => scopes.Contains(option.Id)).ToList();
+
+        if (HasReflections && Sources.FirstOrDefault(option => option.Id == "identity") is { } identity)
+            identity.PropertyChanged += (_, _) => RefreshReflections();
+        Personalize = preferences.Personalize;
+        ReflectOnFeedback = preferences.ReflectOnFeedback == true && CanReflect;
 
         if (HasDateQuestions)
         {
@@ -112,6 +133,16 @@ public sealed partial class InsightSettings : ObservableObject
 
     public IReadOnlyList<InsightOption> SourceOptions { get; }
 
+    public IReadOnlyList<InsightOption> Integrations { get; }
+
+    public bool HasIntegrations => Integrations.Count > 0;
+
+    private static bool IsIntegration(InsightOption source)
+    {
+        var separator = source.Id.IndexOf(':');
+        return separator >= 0 && source.Id[..separator] is "github" or "calendar" or "mail" or "document" or "device";
+    }
+
     public IReadOnlyList<InsightOption> Destinations { get; }
 
     public string ScopeNote => Destinations.Count > 0
@@ -123,6 +154,7 @@ public sealed partial class InsightSettings : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionNote))]
     [NotifyPropertyChangedFor(nameof(CanChangeDateQuestions))]
+    [NotifyPropertyChangedFor(nameof(CanReflect))]
     public partial bool Enabled { get; set; }
 
     public bool HasDateQuestions => original.ClarifyDates.HasValue;
@@ -151,11 +183,21 @@ public sealed partial class InsightSettings : ObservableObject
     [NotifyPropertyChangedFor(nameof(PermissionNote))]
     public partial bool Paused { get; set; }
 
+    public bool HasShadow => original.Shadow.HasValue;
+
+    public bool ServerShadow { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PermissionNote))]
+    public partial bool Shadow { get; set; }
+
     public string PermissionNote => (Enabled, Paused) switch
     {
         (false, _) when original.Enabled => "Saving will remove Insights permissions and history. To keep them, leave Insights on and pause checks.",
         (false, _) => "Turn on Insights and choose the sources you want GAIA to check. Save to start.",
         (true, true) => "While paused, GAIA stops checks and alerts and hides your inbox. Your permissions and history stay in place.",
+        _ when ServerShadow => "Your server currently requires Preview only. Changing your preference won’t make the inbox available until the server allows it.",
+        _ when Shadow => "Switch off Preview only and save to see your inbox again.",
         _ => "Pause to stop checks and alerts temporarily. Turning off Insights removes permissions and history."
     };
 
@@ -200,7 +242,25 @@ public sealed partial class InsightSettings : ObservableObject
 
     public string DeliveryNote { get; }
 
-    public bool Personalize { get; set; }
+    [ObservableProperty]
+    public partial bool Personalize { get; set; }
+
+    partial void OnPersonalizeChanged(bool value) => RefreshReflections();
+
+    public bool HasReflections => original.ReflectOnFeedback.HasValue;
+
+    public bool CanReflect => HasReflections && Enabled && Personalize &&
+        Sources.Any(option => option.Id == "identity" && option.Selected);
+
+    [ObservableProperty]
+    public partial bool ReflectOnFeedback { get; set; }
+
+    private void RefreshReflections()
+    {
+        if (!CanReflect)
+            ReflectOnFeedback = false;
+        OnPropertyChanged(nameof(CanReflect));
+    }
 
     public bool CanChangeModel { get; }
 
@@ -233,16 +293,19 @@ public sealed partial class InsightSettings : ObservableObject
         if (string.IsNullOrWhiteSpace(TimeZone) || !TimeZoneInfo.TryFindSystemTimeZoneById(TimeZone.Trim(), out _))
             throw new ArgumentException("Choose a valid time zone, such as America/New_York.");
 
-        if (!double.IsInteger(DailyLimit) || DailyLimit is < 0 or > 100)
-            throw new ArgumentException("Set a whole number from 0 to 100. Use zero for no interruptions.");
+        if (!double.IsInteger(DailyLimit) || DailyLimit < 0 || DailyLimit > NotificationCeiling)
+            throw new ArgumentException($"In Delivery, set a whole number from 0 to {NotificationCeiling}. Use zero for no interruptions.");
 
         if (HasModelLimit && (!double.IsInteger(DailyModelLimit) || DailyModelLimit < 0 || DailyModelLimit > ModelRequestCeiling))
             throw new ArgumentException($"In Model use, set a whole number from 0 to {ModelRequestCeiling}.");
 
-        return original with
+        var request = original with
         {
             Enabled = Enabled,
             Paused = Paused,
+            Shadow = HasShadow ? Enabled && Shadow : null,
+            RespectAvailability = HasAvailability ? Enabled && RespectAvailability : null,
+            ReflectOnFeedback = HasReflections ? CanReflect && ReflectOnFeedback : null,
             Level = LevelValues.ElementAtOrDefault(Level) ?? original.Level,
             Categories = Selected(Categories),
             Sources = Selected(Sources),
@@ -262,6 +325,7 @@ public sealed partial class InsightSettings : ObservableObject
             Toast = CanChangeToast && Toast,
             Push = CanChangePush && Push
         };
+        return HasFocus ? request with { FocusUntil = Enabled ? ResolveFocus() : null } : request;
     }
 
     private static string[] Selected(IEnumerable<InsightOption> options) =>

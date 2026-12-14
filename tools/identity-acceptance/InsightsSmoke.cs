@@ -46,6 +46,11 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => !vm.Busy && (vm.Health.Length > 0 || vm.Message.Length > 0));
         Require(vm.CanReview && vm.Rows.Count > 0, "Expected a review-capable server and active inbox.");
         await Shot(page, "private-inbox.png");
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONTROLS") == "true")
+        {
+            await VerifyControlsAsync(window, frame, page, vm, client, saved);
+            return;
+        }
         Require(Desc<TextBlock>(page).Any(text => text.Text == vm.DeliverySummary && text.ActualHeight > 0),
             "Inbox is missing the current delivery channels.");
         var tabs = (SelectorBar)page.FindName("Tabs");

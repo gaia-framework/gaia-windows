@@ -196,6 +196,8 @@ public sealed partial class InsightsViewModel(
             initialized = false;
 
         preferences = saved;
+        if (saved.Shadow == true && !service.Shadow)
+            status = service = service with { Shadow = true };
         Health = service.Available ? DescribeHealth(service, saved) : "The server administrator has disabled Insights.";
 
         if (Tab == InsightTab.Settings)
@@ -205,7 +207,8 @@ public sealed partial class InsightsViewModel(
             Check(token);
             Settings = new(saved, sources, service.ModelEnabled,
                 !service.Shadow && service.NotificationsEnabled != false,
-                !service.Shadow && service.VoiceEnabled != false, service.ModelRequestCeiling);
+                !service.Shadow && service.VoiceEnabled != false, service.ModelRequestCeiling,
+                service.NotificationCeiling, service.ServerShadow ?? (service.Shadow && saved.Shadow != true), () => Now);
             return;
         }
 
@@ -384,7 +387,9 @@ public sealed partial class InsightsViewModel(
     private static string InactiveText(InsightStatus service, InsightPreferences saved)
     {
         if (service.Shadow)
-            return "This server is evaluating Insights privately.";
+            return service.ServerShadow == true || saved.Shadow != true
+                ? "Your server requires Preview only. The inbox, alerts and actions are unavailable."
+                : "Switch off Preview only in General settings to see your inbox and use actions.";
 
         if (saved.Enabled && saved.Paused)
             return "Resume checks in settings to view your insights.";
@@ -403,7 +408,7 @@ public sealed partial class InsightsViewModel(
     private static string DescribeHealth(InsightStatus service, InsightPreferences saved)
     {
         if (service.Shadow)
-            return "Evaluation mode · Delivery and actions are off.";
+            return "Preview only · Inbox, alerts and actions are off.";
 
         if (!saved.Enabled)
             return "Insights is off";
@@ -427,6 +432,12 @@ public sealed partial class InsightsViewModel(
     {
         if (scope.ProjectId != null || scope.AssistantId != null)
             return "Updates stay in this view. Project and assistant updates don’t trigger alerts or voice offers.";
+
+        if (service.NotificationCeiling == 0)
+            return "Your server allows inbox updates only.";
+
+        if (saved.FocusUntil > service.ServerTime)
+            return $"Alerts paused until {saved.FocusUntil.Value.ToLocalTime():g} (device time). Change this in Delivery.";
 
         if (saved.DailyLimit == 0)
             return "Your daily limit is zero. GAIA won’t interrupt you.";

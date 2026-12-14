@@ -1,16 +1,28 @@
 param(
-    [Parameter(Mandatory)][string] $LoginFile,
+    [string] $LoginFile,
     [Parameter(Mandatory)][string] $EvidenceDirectory,
     [string] $Api = 'http://127.0.0.1:3001/api/v1',
     [string] $EntryId,
     [switch] $Insights,
+    [switch] $SyntheticInsightActivation,
     [switch] $MarkReviewed,
-    [switch] $RoundTripDateQuestions
+    [switch] $RoundTripDateQuestions,
+    [switch] $RoundTripInsightControls,
+    [switch] $ConfirmTestReminder
 )
 $ErrorActionPreference = 'Stop'
+if ($SyntheticInsightActivation -and ($Insights -or $LoginFile)) { throw 'Run the synthetic notification check separately without a login.' }
+if (!$SyntheticInsightActivation -and !$LoginFile) { throw 'Supply a disposable login file.' }
+$env:GAIA_INSIGHTS_SMOKE_ACTIVATION = if ($SyntheticInsightActivation) { 'true' } else { 'false' }
 if (-not ([Uri]$Api).IsLoopback) { throw 'Use a disposable loopback server.' }
 if ($MarkReviewed -and !$Insights) { throw 'Use -MarkReviewed only with -Insights.' }
 if ($RoundTripDateQuestions -and !$Insights) { throw 'Use -RoundTripDateQuestions only with -Insights.' }
+if ($ConfirmTestReminder -and !$RoundTripInsightControls) { throw 'Use -ConfirmTestReminder only with -RoundTripInsightControls.' }
+if ($RoundTripInsightControls -and (!$Insights -or $RoundTripDateQuestions -or $MarkReviewed)) {
+    throw 'Run -RoundTripInsightControls separately with -Insights and a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_CONTROLS = if ($RoundTripInsightControls) { 'true' } else { 'false' }
+$env:GAIA_INSIGHTS_SMOKE_CONFIRM = if ($ConfirmTestReminder) { 'true' } else { 'false' }
 $env:GAIA_INSIGHTS_SMOKE = if ($Insights) { 'true' } else { 'false' }
 $env:GAIA_INSIGHTS_SMOKE_REVIEW = if ($MarkReviewed) { 'true' } else { 'false' }
 $env:GAIA_INSIGHTS_SMOKE_DATES = if ($RoundTripDateQuestions) { 'true' } else { 'false' }
@@ -18,7 +30,7 @@ $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $tests = (Resolve-Path "$PSScriptRoot/IdentityAcceptance.targets").Path
 $env:GAIA_IDENTITY_TEST_API = $Api
 $env:GAIA_IDENTITY_EXPECTED_ENTRY = $EntryId
-$env:GAIA_IDENTITY_TEST_LOGIN = (Resolve-Path -LiteralPath $LoginFile).Path
+$env:GAIA_IDENTITY_TEST_LOGIN = if ($LoginFile) { (Resolve-Path -LiteralPath $LoginFile).Path }
 $env:GAIA_IDENTITY_CAPTURE_DIR = (New-Item -ItemType Directory -Path $EvidenceDirectory -Force).FullName
 $output = Join-Path $root 'src/GaiaDesktop.WinUI/bin/x64/IdentityAcceptance/net10.0-windows10.0.22621.0/win-x64'
 dotnet build "$root/src/GaiaDesktop.WinUI/GaiaDesktop.WinUI.csproj" -c IdentityAcceptance -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsPackageType=None -p:AppxPackageSigningEnabled=false -p:PublishReadyToRun=false "-p:CustomAfterMicrosoftCommonTargets=$tests" -warnaserror --verbosity quiet

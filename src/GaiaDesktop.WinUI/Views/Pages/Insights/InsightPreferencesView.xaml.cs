@@ -1,4 +1,5 @@
 using System;
+using GaiaDesktop.Shared.ViewModels.Insights;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -17,6 +18,8 @@ public sealed partial class InsightPreferencesView : UserControl
         General.Visibility = Topics.Visibility = section == "General" ? Visibility.Visible : Visibility.Collapsed;
         Permissions.Visibility = section == "Sources" ? Visibility.Visible : Visibility.Collapsed;
         Channels.Visibility = Schedule.Visibility = section == "Delivery" ? Visibility.Visible : Visibility.Collapsed;
+        Availability.Visibility = section == "Delivery" && DataContext is InsightSettings { HasFocus: true } or InsightSettings { HasAvailability: true }
+            ? Visibility.Visible : Visibility.Collapsed;
         Models.Visibility = section == "Models" ? Visibility.Visible : Visibility.Collapsed;
     }
 

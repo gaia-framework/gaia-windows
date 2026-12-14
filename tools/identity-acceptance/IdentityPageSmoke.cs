@@ -145,7 +145,8 @@ internal sealed partial class IdentityPageSmoke : App
 
     private async Task VerifyAsync()
     {
-        var access = await LoginAsync();
+        var syntheticActivation = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVATION") == "true";
+        var access = syntheticActivation ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
         ServiceHost.Dispose();
         ServiceHost = ServiceConfiguration.BuildServiceHost(services =>
         {
@@ -156,8 +157,15 @@ internal sealed partial class IdentityPageSmoke : App
             services.AddSingleton<IGaiaEndpointProvider>(access);
             services.AddSingleton<IGaiaTokenProvider>(access);
             services.AddSingleton<IGaiaAuthRefreshHandler>(access);
+            if (syntheticActivation)
+                ConfigureSyntheticActivation(services, access);
         });
         var navigation = ServiceHost.Services.GetRequiredService<INavigationService>();
+        if (syntheticActivation)
+        {
+            await VerifyActivationAsync(navigation);
+            return;
+        }
         if (TestInsights)
         {
             await VerifyInsightsAsync(navigation);

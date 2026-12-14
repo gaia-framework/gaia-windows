@@ -37,7 +37,9 @@ namespace GaiaDesktop.Services.Notifications
             INotificationsClient notificationsClient,
             ILoggerService loggerService,
             IDispatcherService? dispatcher = null,
-            Gaia.Sdk.Insights.InsightsClient? insights = null)
+            Gaia.Sdk.Insights.InsightsClient? insights = null,
+            Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
+            Gaia.Sdk.Core.IGaiaTokenProvider? tokenProvider = null)
         {
             _tokenStorageService = tokenStorageService;
             _userSettingsService = userSettingsService;
@@ -48,6 +50,8 @@ namespace GaiaDesktop.Services.Notifications
             _loggerService = loggerService;
             _dispatcher = dispatcher;
             _insights = insights;
+            _endpoint = endpoint;
+            _authorization = tokenProvider as Gaia.Sdk.Core.IGaiaAuthorizationNotifications;
             if (windowsPushChannelService is IInsightPushEvents pushEvents)
                 pushEvents.InsightReceived += OnInsightReceived;
         }

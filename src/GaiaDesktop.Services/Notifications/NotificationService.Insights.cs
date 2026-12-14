@@ -1,3 +1,4 @@
+using Gaia.Sdk.Core;
 using Gaia.Sdk.Insights;
 using GaiaDesktop.Shared.Models.Notifications;
 using GaiaDesktop.Shared.Services.Notifications;
@@ -9,6 +10,8 @@ public partial class NotificationService
 {
     private readonly HashSet<string> presentedInsights = new(StringComparer.Ordinal);
     private readonly InsightsClient? _insights;
+    private readonly IGaiaEndpointProvider? _endpoint;
+    private readonly IGaiaAuthorizationNotifications? _authorization;
     private long permissionVersion;
 
     public event Action<InsightChange>? InsightsChanged;
@@ -32,13 +35,15 @@ public partial class NotificationService
         }
     }
 
-    private void OnInsightReceived(string id) => _ = VerifyInsightAsync(id, isWindowActive: false, push: true);
+    private Task OnInsightReceived(string id) => VerifyInsightAsync(id, isWindowActive: false, push: true);
 
     private async Task VerifyInsightAsync(string id, bool isWindowActive, bool push)
     {
         try
         {
             var token = _tokenStorageService.GetToken();
+            var server = _endpoint?.ApiBaseUrl;
+            var generation = _authorization?.AuthorizationGeneration;
             var version = Interlocked.Read(ref permissionVersion);
             if (string.IsNullOrWhiteSpace(token) || _dispatcher == null || _insights == null)
                 return;
@@ -55,7 +60,7 @@ public partial class NotificationService
                 return;
 
             var settings = await _insights.GetPreferencesAsync(timeout.Token);
-            if (!settings.Enabled || settings.Paused || settings.DailyLimit < 1 || InsightSettings.IsQuiet(settings, status.ServerTime)
+            if (!settings.Enabled || settings.Paused || InsightSettings.SuppressInterruptions(status, settings)
                 || !(push ? settings.Push : settings.Toast))
                 return;
 
@@ -74,11 +79,18 @@ public partial class NotificationService
             await _dispatcher.RunOnUIThreadAsync(() =>
             {
                 if (version != Interlocked.Read(ref permissionVersion) ||
+                    server != _endpoint?.ApiBaseUrl || generation != _authorization?.AuthorizationGeneration ||
                     token != _tokenStorageService.GetToken() || _tokenStorageService.IsTokenExpired())
                     return;
 
                 if (push)
+                {
                     ApplyCreated(item, replayed: true, isWindowActive: false, activeConversationId: null);
+                    // A foreground alert requires the separate in-app toast grant. Let the
+                    // live session present it so an earlier raw push cannot consume the ID.
+                    if (_appNotificationService.IsWindowActive)
+                        return;
+                }
                 ShowInsight(item, isWindowActive);
             });
         }

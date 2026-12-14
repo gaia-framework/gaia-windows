@@ -22,7 +22,7 @@
             <Setter Property="AutomationProperties.HeadingLevel" Value="Level3"/>
         </Style>
         <DataTemplate x:Key="SourceChoice">
-            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"
+            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding CanChoose}" AutomationProperties.Name="{Binding Label}"
                       AutomationProperties.HelpText="{Binding Description}" Margin="0,6" HorizontalAlignment="Stretch">
                 <StackPanel Spacing="3">
                     <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
@@ -39,8 +39,13 @@
                 <toolkit:WrapPanel HorizontalSpacing="26" VerticalSpacing="8">
                     <ToggleSwitch x:Name="Master" Header="Allow Insights" IsOn="{Binding Enabled, Mode=TwoWay}"/>
                     <ToggleSwitch x:Name="Pause" Header="Pause checks" IsOn="{Binding Paused, Mode=TwoWay}" IsEnabled="{Binding Enabled}"/>
+                    <ToggleSwitch x:Name="PreviewOnly" Header="Preview only" IsOn="{Binding Shadow, Mode=TwoWay}" IsEnabled="{Binding Enabled}"
+                                  Visibility="{Binding HasShadow, Converter={StaticResource Show}}"
+                                  AutomationProperties.HelpText="Check allowed sources without showing the inbox, alerts or actions."/>
                 </toolkit:WrapPanel>
                 <TextBlock Text="{Binding PermissionNote}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock Text="Preview only checks allowed sources silently and hides the inbox, alerts and actions."
+                           Style="{StaticResource Note}" Visibility="{Binding HasShadow, Converter={StaticResource Show}}"/>
                 <ComboBox Header="Activity level" ItemsSource="{Binding Levels}" SelectedIndex="{Binding Level, Mode=TwoWay}" MinWidth="160"/>
                 <TextBlock Text="{Binding LevelNote}" Style="{StaticResource Note}" AutomationProperties.LiveSetting="Polite"/>
                 <TextBlock Text="Choose permissions in Sources. Set alerts, quiet hours, briefings and voice offers in Delivery." Style="{StaticResource Note}"/>
@@ -51,6 +56,11 @@
                 <TextBlock Text="What GAIA can check" Style="{StaticResource Heading}"/>
                 <TextBlock Text="Choose only the sources you want GAIA to check. Uncheck a source and save to revoke permission and remove its insights." TextWrapping="Wrap"/>
                 <ItemsControl ItemsSource="{Binding SourceOptions}" ItemTemplate="{StaticResource SourceChoice}" AutomationProperties.Name="Permitted sources"/>
+                <StackPanel Visibility="{Binding HasIntegrations, Converter={StaticResource Show}}" Spacing="6" Margin="0,8,0,0">
+                    <TextBlock Text="Connected integrations" Style="{StaticResource Heading}"/>
+                    <TextBlock Text="Choose which connected services Insights may check. Removing access here keeps the service connected to GAIA." Style="{StaticResource Note}"/>
+                    <ItemsControl ItemsSource="{Binding Integrations}" ItemTemplate="{StaticResource SourceChoice}" AutomationProperties.Name="Connected integrations"/>
+                </StackPanel>
                 <TextBlock Text="Projects and assistants" Style="{StaticResource Heading}" Margin="0,8,0,0"/>
                 <TextBlock Text="{Binding ScopeNote}" Style="{StaticResource Note}"/>
                 <ItemsControl ItemsSource="{Binding Destinations}" ItemTemplate="{StaticResource SourceChoice}" AutomationProperties.Name="Project and assistant access"/>
@@ -101,19 +111,37 @@
                 <TextBlock Text="During eligible personal calls, GAIA can offer to review a time-sensitive commitment without reading its details aloud." Style="{StaticResource Note}"/>
             </StackPanel>
         </Border>
+        <Border x:Name="Availability" Style="{StaticResource Card}" Visibility="Collapsed">
+            <StackPanel Spacing="8">
+                <TextBlock Text="When to interrupt" Style="{StaticResource Heading}"/>
+                <StackPanel Visibility="{Binding HasFocus, Converter={StaticResource Show}}" Spacing="6">
+                    <ComboBox x:Name="FocusDuration" Header="Pause alerts" ItemsSource="{Binding FocusChoices}" SelectedIndex="{Binding FocusChoice, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch" AutomationProperties.HelpText="Your inbox keeps updating. The pause starts when you save."/>
+                    <TextBlock Text="Your inbox keeps updating. A new pause starts when you save. Choose Off to resume alerts." Style="{StaticResource Note}"/>
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasAvailability, Converter={StaticResource Show}}" Spacing="4">
+                    <CheckBox x:Name="RespectAvailability" IsChecked="{Binding RespectAvailability, Mode=TwoWay}" AutomationProperties.Name="Wait until I’m available">
+                        <TextBlock Text="Wait until I’m available" TextWrapping="Wrap"/>
+                    </CheckBox>
+                    <TextBlock Text="Defer alerts during connected meetings or active calls, when a linked device is busy, or when you’ve just viewed the item. Choose allowed sources in Sources." Style="{StaticResource Note}"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
         <Border x:Name="Schedule" Style="{StaticResource Card}" Visibility="Collapsed">
             <StackPanel Spacing="10">
                 <TextBlock Text="Quiet hours and limits" Style="{StaticResource Heading}"/>
-                <TextBlock Text="Set the daily limit to zero for inbox only. Use the same start and end time to turn off quiet hours." Style="{StaticResource Note}"/>
+                <TextBlock Text="{Binding NotificationLimitNote}" Style="{StaticResource Note}"/>
                 <toolkit:WrapPanel HorizontalSpacing="16" VerticalSpacing="12">
                     <StackPanel Spacing="4">
                         <TextBox Header="Time zone" x:Name="Zone" Width="212" PlaceholderText="America/New_York"
                                  Text="{Binding TimeZone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         <Button Content="Use device time zone" Click="UseLocalZone" Style="{StaticResource SubtleButtonStyle}"/>
                     </StackPanel>
-                    <NumberBox Header="Daily interruption limit" VerticalAlignment="Top" Value="{Binding DailyLimit, Mode=TwoWay}"
-                               Minimum="0" Maximum="100" Width="192" SpinButtonPlacementMode="Inline"/>
+                    <NumberBox x:Name="AlertLimit" Header="Daily interruption limit" VerticalAlignment="Top" Value="{Binding DailyLimit, Mode=TwoWay}"
+                               Minimum="0" Maximum="{Binding NotificationCeiling}" Width="192" SpinButtonPlacementMode="Inline"
+                               AutomationProperties.HelpText="{Binding NotificationLimitNote}"/>
                 </toolkit:WrapPanel>
+                <TextBlock Text="Use the same start and end time to turn off quiet hours." Style="{StaticResource Note}"/>
                 <toolkit:WrapPanel HorizontalSpacing="16" VerticalSpacing="10">
                     <TimePicker Header="Quiet hours start" Time="{Binding QuietStart, Mode=TwoWay}" ClockIdentifier="24HourClock"/>
                     <TimePicker Header="Quiet hours end" Time="{Binding QuietEnd, Mode=TwoWay}" ClockIdentifier="24HourClock"/>
@@ -131,9 +159,17 @@
             <StackPanel Spacing="6">
                 <TextBlock Text="Personalization and model use" Style="{StaticResource Heading}"/>
                 <TextBlock Text="You can use your inbox without model assistance. Model analysis and semantic search can send selected excerpts to the configured provider." TextWrapping="Wrap"/>
-                <CheckBox IsChecked="{Binding Personalize, Mode=TwoWay}">
+                <CheckBox x:Name="Personalize" IsChecked="{Binding Personalize, Mode=TwoWay}">
                     <TextBlock Text="Personalize suggestions using feedback" TextWrapping="Wrap"/>
                 </CheckBox>
+                <StackPanel Visibility="{Binding HasReflections, Converter={StaticResource Show}}" Spacing="4">
+                    <CheckBox x:Name="ReflectOnFeedback" IsChecked="{Binding ReflectOnFeedback, Mode=TwoWay}" IsEnabled="{Binding CanReflect}"
+                              AutomationProperties.Name="Create feedback reflections for review">
+                        <TextBlock Text="Create feedback reflections for review" TextWrapping="Wrap"/>
+                    </CheckBox>
+                    <TextBlock Text="GAIA can suggest what to learn from your feedback. Review these suggestions in Adaptive Identity. Requires personalization above, Identity access in Sources and Adaptive Identity learning." Style="{StaticResource Note}"/>
+                    <HyperlinkButton Content="Open Sources" Click="OpenSources" Padding="0,4"/>
+                </StackPanel>
                 <CheckBox IsChecked="{Binding Model, Mode=TwoWay}" IsEnabled="{Binding CanChangeModel}">
                     <TextBlock Text="Allow model-assisted ranking and Runs" TextWrapping="Wrap"/>
                 </CheckBox>

@@ -2,7 +2,7 @@ namespace GaiaDesktop.Shared.Services.Notifications;
 
 public interface IInsightPushEvents
 {
-    event Action<string>? InsightReceived;
+    event Func<string, Task>? InsightReceived;
 }
 
 public enum InsightChange { Items, Preferences, Review, Withdrawal }

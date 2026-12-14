@@ -25,9 +25,15 @@ namespace GaiaDesktop.Services.WinUI.Notification
             _loggerService = loggerService;
         }
 
-        public event Action<string>? InsightReceived;
+        public event Func<string, Task>? InsightReceived;
 
         public bool IsSupported => PushNotificationManager.IsSupported();
+
+        public void Initialize()
+        {
+            if (IsSupported && Guid.TryParse(_appSettingsService.GetSetting("Notifications:WindowsPush:ObjectId"), out _))
+                EnsureRegistered();
+        }
 
         public async Task<WindowsPushChannelInfo?> TryCreateChannelAsync(CancellationToken cancellationToken = default)
         {
@@ -73,20 +79,31 @@ namespace GaiaDesktop.Services.WinUI.Notification
             }
 
             PushNotificationManager.Default.PushReceived += OnPushReceived;
-            PushNotificationManager.Default.Register();
+            try
+            {
+                PushNotificationManager.Default.Register();
+            }
+            catch
+            {
+                PushNotificationManager.Default.PushReceived -= OnPushReceived;
+                throw;
+            }
             _isRegistered = true;
         }
 
-        private void OnPushReceived(PushNotificationManager sender, PushNotificationReceivedEventArgs args)
+        public Task ReceiveAsync(ReadOnlyMemory<byte> payload) =>
+            InsightPush.NotificationId(payload) is { } id && InsightReceived is { } receive
+                ? receive(id) : Task.CompletedTask;
+
+        private async void OnPushReceived(PushNotificationManager sender, PushNotificationReceivedEventArgs args)
         {
             try
             {
-                if (args.Payload is { } payload && InsightPush.NotificationId(payload) is { } id)
-                    InsightReceived?.Invoke(id);
+                await ReceiveAsync(args.Payload);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                _loggerService.Warn($"Failed to process Windows push payload: {ex.Message}");
+                _loggerService.Warn("Failed to process Windows push payload.");
             }
         }
     }

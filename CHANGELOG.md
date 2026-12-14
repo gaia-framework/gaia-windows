@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Windows checks Insights notifications against the signed-in account before opening them, including clicks forwarded to a running app. Background pushes can alert from the tray without opening a window.
+- Preview Insights privately, pause alerts for a set time, and manage availability, feedback learning and daily limits. Windows and the .NET SDK support choosing a reminder time before confirmation on compatible servers.
+
 - Review optional Insights in Windows, inspect supporting evidence, manage source permissions and quiet hours, and review actions before confirming. The .NET SDK adds an authenticated Insights client and opt-in notification support.
 - Windows respects server pauses for Insights alerts and voice offers. You can still revoke saved permissions while delivery is paused.
 - Windows and the .NET SDK can show updates since your last review and explain why GAIA stayed quiet. Try delivery settings without changing permissions or sending alerts.

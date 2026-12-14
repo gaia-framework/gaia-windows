@@ -19,6 +19,12 @@ public sealed record InsightStatus(
     public bool? ReviewEnabled { get; init; }
 
     public int? ModelRequestCeiling { get; init; }
+
+    public bool? ServerShadow { get; init; }
+
+    public int? NotificationCeiling { get; init; }
+
+    public bool? TimedReminders { get; init; }
 }
 
 public sealed record InsightPreferences
@@ -28,6 +34,30 @@ public sealed record InsightPreferences
     public bool Enabled { get; init; }
 
     public bool Paused { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Shadow { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RespectAvailability { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ReflectOnFeedback { get; init; }
+
+    /// <summary>False if the server omitted this field. An explicit null clears the alert pause.</summary>
+    [JsonIgnore]
+    public bool HasFocusUntil { get; private init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? FocusUntil
+    {
+        get => field;
+        init
+        {
+            field = value;
+            HasFocusUntil = true;
+        }
+    }
 
     public string Level { get; init; } = "balanced";
 
@@ -110,6 +140,8 @@ public sealed record Insight
     public DateTimeOffset ExpiresAt { get; init; }
 
     public DateTimeOffset? SnoozedUntil { get; init; }
+
+    public DateTimeOffset? ConfirmedDueAt { get; init; }
 
     public string? ProjectId { get; init; }
 

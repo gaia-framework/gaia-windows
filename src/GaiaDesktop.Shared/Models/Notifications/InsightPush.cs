@@ -31,7 +31,11 @@ public static class InsightPush
     }
 
     public static bool IsCurrent(Insight item, DateTimeOffset now) =>
-        item is { State: "active", Read: false, AssistantId: null, ProjectId: null } && item.ExpiresAt > now;
+        !item.Read && CanOpen(item, item.Id, now);
+
+    // Opening a prior alert may revisit a read item, but must never show history or scoped content.
+    public static bool CanOpen(Insight item, string targetId, DateTimeOffset now) =>
+        item.Id == targetId && item is { State: "active", AssistantId: null, ProjectId: null } && item.ExpiresAt > now;
 
     public static bool MatchesActivation(AppNotificationTarget target, string? owner, IEnumerable<NotificationItem> feed)
     {

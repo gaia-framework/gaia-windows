@@ -225,7 +225,7 @@
                                                   Width="178" AutomationProperties.Name="Preview activity level"/>
                                         <NumberBox Header="Daily limit" x:Name="PreviewLimit" Value="{Binding DailyLimit, Mode=TwoWay}"
                                                    AutomationProperties.Name="Preview daily interruption limit" SpinButtonPlacementMode="Inline"
-                                                   Width="178" Minimum="0" Maximum="100"/>
+                                                   Width="178" Minimum="0" Maximum="{Binding NotificationCeiling}"/>
                                     </toolkit:WrapPanel>
                                     <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="10">
                                         <TimePicker Header="Quiet hours start" Time="{Binding QuietStart, Mode=TwoWay}" ClockIdentifier="24HourClock"

@@ -90,7 +90,7 @@ public sealed class InsightVoiceOffer(InsightsClient client, IGaiaTokenProvider 
             var status = await client.GetStatusAsync(token);
             if (!status.Available || status.Shadow || status.VoiceEnabled == false ||
                 !permissions.Enabled || permissions.Paused || !permissions.Voice || permissions.Level == "minimal" ||
-                permissions.DailyLimit < 1 || InsightSettings.IsQuiet(permissions, status.ServerTime) ||
+                InsightSettings.SuppressInterruptions(status, permissions) ||
                 audio.GetPlaybackPosition().QueuedSamples > 0)
                 return;
 
