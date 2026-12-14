@@ -2,22 +2,13 @@
 
 ## Unreleased
 
-- Set up Insights from the inbox, review selected sources and topics before saving and jump directly to delivery or learning settings. Windows checks for paused access and newer alerts before opening a notification.
-- Follow situations alongside goals, review evidence and proposed connections, restore excluded insights and set a daily investigation limit in Windows and the .NET SDK.
-- Choose whether Insights may estimate when to start and learn from how you handle updates. Review timing suggestions, restore normal delivery or open delivery settings without changing permissions.
-- Scan unread and critical Insights at a glance, review delivery events alongside your inbox, and switch settings sections on wide or compact windows.
-- On compatible servers, set Insights priorities, planning estimates, critical alerts, follow-ups and optional automatic reminders. Windows and the .NET SDK can show delivery history, acknowledge an alert, protect an individual deadline and review learning suggestions.
-- On supported servers, Windows and the .NET SDK let you track goals and releases, open grouped updates, review remembered feedback and behavior summaries, and choose whether GAIA can investigate in the background.
-- Windows checks Insights notifications against the signed-in account before opening them, including clicks forwarded to a running app. Background pushes can alert from the tray without opening a window.
-- Preview Insights privately, pause alerts for a set time, and manage availability, feedback learning and daily limits. Windows and the .NET SDK support choosing a reminder time before confirmation on compatible servers.
+- Set up optional Insights from the Windows inbox. Choose sources, topics, quiet hours and daily limits, preview delivery privately and pause checks without clearing history. Fresh conversations are excluded.
+- Review evidence, follow goal and release updates, and see what changed or why GAIA stayed quiet. Discuss an item in an editable, unsent chat draft with the same project and assistant.
+- Protect deadlines, acknowledge alerts, inspect delivery history and choose reminder times. Opt in to clarifying missing dates in chat or voice. Windows validates the account, permissions and current alert on activation.
+- Choose whether Insights may investigate in the background, plan ahead or learn from feedback. Review suggestions and restore earlier choices. Control delivery, model usage and automatic reminders separately.
+- Add the authenticated Insights client, contracts and notification support in Gaia.Sdk 4.4.0. Existing callers can continue using their current APIs.
 
-- Review optional Insights in Windows, inspect supporting evidence, manage source permissions and quiet hours, and review actions before confirming. The .NET SDK adds an authenticated Insights client and opt-in notification support.
-- Windows respects server pauses for Insights alerts and voice offers. You can still revoke saved permissions while delivery is paused.
-- Windows and the .NET SDK can show updates since your last review and explain why GAIA stayed quiet. Try delivery settings without changing permissions or sending alerts.
-- See where Insights arrive and manage sources, delivery and model permissions separately. Windows explains how to pause checks and asks for confirmation before turning off Insights and removing its history.
-- Discuss an insight with GAIA using a separate editable draft in the same project and assistant. Review the quoted summary and decide whether to send it in a new regular chat.
-- Set a daily limit for Insights model requests on supported servers. Set it to zero to stop model requests and semantic lookups while leaving regular chat available.
-- Opt in to date questions in the current chat or call when a commitment includes a time but no day. This requires Learned memory and Commitments and excludes Fresh conversations.
+## v1.10.0 - 2026-12-13
 
 - Require uninterrupted Expressive mode from the moment a message is sent before using it for companion reactions.
 - Keep companion controls clear of the composer, let users cycle through background updates, and retain pending approvals through connection problems. Paused runs stop requesting reactions and refresh when reopened.
