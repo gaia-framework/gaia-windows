@@ -27,7 +27,7 @@ using Windows.Graphics.Imaging;
 namespace GaiaDesktop.WinUI.Acceptance;
 
 // Compiled only by the explicit opt-in build in Run.ps1.
-internal sealed class IdentityPageSmoke : App
+internal sealed partial class IdentityPageSmoke : App
 {
     [STAThread]
     public static void Main()
@@ -62,8 +62,11 @@ internal sealed class IdentityPageSmoke : App
         }
     }
 
-    private sealed record Access(string ApiBaseUrl, string Token) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
+    private sealed record Access(string ApiBaseUrl, string Token) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler, IGaiaAuthorizationNotifications
     {
+        public long AuthorizationGeneration => 1;
+        public event Action? AuthorizationChanged { add { } remove { } }
+
         public string? GetAccessToken() => Token;
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     }
@@ -74,6 +77,13 @@ internal sealed class IdentityPageSmoke : App
         var api = Environment.GetEnvironmentVariable("GAIA_IDENTITY_TEST_API") ?? "http://127.0.0.1:3001/api/v1";
         if (!new Uri(api).IsLoopback) throw new InvalidOperationException("The acceptance server must be loopback.");
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        if (TestInsights && json.RootElement.TryGetProperty("GAIA_INSIGHTS_FIXTURE_TOKEN", out var token))
+        {
+            Require(json.RootElement.GetProperty("GAIA_INSIGHTS_FIXTURE_API").GetString() == api,
+                "The token fixture must match the requested loopback deployment.");
+            return new Access(api, token.GetString() ?? throw new InvalidOperationException("Missing test token."));
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Post, api + "/auth/login")
         {
             Content = JsonContent.Create(new
@@ -148,6 +158,12 @@ internal sealed class IdentityPageSmoke : App
             services.AddSingleton<IGaiaAuthRefreshHandler>(access);
         });
         var navigation = ServiceHost.Services.GetRequiredService<INavigationService>();
+        if (TestInsights)
+        {
+            await VerifyInsightsAsync(navigation);
+            return;
+        }
+
         var surface = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
             <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" RequestedTheme="Dark" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
             """);

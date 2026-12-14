@@ -1,6 +1,6 @@
 #nullable enable
 using System;
-using System.Text;
+using GaiaDesktop.Shared.Models.Notifications;
 using System.Threading;
 using System.Threading.Tasks;
 using Gaia.Sdk.Contracts.Models.Notifications;
@@ -11,7 +11,7 @@ using Microsoft.Windows.PushNotifications;
 
 namespace GaiaDesktop.Services.WinUI.Notification
 {
-    public class WindowsPushChannelService : IWindowsPushChannelService
+    public class WindowsPushChannelService : IWindowsPushChannelService, IInsightPushEvents
     {
         private readonly IAppSettingsService _appSettingsService;
         private readonly ILoggerService _loggerService;
@@ -24,6 +24,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
             _appSettingsService = appSettingsService;
             _loggerService = loggerService;
         }
+
+        public event Action<string>? InsightReceived;
 
         public bool IsSupported => PushNotificationManager.IsSupported();
 
@@ -79,15 +81,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
         {
             try
             {
-                var payload = args.Payload;
-                var payloadText = payload == null || payload.Length == 0
-                    ? string.Empty
-                    : Encoding.UTF8.GetString(payload);
-
-                if (!string.IsNullOrWhiteSpace(payloadText))
-                {
-                    _loggerService.Info($"Windows push payload received: {payloadText}");
-                }
+                if (args.Payload is { } payload && InsightPush.NotificationId(payload) is { } id)
+                    InsightReceived?.Invoke(id);
             }
             catch (Exception ex)
             {

@@ -276,6 +276,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             StopSubagentRecovery();
             StopRunStatusClock();
             _runMetadata?.Dispose();
+            ReleaseDiscussion();
             PreserveComposerDraft();
             if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged -= OnModelOptionsChanged;
             SavedImageReferences.Clear();
@@ -559,7 +560,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool IsRealtimeCallPanelVisible => IsRealtimeCallActive || LiveCall.Enabled;
 
-        private bool ComposerAvailable => Volatile.Read(ref _composerOperationActive) == 0;
+        private bool ComposerAvailable => Volatile.Read(ref _composerOperationActive) == 0 && _discussion is not { Current: false };
 
         private void NotifyComposerAvailability()
         {
@@ -568,7 +569,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();
         }
 
-        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
+        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && !HasDiscussionDraft && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
 
         public bool CanEndRealtimeCall => IsRealtimeCallActive;
 
@@ -1261,7 +1262,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 _realtimeVoiceSession = connected;
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession));
+                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession,
+                    CurrentConversation is { Fresh: false, ProjectId: null } chat && string.IsNullOrEmpty(chat.AssistantId)
+                        ? chat.Id : null));
 
                 if (_realtimeVoiceSession == null || !_realtimeVoiceSession.IsOpen)
                 {
@@ -2088,6 +2091,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return false;
             }
 
+            var discussion = _discussion;
+            if (discussion != null && (conversation.Id != null || !discussion.Current))
+                return false;
+
             var title = string.IsNullOrWhiteSpace(message) ? "New Chat" : message[..Math.Min(message.Length, 30)];
             if (conversation.Id != null)
             {
@@ -2114,13 +2121,35 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
                 return false;
 
-            var newConversation = await _conversationService.CreateConversationAsync(new CreateConversationParams { Title = title, Model = conversation.Model, Instructions = conversation.Instructions, AssistantId = conversation.AssistantId, Delegation = conversation.Delegation, });
+            if (discussion != null && (!await CheckDiscussionAsync(discussion, conversation) || UserInput != message))
+                return false;
+
+            var newConversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
+            {
+                Title = discussion == null ? title : "Insight discussion",
+                Model = conversation.Model,
+                Instructions = conversation.Instructions,
+                // An explicit null prevents a project's default assistant from taking over.
+                AssistantId = discussion == null ? conversation.AssistantId : discussion.Scope.AssistantId,
+                ProjectId = discussion?.Scope.ProjectId,
+                Fresh = discussion == null ? null : false,
+                Delegation = conversation.Delegation
+            });
 
             if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
                 return false;
 
+            if (newConversation == null && discussion != null)
+            {
+                _inAppNotificationService.Display("GAIA could not confirm the new chat. No message was sent. Check Chats before trying again.");
+                return false;
+            }
+
             if (newConversation == null)
                 throw new InvalidOperationException("GAIA did not return the newly created conversation.");
+
+            if (discussion != null && !AcceptDiscussionConversation(discussion, newConversation))
+                return false;
 
             conversation.Id = newConversation.Id;
             _ = StartSubagentRecoveryAsync();
@@ -3593,6 +3622,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 return;
             }
+
+            if (updatedConversation.Fresh == true)
+                voiceCallCoordinator?.CancelInsightOffer();
 
             CurrentConversation.UpdateFromDto(updatedConversation);
             edit.ApplyModelOptions?.Invoke();

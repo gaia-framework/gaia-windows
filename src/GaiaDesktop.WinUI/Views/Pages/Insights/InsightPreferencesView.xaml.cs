@@ -1,0 +1,28 @@
+using System;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace GaiaDesktop.WinUI.Views.Pages;
+
+public sealed partial class InsightPreferencesView : UserControl
+{
+    public InsightPreferencesView() => InitializeComponent();
+
+    public event EventHandler? SourcesRequested;
+
+    private void OpenSources(object sender, RoutedEventArgs args) => SourcesRequested?.Invoke(this, EventArgs.Empty);
+
+    internal void ShowSection(string section)
+    {
+        General.Visibility = Topics.Visibility = section == "General" ? Visibility.Visible : Visibility.Collapsed;
+        Permissions.Visibility = section == "Sources" ? Visibility.Visible : Visibility.Collapsed;
+        Channels.Visibility = Schedule.Visibility = section == "Delivery" ? Visibility.Visible : Visibility.Collapsed;
+        Models.Visibility = section == "Models" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UseLocalZone(object sender, RoutedEventArgs e)
+    {
+        var local = TimeZoneInfo.Local.Id;
+        Zone.Text = TimeZoneInfo.TryConvertWindowsIdToIanaId(local, out var zone) ? zone : local;
+    }
+}

@@ -2,10 +2,18 @@ param(
     [Parameter(Mandatory)][string] $LoginFile,
     [Parameter(Mandatory)][string] $EvidenceDirectory,
     [string] $Api = 'http://127.0.0.1:3001/api/v1',
-    [string] $EntryId
+    [string] $EntryId,
+    [switch] $Insights,
+    [switch] $MarkReviewed,
+    [switch] $RoundTripDateQuestions
 )
 $ErrorActionPreference = 'Stop'
 if (-not ([Uri]$Api).IsLoopback) { throw 'Use a disposable loopback server.' }
+if ($MarkReviewed -and !$Insights) { throw 'Use -MarkReviewed only with -Insights.' }
+if ($RoundTripDateQuestions -and !$Insights) { throw 'Use -RoundTripDateQuestions only with -Insights.' }
+$env:GAIA_INSIGHTS_SMOKE = if ($Insights) { 'true' } else { 'false' }
+$env:GAIA_INSIGHTS_SMOKE_REVIEW = if ($MarkReviewed) { 'true' } else { 'false' }
+$env:GAIA_INSIGHTS_SMOKE_DATES = if ($RoundTripDateQuestions) { 'true' } else { 'false' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $tests = (Resolve-Path "$PSScriptRoot/IdentityAcceptance.targets").Path
 $env:GAIA_IDENTITY_TEST_API = $Api

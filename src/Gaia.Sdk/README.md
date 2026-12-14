@@ -4,6 +4,37 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Private Insights inbox
+
+Resolve `Gaia.Sdk.Insights.InsightsClient` through `AddGaiaSdk` for the signed-in owner.
+Opening an inbox never grants a source or approves an action. The default scope is personal.
+
+```csharp
+var insights = services.GetRequiredService<Gaia.Sdk.Insights.InsightsClient>();
+var status = await insights.GetStatusAsync(cancellationToken);
+if (status.Available && !status.Shadow)
+{
+    var page = await insights.ListAsync(token: cancellationToken);
+    // Render the items inside this owner's authenticated view.
+}
+```
+
+A missing status endpoint means the deployment does not support Insights. Fetch current preferences
+before editing, include their revision and explicitly opt in to each source. Review the preview
+before confirming an action. Refresh after conflicts and never replay an uncertain action.
+
+When `status.ReviewEnabled == true`, use `CatchUpAsync(scope)` to show a batch of changes.
+Only call `AcknowledgeCatchUpAsync(batch.Checkpoint, scope)` for a nonempty checkpoint after
+the owner reviews that batch. Reload on conflict. This leaves each item's read state unchanged.
+`QuietAsync(scope)` explains delivery decisions even while paused. Pass an optional
+`InsightQuietPreview` to compare temporary settings without sending alerts or saving changes.
+
+An explicit `false` for `InsightStatus.VoiceEnabled` or `NotificationsEnabled` pauses the
+channel even when its owner preference is on. Let owners revoke saved permissions while paused.
+Older servers can omit these fields. Require owner consent and a fresh server-issued delivery
+decision on those servers too. The Windows client supports voice offers during eligible managed
+WebSocket calls. It skips Fresh, project, assistant, recorded and WebRTC calls.
+
 ## Calling an endpoint
 
 For painted image edits, read `IImagesClient.GetEditingCapabilitiesAsync` and select a model with `SupportsMask`. Use `UploadEditMaskAsync` with the first source image’s media ID and an opaque grayscale PNG matching its oriented dimensions. White requests a change and black protects the region. Put the original image first in the Run content and set `CreateRunRequestDto.ImageEditSelection` with the model, returned mask ID and source ID. The existing Run approval flow handles the edit.

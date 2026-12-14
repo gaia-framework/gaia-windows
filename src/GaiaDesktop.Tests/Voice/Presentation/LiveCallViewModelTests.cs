@@ -105,6 +105,49 @@ public sealed partial class LiveCallViewModelTests
     }
 
     [Fact]
+    public async Task InsightOffersBindToOneEligibleManagedSessionAndStopForRecording()
+    {
+        using var audio = new Audio();
+        var coordinator = new Offers();
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, null, coordinator);
+        var ready = Event(new { type = "voice.session.ready", recording = new { allowed = true } });
+        model.Begin(new Session());
+        await model.ApplyAsync(ready);
+        model.Begin(new Session(), "different");
+        await model.ApplyAsync(ready);
+        Assert.Equal(0, coordinator.Starts);
+
+        model.Begin(new Session(), "conversation");
+        await model.ApplyAsync(ready);
+        Assert.True(coordinator.Speaking);
+        await model.ApplyAsync(Event(new { type = "voice.recording.updated", fullCallActive = true }));
+        Assert.False(coordinator.Speaking);
+        await model.ApplyAsync(ready);
+        Assert.Equal(1, coordinator.Starts);
+    }
+
+    private sealed class Offers : IVoiceCallCoordinator
+    {
+        public bool IsActive => true;
+
+        public int Starts { get; private set; }
+
+        public bool Speaking { get; private set; }
+
+        public void StartInsightOffer(string conversationId, string sessionId, IAudioSessionService audio, CancellationToken token)
+        {
+            Starts++;
+            Speaking = true;
+        }
+
+        public void CancelInsightOffer() => Speaking = false;
+
+        public Task AcquireAsync(object owner, Func<Task> stop, CancellationToken token) => Task.CompletedTask;
+
+        public void Release(object owner) { }
+    }
+
+    [Fact]
     public async Task ChildReviewCapabilityRequiresDependenciesAndAcceptedAttentionSurvivesEndCall()
     {
         using var audio = new Audio();

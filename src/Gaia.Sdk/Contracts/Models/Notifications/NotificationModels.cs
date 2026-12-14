@@ -9,6 +9,7 @@ namespace Gaia.Sdk.Contracts.Models.Notifications
         public const string AccountRecovery = "account_recovery";
         public const string Integrations = "integrations";
         public const string ConversationResponses = "conversation_responses";
+        public const string Insights = "insights";
         public const string Watchers = "watchers";
         public const string Workflows = "workflows";
         public const string DeviceRules = "device_rules";
@@ -23,7 +24,12 @@ namespace Gaia.Sdk.Contracts.Models.Notifications
             DeviceRules,
             Watchers,
             Workflows,
+            Insights,
         };
+
+        // Older servers reject unknown preference keys.
+        public static IEnumerable<string> SupportedBy(NotificationPreferences? preferences) =>
+            All.Where(key => key != Insights || preferences?.Categories.ContainsKey(key) == true);
     }
 
     public static class NotificationPushProviders

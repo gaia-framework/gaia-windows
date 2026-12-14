@@ -1,0 +1,179 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Insights;
+
+namespace Gaia.Sdk.Tests.Insights;
+
+public sealed class InsightsClientTests
+{
+    [Fact]
+    public async Task DateQuestionConsentRoundTripsExplicitFalseAndOmitsUnsupportedValues()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var old = await client.GetPreferencesAsync();
+        Assert.Null(old.ClarifyDates);
+        await client.SavePreferencesAsync(old);
+        using var legacyBody = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.False(legacyBody.RootElement.TryGetProperty("clarifyDates", out _));
+        var current = await client.GetPreferencesAsync();
+        Assert.False(current.ClarifyDates);
+        foreach (var requested in new[] { true, false })
+        {
+            await client.SavePreferencesAsync(current with { ClarifyDates = requested });
+            using var body = JsonDocument.Parse(handler.Bodies[^1]!);
+            Assert.Equal(requested, body.RootElement.GetProperty("clarifyDates").GetBoolean());
+            Assert.False(body.RootElement.GetProperty("voice").GetBoolean());
+            Assert.Equal(5, body.RootElement.GetProperty("revision").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task ChannelPausesAreDistinctFromLegacyStatus()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var old = await client.GetStatusAsync();
+        Assert.Null(old.VoiceEnabled);
+        Assert.Null(old.NotificationsEnabled);
+        Assert.Null(old.ReviewEnabled);
+        Assert.Null(old.ModelRequestCeiling);
+        var status = await client.GetStatusAsync();
+        Assert.False(status.VoiceEnabled);
+        Assert.True(status.NotificationsEnabled);
+        Assert.True(status.ReviewEnabled);
+        Assert.Equal(42, status.ModelRequestCeiling);
+        await client.SavePreferencesAsync(new InsightPreferences { DailyModelLimit = 0 });
+        using var body = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal(0, body.RootElement.GetProperty("dailyModelLimit").GetInt32());
+    }
+
+    [Fact]
+    public async Task ReviewUsesAnExplicitScopedCheckpointAndPreviewOnlySendsSuppliedFields()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var scope = new InsightScope("p&1", "A + B");
+
+        var batch = await client.CatchUpAsync(scope);
+        Assert.Null(batch.LastVisitAt);
+        Assert.Equal(3, batch.Remaining);
+        Assert.Equal("opaque", batch.Checkpoint);
+        Assert.Single(handler.Paths);
+        Assert.Equal(2, await client.AcknowledgeCatchUpAsync(batch.Checkpoint!, scope));
+        await client.CatchUpAsync();
+        await client.QuietAsync();
+        var report = await client.QuietAsync(new(null, "assistant"), new(DailyLimit: 0, Push: false));
+        Assert.Equal(1, report.Eligible);
+        Assert.Equal(0, report.Preview?.Eligible);
+        Assert.Equal("Daily limit", Assert.Single(report.Preview!.Reasons).Label);
+        Assert.Equal([
+            "GET /api/v1/me/insights/catch-up?projectId=p%261&assistantId=A%20%2B%20B",
+            "POST /api/v1/me/insights/catch-up/acknowledge",
+            "GET /api/v1/me/insights/catch-up",
+            "POST /api/v1/me/insights/quiet",
+            "POST /api/v1/me/insights/quiet"
+        ], handler.Paths);
+
+        using var body = JsonDocument.Parse(handler.Bodies[1]!);
+        Assert.Equal("p&1", body.RootElement.GetProperty("projectId").GetString());
+        Assert.Equal("A + B", body.RootElement.GetProperty("assistantId").GetString());
+        Assert.Equal("opaque", body.RootElement.GetProperty("checkpoint").GetString());
+        Assert.Equal("{}", handler.Bodies[3]);
+        Assert.Equal("""{"assistantId":"assistant","preview":{"dailyLimit":0,"push":false}}""", handler.Bodies[4]);
+        Assert.Empty(await client.GetDestinationsAsync());
+        Assert.Equal("GET /api/v1/me/insights/sources?destinationsOnly=true", handler.Paths[^1]);
+    }
+
+    [Fact]
+    public async Task ScopeCursorApprovalAndFeedbackAreSeparateAuthenticatedRequests()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var scope = new InsightScope("p&1", "A + B");
+        var start = DateTimeOffset.UnixEpoch;
+
+        var list = await client.ListAsync(scope, history: true, after: "next+1");
+        Assert.Empty(list.Items);
+        await client.BriefingAsync(scope);
+        await client.FeedbackAsync("abc", 2, "snooze", start.AddHours(1));
+        var preview = await client.PreviewAsync("abc", 3, "draft");
+        Assert.True(preview.RequiresApproval);
+        Assert.Equal(4, handler.Paths.Count);
+        await client.ConfirmAsync("abc", 3, preview.Id);
+        var prefs = new InsightPreferences { Revision = 4, BriefingTime = null };
+        await client.SavePreferencesAsync(prefs);
+        await client.RequestAnnouncementAsync("chat", "session");
+        Assert.Equal(2, await client.ClearHistoryAsync());
+        Assert.Throws<ArgumentException>(() => { _ = client.GetAsync(".."); });
+
+        Assert.Equal([
+            "GET /api/v1/me/insights?limit=25&projectId=p%261&assistantId=A%20%2B%20B&history=true&after=next%2B1",
+            "GET /api/v1/me/insights/briefing?limit=25&projectId=p%261&assistantId=A%20%2B%20B",
+            "POST /api/v1/me/insights/abc/feedback",
+            "POST /api/v1/me/insights/abc/actions/preview",
+            "POST /api/v1/me/insights/abc/actions",
+            "PATCH /api/v1/me/insights/preferences",
+            "POST /api/v1/me/insights/voice",
+            "DELETE /api/v1/me/insights/history"
+        ], handler.Paths);
+        Assert.Equal("""{"revision":2,"action":"snooze","until":"1970-01-01T01:00:00.000Z"}""", handler.Bodies[2]);
+        Assert.Equal("""{"revision":3,"previewId":"preview"}""", handler.Bodies[4]);
+        using var settings = JsonDocument.Parse(handler.Bodies[5]!);
+        Assert.Equal(JsonValueKind.Null, settings.RootElement.GetProperty("briefingTime").ValueKind);
+        Assert.False(settings.RootElement.TryGetProperty("dailyModelLimit", out _));
+        Assert.Equal("""{"conversationId":"chat","sessionId":"session"}""", handler.Bodies[6]);
+    }
+
+    private sealed class Access : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
+    {
+        public string ApiBaseUrl => "https://insights.test/api/v1";
+
+        public string GetAccessToken() => "test";
+
+        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+    }
+
+    private sealed class Transport : HttpMessageHandler
+    {
+        public List<string> Paths { get; } = [];
+
+        public List<string?> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("Bearer test", request.Headers.Authorization?.ToString());
+            Paths.Add($"{request.Method} {request.RequestUri!.PathAndQuery}");
+            Bodies.Add(request.Content == null ? null : await request.Content.ReadAsStringAsync(token));
+            object response = request.RequestUri.Segments[^1] switch
+            {
+                "status" when Paths.Count == 1 => new { available = true },
+                "preferences" when Paths.Count == 1 => new { revision = 4 },
+                "preferences" => new { revision = 5, clarifyDates = false, voice = false },
+                "status" => new { available = true, voiceEnabled = false, notificationsEnabled = true, reviewEnabled = true, modelRequestCeiling = 42 },
+                "catch-up" => new { items = Array.Empty<Insight>(), checkpoint = "opaque", remaining = 3 },
+                "acknowledge" => new { reviewed = 2 },
+                "sources" => new { sources = Array.Empty<InsightSource>() },
+                "quiet" => new { eligible = 1, reasons = Array.Empty<InsightQuietReason>(),
+                    preview = new { eligible = 0, reasons = new[] { new { code = "limit", label = "Daily limit", count = 1 } } } },
+                "feedback" => new { id = "abc", title = "Title", summary = "Summary", why = "Now", state = "snoozed",
+                    kind = "commitment", classification = "verified" },
+                "preview" => new { id = "preview", requiresApproval = true },
+                "history" => new { cleared = 2 },
+                _ => new { items = Array.Empty<Insight>() }
+            };
+
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(response) };
+        }
+    }
+}

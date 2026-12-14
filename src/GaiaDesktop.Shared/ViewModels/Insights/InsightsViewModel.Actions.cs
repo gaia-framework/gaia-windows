@@ -1,0 +1,190 @@
+using Gaia.Sdk.Insights;
+
+namespace GaiaDesktop.Shared.ViewModels.Insights;
+
+public sealed partial class InsightsViewModel
+{
+    public Task RevokeAllAsync(CancellationToken token) =>
+        RunAsync(async () =>
+        {
+            if (!CanRevokeAll || preferences is not { } existing)
+                return;
+
+            await client.SavePreferencesAsync(existing with
+            {
+                Enabled = false, Sources = [], Voice = false, Toast = false, Push = false, BriefingTime = null,
+                ClarifyDates = existing.ClarifyDates.HasValue ? false : null,
+                Model = false, Investigate = false, Personalize = false, Semantic = existing.Semantic.HasValue ? false : null
+            }, token);
+            Check(token);
+            await ReloadAsync(token);
+            Message = "Insight permissions removed.";
+        }, token);
+
+    public Task SaveAsync(CancellationToken token) =>
+        RunAsync(async () =>
+        {
+            if (Settings == null)
+                return;
+
+            InsightPreferences change;
+            try
+            {
+                change = Settings.ToRequest();
+            }
+            catch (ArgumentException ex)
+            {
+                Message = ex.Message;
+                return;
+            }
+
+            var latest = await client.GetStatusAsync(token);
+            Check(token);
+            if (change.DailyModelLimit.HasValue && latest.ModelRequestCeiling != status?.ModelRequestCeiling)
+            {
+                await ReloadAsync(token);
+                Message = "The server’s model limit changed. Check Model use and review your settings before saving.";
+                return;
+            }
+
+            if (!latest.Available || preferences == null ||
+                ((latest.Shadow || latest.VoiceEnabled == false) && change.Voice && !preferences.Voice) ||
+                ((latest.Shadow || latest.NotificationsEnabled == false) &&
+                    ((change.Toast && !preferences.Toast) || (change.Push && !preferences.Push))))
+            {
+                await ReloadAsync(token);
+                Message = "Delivery availability changed. Review your settings before saving.";
+                return;
+            }
+
+            await client.SavePreferencesAsync(change, token);
+            Check(token);
+            await ReloadAsync(token);
+            Message = "Insight settings saved.";
+
+            if (notifications != null)
+            {
+                try
+                {
+                    await notifications.RefreshAsync(cancellationToken: token);
+                }
+                catch (Exception) when (!token.IsCancellationRequested)
+                {
+                    Message = "Settings saved. Notification preferences could not be refreshed.";
+                }
+            }
+        }, token);
+
+    public Task RequestCheckAsync(CancellationToken token) =>
+        RunAsync(async () =>
+        {
+            if (!CanRefresh)
+                return;
+
+            var queued = await client.RefreshAsync(Scope, token);
+            Check(token);
+            Message = queued > 0 ? "Check requested. This view updates automatically."
+                : "No new checks were queued. Existing limits still apply.";
+        }, token);
+
+    public Task ClearHistoryAsync(CancellationToken token) =>
+        RunAsync(async () =>
+        {
+            var cleared = await client.ClearHistoryAsync(token);
+            Check(token);
+            ResetContent();
+            await ReloadAsync(token);
+            Message = $"Cleared history. Items removed: {cleared}.";
+        }, token);
+
+    public Task FeedbackAsync(string action, CancellationToken token, TimeSpan? snooze = null) =>
+        RunAsync(async () =>
+        {
+            if (Selected?.Data is not { } item || !InScope(item))
+                return;
+
+            if (action == "snooze" && (snooze == null || Now.Add(snooze.Value) >= item.ExpiresAt))
+            {
+                Message = "Choose a shorter snooze. This insight expires before then.";
+                return;
+            }
+
+            var result = await client.FeedbackAsync(item.Id, item.Revision, action,
+                snooze == null ? null : Now.Add(snooze.Value), token);
+            Check(token);
+            await ReadListAsync(token);
+
+            Receipt = null;
+            if (result.Id == item.Id && InScope(result))
+                await ReadItemAsync(item.Id, token);
+            else
+                CloseDetail();
+
+            if (Selected == null)
+                return;
+
+            Message = action switch
+            {
+                "snooze" => "Snoozed. Open History to undo.",
+                "resolve" or "dismiss" => "Moved to History.",
+                "undo" => "Feedback undone.",
+                "mute" => "Similar suggestions muted.",
+                "read" => "Marked as read.",
+                _ => "Feedback saved."
+            };
+        }, token);
+
+    public Task ReviewAsync(string action, Func<InsightPreview, Task<bool>> review, CancellationToken token) =>
+        RunAsync(async () =>
+        {
+            if (!ShowActions || Selected?.Data is not { } item || !item.Actions.Contains(action) || !InScope(item))
+                return;
+
+            if (item.ExpiresAt <= Now)
+            {
+                Message = "This insight expired. Refresh to see current items.";
+                return;
+            }
+
+            var preview = await client.PreviewAsync(item.Id, item.Revision, action, token);
+            Check(token);
+            if (preview.ExpiresAt <= Now)
+            {
+                Message = "The preview expired. Review the action again.";
+                return;
+            }
+
+            if (!await review(preview))
+                return;
+
+            Check(token);
+            if (item.ExpiresAt <= Now || preview.ExpiresAt <= Now || Selected?.Data != item || !ShowActions)
+            {
+                Message = "This preview is outdated. Review the action again.";
+                return;
+            }
+
+            await DispatchAsync(item, preview, token);
+        }, token);
+
+    private async Task DispatchAsync(Insight item, InsightPreview preview, CancellationToken token)
+    {
+        ShowActions = false;
+        try
+        {
+            var result = await client.ConfirmAsync(item.Id, item.Revision, preview.Id, token);
+            Check(token);
+            Receipt = result;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or
+            Gaia.Sdk.Core.GaiaApiException { Uncertain: true })
+        {
+            Check(token);
+            Message = "The action outcome is unknown. Check activity before trying again.";
+            Receipt = new InsightReceipt("uncertain", Message);
+            return;
+        }
+
+        await ReadItemAsync(item.Id, token);
+    }
+}

@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'GaiaDesktop.WinUI'">
     <Compile Include="$(MSBuildThisFileDirectory)IdentityPageSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InsightsSmoke.cs" />
   </ItemGroup>
 </Project>

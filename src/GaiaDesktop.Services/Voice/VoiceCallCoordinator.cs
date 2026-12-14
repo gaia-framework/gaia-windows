@@ -2,9 +2,18 @@ using GaiaDesktop.Shared.Services.Voice;
 
 namespace GaiaDesktop.Services.Voice;
 
-public sealed class VoiceCallCoordinator : IVoiceCallCoordinator, IDisposable
+public sealed class VoiceCallCoordinator(InsightVoiceOffer? insightOffer = null) : IVoiceCallCoordinator, IDisposable
 {
     private readonly SemaphoreSlim transfer = new(1, 1);
+
+    public void StartInsightOffer(string conversationId, string sessionId, Shared.Services.Audio.IAudioSessionService audio, CancellationToken token)
+    {
+        if (IsActive)
+            insightOffer?.Begin(conversationId, sessionId, audio, token);
+    }
+
+    public void CancelInsightOffer() => insightOffer?.Stop();
+
     private readonly object gate = new();
     private object? replayOwner;
     private Action? stopReplay;
@@ -33,6 +42,7 @@ public sealed class VoiceCallCoordinator : IVoiceCallCoordinator, IDisposable
                 if (ReferenceEquals(owner, nextOwner))
                     return;
 
+                CancelInsightOffer();
                 stopPrevious = stop;
                 owner = nextOwner;
                 stop = stopNext;
@@ -100,6 +110,7 @@ public sealed class VoiceCallCoordinator : IVoiceCallCoordinator, IDisposable
             if (!ReferenceEquals(owner, currentOwner))
                 return;
 
+            CancelInsightOffer();
             owner = null;
             stop = null;
         }
@@ -133,5 +144,9 @@ public sealed class VoiceCallCoordinator : IVoiceCallCoordinator, IDisposable
         }
     }
 
-    public void Dispose() => transfer.Dispose();
+    public void Dispose()
+    {
+        CancelInsightOffer();
+        transfer.Dispose();
+    }
 }

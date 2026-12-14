@@ -210,6 +210,11 @@
                         Icon="Contact"
                         Label="Identity" />
                     <AppBarButton
+                        Click="OnOpenAssistantInsights"
+                        IsEnabled="{x:Bind ViewModel.HasSelectedAssistant, Mode=OneWay}"
+                        Icon="Bullets"
+                        Label="Insights" />
+                    <AppBarButton
                         Command="{x:Bind ViewModel.DeleteAssistantCommand}"
                         Icon="Delete"
                         Label="Delete" />

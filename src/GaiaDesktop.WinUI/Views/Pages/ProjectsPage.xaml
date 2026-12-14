@@ -40,6 +40,7 @@
                         <FontIcon Glyph="&#xE712;" FontSize="18"/>
                         <Button.Flyout>
                             <MenuFlyout>
+                                <MenuFlyoutItem Text="Project insights" Icon="Bullets" Click="Insights_Click"/>
                                 <MenuFlyoutItem Text="Project settings" Icon="Setting" Click="Settings_Click"/>
                                 <MenuFlyoutItem x:Name="Instructions" Text="View instructions" Icon="Document" Click="Instructions_Click"/>
                                 <MenuFlyoutItem x:Name="Pin" Text="Pin project" Icon="Pin" Click="Pin_Click"/>

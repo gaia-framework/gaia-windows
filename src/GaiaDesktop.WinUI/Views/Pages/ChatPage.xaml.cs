@@ -14,6 +14,7 @@ using Gaia.Sdk.Contracts.Dto.Conversations;
 using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Events;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Insights;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Input;
 using Microsoft.UI;
@@ -541,6 +542,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             base.OnNavigatedTo(e);
 
             _identityCitationId = (e.Parameter as IdentitySourceTarget)?.MessageId;
+            _fromInsights = e.Parameter is IdentitySourceTarget { FromInsights: true };
             _navigationParameter = e.Parameter is IdentitySourceTarget target ? target.Conversation : e.Parameter;
             var conversationId = _navigationParameter switch
             {
@@ -577,6 +579,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         }
 
         private string? _identityCitationId;
+        private bool _fromInsights;
 
         private void OnReturnToIdentity(object sender, RoutedEventArgs e)
         {
@@ -586,6 +589,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void RevealIdentityCitation(string id)
         {
             var cited = ChatViewModel.TimelineMessages.FirstOrDefault(message => message.Id == id);
+            IdentityCitation.Title = _fromInsights ? "Insight evidence" : "Identity source";
+            ReturnToCitation.Content = _fromInsights ? "Return to Insights" : "Return to identity";
             IdentityCitation.IsOpen = true;
             if (cited is null)
             {
@@ -593,7 +598,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 return;
             }
             cited.IsIdentityCitation = true;
-            IdentityCitation.Message = "Showing the message cited by this journal entry.";
+            IdentityCitation.Message = _fromInsights ? "Showing the message cited by this insight."
+                : "Showing the message cited by this journal entry.";
             _pendingInitialScrollToBottom = false;
             _viewportFollow.PauseFollowing();
             ChatListView.ScrollIntoView(cited, ScrollIntoViewAlignment.Leading);
@@ -624,6 +630,12 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 await InitializeChatPageAsync();
             }
+            catch (Exception) when (_navigationParameter is InsightDiscussion)
+            {
+                if (!ChatViewModel.IsActiveViewModel) return;
+                ConversationLoadError.Message = "GAIA couldn’t verify the current insight and destination. Reopen Insights or try again.";
+                ConversationLoadError.IsOpen = true;
+            }
             catch (Exception exception)
             {
                 if (!ChatViewModel.IsActiveViewModel) return;
@@ -646,7 +658,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     AttachChatScrollViewer();
                     if (_identityCitationId is { } id) RevealIdentityCitation(id);
                     else ScheduleScrollToBottom();
-                    if (_navigationParameter is MessageContentItem { HasSavedImage: true })
+                    if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion)
                     {
                         InputTextBox.Focus(FocusState.Programmatic);
                     }
@@ -679,6 +691,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
             ToolTipService.SetToolTip(ComputerActionsButton, "Computer options");
             switch (_navigationParameter)
             {
+                case InsightDiscussion discussion:
+                    if (!await ChatViewModel.InitializeDiscussionAsync(discussion) && ChatViewModel.IsActiveViewModel)
+                    {
+                        ConversationLoadError.Message = "Reopen Insights to review the current update and destination.";
+                        ConversationLoadError.IsOpen = true;
+                    }
+                    break;
                 case GaiaDesktop.Shared.Models.Chat.ComputerChatTarget target:
                     if (target.ConversationId is { } conversationId)
                     {

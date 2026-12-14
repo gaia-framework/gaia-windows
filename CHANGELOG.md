@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Review optional Insights in Windows, inspect supporting evidence, manage source permissions and quiet hours, and review actions before confirming. The .NET SDK adds an authenticated Insights client and opt-in notification support.
+- Windows respects server pauses for Insights alerts and voice offers. You can still revoke saved permissions while delivery is paused.
+- Windows and the .NET SDK can show updates since your last review and explain why GAIA stayed quiet. Try delivery settings without changing permissions or sending alerts.
+- See where Insights arrive and manage sources, delivery and model permissions separately. Windows explains how to pause checks and asks for confirmation before turning off Insights and removing its history.
+- Discuss an insight with GAIA using a separate editable draft in the same project and assistant. Review the quoted summary and decide whether to send it in a new regular chat.
+- Set a daily limit for Insights model requests on supported servers. Set it to zero to stop model requests and semantic lookups while leaving regular chat available.
+- Opt in to date questions in the current chat or call when a commitment includes a time but no day. This requires Learned memory and Commitments and excludes Fresh conversations.
+
 - Require uninterrupted Expressive mode from the moment a message is sent before using it for companion reactions.
 - Keep companion controls clear of the composer, let users cycle through background updates, and retain pending approvals through connection problems. Paused runs stop requesting reactions and refresh when reopened.
 - Add typed `DecideRunCompanionAsync` and `DecideVoiceCompanionAsync` methods to the .NET protocol client for optional AI reactions.

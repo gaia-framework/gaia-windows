@@ -16,6 +16,9 @@ using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.Enums;
 using Gaia.Sdk.Contracts.Dto.Conversations;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Notifications;
+using System.Threading;
 
 namespace GaiaDesktop.Services.WinUI.Notification
 {
@@ -28,6 +31,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
         private readonly IDispatcherService _dispatcherService;
         private readonly ITokenStorageService _tokens;
         private readonly IAuthService _auth;
+        private readonly INotificationsClient _notifications;
+        private readonly IGaiaEndpointProvider _endpoint;
 
         private bool _isInitialized;
 
@@ -37,7 +42,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
             INavigationService navigationService,
             IConversationService conversationService,
             IDispatcherService dispatcherService,
-            ITokenStorageService tokens, IAuthService auth)
+            ITokenStorageService tokens, IAuthService auth,
+            INotificationsClient notifications, IGaiaEndpointProvider endpoint)
         {
             _windowHandleService = windowHandleService;
             _windowManagerService = windowManagerService;
@@ -46,6 +52,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
             _dispatcherService = dispatcherService;
             _tokens = tokens;
             _auth = auth;
+            _notifications = notifications;
+            _endpoint = endpoint;
             _isInitialized = false;
 
             AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
@@ -74,8 +82,16 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 }
             }
             var target = AppNotificationTarget.Parse(args.Argument);
+            var token = _tokens.GetToken();
+            var server = _endpoint.ApiBaseUrl;
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
+
+            if (target.Kind is "insights" or "insight" && await VerifyInsightTargetAsync(target))
+            {
+                page = NavigationPageKeys.InsightsPage;
+                parameter = target.TargetId;
+            }
 
             if (target.Kind == "workflow_run" && Guid.TryParse(target.TargetId, out _))
             {
@@ -114,6 +130,10 @@ namespace GaiaDesktop.Services.WinUI.Notification
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
                 _windowManagerService.BringToForeground();
+                if (target.Kind is "insights" or "insight" &&
+                    (server != _endpoint.ApiBaseUrl || token != _tokens.GetToken() || _tokens.IsTokenExpired()))
+                    return;
+
                 if (parameter == null)
                 {
                     _navigationService.NavigateTo(page);
@@ -123,6 +143,25 @@ namespace GaiaDesktop.Services.WinUI.Notification
                     _navigationService.NavigateTo(page, parameter);
                 }
             });
+        }
+
+        private async Task<bool> VerifyInsightTargetAsync(AppNotificationTarget target)
+        {
+            if (!AppNotificationTarget.IsInsightId(target.NotificationId))
+                return false;
+
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var preferences = await _notifications.GetPreferencesAsync(deadline.Token);
+                var feed = await _notifications.ListNotificationsAsync(false, deadline.Token);
+                return InsightPush.MatchesActivation(target, preferences.UserId, feed.Notifications);
+            }
+            catch (Exception)
+            {
+                // An old alert may outlive the account or its permission. Never follow an unverified ID.
+                return false;
+            }
         }
 
         /// <summary>
@@ -181,6 +220,9 @@ namespace GaiaDesktop.Services.WinUI.Notification
                     {
                         builder.AddArgument("targetId", target.TargetId);
                     }
+
+                    if (!string.IsNullOrWhiteSpace(target.NotificationId))
+                        builder.AddArgument("notificationId", target.NotificationId);
 
                     var notification = builder.BuildNotification();
                     AppNotificationManager.Default.Show(notification);
