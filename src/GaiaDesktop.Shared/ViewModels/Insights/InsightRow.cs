@@ -72,6 +72,8 @@ public sealed record InsightRow(Insight Data)
 
     public string Why => Data.Why;
 
+    public string Investigation => Data.Investigation?.Trim() ?? "";
+
     public string Status => string.Join(" · ", Labels());
 
     public string Checked => $"Checked {Data.VerifiedAt.ToLocalTime():g}";
@@ -117,6 +119,8 @@ public sealed record InsightRow(Insight Data)
 
     private IEnumerable<string> Labels()
     {
+        if (Investigation.Length > 0)
+            yield return "Investigated";
         if (Unread)
             yield return "Unread";
 

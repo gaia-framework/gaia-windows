@@ -9,6 +9,58 @@ namespace Gaia.Sdk.Tests.Insights;
 public sealed class InsightsClientTests
 {
     [Fact]
+    public async Task ContinuityUsesScopeAndRevisionAndSendsOnlyTheRequestedChange()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        Assert.Null((await client.GetStatusAsync()).ContinuityEnabled);
+        Assert.True((await client.GetStatusAsync()).ContinuityEnabled);
+        var scope = new InsightScope("p/1", "a b");
+        var view = await client.GetContinuityAsync(scope);
+        Assert.EndsWith("/continuity?projectId=p%2F1&assistantId=a%20b", handler.Paths[^1]);
+        Assert.Equal("Verified", view.Goals[0].Steps[0].Detail);
+        Assert.Equal("Earlier feedback", Assert.Single(view.Signals).Reason);
+        Assert.True(Assert.Single(view.Groups).Urgent);
+        Assert.Equal("Recent lesson", Assert.Single(view.Reflections));
+        await client.UpdateLearningAsync(view.Revision, new(SmartCatchUp: false), scope);
+        using var options = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal(5, options.RootElement.EnumerateObject().Count());
+        Assert.Equal("settings", options.RootElement.GetProperty("action").GetString());
+        Assert.False(options.RootElement.GetProperty("smartCatchUp").GetBoolean());
+        Assert.Equal("a b", options.RootElement.GetProperty("assistantId").GetString());
+        Assert.Equal("p/1", options.RootElement.GetProperty("projectId").GetString());
+        Assert.Equal(7, options.RootElement.GetProperty("revision").GetInt32());
+
+        var goal = new InsightGoalUpdate("Publish", "active", [new("Ship", false)]);
+        await client.SaveGoalAsync(8, goal);
+        using var create = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("save_goal", create.RootElement.GetProperty("action").GetString());
+        Assert.False(create.RootElement.TryGetProperty("id", out _));
+        Assert.False(create.RootElement.TryGetProperty("projectId", out _));
+        Assert.False(create.RootElement.GetProperty("steps")[0].GetProperty("done").GetBoolean());
+        Assert.False(create.RootElement.GetProperty("steps")[0].TryGetProperty("detail", out _));
+        await client.SaveGoalAsync(9, goal with { Id = "goal", State = "paused" }, scope);
+        using var edit = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("goal", edit.RootElement.GetProperty("id").GetString());
+        Assert.Equal("paused", edit.RootElement.GetProperty("state").GetString());
+        await client.DeleteGoalAsync(10, "goal", scope);
+        Assert.Contains("delete_goal", handler.Bodies[^1]);
+        await client.ResetSignalsAsync(11, "signal", scope);
+        using var single = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("signal", single.RootElement.GetProperty("id").GetString());
+        await client.ResetSignalsAsync(12, scope: scope);
+        using var all = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("reset", all.RootElement.GetProperty("action").GetString());
+        Assert.False(all.RootElement.TryGetProperty("id", out _));
+        Assert.All(handler.Paths.Skip(3), path => Assert.Equal("POST /api/v1/me/insights/continuity", path));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ResetSignalsAsync(13, ""));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SaveGoalAsync(13, goal with { Steps = [] }));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.UpdateLearningAsync(13, new()));
+    }
+
+    [Fact]
     public async Task OptionalControlsPreserveAnExplicitFocusResetAndOmitUnsupportedFields()
     {
         using var handler = new Transport();
@@ -225,7 +277,17 @@ public sealed class InsightsClientTests
                 "preferences" => new { revision = 5, clarifyDates = false, voice = false, reflectOnFeedback = false,
                     shadow = false, respectAvailability = false, focusUntil = (DateTimeOffset?)null },
                 "status" => new { available = true, voiceEnabled = false, notificationsEnabled = true, reviewEnabled = true,
-                    modelRequestCeiling = 42, serverShadow = false, notificationCeiling = 10, timedReminders = true },
+                    modelRequestCeiling = 42, serverShadow = false, notificationCeiling = 10, timedReminders = true, continuityEnabled = true },
+                "continuity" => new
+                {
+                    revision = 7, rememberFeedback = false, smartCatchUp = true, backgroundInvestigations = true,
+                    reviewBehavior = true, reflections = new[] { "Recent lesson" },
+                    goals = new[] { new { id = "goal", title = "Publish", state = "active", matches = new[] { "item" },
+                        steps = new[] { new { label = "pr owner/repo#1", done = true, detail = "Verified" } } } },
+                    signals = new[] { new { id = "signal", kind = "fewer", reason = "Earlier feedback", expiresAt = DateTimeOffset.UtcNow } },
+                    groups = new[] { new { title = "Group", summary = "Summary", urgent = true, itemIds = new[] { "item" } } },
+                    futureField = 1
+                },
                 "catch-up" => new { items = Array.Empty<Insight>(), checkpoint = "opaque", remaining = 3 },
                 "acknowledge" => new { reviewed = 2 },
                 "sources" => new { sources = Array.Empty<InsightSource>() },

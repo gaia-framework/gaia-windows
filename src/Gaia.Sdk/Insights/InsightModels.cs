@@ -25,6 +25,8 @@ public sealed record InsightStatus(
     public int? NotificationCeiling { get; init; }
 
     public bool? TimedReminders { get; init; }
+
+    public bool? ContinuityEnabled { get; init; }
 }
 
 public sealed record InsightPreferences
@@ -142,6 +144,8 @@ public sealed record Insight
     public DateTimeOffset? SnoozedUntil { get; init; }
 
     public DateTimeOffset? ConfirmedDueAt { get; init; }
+
+    public string? Investigation { get; init; }
 
     public string? ProjectId { get; init; }
 

@@ -5,7 +5,7 @@ using Gaia.Sdk.Core;
 namespace Gaia.Sdk.Insights;
 
 /// <summary>Manage Insights for the signed-in owner on a capable GAIA server.</summary>
-public sealed class InsightsClient(
+public sealed partial class InsightsClient(
     HttpClient httpClient,
     IGaiaEndpointProvider endpointProvider,
     IGaiaTokenProvider tokenProvider,

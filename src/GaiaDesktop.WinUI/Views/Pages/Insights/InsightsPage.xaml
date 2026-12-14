@@ -95,6 +95,9 @@
                                          AutomationProperties.Name="Why was GAIA quiet?">
                             <SelectorBarItem.Icon><FontIcon Glyph="&#xE708;"/></SelectorBarItem.Icon>
                         </SelectorBarItem>
+                        <SelectorBarItem Text="Goals &amp; learning" x:Name="ContinuityTab" Visibility="Collapsed">
+                            <SelectorBarItem.Icon><FontIcon Glyph="&#xE7C1;"/></SelectorBarItem.Icon>
+                        </SelectorBarItem>
                     </SelectorBar>
                     <ComboBox x:Name="CompactTabs" SelectionChanged="CompactTabChanged" HorizontalAlignment="Stretch"
                               AutomationProperties.Name="Insight views" Visibility="Collapsed">
@@ -103,6 +106,7 @@
                         <ComboBoxItem Content="Briefing"/>
                         <ComboBoxItem Content="History"/>
                         <ComboBoxItem x:Name="CompactQuiet" Content="Why quiet?" Visibility="Collapsed"/>
+                        <ComboBoxItem x:Name="CompactContinuity" Content="Goals &amp; learning" Visibility="Collapsed"/>
                     </ComboBox>
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                         <ComboBox x:Name="Project" Header="Project" Width="148" PlaceholderText="Select project" AutomationProperties.Name="Project" ToolTipService.ToolTip="Project"
@@ -113,6 +117,8 @@
                                 Visibility="{Binding CanRefresh, Converter={StaticResource Show}}"/>
                         <Button Content="Review earlier commitments" Click="ReviewHistory" VerticalAlignment="Bottom" Style="{StaticResource SubtleButtonStyle}"
                                 Visibility="{Binding CanImport, Converter={StaticResource Show}}"/>
+                        <Button x:Name="OpenGrouped" Content="See grouped updates" Click="OpenContinuity" VerticalAlignment="Bottom"
+                                Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"/>
                     </toolkit:WrapPanel>
                     <StackPanel Spacing="6" Visibility="{Binding ReviewSummary, Converter={StaticResource ShowText}}">
                         <TextBlock Text="Since my last visit" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
@@ -188,6 +194,7 @@
                     </ListView>
                 </Grid>
 
+                <local:InsightContinuityView x:Name="ContinuityPane" Grid.Row="1" DataContext="{Binding Continuity}" Visibility="Collapsed"/>
                 <ScrollViewer x:Name="QuietPanel" Grid.Row="1" Visibility="Collapsed">
                     <StackPanel Margin="0,0,24,16" Spacing="14" DataContext="{Binding Quiet}">
                         <StackPanel Spacing="4">
@@ -318,6 +325,12 @@
                             <TextBlock Text="{Binding Receipt.Status}" Style="{StaticResource Secondary}"/>
                             <TextBlock Text="{Binding Receipt.Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                             <Button Content="Open Run chat" Click="OpenRun" Visibility="{Binding HasRunChat, Converter={StaticResource Show}}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelCard}" Visibility="{Binding Selected.Investigation, Converter={StaticResource ShowText}}">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Background investigation" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3"/>
+                            <TextBlock Text="{Binding Selected.Investigation}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         </StackPanel>
                     </Border>
                     <StackPanel Spacing="8">

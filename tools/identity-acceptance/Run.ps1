@@ -8,12 +8,17 @@ param(
     [switch] $MarkReviewed,
     [switch] $RoundTripDateQuestions,
     [switch] $RoundTripInsightControls,
+    [switch] $RoundTripContinuity,
     [switch] $ConfirmTestReminder
 )
 $ErrorActionPreference = 'Stop'
 if ($SyntheticInsightActivation -and ($Insights -or $LoginFile)) { throw 'Run the synthetic notification check separately without a login.' }
 if (!$SyntheticInsightActivation -and !$LoginFile) { throw 'Supply a disposable login file.' }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVATION = if ($SyntheticInsightActivation) { 'true' } else { 'false' }
+if ($RoundTripContinuity -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $MarkReviewed)) {
+    throw 'Use -RoundTripContinuity separately with -Insights and a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_CONTINUITY = if ($RoundTripContinuity) { 'true' } else { 'false' }
 if (-not ([Uri]$Api).IsLoopback) { throw 'Use a disposable loopback server.' }
 if ($MarkReviewed -and !$Insights) { throw 'Use -MarkReviewed only with -Insights.' }
 if ($RoundTripDateQuestions -and !$Insights) { throw 'Use -RoundTripDateQuestions only with -Insights.' }

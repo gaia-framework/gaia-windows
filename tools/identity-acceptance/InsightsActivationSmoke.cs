@@ -94,6 +94,7 @@ internal sealed partial class IdentityPageSmoke
                 Why = "The report is due tomorrow.", State = State, Kind = "commitment",
                 Revision = 1, Classification = "verified", ExpiresAt = now.AddHours(2),
                 CreatedAt = now, VerifiedAt = now,
+                Investigation = "The observation schedule also lists the report as due tomorrow.",
                 Evidence = [new("Commitment", "I will send the observatory report tomorrow.", now, "learned")]
             };
             if (path.EndsWith("/observation", StringComparison.Ordinal))
@@ -104,11 +105,27 @@ internal sealed partial class IdentityPageSmoke
                 "/api/v1/notifications/preferences" => settings,
                 "/api/v1/notifications" => new NotificationListResponse { Notifications = [Notice], UnreadCount = 1 },
                 "/api/v1/notifications/push/config" => new NotificationPushConfig(),
-                "/api/v1/me/insights/status" => new InsightStatus(true, Shadow, true, null, true, true, now) { ReviewEnabled = true },
+                "/api/v1/me/insights/status" => new InsightStatus(true, Shadow, true, null, true, true, now)
+                    { ReviewEnabled = true, ContinuityEnabled = true },
+                "/api/v1/me/insights/continuity" => new InsightContinuity(1, true, true, true, true,
+                    [new("goal", "Publish the observatory report", "active",
+                        [new("Check the observation schedule", true, ""), new("pr owner/repo#123", false, "Awaiting a review"),
+                         new("release owner/repo v1.2.3", false, "Release not found"),
+                         new("npm @scope/pkg@1.2.3", true, "Published"),
+                         new("consumer owner/app @scope/pkg@1.2.3", false, "Version not verified")], ["observation"]),
+                     new("paused", "Monitor the next release", "paused",
+                        [new("release owner/repo v1.2.4", false, "Tracking stopped.")], []),
+                     new("complete", "Publish the archive", "completed",
+                        [new("npm @scope/archive@1.0.0", false, "Tracking stopped.")], [])],
+                    [new("signal", "commitment", "You asked to see fewer similar suggestions.", now.AddDays(5))],
+                    [new("Upcoming commitments", "The observatory report is due tomorrow.", ["observation"], true)],
+                    ["This week you asked for fewer interruptions while preparing reports."]),
                 "/api/v1/me/insights/preferences" => new InsightPreferences
                 {
                     Enabled = true, Paused = Paused, Toast = true, Push = true, DailyLimit = 3,
-                    QuietStart = "00:00", QuietEnd = "00:00", Sources = ["learned"]
+                    QuietStart = "00:00", QuietEnd = "00:00", Sources = ["learned", "identity"],
+                    Categories = ["commitment", "dependency"],
+                    Personalize = true, Investigate = true, ReflectOnFeedback = true
                 },
                 "/api/v1/me/insights/sources" => new { sources = Array.Empty<InsightSource>() },
                 "/api/v1/me/insights" => new InsightPage([item], null),
@@ -200,5 +217,6 @@ internal sealed partial class IdentityPageSmoke
         feed.ApplyCreated(server.Notice, replayed: true, isWindowActive: true, activeConversationId: null);
         Require(capture.Alerts == 1 && capture.InApp == 1, "Push and live delivery should not double-alert.");
         Trace("Foreground push followed by a live event and replay yielded one in-app toast.");
+        await VerifyContinuityExampleAsync(frame, surface);
     }
 }

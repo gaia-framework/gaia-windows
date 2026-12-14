@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On supported servers, Windows and the .NET SDK let you track goals and releases, open grouped updates, review remembered feedback and behavior summaries, and choose whether GAIA can investigate in the background.
 - Windows checks Insights notifications against the signed-in account before opening them, including clicks forwarded to a running app. Background pushes can alert from the tray without opening a window.
 - Preview Insights privately, pause alerts for a set time, and manage availability, feedback learning and daily limits. Windows and the .NET SDK support choosing a reminder time before confirmation on compatible servers.
 

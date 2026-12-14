@@ -44,6 +44,11 @@ internal sealed partial class IdentityPageSmoke
         var page = (InsightsPage)frame.Content;
         var vm = (InsightsViewModel)page.DataContext;
         await Until(() => !vm.Busy && (vm.Health.Length > 0 || vm.Message.Length > 0));
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONTINUITY") == "true")
+        {
+            await VerifyContinuityAsync(window, frame, page, vm, client);
+            return;
+        }
         Require(vm.CanReview && vm.Rows.Count > 0, "Expected a review-capable server and active inbox.");
         await Shot(page, "private-inbox.png");
         if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONTROLS") == "true")

@@ -8,7 +8,7 @@ using GaiaDesktop.Shared.Services.Notifications;
 
 namespace GaiaDesktop.Shared.ViewModels.Insights;
 
-public enum InsightTab { Inbox, CatchUp, Briefing, History, Quiet, Settings }
+public enum InsightTab { Inbox, CatchUp, Briefing, History, Quiet, Continuity, Settings }
 
 /// <summary>Transient, account-bound workspace. Nothing is persisted on the device.</summary>
 public sealed partial class InsightsViewModel(
@@ -165,6 +165,13 @@ public sealed partial class InsightsViewModel(
         checkedAt = time.GetUtcNow();
         CanRefresh = false;
         CanReview = service.ReviewEnabled == true;
+        CanUseContinuity = service is { ContinuityEnabled: true, Available: true, Shadow: false };
+        if (!CanUseContinuity && Tab == InsightTab.Continuity)
+        {
+            ResetContent();
+            Tab = InsightTab.Inbox;
+            target = null;
+        }
         if (!CanReview && Tab is InsightTab.CatchUp or InsightTab.Quiet)
         {
             ResetContent();
@@ -198,6 +205,13 @@ public sealed partial class InsightsViewModel(
         preferences = saved;
         if (saved.Shadow == true && !service.Shadow)
             status = service = service with { Shadow = true };
+        CanUseContinuity = CanUseContinuity && saved.Enabled && !saved.Paused && !service.Shadow;
+        if (!CanUseContinuity && Tab == InsightTab.Continuity)
+        {
+            ResetContent();
+            Tab = InsightTab.Inbox;
+            target = null;
+        }
         Health = service.Available ? DescribeHealth(service, saved) : "The server administrator has disabled Insights.";
 
         if (Tab == InsightTab.Settings)
@@ -293,6 +307,14 @@ public sealed partial class InsightsViewModel(
 
     private async Task ReadListAsync(CancellationToken token, string? after = null)
     {
+        if (Tab == InsightTab.Continuity)
+        {
+            var snapshot = await client.GetContinuityAsync(Scope, token);
+            Check(token);
+            SetContinuity(snapshot);
+            return;
+        }
+
         if (Tab == InsightTab.CatchUp)
         {
             await LoadCatchUpAsync(token);
@@ -314,6 +336,12 @@ public sealed partial class InsightsViewModel(
 
     private async Task ReadItemAsync(string id, CancellationToken token)
     {
+        if (Tab == InsightTab.Continuity && Continuity?.Contains(id) != true)
+        {
+            CloseDetail();
+            return;
+        }
+
         if (Tab is InsightTab.Quiet or InsightTab.Settings || status is not { Available: true, Shadow: false }
             || preferences is not { Enabled: true, Paused: false })
             return;
@@ -331,7 +359,8 @@ public sealed partial class InsightsViewModel(
         }
         Check(token);
 
-        if (item.Id != id || !InScope(item))
+        if (item.Id != id || !InScope(item) ||
+            (Tab == InsightTab.Continuity && (item.State != "active" || item.ExpiresAt <= Now)))
         {
             Withdraw(id);
             return;
@@ -469,6 +498,7 @@ public sealed partial class InsightsViewModel(
         DeliverySummary = "";
         ClearCheckpoint();
         Quiet = null;
+        Continuity = null;
         Rows = [];
         cursor = null;
         HasMore = false;
@@ -482,6 +512,7 @@ public sealed partial class InsightsViewModel(
     {
         contentVersion++;
         ResetContent();
+        CanUseContinuity = false;
         Projects = [];
         Assistants = [];
         preferences = null;

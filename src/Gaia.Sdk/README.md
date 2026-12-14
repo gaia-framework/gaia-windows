@@ -29,6 +29,22 @@ the owner reviews that batch. Reload on conflict. This leaves each item's read s
 `QuietAsync(scope)` explains delivery decisions even while paused. Pass an optional
 `InsightQuietPreview` to compare temporary settings without sending alerts or saving changes.
 
+When `status.ContinuityEnabled == true` and Insights is active and visible, call
+`GetContinuityAsync(scope)` for goals, related updates, feedback signals and behavior summaries.
+Open related items with `GetAsync` and verify the current project and assistant before display.
+An item’s optional `Investigation` contains read-only context for its evidence.
+
+Pass the latest continuity revision to `UpdateLearningAsync`, `SaveGoalAsync`,
+`DeleteGoalAsync` or `ResetSignalsAsync`. Use the returned revision for the next change.
+After a conflict, fetch the view again and let the owner review it. Learning choices apply
+account-wide. Goals and feedback resets apply only to the supplied scope. Omitting the signal
+ID resets all feedback signals there. Turning off Insights also removes goals.
+
+Treat milestones starting with `pr `, `release `, `npm ` or `consumer ` as automatic checks.
+Display their server-provided progress and keep manual completion disabled. GitHub checks
+require the owner’s selected repositories. Inform the owner before saving an npm check that
+it sends the package name and version to the public npm registry.
+
 An explicit `false` for `InsightStatus.VoiceEnabled` or `NotificationsEnabled` pauses the
 channel even when its owner preference is on. Let owners revoke saved permissions while paused.
 Older servers can omit these fields. Require owner consent and a fresh server-issued delivery

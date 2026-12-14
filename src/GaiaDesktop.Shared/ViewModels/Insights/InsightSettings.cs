@@ -193,12 +193,12 @@ public sealed partial class InsightSettings : ObservableObject
 
     public string PermissionNote => (Enabled, Paused) switch
     {
-        (false, _) when original.Enabled => "Saving will remove Insights permissions and history. To keep them, leave Insights on and pause checks.",
+        (false, _) when original.Enabled => "Saving will remove Insights permissions, goals and history. To keep them, leave Insights on and pause checks.",
         (false, _) => "Turn on Insights and choose the sources you want GAIA to check. Save to start.",
         (true, true) => "While paused, GAIA stops checks and alerts and hides your inbox. Your permissions and history stay in place.",
         _ when ServerShadow => "Your server currently requires Preview only. Changing your preference won’t make the inbox available until the server allows it.",
         _ when Shadow => "Switch off Preview only and save to see your inbox again.",
-        _ => "Pause to stop checks and alerts temporarily. Turning off Insights removes permissions and history."
+        _ => "Pause to keep your goals and stop checks and alerts temporarily. Turning off Insights removes permissions, goals and history."
     };
 
     [ObservableProperty]

@@ -65,7 +65,7 @@ public sealed partial class InsightsPage
     private async void RevokeAll(object sender, RoutedEventArgs args)
     {
         if (await ConfirmAsync("Remove all Insights permissions?",
-            "This turns off Insights, removes source permissions and Insights history, and stops alerts, briefings and voice offers across devices. Your source records and separate tasks stay in place.",
+            "This turns off Insights, deletes goals and Insights history, removes permissions and stops alerts across devices. Your source records and separate tasks stay in place.",
             "Remove permissions"))
         {
             await viewModel.RevokeAllAsync(token);

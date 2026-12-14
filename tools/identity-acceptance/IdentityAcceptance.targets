@@ -7,5 +7,6 @@
     <Compile Include="$(MSBuildThisFileDirectory)InsightsSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsControlsSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsActivationSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)InsightsContinuitySmoke.cs" />
   </ItemGroup>
 </Project>

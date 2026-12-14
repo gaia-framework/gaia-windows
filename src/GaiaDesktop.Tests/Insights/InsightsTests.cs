@@ -654,7 +654,7 @@ public sealed partial class InsightsTests
         public void Advance(TimeSpan duration) => now += duration;
     }
 
-    private sealed class Fixture : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider,
+    private sealed partial class Fixture : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider,
         IGaiaAuthorizationNotifications, IGaiaAuthRefreshHandler
     {
         private readonly HttpClient http;
@@ -738,9 +738,12 @@ public sealed partial class InsightsTests
                 Id = "item", Revision = revision, Title = "Meeting", Summary = Summary,
                 ProjectId = ItemScope.ProjectId, AssistantId = ItemScope.AssistantId,
                 Why = "Tomorrow", State = "active", Kind = "meeting", Classification = "verified",
+                Investigation = ContinuityEnabled == true ? "Related evidence" : null,
                 Actions = ["draft", "create_reminder"], ExpiresAt = now.AddHours(1), ConfirmedDueAt = now.AddHours(1)
             };
             var path = request.RequestUri!.Segments[^1];
+            if (path == "continuity")
+                return await ContinuityAsync(request, cancellationToken);
             if (path is "actions" or "feedback" or "import" or "acknowledge")
                 Writes++;
 
@@ -773,6 +776,7 @@ public sealed partial class InsightsTests
                 "status" => new InsightStatus(Available, ServerShadow || Shadow == true, true, null, true, true, now)
                 {
                     ServerShadow = ServerShadow,
+                    ContinuityEnabled = ContinuityEnabled,
                     TimedReminders = TimedReminders,
                     NotificationCeiling = NotificationCeiling,
                     NotificationsEnabled = NotificationsEnabled,

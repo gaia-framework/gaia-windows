@@ -48,6 +48,7 @@ public sealed partial class InsightsPage : Page, IDisposable
         viewModel = App.Current.ServiceHost.Services.GetRequiredService<InsightsViewModel>();
         token = lifetime.Token;
         DataContext = viewModel;
+        ConnectContinuity();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -185,7 +186,7 @@ public sealed partial class InsightsPage : Page, IDisposable
     private void InsightsChanged(InsightChange change) => DispatcherQueue.TryEnqueue(() =>
     {
         if (token.IsCancellationRequested || !viewModel.Current ||
-            (change == InsightChange.Review && viewModel.Tab != InsightTab.CatchUp) ||
+            (change == InsightChange.Review && viewModel.Tab is not (InsightTab.CatchUp or InsightTab.Continuity)) ||
             (viewModel.Tab == InsightTab.Settings && change != InsightChange.Preferences))
             return;
 
@@ -251,6 +252,7 @@ public sealed partial class InsightsPage : Page, IDisposable
                 }
 
                 QuietPanel.ChangeView(null, 0, null, true);
+                ContinuityPane.ScrollToTop();
                 if (viewModel.Rows.Count > 0 && tab != InsightTab.Inbox)
                     Inbox.ScrollIntoView(viewModel.Rows[0]);
             }
@@ -278,11 +280,15 @@ public sealed partial class InsightsPage : Page, IDisposable
         Detail.Visibility = Visible(detail);
         InboxPanel.Visibility = Visible(split || !detail);
         var width = split ? (Workspace.ActualWidth - Workspace.Padding.Left) / 2.2 : Workspace.ActualWidth;
-        var compact = width < (viewModel.CanReview ? 550 : 390);
+        var compact = width < (viewModel.CanUseContinuity ? 742 : viewModel.CanReview ? 550 : 390);
         Tabs.Visibility = Visible(!compact);
         CompactTabs.Visibility = Visible(compact);
         ReviewTab.Visibility = QuietTab.Visibility = CompactReview.Visibility = CompactQuiet.Visibility = Visible(viewModel.CanReview);
-        ItemList.Visibility = Visible(!quiet || viewModel.Quiet == null);
+        var continuity = viewModel.Tab == InsightTab.Continuity && viewModel.Continuity != null;
+        ContinuityPane.Visibility = Visible(continuity);
+        ContinuityTab.Visibility = CompactContinuity.Visibility = Visible(viewModel.CanUseContinuity);
+        OpenGrouped.Visibility = Visible(viewModel.CanUseContinuity && viewModel.Tab is InsightTab.Briefing or InsightTab.CatchUp);
+        ItemList.Visibility = Visible(!continuity && (!quiet || viewModel.Quiet == null));
         QuietPanel.Visibility = Visible(quiet && viewModel.Quiet != null);
         var sideBySide = width >= 880;
         QuietLayout.ColumnDefinitions[1].Width = sideBySide ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
@@ -354,6 +360,12 @@ public sealed partial class InsightsPage : Page, IDisposable
         var row = Inbox.SelectedItem;
         viewModel.CloseDetail();
         ArrangePanels();
+        if (viewModel.Tab == InsightTab.Continuity)
+        {
+            ContinuityPane.FocusLink();
+            return;
+        }
+
         if (row != null && Inbox.ContainerFromItem(row) is ListViewItem item)
             item.Focus(FocusState.Programmatic);
         else
@@ -394,7 +406,7 @@ public sealed partial class InsightsPage : Page, IDisposable
     {
         var draft = viewModel.Settings;
         if (draft?.TurningOff == true && !await ConfirmAsync("Turn off Insights?",
-            "This removes your Insights permissions and history across devices. Source records and separate tasks stay in place. To keep your settings and history, cancel and choose Pause checks instead.",
+            "This deletes your goals and Insights history and removes permissions across devices. Source records and separate tasks stay in place. To keep your goals, settings and history, cancel and choose Pause checks.",
             "Turn off and clear"))
             return;
 
