@@ -2,6 +2,7 @@
 <Page
     x:Class="GaiaDesktop.WinUI.Views.Pages.VoiceChatPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:companion="using:GaiaDesktop.WinUI.Views.Companion"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
@@ -245,6 +246,7 @@
                         </Grid.ColumnDefinitions>
 
                         <Border
+                            x:Name="HeaderIcon"
                             Width="52"
                             Height="52"
                             VerticalAlignment="Top"
@@ -255,7 +257,7 @@
                             </Viewbox>
                         </Border>
 
-                        <StackPanel Grid.Column="1" Spacing="5">
+                        <StackPanel x:Name="HeaderIntro" Grid.Column="1" Spacing="5">
                             <TextBlock
                                 Style="{StaticResource PageTitleStyle}"
                                 Text="Voice chat" TextWrapping="Wrap" />
@@ -270,7 +272,7 @@
                             Grid.Column="2"
                             MinWidth="180"
                             Padding="14,10"
-                            VerticalAlignment="Top"
+                            VerticalAlignment="Center"
                             Background="{ThemeResource ControlFillColorTertiaryBrush}"
                             BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                             BorderThickness="1"
@@ -283,9 +285,11 @@
                                     Text="{x:Bind ViewModel.ConnectionStatus, Mode=OneWay}" />
                                 <TextBlock
                                     Style="{StaticResource VoiceMutedTextStyle}"
-                                    Text="{x:Bind ViewModel.ShellStatusText, Mode=OneWay}" />
+                                    Text="{x:Bind ViewModel.SelectedVoiceModel.DisplayName, Mode=OneWay}" />
                             </StackPanel>
                         </Border>
+                        <companion:CompanionStage x:Name="LiveHeader" Role="Full" Grid.ColumnSpan="2"
+                            Heading="Voice chat" VerticalAlignment="Center" />
                     </Grid>
                 </Border>
 
@@ -306,7 +310,7 @@
                             <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Session setup" />
                             <TextBlock
                                 Style="{StaticResource VoiceMutedTextStyle}"
-                                Text="Choose a provider and voice before connecting. The provider sets the model." />
+                                Text="Choose a provider, model and voice before connecting. Select a Live model to use AI Companion." />
                         </StackPanel>
 
                         <Grid x:Name="SessionFieldsGrid" Grid.Row="1" Grid.Column="0" ColumnSpacing="12" RowSpacing="12">
@@ -394,10 +398,10 @@
                                             <TextBlock Text="End call" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Click="OpenCompanionButton_Click">
+                                    <Button Click="OpenCompanionButton_Click" ToolTipService.ToolTip="Open call controls in a separate window">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="&#xE77B;" />
-                                            <TextBlock Text="Companion" />
+                                            <FontIcon Glyph="&#xE8A7;" />
+                                            <TextBlock Text="Pop out" />
                                         </StackPanel>
                                     </Button>
                                 </controls:WrapPanel>

@@ -30,6 +30,7 @@ public partial class ChatPageViewModel
 
     private void UpdateVisibleTimeline()
     {
+        UpdateCompanionAnchor();
         // Hidden approvals retain callback identity in Messages, but own no ListView item or layout slot.
         var visible = AddSubagentsToTimeline(Messages.Where(message => message.IsTimelineVisible).ToList());
         foreach (var row in _pendingStatusMessages.Values.Reverse())

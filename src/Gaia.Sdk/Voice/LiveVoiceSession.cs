@@ -54,6 +54,10 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
     private int _pendingCount;
     private bool _configured, _closing, _closeRequested, _microphoneMuted, _established, _rtcSupported;
     private int _mediaGeneration;
+    private VoiceSendException? _sendFailure;
+
+    // ClientWebSocket.Abort can dispose the socket before the failing sender hands off to recovery.
+    internal VoiceSendException? SendFailure => Volatile.Read(ref _sendFailure);
 
     public string? SessionId { get; private set; }
 
@@ -208,8 +212,10 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         if (count > 24000 || !_writes.Writer.TryWrite(new(bytes, audio, Interlocked.Read(ref _captureGeneration), Stopwatch.GetTimestamp(), completion, cancellationToken)))
         {
             Interlocked.Add(ref _queuedBytes, -bytes.Length);
+            var failure = new VoiceSendException("queue_capacity", count);
+            Interlocked.CompareExchange(ref _sendFailure, failure, null);
             _socket.Abort();
-            throw new VoiceSendException("queue_capacity", count);
+            throw failure;
         }
 
         return AwaitWriteAsync(completion.Task, cancellationToken);
@@ -281,6 +287,9 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         catch (Exception error)
         {
             failure = error;
+            if (error is VoiceSendException sendFailure)
+                Interlocked.CompareExchange(ref _sendFailure, sendFailure, null);
+
             _socket.Abort();
         }
         finally

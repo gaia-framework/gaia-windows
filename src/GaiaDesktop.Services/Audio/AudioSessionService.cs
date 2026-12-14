@@ -133,7 +133,7 @@ namespace GaiaDesktop.Services.Audio
             }
         }
 
-        public Task PlayAudioFromBase64(string base64Data)
+        public async Task PlayAudioFromBase64(string base64Data)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
 
@@ -144,7 +144,7 @@ namespace GaiaDesktop.Services.Audio
             {
                 try
                 {
-                    (continuousPlayback ?? throw new InvalidOperationException("Continuous playback is not initialized.")).Enqueue(pcm24kHz);
+                    await (continuousPlayback ?? throw new InvalidOperationException("Continuous playback is not initialized.")).EnqueueAsync(pcm24kHz).ConfigureAwait(false);
                 }
                 catch (VoicePlaybackOverflowException error)
                 {
@@ -152,7 +152,7 @@ namespace GaiaDesktop.Services.Audio
                     throw;
                 }
 
-                return Task.CompletedTask;
+                return;
             }
 
             // Step 2: Resample PCM16(24kHz) to PCM16(48kHz)
@@ -184,8 +184,6 @@ namespace GaiaDesktop.Services.Audio
                     }
                 }
             }
-
-            return Task.CompletedTask;
         }
 
         public async Task WaitForPlaybackCompletionAsync(CancellationToken cancellationToken = default)

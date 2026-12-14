@@ -107,7 +107,7 @@ public sealed class AccountAccessPageViewModelTests
         Assert.Null(notification.LastMessage);
     }
 
-    private sealed class AuthServiceFake(CurrentUserDto user) : IAuthService
+    internal sealed class AuthServiceFake(CurrentUserDto user) : IAuthService
     {
         public Task InitializeAsync() => Task.CompletedTask;
         public Task<string> SignInAsync(InteractiveLoginMethod? loginMethod = null) => throw new NotSupportedException();

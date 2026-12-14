@@ -12,6 +12,78 @@ public partial class ChatPageViewModel
     private readonly HashSet<string> _reconnectingRunIds = [];
     private CancellationTokenSource? _runStatusClock;
     private bool _isRunStatusViewVisible;
+    private bool _inlineCompanion;
+    private ChatMessageViewModel? _companionAnchor;
+    private long _finishUntil;
+
+    public RunStatusViewModel? CompanionStatus { get; private set; }
+    private bool _trackCompanion;
+    private object? _expressiveConsent;
+    public bool CompanionDialogueEligible { get; private set; }
+
+    public void SetCompanionMode(bool track, bool expressive, bool inline = false)
+    {
+        _trackCompanion = track;
+        _expressiveConsent = expressive ? _expressiveConsent ?? new object() : null;
+        if (!expressive) CompanionDialogueEligible = false;
+        if (!track) CompanionStatus = null;
+        _inlineCompanion = inline;
+        if (!inline) _finishUntil = 0;
+        UpdateCompanionAnchor();
+    }
+
+    public string? CompanionToolActivity
+    {
+        get
+        {
+            var tool = _activeRunAssistantMessage?.Content?.LastOrDefault(item => item.Type == "tool_invocation");
+            return Companion.CompanionDirector.ToolActivity(tool?.Status, tool?.FunctionName);
+        }
+    }
+
+    // Share the first visible run segment with normal status. Before the
+    // server assigns an ID, the temporary assistant owns the same slot.
+    private void UpdateCompanionAnchor()
+    {
+        if (!_inlineCompanion && _companionAnchor == null) return;
+
+        var run = CompanionStatus;
+        var finishing = run?.IsCompleted == true && Environment.TickCount64 < _finishUntil;
+        var visible = _inlineCompanion && !_isDisposed && !IsRealtimeCallActive &&
+            (finishing || HasCompanionWork && (run == null || run.IsActive));
+        ChatMessageViewModel? next = null;
+        if (visible)
+        {
+            if (run != null)
+            {
+                next = Messages.FirstOrDefault(message => message.IsTimelineVisible && message.RunStatus?.RunId == run.RunId)
+                    ?? Messages.FirstOrDefault(message => message.IsTimelineVisible && !message.IsUser &&
+                        message.SourceRunId == run.RunId && message.Voice == null && string.IsNullOrEmpty(message.RealtimeSessionId));
+            }
+
+            if (next == null && _activeRunAssistantMessage is { IsTimelineVisible: true } active && Messages.Contains(active))
+                next = active;
+
+            if (next == null && run != null)
+                _pendingStatusMessages.TryGetValue(run.RunId, out next);
+        }
+
+        if (ReferenceEquals(next, _companionAnchor)) return;
+        if (_companionAnchor != null) _companionAnchor.HasCompanion = false;
+        _companionAnchor = next;
+        if (next != null) next.HasCompanion = true;
+    }
+
+    private async Task FinishInlineAsync(RunStatusViewModel status)
+    {
+        var until = _finishUntil = Environment.TickCount64 + 1200;
+        // The run clock stops on completion. The final pose has its own deadline.
+        await Task.Delay(1200, CancellationToken.None);
+        if (_isDisposed || until != _finishUntil || !ReferenceEquals(status, CompanionStatus)) return;
+
+        _finishUntil = 0;
+        UpdateCompanionAnchor();
+    }
 
     private readonly Dictionary<string, ChatMessageViewModel> _pendingStatusMessages = [];
 
@@ -74,6 +146,24 @@ public partial class ChatPageViewModel
     private void ObserveRunMetadata(RunMetadataUpdate update)
     {
         var run = update.Run;
+        if (_conversationRecoveryOwnsTyping && _pausedRun?.RunId == run.Id && RunStatusViewModel.IsActiveRun(run)
+            && !RunPauseDto.IsPaused(run.Status, run.StatusDetail) && run.StatusDetail != "cancelling")
+        {
+            _pausedRun = null;
+            RunPauseMessage = "";
+            SetTyping(true, resuming: true);
+        }
+
+        if (_trackCompanion && !IsRealtimeCallActive && (RunStatusViewModel.IsActiveRun(run) || CompanionStatus?.RunId == run.Id)
+            && string.IsNullOrEmpty(run.ParentRunId))
+        {
+            if (CompanionStatus?.RunId != run.Id) CompanionStatus = new(run);
+            var wasActive = CompanionStatus.IsActive;
+            CompanionStatus.Update(run, DateTimeOffset.UtcNow, IsCompanionWaiting, update.IsReconnecting == true);
+            if (wasActive && CompanionStatus.IsCompleted && _companionAnchor != null)
+                _ = FinishInlineAsync(CompanionStatus);
+            OnPropertyChanged(nameof(CompanionStatus));
+        }
         UpdateRunStatusActivity();
 
         if (update.IsReconnecting == true)
@@ -144,7 +234,7 @@ public partial class ChatPageViewModel
             }
 
             var pendingApproval = Messages.OfType<ToolApprovalMessageViewModel>()
-                .Any(approval => approval.RunId == run.Id && approval.CanSubmitDecision);
+                .Any(approval => approval.RunId == run.Id && approval.IsPending);
 
             row.Update(run, now, pendingApproval, _reconnectingRunIds.Contains(run.Id));
         }

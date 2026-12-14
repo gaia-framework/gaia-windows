@@ -53,6 +53,32 @@ public sealed class ChatViewportFollowPolicyTests
     }
 
     [Fact]
+    public void AsyncScrollMayReachAnEarlierEndWhileTextKeepsGrowing()
+    {
+        var policy = new ChatViewportFollowPolicy();
+        policy.Observe(100, 100);
+        policy.Observe(100, 250);
+        policy.Observe(100, 350);
+        policy.Observe(250, 350);
+        Assert.True(policy.IsFollowingLatest);
+        Assert.True(policy.Observe(200, 300));
+        policy.Observe(150, 300);
+        Assert.False(policy.IsFollowingLatest);
+        policy.Observe(180, 300);
+        Assert.False(policy.IsFollowingLatest);
+    }
+
+    [Fact]
+    public void SmallOffsetCorrectionsWhileMeasuringBlocksKeepFollowing()
+    {
+        var policy = new ChatViewportFollowPolicy();
+        policy.Observe(15729, 15729);
+        Assert.True(policy.Observe(15717, 16310));
+        Assert.True(policy.Observe(15715, 16317));
+        Assert.True(policy.IsFollowingLatest);
+    }
+
+    [Fact]
     public void ExtentShrinkAndInvalidMeasurementsDoNotLoseReaderIntent()
     {
         var policy = new ChatViewportFollowPolicy();

@@ -29,8 +29,11 @@
     <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownBlockParser.cs" Link="Markdown\MarkdownBlockParser.cs" />
     <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownDisplayBlock.cs" Link="Markdown\MarkdownDisplayBlock.cs" />
     <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownStreamPreview.cs" Link="Markdown\MarkdownStreamPreview.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownLayoutPolicy.cs" Link="Markdown\MarkdownLayoutPolicy.cs" />
     <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownRunChunks.cs" Link="Markdown\MarkdownRunChunks.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Helpers\DialogViewport.cs" Link="DialogViewport.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Views\Companion\DeferredCompanionAction.cs" Link="Companion\DeferredCompanionAction.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceCompanionWindowState.cs" Link="Companion\VoiceCompanionWindowState.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Controls\GoogleDownloadOperation.cs" Link="GoogleDownloadOperation.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceRoomControlReceipt.cs" Link="VoiceRoomControlReceipt.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceMicrophoneDiagnostics.cs" Link="VoiceMicrophoneDiagnostics.cs" />

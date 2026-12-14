@@ -87,7 +87,11 @@ namespace GaiaDesktop.Services.Runs
                 var run = await PollRunUntilTerminalAsync(createdRun.RunId, cancellationToken);
 
                 if (RunPauseDto.IsPaused(run.Status, run.StatusDetail))
+                {
+                    EnsureCurrentSession(sessionVersion);
+                    _pausedRunIds.TryAdd(run.Id, 0);
                     return new ChatResponseDto { RunId = run.Id, Pause = new() { RunId = run.Id, StatusDetail = run.StatusDetail! } };
+                }
 
                 if (IsWaitingForApproval(run))
                 {

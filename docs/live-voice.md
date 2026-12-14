@@ -1,5 +1,26 @@
 # GPT-Live on Windows
 
+## AI Companion
+
+When enabled for text chats, the companion occupies the run status position above the first visible part of the reply. After completion, the usual status and duration return there if run status is enabled. Long replies can scroll the companion out of view along with the start of the answer.
+
+During a Live call, starting a new turn interrupts the previous gesture even during a quiet pause. Corrections to the same caption do not keep restarting the animation.
+
+Use **Pop out** to keep the companion and transcript in a separate window. **End call** and **Open Voice Chat** stay below the scrolling transcript. One window displays the companion at a time. Minimizing or closing the pop-out returns the companion to Voice Chat or, if the call continues on another page, the compact call controls. Restoring the pop-out brings the companion back there without replaying an earlier gesture. A new call starts with the message field in view even after scrolling through a previous recording.
+
+Open **Settings → AI Companion** to preview the local 3D character and select Balanced, Calm or Lively reactions. Settings are stored separately for each server and account on this Windows device. Automatic voice, text, background and personalization options start off. Turning the master switch off hides the companion and stops further reaction requests. Turning it back on restores saved options.
+
+- **Live calls.** Enable the companion during an inline or standalone Live call, or choose automatic display for new calls. Leaving an inline chat with its companion active keeps the call available in a compact window. Use the microphone, speaker, return and end controls there. Standalone calls still use the existing background mode and Voice Companion window. Legacy Realtime sessions have no GAIA Live session ID and keep their existing controls.
+- **Text chats.** Activity shows local progress, approvals and completion. Expressive (AI) can request a reaction to the new message in the open chat. It sends the run ID and selected preferences so GAIA can access up to 480 characters of the triggering message. A tool or research update and a separate approval update can also request reactions. Restoring a chat never submits an old message for interpretation.
+- **Background tasks.** Key updates keeps active chat work available for review and reports approvals and results. All activity also includes ongoing work. The compact window opens the original conversation. It cannot submit an approval. Background work sends no companion requests.
+- **Privacy and motion.** A visible animated Live companion can request AI reactions based on up to four recent, post-activation captions of up to 480 characters each. Task activity can be sent separately without captions. Personalization allows available GAIA memory and identity preferences. AI decisions may incur additional usage. A still image or Windows reduced motion skips reaction requests and the 3D scene.
+
+The app packages the shared renderer in `Companion/index.html`. Native code owns authenticated GAIA requests. The WebView2 scene receives animation settings, activity and validated reaction fields only. A missing decision endpoint or timeout leaves neutral motion. If WebView2 cannot initialize the scene, the native control retains the bundled still image. The renderer has no microphone access and never controls audio playback or reconnection.
+
+Keep `Companion/voice-companion/calm.png` alongside the shared WebP asset when updating the renderer. XAML uses the PNG so it can show a still frame without activating a Windows media extension during layout. Check the Settings preview by scrolling it partly into view, minimizing and restoring the window, then turning still mode on and off. The animation should resume when visible.
+
+After hangup the client reads the final session state. It continues checking while recordings, approvals or outstanding tasks need updates. A rejected history request pauses further reads until the call has a fresh ready connection. A finished session with settled work needs no periodic requests.
+
 ## Clarification answers and failed reviews
 
 Sending an answer returns HTTP 202 after submission; it does not mean the held task has resumed. The app keeps its pending-answer guard until authoritative Run recovery changes the hold or reports a settled failure for that exact command. Optional `voiceContext.answerFailure: { commandId }` identifies the latest failed answer to the current hold. A matching failure shows an explanation and permits a new explicit answer; it never resends the previous answer or executes the task. Stale or missing failure receipts and older saved markers remain conservative. Older backends without this field remain compatible, but cannot release this guard after an unchanged held review failure.
@@ -83,5 +104,14 @@ native C#/XAML app packages the generated JavaScript and HTML from `Assets/Voice
 ## Windows PCM output
 
 GPT-Live's WebSocket audio is submitted as PCM16, 24 kHz mono to the system XAudio2 engine through Vortice.XAudio2. Native playback consumes owned buffers without calling managed code on its audio thread. The existing one-second queue budget still applies; overload fails explicitly rather than growing the queue or dropping speech. Small network frames are coalesced, and the final partial block is submitted after a bounded input gap. Mute, interruption and End Call destroy the owned voice before releasing its buffers.
+
+After a delivery gap of at least 400 ms drains the device, a burst can leave playback
+behind real time. If the queue reaches 400 ms and Windows reports fresh playback
+progress, the app can shorten sustained silence while keeping at least 150 ms queued.
+It first preserves a 150 ms quiet lead-in. Only whole frames containing exclusively
+PCM16 values of −1, 0 or +1 qualify. Any other sample preserves the entire frame and
+resets the lead-in. Playback reports count skipped samples as discarded, capped at the
+measured underrun. A full queue allows up to 100 ms of asynchronous backpressure
+for the device to report progress. Persistent overload still ends the call.
 
 LiveKit continues to use its dedicated bundled WebView2 audio bridge. Ordinary Realtime playback and saved original-audio replay retain their existing implementations.

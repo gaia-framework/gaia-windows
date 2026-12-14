@@ -139,7 +139,7 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public virtual bool IsTimelineVisible => true;
 
-        public bool HasMessageBody => Role != "run-status";
+        public bool HasMessageBody => Role != "run-status" && !(HasCompanion && IsAwaitingResponse);
 
         public string ConversationId
         {
@@ -300,6 +300,25 @@ namespace GaiaDesktop.Shared.ViewModels
             internal set => SetProperty(ref _isStreamingText, value);
         }
 
+        private bool _hasCompanion;
+
+        [JsonIgnore]
+        public bool HasCompanion
+        {
+            get => _hasCompanion;
+            set
+            {
+                if (SetProperty(ref _hasCompanion, value))
+                {
+                    OnPropertyChanged(nameof(ShowTyping));
+                    OnPropertyChanged(nameof(HasMessageBody));
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool ShowTyping => IsAwaitingResponse && !HasCompanion;
+
         [JsonIgnore]
         public bool IsAwaitingResponse
         {
@@ -309,6 +328,8 @@ namespace GaiaDesktop.Shared.ViewModels
             {
                 if (SetProperty(ref _isAwaitingResponse, value))
                 {
+                    OnPropertyChanged(nameof(ShowTyping));
+                    OnPropertyChanged(nameof(HasMessageBody));
                     OnPropertyChanged(nameof(CanShowTextActions));
                     OnPropertyChanged(nameof(CanReadAloud));
                     NotifyMessageActionCanExecuteChanged();

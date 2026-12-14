@@ -585,9 +585,63 @@ public sealed class LiveVoiceSessionTests
         Assert.False(socket.Sent.Reader.TryRead(out _));
     }
 
+    [Fact]
+    public async Task CaptureQueueAbortBeforeRecoveryMapsDisposedReadToOriginalFailure()
+    {
+        using var socket = new Socket();
+        using var restored = new Socket();
+        var initial = new LiveVoiceSession(socket, "openai:gpt-live-1", "conversation", null);
+        var diagnostics = new List<Exception>();
+        var authorized = 0;
+        await using var session = new RecoveringLiveVoiceSession(initial, (id, _) =>
+        {
+            Assert.Equal("session", id);
+            return Task.FromResult<ILiveVoiceSession>(new LiveVoiceSession(restored, "openai:gpt-live-1", "conversation", id));
+        }, (_, _) =>
+        {
+            authorized++;
+            return Task.CompletedTask;
+        }, delays: [TimeSpan.Zero], diagnostic: (_, error) => diagnostics.Add(error));
+        await session.ConfigureAsync(new() { Voice = "marin" });
+        socket.Ready();
+        await session.ReceiveAsync();
+
+        // Hold the transport writer. Reproduce the interval between reaching the PCM cap
+        // and the capture callback notifying the recovery owner about the socket abort.
+        socket.BlockNextSend = true;
+        var active = initial.SendAudioAsync(new byte[1920]);
+        await socket.SendEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var backlog = Enumerable.Range(0, 11).Select(_ => initial.SendAudioAsync(new byte[1920])).ToList();
+        var overflow = await Assert.ThrowsAsync<VoiceSendException>(() => initial.SendAudioAsync(new byte[1920]));
+        Assert.Equal("queue_capacity", overflow.Reason);
+        Assert.Equal(WebSocketState.Aborted, socket.State);
+
+        socket.DisposedRead = true;
+        restored.Ready();
+        var ready = await session.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Contains("voice.session.ready", ready.Text);
+        Assert.Same(overflow, Assert.Single(diagnostics));
+        Assert.Equal(1, authorized);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(backlog.Append(active)));
+        Assert.Equal(3, restored.Sent.Reader.Count); // Configure and two privacy controls, no old PCM.
+    }
+
+    [Fact]
+    public async Task UnrelatedDisposedReadIsNotRetried()
+    {
+        using var socket = new Socket();
+        var initial = new LiveVoiceSession(socket, "openai:gpt-live-1", "conversation", null);
+        await using var session = new RecoveringLiveVoiceSession(initial, (_, _) => throw new InvalidOperationException(), (_, _) => Task.CompletedTask, delays: []);
+        await session.ConfigureAsync(new() { Voice = "marin" });
+        socket.DisposedRead = true;
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => session.ReceiveAsync());
+    }
+
     private sealed class Socket : WebSocket
     {
         public bool BlockNextSend;
+        public bool DisposedRead;
         public readonly TaskCompletionSource SendEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource ReleaseSend = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly Channel<byte[]> Sent = Channel.CreateUnbounded<byte[]>();
@@ -650,6 +704,8 @@ public sealed class LiveVoiceSessionTests
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
+            ObjectDisposedException.ThrowIf(DisposedRead, typeof(ClientWebSocket));
+
             var item = await incoming.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             item.Bytes.AsSpan().CopyTo(buffer.AsSpan());
 

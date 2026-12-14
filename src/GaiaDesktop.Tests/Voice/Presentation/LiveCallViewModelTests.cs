@@ -9,8 +9,101 @@ using System.Text.Json;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class LiveCallViewModelTests
+public sealed partial class LiveCallViewModelTests
 {
+    private static Task<bool> RefreshOnce(LiveCallViewModel model) =>
+        (Task<bool>)typeof(LiveCallViewModel).GetMethod("RefreshSavedStateAsync",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(model, [CancellationToken.None])!;
+
+    [Fact]
+    public async Task HungUpCallStopsPollingAfterFinalReadOrExpiredAuthorizationWithoutAffectingActiveCall()
+    {
+        var closed = new HistoryData { SessionStatus = "closed", TaskIds = [] };
+        var expired = new HistoryData { ReadFailure = new HttpRequestException("Expired", null, System.Net.HttpStatusCode.Unauthorized) };
+        var denied = new HistoryData { ReadFailure = new Gaia.Sdk.Core.GaiaApiException("Denied", System.Net.HttpStatusCode.Forbidden) };
+        var active = new HistoryData { SessionStatus = "active", TaskIds = [] };
+        var interrupted = new HistoryData { ReadFailure = expired.ReadFailure, TaskIds = [] };
+        var recovery = new RecoveringSession();
+        using var audio = new Audio();
+        using var finished = new LiveCallViewModel(new Dispatcher(), audio, closed);
+        using var unauthorized = new LiveCallViewModel(new Dispatcher(), audio, expired);
+        using var forbidden = new LiveCallViewModel(new Dispatcher(), audio, denied);
+        using var running = new LiveCallViewModel(new Dispatcher(), audio, active);
+        using var recovering = new LiveCallViewModel(new Dispatcher(), audio, interrupted);
+        foreach (var model in new[] { finished, unauthorized, forbidden, recovering, running })
+        {
+            model.Begin(model == recovering ? recovery : new Session());
+            await model.ApplyAsync(Event(new { type = "voice.session.ready", recording = new { allowed = false } }));
+            if (model != running && model != recovering) model.StopAudio();
+        }
+
+        // Drive the real 2 s timers through three rounds. The active call gives us
+        // a positive control so a stalled scheduler cannot pass this test.
+        await active.ThirdRead.Task.WaitAsync(TimeSpan.FromSeconds(12));
+        Assert.True(running.Ready);
+        Assert.Equal(1, closed.RecordingReads);
+        Assert.Equal(1, expired.RecordingReads);
+        Assert.Equal(1, denied.RecordingReads);
+        Assert.Equal(1, interrupted.RecordingReads);
+        Assert.True(recovering.Ready);
+        Assert.Equal("Expired", unauthorized.Error);
+        Assert.Equal("Denied", forbidden.Error);
+        await finished.ReplayCommand.ExecuteAsync(Assert.Single(finished.Recordings));
+        Assert.Equal("s:recording", closed.Played);
+        recovery.Recover();
+        interrupted.ReadFailure = null;
+        await recovering.ApplyAsync(Event(new { type = "voice.session.ready", recording = new { allowed = false } }));
+        await interrupted.SuccessfulRead.Task.WaitAsync(TimeSpan.FromSeconds(6));
+        Assert.True(recovering.Ready);
+        Assert.Equal(2, interrupted.RecordingReads);
+    }
+
+    [Fact]
+    public async Task LiveRefreshRetainsRecoveryAndRequiresFreshTerminalSnapshotAfterHangup()
+    {
+        using var audio = new Audio();
+        var data = new HistoryData { SessionStatus = "closed", TaskIds = [] };
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, data);
+        var session = new RecoveringSession();
+        model.Begin(session);
+        await model.ApplyAsync(Event(new { type = "voice.session.ready", recording = new { allowed = false } }));
+        Assert.True(await RefreshOnce(model));
+        session.Recover();
+        Assert.Equal("Reconnecting", model.Status);
+        Assert.True(await RefreshOnce(model));
+        data.Wait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var beforeHangup = RefreshOnce(model);
+        model.StopAudio();
+        data.Wait.SetResult();
+        Assert.True(await beforeHangup);
+        data.SessionStatus = "closing";
+        Assert.True(await RefreshOnce(model));
+        data.SessionStatus = "failed";
+        data.RecordingStatus = "finalizing";
+        Assert.True(await RefreshOnce(model));
+        data.RecordingStatus = "available";
+        Assert.False(await RefreshOnce(model));
+    }
+
+    [Fact]
+    public async Task ClosedHistoryKeepsRefreshingPendingTasksAndChildrenUntilBothFinish()
+    {
+        using var audio = new Audio();
+        var data = new HistoryData { SessionStatus = "closed" };
+        var children = new VoiceSubagentTestService();
+        children.Worker.ParentRunId = "run";
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, data, clipboard: new VoiceSubagentTestClipboard(),
+            subagents: children, messageFactory: new VoiceSubagentTestFactory());
+        await model.OpenHistoryAsync("saved", "conversation");
+        Assert.True(await RefreshOnce(model));
+        data.TaskStatus = "completed";
+        Assert.True(await RefreshOnce(model));
+        Assert.False(Assert.Single(model.Tasks).Active);
+        children.ActivityForParent = parent => new(new() { Id = parent, ConversationId = "conversation", Status = "completed" }, []);
+        Assert.False(await RefreshOnce(model));
+    }
+
     [Fact]
     public async Task ChildReviewCapabilityRequiresDependenciesAndAcceptedAttentionSurvivesEndCall()
     {
@@ -136,6 +229,29 @@ public sealed class LiveCallViewModelTests
         model.Begin(new Session());
 
         Assert.Empty(model.Error);
+    }
+
+    [Fact]
+    public void BeginningAnotherSessionClearsTheBoundTranscriptBeforeItsFirstCaption()
+    {
+        using var audio = new Audio();
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, null);
+        model.Begin(new Session());
+        var caption = new VoiceCaptionViewModel("prior", "user");
+        caption.Apply(1, "Previous session");
+        model.Captions.Add(caption);
+        var preview = model.CaptionText;
+        Assert.NotEmpty(preview);
+        model.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.CaptionText)) preview = model.CaptionText;
+        };
+
+        model.Begin(null);
+        model.Begin(new Session());
+
+        Assert.Empty(model.Captions);
+        Assert.Empty(preview);
     }
 
     [Fact]
@@ -1003,7 +1119,13 @@ public sealed class LiveCallViewModelTests
         }
     }
 
-    private sealed class Session : ILiveVoiceSession
+    private sealed class RecoveringSession : Session, IRecoveringLiveVoiceSession
+    {
+        public event Action? Recovering;
+        public void Recover() => Recovering?.Invoke();
+    }
+
+    private class Session : ILiveVoiceSession
     {
         public bool IsOpen => true;
 
@@ -1095,6 +1217,13 @@ public sealed class LiveCallViewModelTests
     private sealed class HistoryData : IVoiceSessionDataService
     {
         public string ConversationId = "conversation";
+        public string SessionStatus = "active";
+        public string RecordingStatus = "available";
+        public string TaskStatus = "awaiting_approval";
+        public int RecordingReads;
+        public readonly TaskCompletionSource ThirdRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource SuccessfulRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Exception? ReadFailure;
         public string Played = "";
         public int Decisions;
         public string[] TaskIds = ["run"];
@@ -1108,10 +1237,16 @@ public sealed class LiveCallViewModelTests
             if (Wait != null)
                 await Wait.Task; // An adapter may complete late despite cancellation.
 
-            return JsonSerializer.SerializeToElement(new { session = new { sessionId, conversationId = ConversationId }, tasks = TaskIds.Select(runId => new { runId }), entries = new[] { new { id = "caption", speaker = "assistant", revision = 1, text = "Spoken earlier" } }, });
+            return JsonSerializer.SerializeToElement(new { session = new { sessionId, conversationId = ConversationId, status = SessionStatus }, tasks = TaskIds.Select(runId => new { runId }), entries = new[] { new { id = "caption", speaker = "assistant", revision = 1, text = "Spoken earlier" } }, });
         }
 
-        public Task<VoiceRecordingsDto> GetRecordingsAsync(string sessionId, CancellationToken cancellationToken = default) => Task.FromResult(new VoiceRecordingsDto { Status = "available", Recordings = [new() { Id = "recording", SessionId = sessionId, MediaId = "media", Kind = "assistant", Status = "available" }], });
+        public Task<VoiceRecordingsDto> GetRecordingsAsync(string sessionId, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref RecordingReads) == 3) ThirdRead.TrySetResult();
+            if (ReadFailure != null) return Task.FromException<VoiceRecordingsDto>(ReadFailure);
+            SuccessfulRead.TrySetResult();
+            return Task.FromResult(new VoiceRecordingsDto { Status = RecordingStatus, Recordings = [new() { Id = "recording", SessionId = sessionId, MediaId = "media", Kind = "assistant", Status = RecordingStatus }], });
+        }
 
         public Task PlayRecordingAsync(string sessionId, string recordingId, CancellationToken cancellationToken = default)
         {
@@ -1139,10 +1274,10 @@ public sealed class LiveCallViewModelTests
             cancellationToken.ThrowIfCancellationRequested();
             TaskReads.Add(runId);
             return runId == FailedTask ? Task.FromException<RunRecoveryResponseDto>(new HttpRequestException("Parent unavailable"))
-                : Task.FromResult(new RunRecoveryResponseDto { RunId = runId, ConversationId = ConversationId, Status = "awaiting_approval", LatestSequence = 2 });
+                : Task.FromResult(new RunRecoveryResponseDto { RunId = runId, ConversationId = ConversationId, Status = TaskStatus, LatestSequence = 2 });
         }
 
-        public Task<RunResultResponseDto> GetTaskResultAsync(string runId, CancellationToken cancellationToken = default) => throw new InvalidOperationException();
+        public Task<RunResultResponseDto> GetTaskResultAsync(string runId, CancellationToken cancellationToken = default) => Task.FromResult(new RunResultResponseDto { RunId = runId });
 
         public Task DecideApprovalAsync(
             string runId,

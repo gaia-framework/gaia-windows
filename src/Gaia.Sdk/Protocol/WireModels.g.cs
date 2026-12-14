@@ -6094,6 +6094,108 @@ public sealed record CreateWorkflowResponse
     public required WorkflowDefinitionResource Workflow { get; init; }
 }
 
+public sealed record DecideRunCompanionBodyDialogue
+{
+    [JsonPropertyName("previous")]
+    public DecideRunCompanionBodyDialoguePrevious? Previous { get; init; }
+    [JsonPropertyName("recent")]
+    public List<DecideRunCompanionBodyDialogueRecentItem>? Recent { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+    [JsonPropertyName("dialogue")]
+    public required bool Dialogue { get; init; }
+    [JsonPropertyName("personalize")]
+    public bool? Personalize { get; init; }
+}
+
+public sealed record DecideRunCompanionBodyDialoguePrevious
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public string? Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+}
+
+public sealed record DecideRunCompanionBodyDialogueRecentItem
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+}
+
+public sealed record DecideRunCompanionBodyVariant2
+{
+    [JsonPropertyName("previous")]
+    public DecideRunCompanionBodyVariant2Previous? Previous { get; init; }
+    [JsonPropertyName("recent")]
+    public List<DecideRunCompanionBodyVariant2RecentItem>? Recent { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+    [JsonPropertyName("activity")]
+    public required string Activity { get; init; }
+}
+
+public sealed record DecideRunCompanionBodyVariant2Previous
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public string? Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+}
+
+public sealed record DecideRunCompanionBodyVariant2RecentItem
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+}
+
+public sealed record DecideRunCompanionResponse
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public required string Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public required string Style { get; init; }
+    [JsonPropertyName("sequence")]
+    public List<DecideRunCompanionResponseSequenceItem>? Sequence { get; init; }
+}
+
+public sealed record DecideRunCompanionResponseSequenceItem
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public required string Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public required string Style { get; init; }
+    [JsonPropertyName("phase")]
+    public required string Phase { get; init; }
+}
+
 public sealed record DecideToolOperationApprovalBody
 {
     [JsonPropertyName("decision")]
@@ -6106,6 +6208,126 @@ public sealed record DecideToolOperationApprovalResponse
 {
     [JsonPropertyName("approval")]
     public required WorkflowOperationApproval Approval { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant1
+{
+    [JsonPropertyName("previous")]
+    public DecideVoiceCompanionBodyVariant1Previous? Previous { get; init; }
+    [JsonPropertyName("recent")]
+    public List<DecideVoiceCompanionBodyVariant1RecentItem>? Recent { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+    [JsonPropertyName("lines")]
+    public required List<DecideVoiceCompanionBodyVariant1LinesItem> Lines { get; init; }
+    [JsonPropertyName("personalize")]
+    public bool? Personalize { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant1LinesItem
+{
+    [JsonPropertyName("speaker")]
+    public required string Speaker { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant1Previous
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public string? Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant1RecentItem
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant2
+{
+    [JsonPropertyName("previous")]
+    public DecideVoiceCompanionBodyVariant2Previous? Previous { get; init; }
+    [JsonPropertyName("recent")]
+    public List<DecideVoiceCompanionBodyVariant2RecentItem>? Recent { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+    [JsonPropertyName("activity")]
+    public required string Activity { get; init; }
+    [JsonPropertyName("lines")]
+    public required List<DecideVoiceCompanionBodyVariant2LinesItem> Lines { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant2LinesItem
+{
+    [JsonPropertyName("speaker")]
+    public required string Speaker { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant2Previous
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public string? Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public string? Style { get; init; }
+}
+
+public sealed record DecideVoiceCompanionBodyVariant2RecentItem
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+}
+
+public sealed record DecideVoiceCompanionResponse
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public required string Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public required string Style { get; init; }
+    [JsonPropertyName("sequence")]
+    public List<DecideVoiceCompanionResponseSequenceItem>? Sequence { get; init; }
+}
+
+public sealed record DecideVoiceCompanionResponseSequenceItem
+{
+    [JsonPropertyName("gesture")]
+    public required string Gesture { get; init; }
+    [JsonPropertyName("face")]
+    public required string Face { get; init; }
+    [JsonPropertyName("mood")]
+    public required string Mood { get; init; }
+    [JsonPropertyName("delivery")]
+    public required string Delivery { get; init; }
+    [JsonPropertyName("style")]
+    public required string Style { get; init; }
+    [JsonPropertyName("phase")]
+    public required string Phase { get; init; }
 }
 
 public sealed record DeleteAssistantResponse
@@ -13206,6 +13428,26 @@ public readonly record struct CreateWatcherBodySchedule(JsonElement Value) : IWi
     public static CreateWatcherBodySchedule FromVariant1(CreateWatcherBodyScheduleVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public CreateWatcherBodyScheduleVariant2 AsVariant2() => Value.Deserialize<CreateWatcherBodyScheduleVariant2>(GaiaJson.Options)!;
     public static CreateWatcherBodySchedule FromVariant2(CreateWatcherBodyScheduleVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<DecideRunCompanionBody>))]
+public readonly record struct DecideRunCompanionBody(JsonElement Value) : IWireChoice<DecideRunCompanionBody>
+{
+    public static DecideRunCompanionBody FromJson(JsonElement value) => new(value);
+    public DecideRunCompanionBodyDialogue AsDialogue() => Value.Deserialize<DecideRunCompanionBodyDialogue>(GaiaJson.Options)!;
+    public static DecideRunCompanionBody FromDialogue(DecideRunCompanionBodyDialogue value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public DecideRunCompanionBodyVariant2 AsVariant2() => Value.Deserialize<DecideRunCompanionBodyVariant2>(GaiaJson.Options)!;
+    public static DecideRunCompanionBody FromVariant2(DecideRunCompanionBodyVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<DecideVoiceCompanionBody>))]
+public readonly record struct DecideVoiceCompanionBody(JsonElement Value) : IWireChoice<DecideVoiceCompanionBody>
+{
+    public static DecideVoiceCompanionBody FromJson(JsonElement value) => new(value);
+    public DecideVoiceCompanionBodyVariant1 AsVariant1() => Value.Deserialize<DecideVoiceCompanionBodyVariant1>(GaiaJson.Options)!;
+    public static DecideVoiceCompanionBody FromVariant1(DecideVoiceCompanionBodyVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public DecideVoiceCompanionBodyVariant2 AsVariant2() => Value.Deserialize<DecideVoiceCompanionBodyVariant2>(GaiaJson.Options)!;
+    public static DecideVoiceCompanionBody FromVariant2(DecideVoiceCompanionBodyVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<GenerateVideoBodyDuration>))]

@@ -1,4 +1,5 @@
 using Gaia.Sdk.Contracts.Dto.Chat;
+using Gaia.Sdk.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto.Voice;
@@ -9,6 +10,7 @@ using Gaia.Sdk.Contracts.Services.Voice;
 using GaiaDesktop.Shared.Services.Voice;
 using GaiaDesktop.Shared.Services.Files;
 using System.Collections.ObjectModel;
+using System.Net;
 using System.Text.Json;
 using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.Services.Subagents;
@@ -47,6 +49,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, VoiceTaskViewModel> tasks = new();
     private readonly Dictionary<string, VoicePendingRequestDto> requests = new();
     private int protocolEpoch, protocolGeneration;
+    private int readyRevision;
     private long receivedSequence = -1;
     private long discardedSamples;
     private bool ready;
@@ -109,11 +112,16 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
 
     public string? SessionId { get; private set; }
 
+    public int PlaybackInterrupts { get; private set; }
+    internal event Action<string>? PlaybackQueued;
+
     private string? conversationId;
 
     public event Action<ChatMessageDto, int?, int?>? MessageUpdated;
 
     public string MicrophoneLabel => microphoneMuted ? "Unmute microphone" : "Mute microphone";
+    public bool MicrophoneMuted => microphoneMuted;
+    public bool OutputMuted => outputMuted;
 
     public string OutputLabel => outputMuted ? "Unmute speaker" : "Mute speaker";
 
@@ -297,6 +305,8 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         recordingAllowed = false;
         captions.Clear();
         Captions.Clear();
+        OnPropertyChanged(nameof(CaptionText));
+        PlaybackInterrupts = 0;
         ClearTasks();
         Recordings.Clear();
         audio.ConfigureContinuousVoice(current != null);
@@ -368,9 +378,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
                         if (task.TryGetProperty("runId", out var run))
                             AddTask(run.GetString());
             });
-            await RefreshSavedStateAsync(token);
-
-            if (!token.IsCancellationRequested)
+            if (await RefreshSavedStateAsync(token) && !token.IsCancellationRequested)
                 _ = Task.Run(() => RefreshDataAsync(token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -519,7 +527,10 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
             if (outputMuted || !Ready)
                 discardedSamples += Convert.FromBase64String(pcm).Length / 2;
             else
+            {
                 await audio.PlayAudioFromBase64(pcm);
+                PlaybackQueued?.Invoke(pcm);
+            }
 
             return true;
         }
@@ -527,6 +538,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         if (type == "voice.playback.clear")
         {
             audio.ClearPlayer();
+            PlaybackInterrupts++;
 
             return true;
         }
@@ -573,6 +585,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
                 SessionId = value.GetProperty("sessionId").GetString();
                 conversationId = value.TryGetProperty("conversationId", out var conversation) ? conversation.GetString() : null;
                 CaptureRequestIdentity(value);
+                Interlocked.Increment(ref readyRevision);
                 receivedSequence = -1;
                 discardedSamples = 0;
                 providerReady = true;
@@ -782,15 +795,22 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            int? deniedRevision = null;
 
             while (await timer.WaitForNextTickAsync(token))
             {
-                if (SessionId == null)
+                var revision = Volatile.Read(ref readyRevision);
+                if (SessionId == null || deniedRevision == revision)
+                {
+                    if (Status == "Disconnected")
+                        return;
                     continue;
+                }
 
                 try
                 {
-                    await RefreshSavedStateAsync(token);
+                    if (!await RefreshSavedStateAsync(token))
+                        return;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -800,9 +820,25 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
                 {
                     await dispatcher.RunOnUIThreadAsync(() =>
                     {
-                        if (!token.IsCancellationRequested)
+                        if (!token.IsCancellationRequested && !terminalFailure)
                             Error = exception.Message;
                     });
+
+                    // The SDK has already attempted token renewal. A background
+                    // history reader must not keep driving re-authentication.
+                    // A fresh session.ready after recovery can restart reads.
+                    var status = exception switch
+                    {
+                        GaiaApiException api => api.StatusCode,
+                        HttpRequestException http => http.StatusCode,
+                        _ => null
+                    };
+                    if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                        deniedRevision = revision;
+
+                    if (Status == "Disconnected" && (deniedRevision == revision ||
+                        status is HttpStatusCode.NotFound or HttpStatusCode.Gone))
+                        return;
                 }
             }
         }
@@ -811,11 +847,14 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task RefreshSavedStateAsync(CancellationToken token)
+    // Audio can stop while a task is still running or its recording is being
+    // finalized. Require a snapshot requested *after* hangup before settling.
+    private async Task<bool> RefreshSavedStateAsync(CancellationToken token)
     {
         if (data == null || SessionId == null)
-            return;
+            return false;
 
+        var disconnected = Status == "Disconnected";
         var currentSessionId = SessionId;
         var recordings = await data.GetRecordingsAsync(currentSessionId, token);
         var saved = await data.GetSessionSnapshotAsync(currentSessionId, token);
@@ -887,6 +926,19 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
             }
             if (task.Subagents != null) await task.Subagents.RefreshAsync(token);
         }
+
+        if (token.IsCancellationRequested || SessionId != currentSessionId)
+            return false;
+
+        if (!disconnected || Status != "Disconnected" || saved == null ||
+            RequestText(saved.Session, "status") is not ("closed" or "failed") ||
+            RequestText(saved.Session, "recordingStatus") is "active" or "finalizing" ||
+            recordings.Status is "active" or "finalizing" ||
+            recordings.Recordings.Any(item => item.Status == "finalizing") ||
+            saved.PendingRequests.Any(request => request.State == "accepted_for_dispatch"))
+            return true;
+
+        return currentTasks.Any(task => task.Active || task.Subagents?.NeedsRefresh == true);
     }
 
     private void ApplyTypedMessage(JsonElement value, JsonElement payload)
@@ -926,6 +978,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         caption.Apply(1, imageCount == 0 ? textContent : string.IsNullOrWhiteSpace(textContent) ? label : textContent + "\n" + label);
         captions.Add(captionId, caption);
         Captions.Add(caption);
+        OnPropertyChanged(nameof(CaptionText));
         // Saved typed input is a normal message, not fabricated provider transcript evidence.
         MessageUpdated?.Invoke(new ChatMessageDto { Id = messageId, ConversationId = conversationId, Role = "user", Content = items }, null, null);
     }
@@ -941,7 +994,8 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
             Captions.Add(caption);
         }
 
-        if (!caption.Apply(entry.GetProperty("revision").GetInt32(), entry.GetProperty("text").GetString() ?? ""))
+        if (!caption.Apply(entry.GetProperty("revision").GetInt32(), entry.GetProperty("text").GetString() ?? "",
+            entry.TryGetProperty("partial", out var partial) && partial.ValueKind == JsonValueKind.True))
             return;
 
         if (conversationId != null && SessionId != null && entry.TryGetProperty("messageId", out var messageId) && !string.IsNullOrWhiteSpace(messageId.GetString()) && (!entry.TryGetProperty("sessionId", out var entrySession) || entrySession.GetString() == SessionId))
@@ -1198,12 +1252,16 @@ public sealed class VoiceCaptionViewModel(string id, string speaker) : Observabl
         private set => SetProperty(ref text, value);
     }
 
-    public bool Apply(int nextRevision, string nextText)
+    public bool Partial { get; private set; }
+    public int Revision => revision;
+
+    public bool Apply(int nextRevision, string nextText, bool partial = false)
     {
         if (nextRevision <= revision)
             return false;
 
         revision = nextRevision;
+        Partial = partial;
         Text = nextText;
 
         return true;
