@@ -159,6 +159,46 @@ public sealed class ProjectChatNamingTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task CompanionConsentMustRemainActiveDuringDelayedTitleWrite(
+        bool initiallyExpressive, bool revoke, bool expected)
+    {
+        var title = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sends = 0;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            if (method.Name == "UpdateConversationAsync") return title.Task;
+            if (method.Name == "CreateChatSettings") return new DefaultChatSettings();
+            if (method.Name == "SendMessageAsync")
+            {
+                sends++;
+                return Task.FromResult(new ChatResponseDto { Role = "assistant", Content = [] });
+            }
+            return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+        }
+
+        using var chat = CreateViewModel(Handle);
+        chat.InitializeChat(new ConversationDto { Id = "id", Title = "New chat", ProjectId = "project", Model = "fixture" });
+        chat.SetCompanionMode(true, initiallyExpressive, true);
+        chat.UserInput = "First request";
+        var sending = chat.SendMessage();
+        Assert.False(sending.IsCompleted);
+        if (revoke) chat.SetCompanionMode(true, false, true);
+        chat.SetCompanionMode(true, true, true);
+        title.SetResult(true);
+        await sending;
+        Assert.Equal(1, sends);
+        Assert.Equal(expected, chat.CompanionDialogueEligible);
+
+        chat.UserInput = "Next request";
+        await chat.SendMessage();
+        Assert.Equal(2, sends);
+        Assert.True(chat.CompanionDialogueEligible);
+    }
+
     [Fact]
     public async Task StartingVoiceKeepsTheNextTextDraftUntilPreparationFinishes()
     {

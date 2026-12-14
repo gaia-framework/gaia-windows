@@ -11,7 +11,7 @@ namespace GaiaDesktop.WinUI.Views.Companion
 {
     public sealed partial class VoiceCompanionWindow : Window
     {
-        private const double StackedButtonsWidth = 520;
+        private const double StackedButtonsWidth = 340;
         private const double CompactWidth = 430;
         private readonly Action _openVoicePage;
         private AppWindow? _appWindow;

@@ -77,10 +77,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private ObservableCollection<RealtimeVoiceInfoDto> _realtimeVoices = new();
         private RealtimeProviderInfoDto? _selectedRealtimeProvider;
         private RealtimeVoiceInfoDto? _selectedRealtimeVoice;
-        private readonly Dictionary<string, string> _userTranscriptByContentItemId = new();
+        private readonly RealtimeTranscript _realtimeTranscript = new();
         private readonly HashSet<string> _acknowledgedContinuationIds = new();
-        private string _assistantTranscriptText = string.Empty;
-        private bool _realtimeCanonicalSessionActive;
 
         public ObservableCollection<string> Messages { get; } = new();
 
@@ -246,9 +244,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         : "Your transcript will appear here during the call.";
                 }
 
-                var compact = transcript.Replace("\r", " ").Replace("\n", " ").Trim();
+                // Keep the pop-out current without truncating the source used by Copy.
+                const int limit = 180;
+                if (transcript.Length <= limit) return transcript.ReplaceLineEndings(" ");
 
-                return compact.Length <= 180 ? compact : $"{compact[..177]}...";
+                var start = transcript.Length - (limit - 2);
+                // Prefer a complete recent entry. A single long turn may span the
+                // whole preview, in which case keep its newest words.
+                var tail = transcript.AsSpan(start);
+                var boundary = tail.IndexOfAny('\r', '\n');
+                if (boundary < 0) boundary = tail[..Math.Min(tail.Length, 24)].IndexOf(' ');
+                if (boundary >= 0) start += boundary + 1;
+                else if (char.IsLowSurrogate(transcript[start])) start++;
+                return "… " + transcript[start..].TrimStart().ReplaceLineEndings(" ");
             }
         }
 
@@ -440,6 +448,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await _callCoordinator.AcquireAsync(this, () => CloseAsync("Another voice call started"), lifetime.Token);
 
                 _acknowledgedContinuationIds.Clear();
+
+                if (SelectedVoiceModel?.IsLive != true)
+                {
+                    _realtimeTranscript.Clear();
+                    Transcript = "";
+                }
+
                 await AppendMessageAsync("Attempting to connect...", "info");
 
                 string? conversationId = null;
@@ -628,6 +643,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _ = CloseAsync("Signed out");
             LiveCall.Begin(null);
             MessageText = "";
+            _realtimeTranscript.Clear();
             Transcript = "";
             DisplayContent.Clear();
             Messages.Clear();
@@ -815,6 +831,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var type = jsonData.GetProperty("type").GetString();
                 await AppendMessageAsync($"{type}\n{data}", "received");
 
+                if (type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
+                    or "conversation.entry.completed" or "conversation.message.persisted")
+                {
+                    if (_realtimeTranscript.Apply(jsonData))
+                        Transcript = _realtimeTranscript.Text;
+                }
+
                 switch (type)
                 {
                     case "realtime.configured":
@@ -830,16 +853,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         await AppendMessageAsync("Provider session updated.", "info");
                         break;
                     case "response.output_audio_transcript.delta":
-                        if (_realtimeCanonicalSessionActive)
-                        {
-                            break;
-                        }
-
-                        if (jsonData.TryGetProperty("delta", out var deltaProp) && deltaProp.ValueKind == JsonValueKind.String)
-                        {
-                            _assistantTranscriptText += deltaProp.GetString();
-                            UpdateTranscriptPreview();
-                        }
+                        if (TryGetStringProperty(jsonData, "delta") is { } delta && _realtimeTranscript.AppendPreview(delta))
+                            Transcript = _realtimeTranscript.Text;
 
                         break;
                     case "conversation.entry.delta":
@@ -869,10 +884,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         break;
                     case "input_audio_buffer.speech_started":
                         await AppendAudioMessageAsync("<< Speech Started >>", "info");
-                        await ClearAssistantOutputAsync();
+                        _realtimeTranscript.FinishPreview();
                         _audioSession.ClearPlayer();
                         break;
                     case "response.done":
+                        _realtimeTranscript.FinishPreview();
                         await AppendMessageAsync("Response completed.", "info");
                         break;
                     case "error":
@@ -929,16 +945,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            _realtimeCanonicalSessionActive = true;
-
             var role = TryGetStringProperty(jsonData, "entryRole") ?? TryGetStringProperty(jsonData, "role");
-
-            if (string.Equals(role, "user", StringComparison.Ordinal))
-            {
-                await ApplyUserTranscriptDeltaAsync(jsonData);
-
-                return;
-            }
 
             if (!string.Equals(role, "assistant", StringComparison.Ordinal))
             {
@@ -959,16 +966,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ApplyContentItemUpdatedAsync(JsonElement jsonData)
         {
-            _realtimeCanonicalSessionActive = true;
-
             var role = TryGetStringProperty(jsonData, "entryRole") ?? TryGetStringProperty(jsonData, "role");
-
-            if (string.Equals(role, "user", StringComparison.Ordinal))
-            {
-                await ApplyUserTranscriptUpdatedAsync(jsonData);
-
-                return;
-            }
 
             if (!string.Equals(role, "assistant", StringComparison.Ordinal) || !jsonData.TryGetProperty("contentItem", out var contentItemProperty) || contentItemProperty.ValueKind != JsonValueKind.Object)
             {
@@ -1029,50 +1027,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             item.ContentItemId = contentItemId ?? item.ContentItemId;
             item.Text += delta;
-        }
-
-        private async Task ApplyUserTranscriptDeltaAsync(JsonElement jsonData)
-        {
-            if (!string.Equals(TryGetStringProperty(jsonData, "role"), "user", StringComparison.Ordinal) || !jsonData.TryGetProperty("delta", out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
-            {
-                return;
-            }
-
-            var contentItemId = TryGetStringProperty(jsonData, "contentItemId") ?? TryGetStringProperty(jsonData, "messageId");
-            var delta = deltaProperty.GetString() ?? string.Empty;
-
-            if (string.IsNullOrWhiteSpace(contentItemId) || string.IsNullOrWhiteSpace(delta))
-            {
-                return;
-            }
-
-            await _dispatcherService.RunOnUIThreadAsync(() =>
-            {
-                _userTranscriptByContentItemId[contentItemId] = _userTranscriptByContentItemId.TryGetValue(contentItemId, out var existingText) ? existingText + delta : delta;
-                UpdateTranscriptPreview();
-            });
-        }
-
-        private async Task ApplyUserTranscriptUpdatedAsync(JsonElement jsonData)
-        {
-            if (!string.Equals(TryGetStringProperty(jsonData, "entryRole") ?? TryGetStringProperty(jsonData, "role"), "user", StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            var contentItemId = TryGetStringProperty(jsonData, "contentItemId") ?? TryGetStringProperty(jsonData, "messageId");
-            var text = TryGetContentItemText(jsonData) ?? string.Empty;
-
-            if (string.IsNullOrWhiteSpace(contentItemId) || string.IsNullOrWhiteSpace(text))
-            {
-                return;
-            }
-
-            await _dispatcherService.RunOnUIThreadAsync(() =>
-            {
-                _userTranscriptByContentItemId[contentItemId] = text;
-                UpdateTranscriptPreview();
-            });
         }
 
         private async Task ApplyIntermediateCompletedAsync(JsonElement jsonData)
@@ -1143,31 +1097,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             DisplayContent.Add(contentItem);
         }
 
-        private void UpdateTranscriptPreview()
-        {
-            var transcriptParts = _userTranscriptByContentItemId.Values.Where(value => !string.IsNullOrWhiteSpace(value)).Concat(string.IsNullOrWhiteSpace(_assistantTranscriptText) ? Array.Empty<string>() : new[] { _assistantTranscriptText });
-            Transcript = string.Join(Environment.NewLine, transcriptParts);
-            _ = UpdatePropertiesAsync(nameof(Transcript));
-        }
-
         private static string? TryGetStringProperty(JsonElement element, string propertyName)
         {
             return element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
-        }
-
-        private static string? TryGetContentItemText(JsonElement element)
-        {
-            if (element.TryGetProperty("text", out var textProperty) && textProperty.ValueKind == JsonValueKind.String)
-            {
-                return textProperty.GetString();
-            }
-
-            if (element.TryGetProperty("contentItem", out var contentItemProperty) && contentItemProperty.ValueKind == JsonValueKind.Object && contentItemProperty.TryGetProperty("text", out var contentTextProperty) && contentTextProperty.ValueKind == JsonValueKind.String)
-            {
-                return contentTextProperty.GetString();
-            }
-
-            return null;
         }
 
         private async Task HandleBinaryMessageAsync(byte[] data)
@@ -1309,15 +1241,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             });
         }
 
-        private async Task ClearAssistantOutputAsync()
-        {
-            _userTranscriptByContentItemId.Clear();
-            _assistantTranscriptText = string.Empty;
-            _realtimeCanonicalSessionActive = false;
-            Transcript = "";
-            await UpdatePropertiesAsync(nameof(Transcript));
-        }
-
         private void CopyMessages()
         {
             if (Messages.Count == 0)
@@ -1359,7 +1282,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return; // Durable captions, accepted tasks and recordings remain reviewable.
             }
 
-            await ClearAssistantOutputAsync();
+            _realtimeTranscript.Clear();
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
                 Messages.Clear();
@@ -1367,9 +1290,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 DisplayContent.Clear();
             });
             Transcript = "";
-            _userTranscriptByContentItemId.Clear();
-            _assistantTranscriptText = string.Empty;
-            _realtimeCanonicalSessionActive = false;
             MessageText = string.Empty;
             ConnectionStatus = "Disconnected";
             await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage), nameof(Transcript), nameof(ConnectionStatus), nameof(MessageText), nameof(CombinedMessagesText), nameof(CombinedAudioMessagesText));

@@ -19,6 +19,14 @@ public sealed class RunStatusViewModel : ObservableObject
     }
 
     public string RunId => _run.Id;
+    public string ConversationId => _run.ConversationId;
+    public bool WaitingForApproval => _pendingApproval || _run.StatusDetail == "waiting_for_approval";
+    public string? PauseTitle => IsActive ? _run.StatusDetail switch
+    {
+        "waiting_for_budget" => "Run paused for budget",
+        "waiting_for_recovery" => "Run paused for recovery",
+        _ => null
+    } : null;
     public string? TriggerMessageId => _run.TriggerMessageId;
 
     public string Text
@@ -66,6 +74,7 @@ public sealed class RunStatusViewModel : ObservableObject
             _ when pendingApproval => "Waiting for approval",
             "waiting_for_approval" => "Waiting for approval",
             "waiting_for_workspace" => "Preparing workspace",
+            "waiting_for_budget" => "Paused for budget",
             "waiting_for_recovery" => "Waiting to resume",
             "waiting_for_voice_context" => "Waiting for your response",
             _ when reconnecting => "Reconnecting",

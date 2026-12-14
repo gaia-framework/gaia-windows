@@ -59,16 +59,17 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
         configuration = options;
         configuredAt = Stopwatch.GetTimestamp();
+        var initial = physical!;
         configured.TrySetResult();
 
         try
         {
-            await physical!.ConfigureAsync(options, cancellationToken).ConfigureAwait(false);
+            await initial.ConfigureAsync(options, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (IsTransient(error) && !cancellationToken.IsCancellationRequested)
         {
             diagnostic?.Invoke("configure", error);
-            await InterruptAsync().ConfigureAwait(false);
+            await InterruptAsync(initial).ConfigureAwait(false);
         }
     }
 
@@ -120,7 +121,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
                 return message;
             }
-            catch (Exception error) when (!ended && !receiveLifetime.IsCancellationRequested && (IsTransient(error) || error is ObjectDisposedException && reading != null && !ReferenceEquals(physical, reading)))
+            catch (Exception error) when (!ended && !receiveLifetime.IsCancellationRequested && IsTransportFailure(error, reading))
             {
                 if (closing)
                 {
@@ -128,8 +129,9 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
                     break;
                 }
 
-                diagnostic?.Invoke("receive", error);
-                await InterruptAsync().ConfigureAwait(false);
+                var failed = reading ?? physical;
+                diagnostic?.Invoke("receive", ReportedFailure(error, failed));
+                await InterruptAsync(failed).ConfigureAwait(false);
             }
         }
 
@@ -218,7 +220,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
                     Model = prior.Model
                 };
 
-            await InterruptAsync().ConfigureAwait(false);
+            await InterruptAsync(current).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -233,23 +235,23 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         }
     }
 
-    private async Task InterruptAsync()
+    private async Task InterruptAsync(ILiveVoiceSession? failed)
     {
+        // Capture, playback and receive can all fail on one socket. Only the first failure
+        // owns the handoff. A late callback must never clear a newly authorized connection.
+        if (failed == null || !ReferenceEquals(Interlocked.CompareExchange(ref physical, null, failed), failed))
+            return;
+
         if (ready && Stopwatch.GetElapsedTime(readyAt) >= TimeSpan.FromSeconds(60))
             attempt = 0;
 
         ready = false;
-
-        var old = Interlocked.Exchange(ref physical, null);
-
-        if (old != null)
-            Interlocked.CompareExchange(ref mediaRecoveryOwner, null, old);
+        Interlocked.CompareExchange(ref mediaRecoveryOwner, null, failed);
 
         if (!ended && !closing)
             Recovering?.Invoke();
 
-        if (old != null)
-            await old.DisposeAsync().ConfigureAwait(false); // Stops upstream input and rejects uncertain commands.
+        await failed.DisposeAsync().ConfigureAwait(false); // Stops upstream input and rejects uncertain commands.
     }
 
     private async Task ReplaceAsync(CancellationToken cancellationToken)
@@ -295,6 +297,13 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         await replacement.ConfigureAsync(configuration, deadline.Token).ConfigureAwait(false);
     }
 
+    private bool IsTransportFailure(Exception error, ILiveVoiceSession? source) =>
+        IsTransient(error) || error is ObjectDisposedException && source != null
+            && (!ReferenceEquals(Volatile.Read(ref physical), source) || source is LiveVoiceSession { SendFailure: not null });
+
+    private static Exception ReportedFailure(Exception error, ILiveVoiceSession? source) =>
+        error is ObjectDisposedException && source is LiveVoiceSession { SendFailure: { } failure } ? failure : error;
+
     private static bool IsTransient(Exception error) => error switch
     {
         InvalidDataException => false,
@@ -323,12 +332,12 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         {
             await current.SendAudioAsync(audio, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (IsTransient(error) && !cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (IsTransportFailure(error, current) && !cancellationToken.IsCancellationRequested)
         {
             if (ReferenceEquals(physical, current))
             {
-                diagnostic?.Invoke("capture_send", error);
-                await InterruptAsync().ConfigureAwait(false);
+                diagnostic?.Invoke("capture_send", ReportedFailure(error, current));
+                await InterruptAsync(current).ConfigureAwait(false);
             }
         }
     }
@@ -360,12 +369,12 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         {
             await current.ReportPlaybackAsync(report, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (IsTransient(error) && !cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (IsTransportFailure(error, current) && !cancellationToken.IsCancellationRequested)
         {
             if (ReferenceEquals(physical, current))
             {
-                diagnostic?.Invoke("playback_report", error);
-                await InterruptAsync().ConfigureAwait(false);
+                diagnostic?.Invoke("playback_report", ReportedFailure(error, current));
+                await InterruptAsync(current).ConfigureAwait(false);
             }
         }
     }

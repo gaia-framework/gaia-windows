@@ -27,6 +27,45 @@ public sealed class TypedClientTests
         => new(status) { Content = new StringContent(text) };
 
     [Fact]
+    public async Task CompanionRequestsKeepVoiceCaptionsSeparateFromRunActivity()
+    {
+        const string json = """{"gesture":"compare","face":"Scanning","mood":"curious","delivery":"natural","style":"balanced"}""";
+        var requests = new List<string>();
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("Bearer first", request.Headers.Authorization?.ToString());
+            requests.Add(request.RequestUri!.PathAndQuery);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            var root = body.RootElement;
+            if (requests.Count == 1)
+            {
+                Assert.Equal("researching", root.GetProperty("activity").GetString());
+                Assert.False(root.TryGetProperty("lines", out _));
+                Assert.False(root.TryGetProperty("personalize", out _));
+            }
+            else
+            {
+                Assert.Equal("Walk or train?", root.GetProperty("lines")[0].GetProperty("text").GetString());
+                Assert.False(root.TryGetProperty("activity", out _));
+            }
+            return Reply(json);
+        }));
+        var host = new Host();
+        var client = new GaiaProtocolClient(http, host, host, host);
+
+        var run = await client.DecideRunCompanionAsync("run-1",
+            DecideRunCompanionBody.FromVariant2(new() { Activity = "researching" }));
+        var voice = await client.DecideVoiceCompanionAsync("call-1",
+            DecideVoiceCompanionBody.FromVariant1(new() { Lines = [new() { Speaker = "user", Text = "Walk or train?" }] }));
+
+        Assert.Equal("/custom/v1/runs/run-1/companion/decisions", requests[0]);
+        Assert.Equal("/custom/v1/voice/sessions/call-1/companion-direction", requests[1]);
+        Assert.Equal("compare", run.Gesture);
+        Assert.Equal("Scanning", voice.Face);
+    }
+
+    [Fact]
     public async Task ListModelsKeepsTheTypedCatalogAndProviderFields()
     {
         const string json = """{"models":[{"id":"chat","custom":42}],"defaultModel":"chat"}""";

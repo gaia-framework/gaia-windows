@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v1.10.0 - 2026-12-13
+
+- Require uninterrupted Expressive mode from the moment a message is sent before using it for companion reactions.
+- Keep companion controls clear of the composer, let users cycle through background updates, and retain pending approvals through connection problems. Paused runs stop requesting reactions and refresh when reopened.
+- Add typed `DecideRunCompanionAsync` and `DecideVoiceCompanionAsync` methods to the .NET protocol client for optional AI reactions.
+- Prepare the laptop shader during companion startup to reduce pauses on the first typing gesture.
+- Align the chat companion with the reply and restore the normal run status above the answer after completion.
+- Let the companion return its attention to the next speaker even if its last gesture is still playing during a pause.
+- Keep call controls visible in the pop-out, avoid replaying old reactions when switching windows, and reset the message area for the next call.
+- Clear the previous call’s transcript in the pop-out before the first caption of a new Live session.
+- Keep active calls and eligible background work available when leaving a conversation opened from the Chats list.
+- Return the companion to the main window when its pop-out is minimized and keep elapsed time when reopening a streaming chat.
+- Fix Windows chat crashes during rapid run updates and when laying out multiple formatted replies.
+- Stop polling finished voice sessions once recordings and background tasks settle. A rejected sign-in no longer triggers repeated history requests.
+- Reduce Live call latency after a network stall by shortening only sustained digital silence at the PCM16 noise floor once playback resumes. If the audio queue stays full, show how to check the audio device and restart the call.
+- Keep GAIA Live recovery on the active connection when voice capture and receive fail together. Audio queued on the old connection is never replayed.
+- Fix Realtime voice transcripts that stopped after the first few letters. Later corrections now update the right turn without repeating the reply.
+- Add an optional AI Companion in Live calls, active chats and a compact background window. Settings let you choose a reaction style, use a still image or switch the companion off for this account.
+
 ## v1.9.0 - 2026-12-12
 
 - Attach audio, record a clip, and preview audio and MP4s before sending. Chat uses the model’s attachment limits and preserves drafts when switching models. Large uploads show progress and can resume on supported servers.

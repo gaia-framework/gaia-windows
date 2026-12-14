@@ -5,6 +5,7 @@ terms for components distributed with the Windows app are included below
 at their respective locations.
 
 Bundled JavaScript
+  Companion/index.html (embedded three.js notice)
   RealtimeViewer/THIRD-PARTY-NOTICES.txt
   VoiceAudio/THIRD-PARTY-NOTICES.txt
   ComputerViewer/THIRD-PARTY-NOTICES.txt

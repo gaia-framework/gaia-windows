@@ -6,12 +6,15 @@ using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Services.Voice;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Windows.Graphics;
 using WinRT.Interop;
 using GaiaDesktop.WinUI.Views.Companion;
+using GaiaDesktop.WinUI.Views.Pages;
 
 namespace GaiaDesktop.WinUI.Services.Voice
 {
@@ -22,7 +25,10 @@ namespace GaiaDesktop.WinUI.Services.Voice
         private readonly INavigationService _navigationService;
         private readonly IVoiceSessionManager _voiceSessionManager;
         private readonly IWindowManagerService _windowManagerService;
+        private readonly VoiceCompanionWindowState _state = new();
         private VoiceCompanionWindow? _window;
+        private Window? _main;
+        private bool _mainInFront;
         private bool _hasPositionedWindow;
 
         public VoiceCompanionWindowService(
@@ -43,6 +49,13 @@ namespace GaiaDesktop.WinUI.Services.Voice
         }
 
         public bool IsOpen => _window != null;
+        public bool IsVisible => _state.IsVisible;
+
+        public event Action? VisibilityChanged
+        {
+            add => _state.VisibilityChanged += value;
+            remove => _state.VisibilityChanged -= value;
+        }
 
         public Task ShowAsync()
             => _dispatcherService.RunOnUIThreadAsync(ShowInternal);
@@ -56,10 +69,23 @@ namespace GaiaDesktop.WinUI.Services.Voice
             {
                 _window = new VoiceCompanionWindow(_voiceSessionManager, OpenFullVoicePage);
                 _window.Closed += Window_Closed;
+                _window.Activated += Window_Activated;
+                _window.AppWindow.Changed += Window_Changed;
+                _main = App.MainWindow;
+                if (_main != null)
+                {
+                    _main.Activated += Window_Activated;
+                    _main.AppWindow.Changed += Window_Changed;
+                }
             }
+
+            _mainInFront = false;
+            if (_window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+                presenter.Restore();
 
             _window.Activate();
             ConfigureWindow(_window);
+            UpdateVisibility();
         }
 
         private void CloseInternal()
@@ -70,10 +96,50 @@ namespace GaiaDesktop.WinUI.Services.Voice
             }
 
             var window = _window;
+            Detach(window);
+            window.Close();
+        }
+
+        private void Detach(VoiceCompanionWindow window)
+        {
+            window.Closed -= Window_Closed;
+            window.Activated -= Window_Activated;
+            window.AppWindow.Changed -= Window_Changed;
+            if (_main != null)
+            {
+                _main.Activated -= Window_Activated;
+                _main.AppWindow.Changed -= Window_Changed;
+                _main = null;
+            }
+
             _window = null;
             _hasPositionedWindow = false;
-            window.Closed -= Window_Closed;
-            window.Close();
+            _state.Update(false, false, false);
+        }
+
+        private void Window_Activated(object sender, WindowActivatedEventArgs args)
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated) return;
+
+            _mainInFront = ReferenceEquals(sender, _main);
+            UpdateVisibility();
+        }
+
+        private void Window_Changed(AppWindow sender, AppWindowChangedEventArgs args) => UpdateVisibility();
+
+        private void UpdateVisibility()
+        {
+            if (_window == null) return;
+
+            var popup = _window.AppWindow;
+            var minimized = popup.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            // Activation alone must not steal the avatar from a side-by-side
+            // window. Only a maximized main window on this display covers it.
+            var covered = _mainInFront && _main?.AppWindow is { IsVisible: true } main &&
+                main.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } &&
+                DisplayArea.GetFromWindowId(main.Id, DisplayAreaFallback.Nearest).DisplayId.Equals(
+                    DisplayArea.GetFromWindowId(popup.Id, DisplayAreaFallback.Nearest).DisplayId);
+            _state.Update(popup.IsVisible, minimized, covered);
         }
 
         private void ConfigureWindow(Microsoft.UI.Xaml.Window window)
@@ -118,18 +184,19 @@ namespace GaiaDesktop.WinUI.Services.Voice
 
         private void Window_Closed(object sender, Microsoft.UI.Xaml.WindowEventArgs args)
         {
-            if (_window != null)
-            {
-                _window.Closed -= Window_Closed;
-                _window = null;
-                _hasPositionedWindow = false;
-            }
+            if (_window != null && ReferenceEquals(sender, _window))
+                Detach(_window);
         }
 
         private void OpenFullVoicePage()
         {
             _windowManagerService.BringToForeground();
-            _navigationService.NavigateTo(NavigationPageKeys.VoiceChatPage);
+            // Navigating to an already active page invokes OnNavigatedFrom,
+            // which intentionally ends a page-only call.
+            if (_navigationService.MainFrame is not Frame { Content: VoiceChatPage })
+                _navigationService.NavigateTo(NavigationPageKeys.VoiceChatPage);
+
+            CloseInternal();
         }
 
         private void EventAggregator_LogoutRequested(object? sender, LogoutRequestedEvent e)

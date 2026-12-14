@@ -207,6 +207,9 @@ namespace GaiaDesktop.WinUI.Services
             services.AddSingleton<IChatRequestBuilderFactory, ChatRequestBuilderFactory>();
             // View Models
             services.AddTransient<ChatPageViewModel>();
+            services.AddHttpClient<GaiaDesktop.Shared.ViewModels.Companion.ICompanionDirectionService,
+                GaiaDesktop.Services.Voice.CompanionDirectionService>();
+            services.AddSingleton<GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel>();
             services.AddTransient<NotificationsPageViewModel>();
             services.AddTransient<SettingsPageViewModel>();
             services.AddTransient<AccountAccessPageViewModel>();

@@ -6,6 +6,8 @@ GAIA Windows formats completed assistant text and saved replies with `GaiaDeskto
 
 Reference `GaiaDesktop.WinUI.Controls.csproj` and import `using:GaiaDesktop.WinUI.Controls` in XAML. Provide an enclosing scroll viewport for virtualization. The GAIA chat timeline supplies one. An unconstrained static host can realize the whole document.
 
+The chat timeline virtualizes messages. Inside a message, the renderer measures all blocks for replies of up to 16,384 UTF-16 code units and 96 blocks. That keeps the height stable when a live preview becomes formatted text. Crossing either limit switches the inner list to a virtualized stack.
+
 ```xml
 <controls:MarkdownRenderer
     Text="{x:Bind ViewModel.Answer, Mode=OneWay}"

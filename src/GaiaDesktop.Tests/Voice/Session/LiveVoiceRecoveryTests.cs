@@ -58,6 +58,68 @@ public sealed class LiveVoiceRecoveryTests
     }
 
     [Fact]
+    public async Task LateCaptureFailureCannotRetireReplacementDuringHandoff()
+    {
+        var first = new Session { AudioWrite = Task.FromException(new IOException("capacity")) };
+        var next = new Session();
+        var failureSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var recovering = 0;
+        await using var session = new RecoveringLiveVoiceSession(first, (_, _) => Task.FromResult<ILiveVoiceSession>(next),
+            (_, _) => Task.CompletedTask, delays: [TimeSpan.Zero], diagnostic: (phase, _) =>
+            {
+                if (phase != "capture_send") return;
+
+                failureSeen.TrySetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            });
+        session.Recovering += () => recovering++;
+        await ConfigureAsync(session, first);
+        var capture = Task.Run(() => session.SendAudioAsync([1, 2]));
+        try
+        {
+            await failureSeen.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            first.Disconnect();
+            next.Ready();
+            await session.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await capture;
+        await session.SendAudioAsync([3, 4]);
+        Assert.Equal(1, recovering);
+        Assert.False(next.Disposed);
+        Assert.Equal(new byte[] { 3, 4 }, Assert.Single(next.Audio));
+    }
+
+    [Fact]
+    public async Task DisposedWritesFromRetiredTransportDoNotEndTheRecoveredCall()
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new Session { AudioWrite = pending.Task, PlaybackWrite = pending.Task };
+        var next = new Session();
+        await using var session = new RecoveringLiveVoiceSession(first, (_, _) => Task.FromResult<ILiveVoiceSession>(next),
+            (_, _) => Task.CompletedTask, delays: [TimeSpan.Zero]);
+        await ConfigureAsync(session, first);
+
+        var capture = session.SendAudioAsync([1, 2]);
+        var playback = session.ReportPlaybackAsync(new(1, 0, 0, 0));
+        first.Disconnect();
+        next.Ready();
+        await session.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(first.Disposed);
+
+        pending.SetException(new ObjectDisposedException("retired socket"));
+        await Task.WhenAll(capture, playback);
+        await session.SendAudioAsync([3, 4]);
+        Assert.False(next.Disposed);
+        Assert.Equal(new byte[] { 3, 4 }, Assert.Single(next.Audio));
+    }
+
+    [Fact]
     public async Task EndCallFencesLateConnectionAndDoesNotCancelAcceptedTasks()
     {
         var first = new Session();
@@ -363,6 +425,8 @@ public sealed class LiveVoiceRecoveryTests
         public int ConfigureCount, ApprovalCalls;
         public RealtimeVoiceConfigureOptions? Configuration;
         public List<byte[]> Audio = [];
+        public Task AudioWrite = Task.CompletedTask;
+        public Task PlaybackWrite = Task.CompletedTask;
         public List<string> Text = [];
         public List<bool> Recordings = [];
 
@@ -411,7 +475,7 @@ public sealed class LiveVoiceRecoveryTests
         {
             Audio.Add(audio);
 
-            return Task.CompletedTask;
+            return AudioWrite;
         }
 
         public Task SendTextAsync(string text, string platform, CancellationToken cancellationToken = default)
@@ -421,7 +485,7 @@ public sealed class LiveVoiceRecoveryTests
             return input.Task;
         }
 
-        public Task ReportPlaybackAsync(VoicePlaybackReport report, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task ReportPlaybackAsync(VoicePlaybackReport report, CancellationToken cancellationToken = default) => PlaybackWrite;
 
         public Task SendToolApprovalDecisionAsync(string approvalRequestId, string decision, CancellationToken cancellationToken = default)
         {

@@ -401,10 +401,11 @@ The Computers additions and generated protocol client were checked against the b
 </details>
 
 <details>
-<summary>RunsClient (18)</summary>
+<summary>RunsClient (19)</summary>
 
 | TypeScript method | C# protocol method or workflow | Request builder |
 | --- | --- | --- |
+| `decideCompanion` | `DecideRunCompanionAsync` | `RunsRequests.DecideRunCompanion` |
 | `answerVoiceClarification` | `AnswerVoiceTaskClarificationAsync` | `VoiceSessionsRequests.AnswerVoiceTaskClarification` |
 | `listRuns` | `ListRunsAsync` | `RunsRequests.ListRuns` |
 | `createRun` | `CreateRunAsync` | `RunsRequests.CreateRun` |
@@ -540,10 +541,11 @@ The Computers additions and generated protocol client were checked against the b
 </details>
 
 <details>
-<summary>VoiceSessionsClient (10)</summary>
+<summary>VoiceSessionsClient (11)</summary>
 
 | TypeScript method | C# protocol method or workflow | Request builder |
 | --- | --- | --- |
+| `decideCompanion` | `DecideVoiceCompanionAsync` | `VoiceSessionsRequests.DecideVoiceCompanion` |
 | `getModels` | `VoiceClient.GetModelsAsync` | `VoiceSessionsRequests.ListVoiceModels` |
 | `getSession` | `GetVoiceSessionAsync` | `VoiceSessionsRequests.GetVoiceSession` |
 | `answerRequest` | `AnswerVoiceRequestClarificationAsync` | `VoiceSessionsRequests.AnswerVoiceRequestClarification` |

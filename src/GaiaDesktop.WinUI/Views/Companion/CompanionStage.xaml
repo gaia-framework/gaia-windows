@@ -1,0 +1,62 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Views.Companion.CompanionStage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    HorizontalAlignment="Left">
+    <Grid x:Name="PanelRoot" Visibility="Collapsed">
+        <Border x:Name="DockBackground" Visibility="Collapsed"
+            Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="16"/>
+        <Grid x:Name="Layout" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="Actor" Width="84" Height="90" IsHitTestVisible="False"
+                Background="Transparent"
+                AutomationProperties.AccessibilityView="Raw" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" x:Name="Details">
+                <TextBlock x:Name="PageHeading" Style="{StaticResource PageTitleStyle}" Visibility="Collapsed"
+                    TextWrapping="Wrap" />
+                <TextBlock x:Name="Title" TextWrapping="Wrap" FontWeight="SemiBold" MaxLines="2"
+                    TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="Description" TextWrapping="Wrap" FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                <controls:WrapPanel x:Name="Actions" HorizontalSpacing="5" VerticalSpacing="5">
+                    <ToggleButton x:Name="Show" Click="Toggle_Click" AutomationProperties.Name="AI Companion"
+                        ToolTipService.ToolTip="Show or hide AI Companion for this call" Padding="10,6">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <PathIcon Width="16" Height="16"
+                                Data="M6,2 Q7,8 12,9 Q7,10 6,16 Q5,10 0,9 Q5,8 6,2 Z M13,0 Q13.5,2.5 16,3 Q13.5,3.5 13,6 Q12.5,3.5 10,3 Q12.5,2.5 13,0 Z M13,11 L14,13 16,14 14,15 13,17 12,15 10,14 12,13 Z" />
+                            <TextBlock x:Name="ButtonLabel" Text="AI Companion" FontSize="13" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Button x:Name="Open" Click="Open_Click" Padding="9,7" ToolTipService.ToolTip="Return to conversation"
+                            AutomationProperties.Name="Return to conversation">
+                        <FontIcon FontSize="14" Glyph="&#xE8A7;" />
+                    </Button>
+                    <Button x:Name="Mic" Padding="9,7">
+                        <FontIcon x:Name="MicIcon" FontSize="14" Glyph="&#xE720;"/>
+                    </Button>
+                    <Button x:Name="Audio" Padding="9,7">
+                        <FontIcon x:Name="AudioIcon" FontSize="14" Glyph="&#xE767;"/>
+                    </Button>
+                    <Button x:Name="End" Padding="9,7" ToolTipService.ToolTip="End call"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.Name="End call">
+                        <Viewbox Width="16" Height="16"><SymbolIcon Symbol="HangUp"/></Viewbox>
+                    </Button>
+                    <Button x:Name="NextUpdate" Click="NextUpdate_Click" Padding="9,7" Visibility="Collapsed"
+                        AutomationProperties.Name="Next background update" ToolTipService.ToolTip="Next background update">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock x:Name="Position" FontSize="12"/>
+                            <FontIcon FontSize="12" Glyph="&#xE76C;"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="Dismiss" Click="Dismiss_Click" Padding="9,7" ToolTipService.ToolTip="Dismiss update"
+                        AutomationProperties.Name="Dismiss update"><FontIcon FontSize="14" Glyph="&#xE711;"/></Button>
+                </controls:WrapPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>
