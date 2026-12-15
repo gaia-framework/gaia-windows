@@ -24,6 +24,7 @@ internal sealed class CompanionScene(Grid host)
     private Image? poster;
     private CompanionFrame? last;
     private bool failed;
+    private bool retried;
 
     public bool Ready { get; private set; }
 
@@ -115,7 +116,8 @@ internal sealed class CompanionScene(Grid host)
                 Opacity = 0
             };
             host.Children.Add(view);
-            await view.EnsureCoreWebView2Async();
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(12));
+            await view.EnsureCoreWebView2Async().AsTask().WaitAsync(deadline.Token);
 
             if (browser != view) return;
             var core = view.CoreWebView2;
@@ -138,12 +140,20 @@ internal sealed class CompanionScene(Grid host)
                 CoreWebView2HostResourceAccessKind.DenyCors);
             core.Navigate(Origin);
 
-            for (var attempt = 0; attempt < 100; attempt++)
+            var warming = false;
+            while (true)
             {
-                await Task.Delay(120);
+                await Task.Delay(120, deadline.Token);
                 if (browser != view) return;
-                var status = await core.ExecuteScriptAsync("window.gaiaCompanion?.status()");
+                var status = await core.ExecuteScriptAsync("window.gaiaCompanion?.status()").AsTask().WaitAsync(deadline.Token);
                 if (browser != view) return;
+                // WebView2 has responded. Allow slow graphics to initialize once,
+                // without extending the deadline on each poll.
+                if (!warming && status == "\"loading\"")
+                {
+                    warming = true;
+                    deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                }
                 if (status == "\"ready\"")
                 {
                     Ready = true;
@@ -152,7 +162,12 @@ internal sealed class CompanionScene(Grid host)
                     return;
                 }
 
-                if (status is "\"failed\"" or "\"still\"") break;
+                if (status == "\"still\"")
+                {
+                    Fail(retry: false);
+                    return;
+                }
+                if (status == "\"failed\"") break;
             }
             Fail();
         }
@@ -162,10 +177,16 @@ internal sealed class CompanionScene(Grid host)
         }
     }
 
-    private void Fail()
+    private void Fail(bool retry = true)
     {
-        failed = true;
         CloseBrowser();
+        failed = !retry || retried;
+        if (!failed)
+        {
+            retried = true;
+            failed = !open.Request(OpenIfVisible);
+        }
+        System.Diagnostics.Debug.WriteLine(failed ? "Companion: still fallback" : "Companion: retrying renderer");
     }
 
     private void CloseBrowser()
@@ -206,5 +227,6 @@ internal sealed class CompanionScene(Grid host)
         if (poster != null) host.Children.Remove(poster);
         poster = null;
         failed = false;
+        retried = false;
     }
 }

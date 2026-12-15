@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Retry a failed companion renderer once, wait for corrected voice captions, and let AI reactions finish across quiet gaps in speech.
 - Set up optional Insights from the Windows inbox. Choose sources, topics, quiet hours and daily limits, preview delivery privately and pause checks without clearing history. Fresh conversations are excluded.
 - Review evidence, follow goal and release updates, and see what changed or why GAIA stayed quiet. Discuss an item in an editable, unsent chat draft with the same project and assistant.
 - Read the timing, cost and approval terms for a linked action before confirming. Expand the exact reminder, Watcher or workflow parameters for inspection.

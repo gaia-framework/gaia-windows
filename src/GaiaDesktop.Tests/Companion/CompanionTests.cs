@@ -166,6 +166,68 @@ public sealed partial class LiveCallViewModelTests
     }
 
     [Fact]
+    public async Task AssistantStreamingDoesNotExtendThePartialCaptionGracePeriod()
+    {
+        using var audio = new Audio();
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, null);
+        await StartCompanionCall(model);
+        var probe = new CompanionProbe();
+        using var director = new CompanionDirector(probe);
+        var options = new CompanionPreferences();
+        director.Begin(model);
+        var user = new VoiceCaptionViewModel("caller", "user");
+        user.Apply(1, "question", true);
+        model.Captions.Add(user);
+        var reply = new VoiceCaptionViewModel("reply", "assistant");
+        reply.Apply(1, "first", true);
+        model.Captions.Add(reply);
+        director.Voice(model, options, 10000, true);
+        reply.Apply(2, "second", true);
+        director.Voice(model, options, 10249, true);
+        Assert.Empty(probe.Requests);
+        director.Voice(model, options, 10250, true);
+        Assert.Single(probe.Requests);
+        user.Apply(2, "corrected");
+        director.Voice(model, options, 11200, true);
+        Assert.Single(probe.Requests);
+    }
+
+    [Fact]
+    public async Task LateFinalWinsDuringReplyAndQuietPlayoutDoesNotInterrupt()
+    {
+        using var audio = new Audio();
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, null);
+        await StartCompanionCall(model);
+        var probe = new CompanionProbe();
+        using var director = new CompanionDirector(probe);
+        var options = new CompanionPreferences();
+        director.Begin(model);
+        var user = new VoiceCaptionViewModel("caller", "user");
+        user.Apply(1, "unfinished", true);
+        model.Captions.Add(user);
+        director.Voice(model, options, 10000, false);
+        var reply = new VoiceCaptionViewModel("reply", "assistant");
+        reply.Apply(1, "answer");
+        model.Captions.Add(reply);
+        director.Voice(model, options, 10600, true);
+        director.Voice(model, options, 10800, true);
+        Assert.Empty(probe.Requests);
+        user.Apply(2, "complete");
+        director.Voice(model, options, 10820, true);
+        var lines = Assert.Single(probe.Requests).Body.GetProperty("lines");
+        Assert.Equal("complete", Assert.Single(lines.EnumerateArray()).GetProperty("text").GetString());
+        director.Voice(model, options, 13000, true);
+        Assert.Equal("idle", director.Phase);
+        Assert.NotNull(director.Direction);
+        var late = new VoiceCaptionViewModel("late", "user");
+        late.Apply(1, "expired");
+        model.Captions.Add(late);
+        director.Voice(model, options, 15000, false);
+        director.Voice(model, options, 17600, true);
+        Assert.Single(probe.Requests);
+    }
+
+    [Fact]
     public async Task MovingVoiceToAFreshRendererDoesNotRepeatThePreviousCue()
     {
         using var audio = new Audio();
@@ -179,7 +241,7 @@ public sealed partial class LiveCallViewModelTests
         user.Apply(1, "It worked");
         model.Captions.Add(user);
         director.Voice(model, options, 10000, true);
-        director.Voice(model, options, 10200, true);
+        director.Voice(model, options, 10350, true);
         Assert.NotNull(director.Direction);
         director.Voice(model, options, 15000, false);
         director.Voice(model, options, 16000, true);
@@ -190,7 +252,7 @@ public sealed partial class LiveCallViewModelTests
         next.Apply(1, "What next?");
         model.Captions.Add(next);
         director.Voice(model, options, 18000, true);
-        director.Voice(model, options, 18200, true);
+        director.Voice(model, options, 18350, true);
         Assert.NotNull(director.Direction);
         Assert.Equal(2, probe.Requests.Count);
     }
@@ -209,7 +271,7 @@ public sealed partial class LiveCallViewModelTests
         first.Apply(1, "I fixed it");
         model.Captions.Add(first);
         director.Voice(model, options, 10000, true);
-        director.Voice(model, options, 10200, true);
+        director.Voice(model, options, 10350, true);
         Assert.NotNull(director.Direction);
         Assert.Equal("attend", director.Phase);
         var before = director.Interrupt;

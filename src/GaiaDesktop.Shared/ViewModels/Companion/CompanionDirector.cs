@@ -17,6 +17,10 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
     private string? observed;
     private long lastRequest;
     private long changed;
+    private int userRevision;
+    private long? replyAt;
+    private bool waitingForScene;
+    private bool answering;
     private long lastSpoken;
     private LiveCallViewModel? monitored;
     private long audibleAt;
@@ -105,6 +109,10 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         call.PlaybackQueued += ObservePlayback;
         // No transcript from before the user enabled the companion is eligible.
         firstCaption = call.Captions.Count;
+        answering = false;
+        observed = null;
+        replyAt = null;
+        speaking = null;
         clears = call.PlaybackInterrupts;
         started = true;
     }
@@ -157,6 +165,8 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             Stop();
             Phase = "attend";
             lastSpoken = 0;
+            answering = false;
+            lastUser = observed ?? lastUser;
         }
 
         if (!call.Ready || string.IsNullOrEmpty(call.SessionId))
@@ -174,18 +184,36 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         {
             speaking = revision;
             lastSpoken = now;
-            if (current.Speaker == "user")
-            {
-                // A gesture can outlast the audio, including a pause between two user turns.
-                if (current.Id != observed && (Phase == "speaking" || pending != null || Direction != null)) Stop();
-                observed = current.Id;
-                changed = now;
-            }
+            answering = current.Speaker == "assistant";
         }
 
+        // Keep the caller turn stable even if the assistant starts before the final revision.
+        var start = Math.Max(firstCaption, entries.Count - 4);
+        var user = entries.Skip(start).LastOrDefault(entry => entry.Speaker == "user" && !string.IsNullOrWhiteSpace(entry.Text));
+        if (user != null && user.Id != lastUser)
+        {
+            if (user.Id != observed)
+            {
+                if (Phase == "speaking" || pending != null || Direction != null) Stop();
+                observed = user.Id;
+                replyAt = null;
+                userRevision = -1;
+            }
+            if (user.Revision != userRevision)
+            {
+                userRevision = user.Revision;
+                changed = now;
+                waitingForScene = !renderReady;
+            }
+            if (current?.Speaker == "assistant") replyAt ??= now;
+        }
+
+        // Re-entering attend interrupts a sequence. A quiet gap in playout isn't a new turn.
         var lastAudio = Interlocked.Read(ref audibleAt);
-        Phase = !call.OutputMuted && lastAudio > 0 && now - lastAudio < 270
-            || current?.Speaker == "assistant" && now - lastSpoken < 1250 ? "speaking" : "attend";
+        var audible = !call.OutputMuted && lastAudio > 0 && now - lastAudio < 270;
+        if (audible) answering = true;
+        Phase = audible || answering && current?.Speaker == "assistant" && now - lastSpoken < 1250
+            ? "speaking" : answering ? "idle" : "attend";
 
         if (!renderReady)
         {
@@ -195,20 +223,20 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             return;
         }
 
-        // Scan only the most recent four captions during long calls. Never send an assistant-only window.
-        var start = Math.Max(firstCaption, entries.Count - 4);
-        var user = entries.Skip(start).LastOrDefault(entry => entry.Speaker == "user" && !string.IsNullOrWhiteSpace(entry.Text));
         if (user != null && user.Id != lastUser)
         {
-            if (user.Id != observed)
+            if (waitingForScene && now - changed >= 2400)
             {
-                observed = user.Id;
-                changed = now;
+                lastUser = user.Id;
+                System.Diagnostics.Debug.WriteLine("Companion: expired startup caption");
+                return;
             }
-            if (user.Partial && current?.Speaker != "assistant" || now - changed < 180 || now - lastRequest < 650) return;
+            waitingForScene = false;
+            if (now - lastRequest < 650) return;
+            if (user.Partial ? !replyAt.HasValue || now - replyAt.Value < 250 : replyAt == null && now - changed < 350) return;
 
             lastUser = user.Id;
-            var lines = entries.Skip(start).Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
+            var lines = entries.Skip(start).TakeWhile(item => item != user).Append(user).Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
                 .TakeLast(4).Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
             _ = RequestAsync(true, call.SessionId, new
             {
@@ -266,6 +294,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             var result = await service.DecideAsync(voice, id, payload, request.Token);
             if (request.IsCancellationRequested || !ReferenceEquals(request, pending) || result is not { Valid: true }) return;
 
+            System.Diagnostics.Debug.WriteLine("Companion: validated direction delivered");
             Direction = result;
             previous = result.Main;
             CueId++;
@@ -274,6 +303,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
         catch (Exception)
         {
+            System.Diagnostics.Debug.WriteLine(request.IsCancellationRequested ? "Companion: request cancelled or expired" : "Companion: request unavailable");
             // Missing endpoint, timeout and failed decisions leave the local activity pose intact.
         }
         finally
