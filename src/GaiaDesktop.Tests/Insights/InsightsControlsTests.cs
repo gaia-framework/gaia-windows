@@ -5,6 +5,36 @@ namespace GaiaDesktop.Tests.Insights;
 
 public sealed partial class InsightsTests
 {
+    [Theory]
+    [InlineData("create_reminder", "commitmentMemoryId", "\n\n")]
+    [InlineData("create_watcher", "commitmentMemoryId", "\r\n\r\n")]
+    [InlineData("create_workflow_draft", "procedureMemoryId", "\n\n")]
+    public void LinkedApprovalKeepsProseAndExactParameters(string action, string key, string separator)
+    {
+        const string terms = "Review this action.\n\nFinal approval required. Provider charges may apply.";
+        var json = "{\n  \"" + key + "\": \"reference\", \"data\": {\"text\":\"café\"}\n}\n";
+        var details = new InsightAction(action).ApprovalDetails(terms + separator + json);
+
+        Assert.Equal(terms, details.Description);
+        Assert.Equal(json, details.Parameters);
+    }
+
+    [Theory]
+    [InlineData("create_reminder", "Reminder in one hour.")]
+    [InlineData("create_reminder", "Reminder.\n\n{\"commitmentMemoryId\":\"reference\"")]
+    [InlineData("create_reminder", "Reminder.\n\n{\"commitmentMemoryId\":\"reference\"}\n\nMore terms.")]
+    [InlineData("create_reminder", "Reminder.\n\n{\"other\":\"unknown\"}")]
+    [InlineData("create_watcher", "Watcher.\n\n{\"commitmentMemoryId\":false}")]
+    [InlineData("create_workflow_draft", "\n\n{\"procedureMemoryId\":\"reference\"}")]
+    [InlineData("draft", "Draft.\n\n{\"commitmentMemoryId\":\"reference\"}")]
+    public void OtherApprovalFormatsRemainFullyVisible(string action, string text)
+    {
+        var details = new InsightAction(action).ApprovalDetails(text);
+
+        Assert.Equal(text, details.Description);
+        Assert.Null(details.Parameters);
+    }
+
     [Fact]
     public void SourceSummaryTracksExplicitGrantsAndTopicsIndependentlyOfDestinations()
     {

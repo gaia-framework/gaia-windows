@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Gaia.Sdk.Insights;
 
 namespace GaiaDesktop.Shared.ViewModels.Insights;
@@ -23,6 +24,32 @@ public sealed record InsightAction(string Id)
         "draft" => "Prepare a draft",
         _ => "Review " + Id.Replace('_', ' ')
     };
+
+    public (string Description, string? Parameters) ApprovalDetails(string description)
+    {
+        if (Id is not ("create_reminder" or "create_watcher" or "create_workflow_draft"))
+            return (description, null);
+
+        var lf = description.LastIndexOf("\n\n{", StringComparison.Ordinal);
+        var crlf = description.LastIndexOf("\r\n\r\n{", StringComparison.Ordinal);
+        var boundary = Math.Max(lf, crlf);
+        if (boundary < 1 || string.IsNullOrWhiteSpace(description[..boundary]))
+            return (description, null);
+
+        // Only separate a complete, recognizable linked plan. Never reserialize approval data.
+        var parameters = description[(boundary + (boundary == lf ? 2 : 4))..];
+        try
+        {
+            using var document = JsonDocument.Parse(parameters);
+            var key = Id == "create_workflow_draft" ? "procedureMemoryId" : "commitmentMemoryId";
+            return document.RootElement.TryGetProperty(key, out var source) && source.ValueKind == JsonValueKind.String
+                ? (description[..boundary], parameters) : (description, null);
+        }
+        catch (JsonException)
+        {
+            return (description, null);
+        }
+    }
 }
 
 public sealed record InsightActivityRow(InsightActivity Data)

@@ -41,9 +41,9 @@
                     <Button Click="Add" Content="Add milestone" IsEnabled="{Binding CanAdd}"/>
                 </StackPanel>
                 <TextBlock Text="Automatic release checks" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3"/>
-                <TextBlock Text="Checks run only for active goals. Select Dependencies in General, allow investigations in Model use and turn on Background investigations in Account options."
+                <TextBlock Text="Checks run only for active goals. Select Dependencies in General behavior, allow investigations in Background activity and diagnostics, then turn on Background investigations in Account options."
                            TextWrapping="Wrap"/>
-                <TextBlock Text="GitHub checks require selected repositories in Sources. npm checks send the package name and version to the public npm registry."
+                <TextBlock Text="GitHub checks require selected repositories in Connected sources. npm checks send the package name and version to the public npm registry."
                            TextWrapping="Wrap"/>
                 <Expander Header="Show exact formats" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="6">

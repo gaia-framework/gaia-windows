@@ -10,6 +10,7 @@ using GaiaDesktop.Shared.ViewModels.Insights;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
@@ -110,16 +111,17 @@ public sealed partial class InsightsPage
     {
         if (sender is Button { Tag: InsightAction action })
         {
-            await viewModel.ReviewAsync(action.Id, ReviewPreviewAsync, token, ChooseReminderTimeAsync);
+            await viewModel.ReviewAsync(action.Id, preview => ReviewPreviewAsync(action, preview), token, ChooseReminderTimeAsync);
             ArrangePanels();
         }
     }
 
-    private Task<bool> ReviewPreviewAsync(InsightPreview preview)
+    private Task<bool> ReviewPreviewAsync(InsightAction action, InsightPreview preview)
     {
+        var details = action.ApprovalDetails(preview.Description);
         var approval = preview.RequiresApproval ? "This step requires approval." : "No separate approval is required.";
         return ConfirmAsync(preview.Title,
-            $"{preview.Description}\n\n{approval}\nPreview expires {preview.ExpiresAt.ToLocalTime():g}.", "Confirm");
+            $"{details.Description}\n\n{approval}\nPreview expires {preview.ExpiresAt.ToLocalTime():g}.", "Confirm", details.Parameters);
     }
 
     private async void OpenSource(object sender, RoutedEventArgs args)
@@ -221,7 +223,37 @@ public sealed partial class InsightsPage
     private Task<bool> UnavailableAsync() => ConfirmAsync("Source unavailable",
         "This source could not be opened. It may no longer be available in this view.", "");
 
-    private async Task<bool> ConfirmAsync(string title, string description, string confirm)
+    private static ScrollViewer ConfirmationBody(string description, string? parameters)
+    {
+        var content = new StackPanel { Spacing = 14, Margin = new Thickness(0, 0, 20, 0) };
+        content.Children.Add(new TextBlock
+        {
+            Text = description,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true
+        });
+
+        if (parameters != null)
+        {
+            content.Children.Add(new Expander
+            {
+                Header = "Exact parameters (JSON)",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = new TextBlock
+                {
+                    Text = parameters,
+                    TextWrapping = TextWrapping.Wrap,
+                    FontFamily = new FontFamily("Consolas"),
+                    IsTextSelectionEnabled = true
+                }
+            });
+        }
+
+        return new ScrollViewer { MaxHeight = parameters == null ? 350 : 440, Content = content };
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string description, string confirm, string? parameters = null)
     {
         if (dialog != null || token.IsCancellationRequested || !viewModel.Current || XamlRoot == null)
             return false;
@@ -231,17 +263,7 @@ public sealed partial class InsightsPage
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
             Title = title,
-            Content = new ScrollViewer
-            {
-                MaxHeight = 350,
-                Content = new TextBlock
-                {
-                    Text = description,
-                    TextWrapping = TextWrapping.Wrap,
-                    IsTextSelectionEnabled = true,
-                    Margin = new Thickness(0, 0, 20, 0)
-                }
-            },
+            Content = ConfirmationBody(description, parameters),
             PrimaryButtonText = confirm,
             CloseButtonText = confirm.Length == 0 ? "Close" : "Cancel",
             DefaultButton = ContentDialogButton.Close

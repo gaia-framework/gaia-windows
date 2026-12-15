@@ -38,12 +38,15 @@ internal sealed partial class IdentityPageSmoke
             return await client.GetPreferencesAsync();
         }
 
-        shadow.IsOn = true;
+        await ToggleSettingAsync(shadow, vm);
+        await Until(() => vm.Settings!.Shadow);
         await Shot(page, "preview-only.png");
         tabs.SelectedItem = "Connected sources";
         await Shot(page, "connected-sources.png");
         tabs.SelectedItem = "Delivery and escalation";
+        await Until(() => limit.ActualHeight > 0);
         limit.Value = 0;
+        await Until(() => vm.Settings!.DailyLimit == 0);
         tabs.SelectedItem = "Availability and interruptions";
         focus.SelectedIndex = 1;
         availability.IsChecked = true;
@@ -54,7 +57,9 @@ internal sealed partial class IdentityPageSmoke
         ((Grid)frame.Parent).RequestedTheme = ElementTheme.Light;
         await Shot(page, "compact-delivery.png");
         tabs.SelectedItem = "Background activity and diagnostics";
+        await Until(() => model.ActualHeight > 0);
         model.Value = 0;
+        await Until(() => vm.Settings!.DailyModelLimit == 0);
         await Shot(page, "compact-feedback.png");
         Require(model.Maximum == status.ModelRequestCeiling && !reflections.IsEnabled,
             "Unexpected model budget or reflections permission.");
@@ -103,6 +108,18 @@ internal sealed partial class IdentityPageSmoke
         var preview = OpenDialog(frame)!;
         await Shot(preview, "reminder-preview.png");
         Require(preview.DefaultButton == ContentDialogButton.Close && vm.Receipt == null, "Preview scheduled a reminder.");
+        var details = Desc<Expander>(preview).Single(box => box.Header as string == "Exact parameters (JSON)");
+        var terms = Desc<TextBlock>(preview).Single(text => text.Text.Contains("Preview expires", StringComparison.Ordinal));
+        Require(!details.IsExpanded && terms.Text.Contains("Provider charges", StringComparison.Ordinal) &&
+            !terms.Text.Contains("commitmentMemoryId", StringComparison.Ordinal), "Keep approval terms visible and separate from JSON.");
+        details.IsExpanded = true;
+        await Until(() => details.Content is TextBlock { ActualHeight: > 0 });
+        Require(details.Content is TextBlock { IsTextSelectionEnabled: true } raw &&
+            raw.Text.Contains("commitmentMemoryId", StringComparison.Ordinal), "Missing selectable reminder parameters.");
+        details.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
+        await Shot(preview, "reminder-parameters.png");
+        details.IsExpanded = false;
+        Require(vm.Receipt == null, "Inspecting parameters must never approve the action.");
         if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONFIRM") == "true")
         {
             Invoke(Desc<Button>(preview).First(b => b.Content as string == "Confirm"));

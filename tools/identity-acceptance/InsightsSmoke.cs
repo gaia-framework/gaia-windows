@@ -187,10 +187,11 @@ internal sealed partial class IdentityPageSmoke
                 : "Checked inline date questions without saving or enabling alerts.");
         }
         var pause = (ToggleSwitch)editor.FindName("Pause");
-        pause.IsOn = true;
+        await ToggleSettingAsync(pause, vm);
         await Until(() => vm.Settings!.Paused);
         await Shot(page, "pause-controls.png");
-        pause.IsOn = false;
+        await ToggleSettingAsync(pause, vm);
+        await Until(() => !vm.Settings!.Paused);
         settingsTabs.SelectedItem = "Connected sources";
         await Shot(page, "sources-and-scope.png");
         surface.RequestedTheme = ElementTheme.Light;
@@ -230,6 +231,14 @@ internal sealed partial class IdentityPageSmoke
             await VerifyDiscussionAsync(frame, page, vm);
     }
 
+    private static async Task ToggleSettingAsync(ToggleSwitch control, InsightsViewModel vm)
+    {
+        // A settings card binds its switch when the native template is loaded.
+        await Until(() => control.IsLoaded && control.IsEnabled && control.ActualHeight > 0 &&
+            ReferenceEquals(control.DataContext, vm.Settings));
+        ((IToggleProvider)new ToggleSwitchAutomationPeer(control).GetPattern(PatternInterface.Toggle)).Toggle();
+    }
+
     private static async Task VerifySetupAsync(Window window, InsightsPage page, InsightsViewModel vm,
         InsightsClient client, InsightPreferences saved)
     {
@@ -241,7 +250,7 @@ internal sealed partial class IdentityPageSmoke
         var tabs = (ListView)page.FindName("SettingsTabs");
         var master = (ToggleSwitch)editor.FindName("Master");
         Require(!master.IsOn, "Opening setup silently enabled Insights.");
-        master.IsOn = true;
+        await ToggleSettingAsync(master, vm);
         await Until(() => vm.Settings!.Enabled);
         Invoke((Button)editor.FindName("ChooseSources"));
         await Until(() => tabs.SelectedItem as string == "Connected sources");
