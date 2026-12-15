@@ -197,6 +197,9 @@ public sealed partial class InsightsTests
         };
         var vm = api.ViewModel();
         await vm.LoadAsync(InsightTab.Inbox, new(), default, "item");
+        Assert.Null(vm.Selected);
+        Assert.Null(vm.Scope.ProjectId);
+        await vm.LoadAsync(InsightTab.Inbox, new(), default, "item", fromAlert: true);
         var selected = Assert.IsType<InsightRow>(vm.Selected);
         Assert.Equal("project", vm.Scope.ProjectId);
         var read = selected.Data with { Read = true };
@@ -223,6 +226,21 @@ public sealed partial class InsightsTests
         Assert.False(InsightSettings.SuppressInterruptions(status, quiet, read));
         Assert.True(InsightSettings.SuppressInterruptions(status, quiet, read with { Priority = "urgent" }));
         Assert.True(InsightSettings.SuppressInterruptions(status, quiet with { FocusUntil = vm.Now.AddDays(1) }, read));
+    }
+
+    [Fact]
+    public async Task DistinguishesSourceVerificationFromProviderAndDeviceDelivery()
+    {
+        using var api = new Fixture { Delivery = new("verified", 0, false, false, true, []) };
+        var vm = api.ViewModel();
+        await vm.LoadAsync(InsightTab.Inbox, new(), default, "item");
+        var row = Assert.IsType<InsightRow>(vm.Selected);
+        Assert.Equal("Source checked · No alerts sent", row.DeliveryStatus);
+
+        var push = new InsightRow(row.Data with { Delivery = api.Delivery with { Stage = "accepted", Attempts = 1 } });
+        Assert.Equal("Push accepted by provider · 1 attempt", push.DeliveryStatus);
+        var receipt = new InsightRow(row.Data with { Delivery = api.Delivery with { Stage = "received", Attempts = 2 } });
+        Assert.Equal("Received by a device · 2 attempts", receipt.DeliveryStatus);
     }
 
     [Fact]

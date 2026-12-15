@@ -36,7 +36,7 @@ public sealed partial record InsightRow
         ? string.Join(" · ", StatusParts(delivery)) : "";
 
     public IReadOnlyList<InsightDeliveryStep> Timeline => Data.Delivery?.Events.OrderByDescending(step => step.At)
-        .Select(step => new InsightDeliveryStep($"{Humanize(step.Stage)} · {step.At.ToLocalTime():g}", step.Detail))
+        .Select(step => new InsightDeliveryStep($"{DeliveryLabel(step.Stage)} · {step.At.ToLocalTime():g}", step.Detail))
         .ToList() ?? [];
 
     public bool HasTimeline => Data.Delivery?.Events.Count > 0;
@@ -55,10 +55,29 @@ public sealed partial record InsightRow
         _ => CanRate && OutcomeChoices.Any(item => item.Id == action)
     };
 
+    private static string DeliveryLabel(string stage) => stage switch
+    {
+        "verified" => "Source checked",
+        "created" => "In-app alert created",
+        "accepted" => "Push accepted by provider",
+        "received" => "Received by a device",
+        "failed" => "Push failed",
+        "unavailable" => "No active push device",
+        "suppressed" => "Push withheld",
+        "voice_offered" => "Offered in a call",
+        _ => Humanize(stage)
+    };
+
     private static IEnumerable<string> StatusParts(Gaia.Sdk.Insights.InsightDelivery delivery)
     {
-        yield return Humanize(delivery.Stage);
-        yield return delivery.Attempts == 1 ? "1 attempt" : $"{delivery.Attempts} attempts";
+        yield return DeliveryLabel(delivery.Stage);
+        yield return delivery.Attempts switch
+        {
+            0 => "No alerts sent",
+            1 => "1 attempt",
+            _ => $"{delivery.Attempts} attempts"
+        };
+
         if (delivery.Protected && delivery.Stage != "protected")
             yield return "Protected";
         if (delivery.Acknowledged && delivery.Stage != "acknowledged")

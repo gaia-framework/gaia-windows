@@ -526,6 +526,18 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public async Task AlertRechecksPersonalItemAfterWithdrawal()
+    {
+        using var api = new Fixture { DetailState = "resolved" };
+        var vm = api.ViewModel();
+        await vm.LoadAsync(InsightTab.Inbox, new(), default, "item", fromAlert: true);
+
+        Assert.Null(vm.Selected);
+        Assert.Empty(vm.Rows);
+        Assert.Contains("no longer available", vm.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task StaleSnoozeReloadsWithoutReplayingMutation()
     {
         using var api = new Fixture();
@@ -713,6 +725,8 @@ public sealed partial class InsightsTests
 
         public InsightScope ItemScope { get; set; } = new();
 
+        public string DetailState { get; init; } = "active";
+
         public InsightReliability? Policy { get; init; }
 
         public bool? AutomaticRemindersEnabled { get; init; }
@@ -829,6 +843,7 @@ public sealed partial class InsightsTests
                     item with { Id = "assistant-only", AssistantId = "who" }], null),
                 "item" or "response" => item with
                 {
+                    State = DetailState,
                     Evidence = [new("Message", "Hello", now, "memory", "chat", "entry")],
                     Revisions = [new(revision, now, "evidence_changed")]
                 },

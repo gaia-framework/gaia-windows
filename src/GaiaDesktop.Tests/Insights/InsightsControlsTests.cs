@@ -192,12 +192,26 @@ public sealed partial class InsightsTests
         Assert.Throws<ArgumentException>(() => undated.Choose("custom", now.Date.AddDays(366), TimeSpan.FromHours(21)));
     }
 
-    [Fact]
-    public async Task ReminderTimingIsChosenBeforePreviewAndConfirmation()
+    [Theory]
+    [InlineData(InsightTab.Inbox)]
+    [InlineData(InsightTab.CatchUp)]
+    [InlineData(InsightTab.Briefing)]
+    public async Task ReminderTimingIsChosenBeforePreviewAndConfirmation(InsightTab tab)
     {
-        using var api = new Fixture { TimedReminders = true };
+        using var api = new Fixture
+        {
+            TimedReminders = true,
+            ReviewEnabled = true,
+            Policy = new() { LearnOutcomes = true },
+            Delivery = new("received", 1, false, false, true, [])
+        };
         var vm = api.ViewModel();
-        await vm.LoadAsync(InsightTab.Inbox, new(), default, "item");
+        await vm.LoadAsync(tab, new(), default);
+        await vm.SelectAsync("item", default);
+        Assert.Equal(tab, vm.Tab);
+        var row = Assert.IsType<InsightRow>(vm.Selected);
+        Assert.True(row.CanRate);
+        Assert.Contains("create_reminder", row.Data.Actions);
         await vm.ReviewAsync("create_reminder", _ => Task.FromResult(true), default,
             _ => Task.FromResult<InsightReminderChoice?>(null));
         Assert.Null(api.PreviewRequest);

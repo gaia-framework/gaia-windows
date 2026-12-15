@@ -129,7 +129,8 @@ public sealed partial class InsightsViewModel(
 
     public bool HasReceipt => Receipt != null;
 
-    public Task LoadAsync(InsightTab tab, InsightScope scope, CancellationToken token, string? target = null) =>
+    public Task LoadAsync(InsightTab tab, InsightScope scope, CancellationToken token, string? target = null,
+        bool fromAlert = false) =>
         RunAsync(async () =>
         {
             if (Tab != tab || Scope != scope)
@@ -138,7 +139,7 @@ public sealed partial class InsightsViewModel(
             Tab = tab;
             Scope = scope;
             await ReloadAsync(token, target ?? Selected?.Data.Id,
-                fromAlert: target != null && tab == InsightTab.Inbox && scope == new InsightScope());
+                fromAlert: fromAlert && target != null && tab == InsightTab.Inbox && scope == new InsightScope());
         }, token);
 
     public Task LoadMoreAsync(CancellationToken token) =>
@@ -369,8 +370,15 @@ public sealed partial class InsightsViewModel(
         }
         Check(token);
 
-        if (fromAlert && item.ProjectId != null && Projects.Any(project => project.Id == item.ProjectId) &&
-            InsightPush.CanOpen(item, id, Now, preferences))
+        // The alert may have been withdrawn after Windows verified it. Back navigation
+        // must stay in its original scope even if the item has moved since then.
+        if (fromAlert && !InsightPush.CanOpen(item, id, Now, preferences))
+        {
+            Withdraw(id);
+            return;
+        }
+
+        if (fromAlert && item.ProjectId != null && Projects.Any(project => project.Id == item.ProjectId))
         {
             Scope = new(item.ProjectId);
             DeliverySummary = DescribeDelivery(status, preferences, Scope);

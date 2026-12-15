@@ -40,31 +40,33 @@
         </DataTemplate>
     </UserControl.Resources>
     <StackPanel Spacing="12">
-        <Border x:Name="General" Style="{StaticResource Card}">
-            <StackPanel Spacing="10">
-                <TextBlock Text="Your private inbox" Style="{StaticResource Heading}"/>
-                <TextBlock Text="Review updates across your devices. GAIA skips Fresh chats and calls and never starts a chat to deliver an update." TextWrapping="Wrap"/>
-                <toolkit:WrapPanel HorizontalSpacing="26" VerticalSpacing="8">
-                    <ToggleSwitch x:Name="Master" Header="Allow Insights" IsOn="{Binding Enabled, Mode=TwoWay}"
-                                  AutomationProperties.HelpText="{Binding PermissionNote}"/>
-                    <ToggleSwitch x:Name="Pause" Header="Pause checks" IsOn="{Binding Paused, Mode=TwoWay}" IsEnabled="{Binding Enabled}"/>
-                    <ToggleSwitch x:Name="PreviewOnly" Header="Preview only" IsOn="{Binding Shadow, Mode=TwoWay}" IsEnabled="{Binding Enabled}"
-                                  Visibility="{Binding HasShadow, Converter={StaticResource Show}}"
-                                  AutomationProperties.HelpText="Check allowed sources without showing the inbox, alerts or actions."/>
-                </toolkit:WrapPanel>
-                <TextBlock Text="{Binding PermissionNote}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                <TextBlock Text="Preview only checks allowed sources silently and hides the inbox, alerts and actions."
-                           Style="{StaticResource Note}" Visibility="{Binding HasShadow, Converter={StaticResource Show}}"/>
-                <ComboBox Header="Activity level" ItemsSource="{Binding Levels}" SelectedIndex="{Binding Level, Mode=TwoWay}" MinWidth="160"/>
-                <TextBlock Text="{Binding LevelNote}" Style="{StaticResource Note}" AutomationProperties.LiveSetting="Polite"/>
-                <TextBlock Text="{Binding SelectionSummary}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
-                           Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="General" Spacing="8">
+            <TextBlock Text="Your private inbox" Style="{StaticResource Heading}"/>
+            <TextBlock Text="Review updates across your devices. GAIA skips Fresh chats and calls and never starts a chat to deliver an update."
+                       TextWrapping="Wrap" Margin="0,0,0,4"/>
+            <toolkit:SettingsCard Header="Allow Insights" Description="{Binding PermissionNote}" AutomationProperties.LiveSetting="Polite">
+                <ToggleSwitch x:Name="Master" AutomationProperties.Name="Allow Insights" IsOn="{Binding Enabled, Mode=TwoWay}"
+                              AutomationProperties.HelpText="{Binding PermissionNote}"/>
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Sources and delivery" Description="{Binding SelectionSummary}" AutomationProperties.LiveSetting="Polite">
                 <toolkit:WrapPanel HorizontalSpacing="16" VerticalSpacing="4">
                     <Button x:Name="ChooseSources" Content="Choose sources" Click="OpenSources"/>
                     <HyperlinkButton x:Name="ChooseDelivery" Content="Delivery and quiet hours" Click="OpenDelivery" Padding="0,4"/>
                 </toolkit:WrapPanel>
-            </StackPanel>
-        </Border>
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Activity level" Description="{Binding LevelNote}" AutomationProperties.LiveSetting="Polite">
+                <ComboBox AutomationProperties.Name="Activity level" ItemsSource="{Binding Levels}"
+                          SelectedIndex="{Binding Level, Mode=TwoWay}" MinWidth="160"/>
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Pause checks" Description="Stop checks and alerts without losing your goals, permissions or history.">
+                <ToggleSwitch x:Name="Pause" AutomationProperties.Name="Pause checks" IsOn="{Binding Paused, Mode=TwoWay}" IsEnabled="{Binding Enabled}"/>
+            </toolkit:SettingsCard>
+            <toolkit:SettingsCard Header="Preview only" Description="Check permitted sources silently. Hide the inbox, alerts and actions."
+                                  Visibility="{Binding HasShadow, Converter={StaticResource Show}}">
+                <ToggleSwitch x:Name="PreviewOnly" AutomationProperties.Name="Preview only" IsOn="{Binding Shadow, Mode=TwoWay}"
+                              IsEnabled="{Binding Enabled}"/>
+            </toolkit:SettingsCard>
+        </StackPanel>
         <Border x:Name="Permissions" Style="{StaticResource Card}" Visibility="Collapsed">
             <StackPanel Spacing="8">
                 <TextBlock Text="What GAIA can check" Style="{StaticResource Heading}"/>

@@ -133,6 +133,13 @@
                         <ComboBoxItem x:Name="CompactContinuity" Content="Goals &amp; learning" Visibility="Collapsed"/>
                     </ComboBox>
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <StackPanel x:Name="PersonalScope" Orientation="Horizontal" Spacing="8" Visibility="Collapsed"
+                                    VerticalAlignment="Center" Margin="0,4,8,4">
+                            <FontIcon Glyph="&#xE77B;" FontSize="14" AutomationProperties.AccessibilityView="Raw"
+                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Text="Personal · GAIA" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
                         <ComboBox x:Name="Project" Header="Project" Width="148" PlaceholderText="Select project" AutomationProperties.Name="Project" ToolTipService.ToolTip="Project"
                                   ItemsSource="{Binding Projects}" DisplayMemberPath="Label" SelectionChanged="ScopeChanged"/>
                         <ComboBox x:Name="Assistant" Header="Assistant" Width="148" PlaceholderText="Select assistant" AutomationProperties.Name="Assistant" ToolTipService.ToolTip="Assistant"
@@ -144,19 +151,6 @@
                         <Button x:Name="OpenGrouped" Content="See grouped updates" Click="OpenContinuity" VerticalAlignment="Bottom"
                                 Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed"/>
                     </toolkit:WrapPanel>
-                    <StackPanel Spacing="6" Visibility="{Binding ReviewSummary, Converter={StaticResource ShowText}}">
-                        <TextBlock Text="Since my last visit" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
-                                   AutomationProperties.HeadingLevel="Level2"/>
-                        <TextBlock Text="{Binding ReviewSummary}" Style="{StaticResource Secondary}"/>
-                        <toolkit:WrapPanel HorizontalSpacing="14" VerticalSpacing="6"
-                                           Visibility="{Binding CanAcknowledge, Converter={StaticResource Show}}">
-                            <Button Content="Mark updates reviewed" Click="Acknowledge" x:Name="MarkReviewed"
-                                    AutomationProperties.HelpText="Review this batch without dismissing items or marking them read."
-                                    Style="{ThemeResource AccentButtonStyle}"/>
-                            <TextBlock Text="Keeps your inbox and read status unchanged." Style="{StaticResource Secondary}"
-                                       VerticalAlignment="Center"/>
-                        </toolkit:WrapPanel>
-                    </StackPanel>
                 </StackPanel>
 
                 <Grid Grid.Row="1" x:Name="ItemList">
@@ -164,6 +158,19 @@
                               SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OpenItem">
                         <ListView.Header>
                             <StackPanel Margin="0,0,24,0">
+                                <StackPanel Spacing="6" Margin="0,0,0,12" Visibility="{Binding ReviewSummary, Converter={StaticResource ShowText}}">
+                                    <TextBlock Text="Since my last visit" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
+                                               AutomationProperties.HeadingLevel="Level2"/>
+                                    <TextBlock Text="{Binding ReviewSummary}" Style="{StaticResource Secondary}"/>
+                                    <toolkit:WrapPanel HorizontalSpacing="14" VerticalSpacing="6"
+                                                       Visibility="{Binding CanAcknowledge, Converter={StaticResource Show}}">
+                                        <Button Content="Mark updates reviewed" Click="Acknowledge" x:Name="MarkReviewed"
+                                                AutomationProperties.HelpText="Review this batch without dismissing items or marking them read."
+                                                Style="{ThemeResource AccentButtonStyle}"/>
+                                        <TextBlock Text="Keeps your inbox and read status unchanged." Style="{StaticResource Secondary}"
+                                                   VerticalAlignment="Center"/>
+                                    </toolkit:WrapPanel>
+                                </StackPanel>
                                 <Border Style="{StaticResource PanelCard}" MaxWidth="660" HorizontalAlignment="Left"
                                         Visibility="{Binding ShowSetup, Converter={StaticResource Show}}">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
@@ -324,29 +331,31 @@
                                     <TextBlock Text="Discuss with GAIA"/>
                                 </StackPanel>
                             </Button>
-                            <Button Content="Resolve" Click="Feedback" Tag="resolve"/>
-                            <Button Content="Snooze">
-                                <Button.Flyout>
-                                    <MenuFlyout>
-                                        <MenuFlyoutItem Text="For 1 hour" Tag="1" Click="Snooze"/>
-                                        <MenuFlyoutItem Text="For 4 hours" Tag="4" Click="Snooze"/>
-                                        <MenuFlyoutItem Text="For 24 hours" Tag="24" Click="Snooze"/>
-                                    </MenuFlyout>
-                                </Button.Flyout>
-                            </Button>
-                            <Button Content="Dismiss" Click="Feedback" Tag="dismiss"/>
-                            <Button AutomationProperties.Name="More feedback" ToolTipService.ToolTip="More feedback">
-                                <FontIcon Glyph="&#xE712;" FontSize="16"/>
-                                <Button.Flyout>
-                                    <MenuFlyout>
-                                        <MenuFlyoutItem Text="Mark as read" Tag="read" Click="Feedback"/>
-                                        <MenuFlyoutItem Text="Report inaccurate" Tag="inaccurate" Click="Feedback"/>
-                                        <MenuFlyoutItem Text="Wrong timing" Tag="wrong_timing" Click="Feedback"/>
-                                        <MenuFlyoutItem Text="Show fewer like this" Tag="fewer" Click="Feedback"/>
-                                        <MenuFlyoutItem Text="Stop similar suggestions" Tag="mute" Click="Feedback"/>
-                                    </MenuFlyout>
-                                </Button.Flyout>
-                            </Button>
+                            <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                <Button Content="Resolve" Click="Feedback" Tag="resolve"/>
+                                <Button Content="Snooze">
+                                    <Button.Flyout>
+                                        <MenuFlyout>
+                                            <MenuFlyoutItem Text="For 1 hour" Tag="1" Click="Snooze"/>
+                                            <MenuFlyoutItem Text="For 4 hours" Tag="4" Click="Snooze"/>
+                                            <MenuFlyoutItem Text="For 24 hours" Tag="24" Click="Snooze"/>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Button Content="Dismiss" Click="Feedback" Tag="dismiss"/>
+                                <Button AutomationProperties.Name="More feedback" ToolTipService.ToolTip="More feedback">
+                                    <FontIcon Glyph="&#xE712;" FontSize="16"/>
+                                    <Button.Flyout>
+                                        <MenuFlyout>
+                                            <MenuFlyoutItem Text="Mark as read" Tag="read" Click="Feedback"/>
+                                            <MenuFlyoutItem Text="Report inaccurate" Tag="inaccurate" Click="Feedback"/>
+                                            <MenuFlyoutItem Text="Wrong timing" Tag="wrong_timing" Click="Feedback"/>
+                                            <MenuFlyoutItem Text="Show fewer like this" Tag="fewer" Click="Feedback"/>
+                                            <MenuFlyoutItem Text="Stop similar suggestions" Tag="mute" Click="Feedback"/>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </toolkit:WrapPanel>
                         </toolkit:WrapPanel>
                         <Button Content="Undo" Click="Feedback" Tag="undo" Visibility="{Binding CanUndo, Converter={StaticResource Show}}"/>
                         <Border Style="{StaticResource PanelCard}" Margin="0,6,0,0" Visibility="{Binding HasDelivery, Converter={StaticResource Show}}">
@@ -361,6 +370,7 @@
                                 </Grid>
                                 <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Visibility="{Binding Active, Converter={StaticResource Show}}">
                                     <Button x:Name="AcknowledgeAlert" Content="Acknowledge" Click="Respond" Tag="acknowledge"
+                                            ToolTipService.ToolTip="Stop follow-ups for this alert and keep it in the inbox."
                                             AutomationProperties.HelpText="Stop follow-ups for this alert and keep it in the inbox."
                                             Visibility="{Binding CanAcknowledge, Converter={StaticResource Show}}"/>
                                     <Button x:Name="ProtectAlert" Content="Always remind me" Click="Respond" Tag="protect"

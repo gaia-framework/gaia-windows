@@ -86,6 +86,11 @@ internal sealed partial class IdentityPageSmoke
         }
         Require(Desc<TextBlock>(page).Any(text => text.Text == vm.DeliverySummary && text.ActualHeight > 0),
             "Inbox is missing the current delivery channels.");
+        var personal = (StackPanel)page.FindName("PersonalScope");
+        var onlyPersonal = vm.Projects.Count == 1 && vm.Assistants.Count == 1;
+        Require((personal.Visibility == Visibility.Visible) == onlyPersonal, "Unexpected Personal view label.");
+        Require(((ComboBox)page.FindName("Project")).Visibility == (onlyPersonal ? Visibility.Collapsed : Visibility.Visible),
+            "Show the project selector only when there are destination choices.");
         var tabs = (SelectorBar)page.FindName("Tabs");
         var compact = (ComboBox)page.FindName("CompactTabs");
 
@@ -109,12 +114,18 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => vm.Selected != null);
         Require(vm.Selected!.Citations.Count > 0, "Missing supporting evidence.");
         await Shot(page, "review-detail.png");
+        window.AppWindow.Resize(new(460, 540));
+        surface.RequestedTheme = ElementTheme.Light;
+        await Shot(page, "compact-detail.png");
+        Require(((Grid)page.FindName("InboxPanel")).Visibility == Visibility.Collapsed, "Detail must use the full narrow window.");
         Invoke((Button)page.FindName("CloseItem"));
         await Until(() => vm.Selected == null);
-        Trace("Grouped review batch and evidence opened.");
+        await Shot(page, "short-catch-up.png");
+        Require(inbox.ActualHeight > 100 && ((Button)page.FindName("MarkReviewed")).ActualHeight > 0,
+            "The review batch must stay scrollable in a short window.");
+        Trace("Grouped review batch and evidence opened. Resizing kept the selected insight and the review list accessible.");
 
         window.AppWindow.Resize(new(460, 840));
-        surface.RequestedTheme = ElementTheme.Light;
         await Shot(page, "compact-catch-up.png");
         Require(compact.Visibility == Visibility.Visible, "Missing compact selector.");
         await SelectAsync(InsightTab.Quiet);
@@ -138,6 +149,7 @@ internal sealed partial class IdentityPageSmoke
             "The simulation changed saved preferences.");
         var settingsTabs = (ListView)page.FindName("SettingsTabs");
         var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
+        await Shot(page, "general-settings.png");
         var dateQuestions = (StackPanel)editor.FindName("DateQuestions");
         var clarify = (CheckBox)editor.FindName("ClarifyDates");
         var saveDates = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_DATES") == "true";

@@ -226,7 +226,7 @@ public sealed partial class InsightSettings : ObservableObject
         _ when ServerShadow => "Your server currently requires Preview only. Changing your preference won’t make the inbox available until the server allows it.",
         _ when Shadow => "Switch off Preview only and save to see your inbox again.",
         _ when !original.Enabled => "Save to start checking selected sources. You can pause later without losing your goals or history.",
-        _ => "Pause to keep your goals and stop checks and alerts temporarily. Turning off Insights removes permissions, goals and history."
+        _ => "Turning off Insights removes permissions, goals and history. To keep them, pause checks instead."
     };
 
     [ObservableProperty]

@@ -229,7 +229,7 @@ public sealed partial class InsightsPage : Page, IDisposable
         try
         {
             var changed = viewModel.Tab != tab || viewModel.Scope != scope;
-            await viewModel.LoadAsync(tab, scope, token, id);
+            await viewModel.LoadAsync(tab, scope, token, id, fromAlert: target != null && id == target);
             if (token.IsCancellationRequested)
                 return;
 
@@ -253,8 +253,7 @@ public sealed partial class InsightsPage : Page, IDisposable
 
                 QuietPanel.ChangeView(null, 0, null, true);
                 ContinuityPane.ScrollToTop();
-                if (viewModel.Rows.Count > 0 && tab != InsightTab.Inbox)
-                    Inbox.ScrollIntoView(viewModel.Rows[0]);
+                FindControl<ScrollViewer>(Inbox)?.ChangeView(null, 0, null, true);
             }
         }
         finally
@@ -297,8 +296,11 @@ public sealed partial class InsightsPage : Page, IDisposable
         QuietLayout.ColumnSpacing = sideBySide ? 16 : 0;
         Grid.SetColumn(QuietEditor, sideBySide ? 1 : 0);
         Grid.SetRow(QuietEditor, sideBySide ? 0 : 1);
-        Project.Visibility = Visible(viewModel.Projects.Count > 0);
-        Assistant.Visibility = Visible(viewModel.Assistants.Count > 0);
+        var personalOnly = viewModel.Projects.Count == 1 && viewModel.Assistants.Count == 1 &&
+            viewModel.Scope is { ProjectId: null, AssistantId: null };
+        PersonalScope.Visibility = Visible(personalOnly);
+        Project.Visibility = Visible(!personalOnly && viewModel.Projects.Count > 0);
+        Assistant.Visibility = Visible(!personalOnly && viewModel.Assistants.Count > 0);
         Panels.Visibility = Visible(!settings);
         SettingsPanel.Visibility = Visible(settings && (viewModel.Settings != null || viewModel.CanRevokeAll));
         Heading.Text = settings ? "Insight settings" : "Insights";
