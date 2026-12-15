@@ -298,5 +298,6 @@ internal sealed partial class IdentityPageSmoke
         Require(server.Receipts == 1 && capture.Alerts == 2, "Expected one new alert and one matching receipt.");
         Trace("A read, protected commitment produced one verified retry and device receipt. A stale ID remained silent.");
         await VerifyContinuityExampleAsync(frame, surface);
+        await VerifyBriefingVoiceAsync(surface, access);
     }
 }

@@ -134,13 +134,26 @@ public sealed partial class LiveCallViewModelTests
 
         public bool Speaking { get; private set; }
 
+        public Action<InsightBriefingRequest?>? Display { get; private set; }
+
+        public void StartInsightOffer(string conversationId, string sessionId, IAudioSessionService audio,
+            Action<InsightBriefingRequest?> display, CancellationToken token)
+        {
+            Display = display;
+            StartInsightOffer(conversationId, sessionId, audio, token);
+        }
+
         public void StartInsightOffer(string conversationId, string sessionId, IAudioSessionService audio, CancellationToken token)
         {
             Starts++;
             Speaking = true;
         }
 
-        public void CancelInsightOffer() => Speaking = false;
+        public void CancelInsightOffer()
+        {
+            Display?.Invoke(null);
+            Speaking = false;
+        }
 
         public Task AcquireAsync(object owner, Func<Task> stop, CancellationToken token) => Task.CompletedTask;
 

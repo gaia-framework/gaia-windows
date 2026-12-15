@@ -44,6 +44,12 @@ internal sealed partial class IdentityPageSmoke
         var page = (InsightsPage)frame.Content;
         var vm = (InsightsViewModel)page.DataContext;
         await Until(() => !vm.Busy && (vm.Health.Length > 0 || vm.Message.Length > 0));
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_HORIZON") == "true")
+        {
+            await VerifyHorizonAsync(window, frame, page, vm, client);
+            return;
+        }
+
         if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_SETUP") == "true")
         {
             await VerifySetupAsync(window, page, vm, client, saved);

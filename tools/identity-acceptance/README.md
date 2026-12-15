@@ -14,6 +14,17 @@ The login file must contain `email` and `password`. Keep it outside source contr
 
 ## Insights review
 
+Use `-Insights -RoundTripHorizon` separately with a disposable owner on a loopback server.
+Enable Insights and planning. This creates a two-step goal, verifies timing,
+checks off a step, confirms replanning, captures dark and compact light layouts and removes
+the test goal. If weekly working hours are available the test also rejects a Sunday overlap,
+verifies an overnight shift on a second read and restores the original schedule. On servers
+with zone editing, it also rejects a raw offset, exercises the device shortcut when available,
+saves Europe/Paris with the schedule and verifies that Delivery agrees before restoring the zone.
+Enable Voice offers to exercise and restore spoken briefing preferences.
+Enable personalized outcome learning for the feedback summary capture. An existing forecast
+with a linked insight also exercises evidence navigation.
+
 Use `-Insights -ReviewSetup` with a disposable owner with Insights off and no source grants.
 The smoke opens setup, selects saved memory, verifies alert defaults and cancels the draft.
 It checks the server revision to ensure no permission changed.
@@ -62,6 +73,9 @@ accepts, reverses and dismisses a clarification, then restores the account’s l
 Run `-SyntheticInsightActivation` separately without a login to check foreground and background
 delivery, stale notification rejection, a follow-up receipt and suggestion review. This captures
 the native UI with a simulated transport. It does not register a real push endpoint.
+The final scenario drives a synthetic active call in the Windows voice panel. It verifies
+the prompt, waits for an explicit spoken answer and synthesizes both utterances with
+Windows speech and a muted local media player. It leaves system audio settings unchanged.
 
 ```powershell
 ./tools/identity-acceptance/Run.ps1 -Insights -Api http://127.0.0.1:32571/api/v1 -LoginFile C:/private/disposable-login.json -EvidenceDirectory C:/temp/insights-capture

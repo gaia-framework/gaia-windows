@@ -50,7 +50,7 @@ public sealed partial class InsightSettings : ObservableObject
         Shadow = preferences.Shadow == true;
         RespectAvailability = preferences.RespectAvailability == true;
         Level = Array.IndexOf(LevelValues, preferences.Level);
-        TimeZone = preferences.TimeZone;
+        ZoneEditor = new(preferences.TimeZone, now);
         QuietStart = Parse(preferences.QuietStart);
         QuietEnd = Parse(preferences.QuietEnd);
         NotificationCeiling = Limit(notificationCeiling);
@@ -241,7 +241,13 @@ public sealed partial class InsightSettings : ObservableObject
             : "Individual alerts are reserved for time-sensitive updates."
     };
 
-    public string TimeZone { get; set; }
+    public InsightTimeZoneEditor ZoneEditor { get; }
+
+    public string TimeZone
+    {
+        get => ZoneEditor.Text;
+        set => ZoneEditor.Text = value;
+    }
 
     public TimeSpan QuietStart { get; set; }
 
@@ -320,13 +326,10 @@ public sealed partial class InsightSettings : ObservableObject
 
     public InsightPreferences ToRequest()
     {
-        var zone = TimeZone?.Trim();
-        if (string.IsNullOrEmpty(zone) || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
-            throw new ArgumentException("Choose a valid time zone, such as America/New_York.");
-
-        // The server's Intl formatter accepts IANA names, including UTC, but not Windows zone IDs.
-        if (zone != "UTC" && TimeZoneInfo.TryConvertWindowsIdToIanaId(zone, out var iana))
-            zone = iana;
+        // A legacy zone must never block pausing checks or withdrawing source permissions.
+        var preserveZone = ZoneEditor.Zone == null && TimeZone == original.TimeZone;
+        if (!preserveZone && ZoneEditor.Zone == null)
+            throw new ArgumentException(ZoneEditor.Error);
 
         if (!double.IsInteger(DailyLimit) || DailyLimit < 0 || DailyLimit > NotificationCeiling)
             throw new ArgumentException($"In Delivery, set a whole number from 0 to {NotificationCeiling}. Use zero for no interruptions.");
@@ -344,7 +347,8 @@ public sealed partial class InsightSettings : ObservableObject
             Level = LevelValues.ElementAtOrDefault(Level) ?? original.Level,
             Categories = Selected(Categories),
             Sources = Selected(Sources),
-            TimeZone = zone,
+            TimeZone = ZoneEditor.Zone?.Id ?? original.TimeZone,
+            PreserveTimeZone = preserveZone,
             QuietStart = Format(QuietStart),
             QuietEnd = Format(QuietEnd),
             DailyLimit = (int)DailyLimit,
@@ -373,7 +377,7 @@ public sealed partial class InsightSettings : ObservableObject
 
     public static bool IsQuiet(InsightPreferences preferences, DateTimeOffset now)
     {
-        if (!TimeZoneInfo.TryFindSystemTimeZoneById(preferences.TimeZone, out var zone))
+        if (InsightTimeZoneEditor.Resolve(preferences.TimeZone) is not { } zone)
             return true;
 
         var local = TimeZoneInfo.ConvertTime(now, zone).TimeOfDay;

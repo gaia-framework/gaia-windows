@@ -481,6 +481,9 @@ public sealed partial class InsightsViewModel(
             return "Worker unavailable · Updates may be delayed";
 
         var age = service.OldestDueSeconds is > 60 ? $" · Oldest pending check {service.OldestDueSeconds / 60:N0} min" : "";
+        if (InsightTimeZoneEditor.Resolve(saved.TimeZone) == null)
+            return $"Checks on{age} · Unsupported time zone. Review Delivery and escalation.";
+
         var quiet = InsightSettings.IsQuiet(saved, service.ServerTime) ? " · Quiet hours" : "";
 
         return $"Checks on{age}{quiet} · Updated {service.ServerTime.ToLocalTime():t}";

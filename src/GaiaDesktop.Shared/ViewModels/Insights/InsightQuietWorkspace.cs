@@ -27,7 +27,9 @@ public sealed partial class InsightQuietWorkspace : ObservableObject
     public InsightQuietWorkspace(InsightPreferences saved, InsightQuietReport report, int notificationCeiling = 100)
     {
         Revision = saved.Revision;
-        TimeZone = $"Quiet hours use {saved.TimeZone}.";
+        TimeZone = InsightTimeZoneEditor.Resolve(saved.TimeZone) is { } zone
+            ? $"Quiet hours use {zone.Id}."
+            : "Unsupported time zone. Choose a named zone or UTC in Delivery and escalation.";
         QuietStart = InsightSettings.Parse(saved.QuietStart);
         QuietEnd = InsightSettings.Parse(saved.QuietEnd);
         Level = Array.IndexOf(InsightSettings.LevelValues, saved.Level);

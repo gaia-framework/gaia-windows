@@ -36,6 +36,36 @@ public sealed partial class InsightsViewModel
             "Daily investigation limit updated.", token);
     }
 
+    public Task SaveWorkHoursAsync(InsightContinuityPanel panel, InsightWorkday[] schedule, CancellationToken token,
+        string? timeZone = null)
+    {
+        if (panel.WorkSchedule == null || InsightWorkday.ValidationError(schedule) != null)
+            return Task.CompletedTask;
+
+        var zone = InsightTimeZoneEditor.Resolve(timeZone)?.Id;
+        if (timeZone != null && (panel.EditableZone == null || zone == null))
+            return Task.CompletedTask;
+
+        var zoneChanged = zone != null && zone != panel.EditableZone;
+        if (!zoneChanged && panel.WorkSchedule.OrderBy(entry => entry.Day).SequenceEqual(schedule.OrderBy(entry => entry.Day)))
+            return Task.CompletedTask;
+
+        var update = new InsightLearningUpdate { WorkSchedule = schedule, TimeZone = zoneChanged ? zone : null };
+        var confirmation = zoneChanged ? "Working hours and Insights time zone saved." : "Working hours saved for all goals.";
+        return ApplyContinuityAsync(panel, () => client.UpdateLearningAsync(panel.Revision, update, Scope, token),
+            confirmation, token, reloadPreferences: zoneChanged);
+    }
+
+    public Task SaveSpokenBriefingsAsync(InsightContinuityPanel panel, CancellationToken token)
+    {
+        if (panel.Briefings is not { CanSave: true } options)
+            return Task.CompletedTask;
+
+        var update = options.Update;
+        return ApplyContinuityAsync(panel, () => client.UpdateLearningAsync(panel.Revision, update, Scope, token),
+            "Spoken briefing preference saved.", token);
+    }
+
     public Task ReviewSituationLinkAsync(InsightContinuityPanel panel, InsightSituationConnection link,
         string decision, CancellationToken token)
     {
@@ -85,7 +115,7 @@ public sealed partial class InsightsViewModel
             : Task.CompletedTask;
 
     private Task ApplyContinuityAsync(InsightContinuityPanel panel, Func<Task<InsightContinuity>> send,
-        string confirmation, CancellationToken token) =>
+        string confirmation, CancellationToken token, bool reloadPreferences = false) =>
         RunAsync(async () =>
         {
             if (Tab != InsightTab.Continuity || !CanUseContinuity || !ReferenceEquals(panel, Continuity))
@@ -97,7 +127,10 @@ public sealed partial class InsightsViewModel
             if (Selected != null)
                 CloseDetail();
 
-            SetContinuity(updated);
+            if (reloadPreferences)
+                await ReloadAsync(token);
+            else
+                SetContinuity(updated);
             Message = confirmation;
         }, token);
 }

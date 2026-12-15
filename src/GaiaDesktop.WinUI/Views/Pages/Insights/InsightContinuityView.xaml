@@ -43,12 +43,72 @@
                 </toolkit:WrapPanel>
             </StackPanel>
         </DataTemplate>
+        <DataTemplate x:Key="Finding">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,3">
+                <TextBlock Text="•" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="Outlook">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding Status}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                <TextBlock Text="{Binding Data.Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                <TextBlock Text="{Binding Target}" Style="{StaticResource Note}"
+                           Visibility="{Binding Target, Converter={StaticResource ShowText}}"/>
+                <TextBlock Text="{Binding Start}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                           Visibility="{Binding Start, Converter={StaticResource ShowText}}"/>
+                <TextBlock Text="{Binding Data.Next}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                           Visibility="{Binding Data.Next, Converter={StaticResource ShowText}}"/>
+                <Expander Header="Plan and supporting evidence" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2" Visibility="{Binding HasSchedule, Converter={StaticResource Show}}">
+                            <TextBlock Text="Estimated schedule" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <TextBlock Text="{Binding ScheduleNote}" Style="{StaticResource Note}"/>
+                            <ItemsControl ItemsSource="{Binding Schedule}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Spacing="2" Margin="0,6,0,2">
+                                            <TextBlock Text="{Binding Step.Label}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Window}" Style="{StaticResource Note}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding HasFacts, Converter={StaticResource Show}}">
+                            <TextBlock Text="Known facts" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <ItemsControl ItemsSource="{Binding Data.Facts}" ItemTemplate="{StaticResource Finding}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding HasRisks, Converter={StaticResource Show}}">
+                            <TextBlock Text="Possible risks" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <ItemsControl ItemsSource="{Binding Data.Risks}" ItemTemplate="{StaticResource Finding}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding HasSources, Converter={StaticResource Show}}">
+                            <TextBlock Text="Supporting insights" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                            <ItemsControl ItemsSource="{Binding Sources}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <HyperlinkButton AutomationProperties.Name="{Binding AccessibleName}" Padding="0,4"
+                                                         Click="Follow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                                        </HyperlinkButton>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="Situation">
             <StackPanel Spacing="8">
                 <TextBlock Text="{Binding Data.Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                <StackPanel Spacing="4" Visibility="{Binding Data.Plan, Converter={StaticResource ShowText}}">
+                <ContentControl Content="{Binding Outlook}" ContentTemplate="{StaticResource Outlook}" IsTabStop="False"
+                                HorizontalContentAlignment="Stretch" Visibility="{Binding HasOutlook, Converter={StaticResource Show}}"/>
+                <StackPanel Spacing="4" Visibility="{Binding LegacyPlan, Converter={StaticResource ShowText}}">
                     <TextBlock Text="Plan" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                    <TextBlock Text="{Binding Data.Plan}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                    <TextBlock Text="{Binding LegacyPlan}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                 </StackPanel>
                 <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="Investigation"
                           Visibility="{Binding Data.Investigation, Converter={StaticResource ShowText}}">
@@ -121,6 +181,16 @@
                     <Button x:Name="AddGoal" Grid.Column="1" Content="Add goal" Style="{ThemeResource AccentButtonStyle}"
                             Click="Add" IsEnabled="{Binding CanCreate}"/>
                 </Grid>
+                <Border Style="{StaticResource Card}" Margin="0" Visibility="{Binding HasWorkHours, Converter={StaticResource Show}}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Working hours" Style="{StaticResource Title}"/>
+                            <TextBlock Text="{Binding WorkHours}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding ZoneLabel}" Style="{StaticResource Note}"/>
+                        </StackPanel>
+                        <Button x:Name="EditHours" Grid.Column="1" Content="Edit hours" Click="EditWorkHours"/>
+                    </Grid>
+                </Border>
                 <TextBlock Text="{Binding GoalNote}" Style="{StaticResource Note}" Visibility="{Binding GoalNote, Converter={StaticResource ShowText}}"/>
                 <ItemsControl ItemsSource="{Binding Goals}" AutomationProperties.Name="Goals in this view">
                     <ItemsControl.ItemTemplate>
@@ -136,6 +206,8 @@
                                                    Visibility="{Binding HasSituation, Converter={StaticResource Show}}"/>
                                     </toolkit:WrapPanel>
                                     <TextBlock Text="{Binding Data.Title}" Style="{StaticResource Title}"/>
+                                    <TextBlock Text="{Binding Target}" Style="{StaticResource Note}"
+                                               Visibility="{Binding Target, Converter={StaticResource ShowText}}"/>
                                     <ContentControl Content="{Binding Situation}" HorizontalContentAlignment="Stretch"
                                                     ContentTemplate="{StaticResource Situation}" IsTabStop="False"
                                                     Visibility="{Binding HasSituation, Converter={StaticResource Show}}"/>
@@ -154,6 +226,8 @@
                                                               Visibility="{Binding Inactive, Converter={StaticResource Show}}"/>
                                                     <StackPanel Grid.Column="1" Spacing="3" Margin="0,6,0,4">
                                                         <TextBlock Text="{Binding Step.Label}" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding Estimate}" Style="{StaticResource Note}"
+                                                                   Visibility="{Binding Estimate, Converter={StaticResource ShowText}}"/>
                                                         <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}"
                                                                    Visibility="{Binding Detail, Converter={StaticResource ShowText}}"/>
                                                     </StackPanel>
@@ -202,6 +276,18 @@
                                AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     <Button Content="Forget all" Click="ForgetAll" Visibility="{Binding HasSignals, Converter={StaticResource Show}}"/>
                 </toolkit:WrapPanel>
+                <Border Style="{StaticResource Card}" Visibility="{Binding HasEvaluation, Converter={StaticResource Show}}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="{Binding Evaluation.Label}" Style="{StaticResource Title}"/>
+                        <TextBlock Text="{Binding Evaluation.Current}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Evaluation.Previous}" Style="{StaticResource Note}"
+                                   Visibility="{Binding Evaluation.Previous, Converter={StaticResource ShowText}}"/>
+                        <TextBlock Text="{Binding Evaluation.Reports}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Evaluation.Data.Summary}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Evaluation.Data.Advice}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Based on feedback for this view. Unrated updates do not count as failures." Style="{StaticResource Note}"/>
+                    </StackPanel>
+                </Border>
                 <TextBlock Text="{Binding SignalNote}" Style="{StaticResource Note}" Visibility="{Binding SignalNote, Converter={StaticResource ShowText}}"/>
                 <ItemsControl ItemsSource="{Binding Signals}" AutomationProperties.Name="Feedback and activity in this view">
                     <ItemsControl.ItemTemplate>
@@ -241,6 +327,22 @@
                         </ItemsControl>
                         <HyperlinkButton Content="Learning settings" Click="OpenLearning" Padding="0,4"
                                          AutomationProperties.HelpText="Review personalization and feedback permissions for this account."/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Visibility="{Binding HasBriefings, Converter={StaticResource Show}}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Spoken briefings" Style="{StaticResource Title}"/>
+                        <TextBlock Text="{Binding Briefings.Help}" TextWrapping="Wrap"/>
+                        <ComboBox x:Name="BriefingChoice" AutomationProperties.Name="Spoken briefing length" HorizontalAlignment="Stretch"
+                                  IsEnabled="{Binding Briefings.CanEdit}" SelectedIndex="{Binding Briefings.Choice, Mode=TwoWay}">
+                            <ComboBoxItem Content="Off"/>
+                            <ComboBoxItem Content="Brief" IsEnabled="{Binding Briefings.CanEnable}"/>
+                            <ComboBoxItem Content="Detailed" IsEnabled="{Binding Briefings.CanEnable}"/>
+                        </ComboBox>
+                        <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                            <Button x:Name="SaveBriefing" Content="Save preference" Click="SaveBriefings" IsEnabled="{Binding Briefings.CanSave}"/>
+                            <HyperlinkButton Content="Delivery settings" Padding="0,4" Click="OpenDelivery"/>
+                        </toolkit:WrapPanel>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Card}" Visibility="{Binding HasBudget, Converter={StaticResource Show}}">

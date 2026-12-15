@@ -66,6 +66,41 @@ When `InvestigationLimit` is present, pass an `InsightLearningUpdate` with that 
 to change the account’s daily check limit. Setting the limit does not grant access to sources.
 Optional suggestion `Question` and `Evidence` fields provide context for an explicit decision.
 
+When continuity includes `WorkSchedule`, the account owner can replace the full week via
+`UpdateLearningAsync(view.Revision, new() { WorkSchedule = [new(1, "09:00", "17:00"), new(7, "22:00", "06:00")] })`.
+Supply one interval on each selected day, Monday 1 through Sunday 7. Times are local
+to the account's existing Insights time zone. An earlier end time means the next day.
+The SDK rejects empty weeks, duplicate days, invalid 24-hour times, equal endpoints
+and overlaps, including across Sunday and Monday. Omit this field for unrelated changes.
+Older servers omit the field, so clients should hide schedule editing.
+
+When continuity also returns `TimeZone`, include a new `TimeZone` (for example
+`"Europe/Paris"`) in the same `InsightLearningUpdate` as `WorkSchedule` to save
+both against one revision. Omit it to keep the current zone. Reload preferences after
+a zone change. Quiet hours and scheduled briefings use this zone too. Explicit goal
+targets are absolute instants and keep the same instant when displayed in the new zone.
+
+In WinUI, use **Insights → Goals & learning → Edit hours** or **Settings → Delivery and
+escalation → Quiet hours and limits**. Choose a named IANA zone, GMT or UTC. The
+device shortcut copies its current zone once. If Windows cannot convert its zone
+without changing the clock rules, choose a named zone explicitly. Raw offsets and
+ambiguous abbreviations such as EST are rejected. If an older account stores an
+unsupported zone, set `PreserveTimeZone = true` on the preferences patch to omit
+`timeZone`. This lets the user pause Insights or revoke access before correcting
+the zone. Supply a supported zone and leave the flag false to save a replacement.
+
+On servers returning `SpokenBriefings` in continuity, a goal can carry a `TargetAt` instant
+and each milestone can carry an estimate of 1 to 4,800 working minutes. Omit either field to
+preserve the stored value or set it explicitly to null to clear it. Convert user input in
+the Insights time zone. Check for skipped and repeated local times before saving.
+
+Show a situation’s optional `Outlook` as a forecast. Separate observed facts from
+possible risks and show the latest start and milestone windows in the selected time zone.
+Only open `EvidenceIds` that still match verified or owner-confirmed links. An estimate
+does not reserve calendar time. The optional `Evaluation` compares scoped feedback counts
+over two successive windows of `Days` days. Display the reported sample size and avoid
+inferring an overall accuracy rate from unrated updates.
+
 Pass the latest continuity revision to `UpdateLearningAsync`, `SaveGoalAsync`,
 `DeleteGoalAsync` or `ResetSignalsAsync`. Use the returned revision for the next change.
 After a conflict, fetch the view again and let the owner review it. Learning choices apply
@@ -82,6 +117,17 @@ channel even when its owner preference is on. Let owners revoke saved permission
 Older servers can omit these fields. Require owner consent and a fresh server-issued delivery
 decision on those servers too. The Windows client supports voice offers during eligible managed
 WebSocket calls. It skips Fresh, project, assistant, recorded and WebRTC calls.
+
+With voice permission already enabled, the account owner can opt in to `SpokenBriefings`
+and set `BriefingLength` to `brief` or `detailed` through `UpdateLearningAsync`. Call
+`RequestBriefingOfferAsync` only during a quiet opening. Do not read continuity data to
+probe permissions in a call. The server checks eligibility before looking up items.
+A contextual invitation supplies
+an offer ID and count for this session. Play only the known generic question, then wait
+for the owner’s response. Pass the same conversation, session and offer IDs to
+`AnswerBriefingOfferAsync` once. The offer expires after one minute. Stop if access,
+call state or playback changes. Never retry an uncertain decision or retain the returned
+speech in the transcript. Keep `RequestAnnouncementAsync` for generic offers.
 
 ## Calling an endpoint
 

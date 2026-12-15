@@ -21,6 +21,15 @@ public sealed partial class InsightContinuityView : UserControl
     internal event Action<InsightSituationConnection, string>? LinkRequested;
     internal event Action? BudgetRequested;
     internal event Action? LearningRequested;
+    internal event Action? DeliveryRequested;
+    internal event Action? BriefingsRequested;
+    internal event Action? WorkHoursRequested;
+
+    private void EditWorkHours(object sender, RoutedEventArgs args) => WorkHoursRequested?.Invoke();
+
+    private void SaveBriefings(object sender, RoutedEventArgs args) => BriefingsRequested?.Invoke();
+
+    private void OpenDelivery(object sender, RoutedEventArgs args) => DeliveryRequested?.Invoke();
 
     private void OpenLearning(object sender, RoutedEventArgs args) => LearningRequested?.Invoke();
 

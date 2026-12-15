@@ -13,6 +13,7 @@ public sealed partial class InsightsViewModel
             var revoked = existing with
             {
                 Enabled = false, Sources = [], Voice = false, Toast = false, Push = false, BriefingTime = null,
+                PreserveTimeZone = true,
                 ClarifyDates = existing.ClarifyDates.HasValue ? false : null,
                 Shadow = existing.Shadow.HasValue ? false : null,
                 RespectAvailability = existing.RespectAvailability.HasValue ? false : null,
@@ -202,7 +203,7 @@ public sealed partial class InsightsViewModel
             InsightReminderChoice? choice = null;
             if (action == "create_reminder" && status?.TimedReminders == true)
             {
-                if (chooseTime == null || preferences == null || !TimeZoneInfo.TryFindSystemTimeZoneById(preferences.TimeZone, out var zone))
+                if (chooseTime == null || preferences == null || InsightTimeZoneEditor.Resolve(preferences.TimeZone) is not { } zone)
                 {
                     Message = "Check your Insights time zone in Delivery before choosing a reminder time.";
                     return;

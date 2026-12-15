@@ -26,6 +26,12 @@ public sealed partial class InsightsTests
 
         public int? InvestigationLimit { get; init; }
 
+        public bool? SpokenBriefings { get; set; }
+
+        public InsightWorkday[]? WorkSchedule { get; init; }
+
+        public string? ContinuityZone { get; set; }
+
         private async Task<HttpResponseMessage> ContinuityAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Post)
@@ -43,7 +49,15 @@ public sealed partial class InsightsTests
                     [new("Write notes", false, ""), new("pr owner/repo#23", true, "Merged")], ["item"])],
                 [new("signal", "meeting", "Less often", Clock.GetUtcNow().AddDays(1))],
                 [new("Upcoming", "Tomorrow", ["item"], false), new("Urgent", "Today", ["urgent"], true)],
-                ["Review meetings"]) { Suggestions = Suggestions, Situations = Situations, InvestigationLimit = InvestigationLimit };
+                ["Review meetings"])
+            {
+                Suggestions = Suggestions,
+                Situations = Situations,
+                InvestigationLimit = InvestigationLimit,
+                SpokenBriefings = SpokenBriefings,
+                WorkSchedule = WorkSchedule,
+                TimeZone = ContinuityZone
+            };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(view) };
         }
     }

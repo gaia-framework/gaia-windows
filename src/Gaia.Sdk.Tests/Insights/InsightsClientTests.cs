@@ -149,6 +149,104 @@ public sealed class InsightsClientTests
     }
 
     [Fact]
+    public async Task WeeklyHoursSendAnIsolatedRevisionCheckedPatch()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var view = await client.GetContinuityAsync();
+        Assert.Equal("America/New_York", view.TimeZone);
+        var sunday = Assert.Single(view.WorkSchedule!);
+        Assert.Equal(new InsightWorkday(7, "22:30", "06:45"), sunday);
+        var monday = new InsightWorkday(1, "06:45", "18:00");
+        await client.UpdateLearningAsync(view.Revision, new() { WorkSchedule = [monday, sunday] });
+        using var saved = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal(3, saved.RootElement.EnumerateObject().Count());
+        Assert.Equal("settings", saved.RootElement.GetProperty("action").GetString());
+        Assert.Equal(7, saved.RootElement.GetProperty("revision").GetInt32());
+        Assert.Equal("06:45", saved.RootElement.GetProperty("workSchedule")[0].GetProperty("start").GetString());
+        Assert.Equal(7, saved.RootElement.GetProperty("workSchedule")[1].GetProperty("day").GetInt32());
+
+        InsightWorkday[][] invalid = [[], [monday, monday], [monday with { Start = "06:44" }, sunday],
+            [monday with { Day = 0 }], [monday with { Day = 8 }], [monday with { Start = "6:45" }],
+            [monday with { End = "24:00" }], [monday with { End = "06:45" }], [monday with { End = "19:60" }]];
+        foreach (var week in invalid)
+            await Assert.ThrowsAsync<ArgumentException>(() => client.UpdateLearningAsync(8, new() { WorkSchedule = week }));
+        Assert.Equal(2, handler.Paths.Count);
+        await client.UpdateLearningAsync(8, new() { TimeZone = "Europe/Paris", WorkSchedule = [sunday] });
+        using var both = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("Europe/Paris", both.RootElement.GetProperty("timeZone").GetString());
+        Assert.Equal(1, both.RootElement.GetProperty("workSchedule").GetArrayLength());
+        foreach (var invalidZone in new[] { "Bad/Zone", "Eastern Standard Time", "+05:30", "EST" })
+            await Assert.ThrowsAsync<ArgumentException>(() => client.UpdateLearningAsync(9, new() { TimeZone = invalidZone }));
+        Assert.Equal(3, handler.Paths.Count);
+    }
+
+    [Fact]
+    public async Task PlansPreserveAbsentFieldsAndDistinguishExplicitClears()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var legacy = new InsightGoalUpdate("Ship", "active", [new("Test", false)]);
+        var result = await client.SaveGoalAsync(1, legacy);
+        Assert.True(result.SpokenBriefings);
+        Assert.Equal("brief", result.BriefingLength);
+        Assert.Equal(5, result.Evaluation?.Helpful);
+        Assert.Equal("behind", Assert.Single(result.Situations!).Outlook?.Status);
+        Assert.Equal(90, Assert.Single(result.Goals[0].Steps).Minutes);
+        using var first = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.False(first.RootElement.TryGetProperty("targetAt", out _));
+        Assert.False(first.RootElement.GetProperty("steps")[0].TryGetProperty("minutes", out _));
+
+        var planned = legacy with
+        {
+            TargetAt = new DateTimeOffset(2027, 4, 15, 14, 30, 0, TimeSpan.FromHours(-4)),
+            Steps = [new("Test", false) { Minutes = 960 }]
+        };
+        await client.SaveGoalAsync(2, planned);
+        using var saved = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("2027-04-15T18:30:00.000Z", saved.RootElement.GetProperty("targetAt").GetString());
+        Assert.Equal(960, saved.RootElement.GetProperty("steps")[0].GetProperty("minutes").GetInt32());
+        await client.SaveGoalAsync(3, planned with { TargetAt = null, Steps = [planned.Steps[0] with { Minutes = null }] });
+        using var cleared = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("targetAt").ValueKind);
+        Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("steps")[0].GetProperty("minutes").ValueKind);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.SaveGoalAsync(4, legacy with { Steps = [new("Test", false) { Minutes = 4801 }] }));
+    }
+
+    [Fact]
+    public async Task BriefingDecisionsStayInTheOfferedSessionAndDeclinesNeverReturnSpeech()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        await client.UpdateLearningAsync(7, new() { SpokenBriefings = true, BriefingLength = "detailed" });
+        using var configured = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.True(configured.RootElement.GetProperty("spokenBriefings").GetBoolean());
+        Assert.Equal("detailed", configured.RootElement.GetProperty("briefingLength").GetString());
+        await Assert.ThrowsAsync<ArgumentException>(() => client.UpdateLearningAsync(8, new() { BriefingLength = "long" }));
+
+        var offer = await client.RequestBriefingOfferAsync("c", "s");
+        Assert.Equal(3, offer.Count);
+        using var invitation = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.True(invitation.RootElement.GetProperty("briefing").GetBoolean());
+        Assert.Null(await client.AnswerBriefingOfferAsync("c", "s", offer.OfferId!, false));
+        Assert.Equal("Updates", await client.AnswerBriefingOfferAsync("c", "s", offer.OfferId!, true));
+        using var decision = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("s", decision.RootElement.GetProperty("sessionId").GetString());
+        Assert.Equal("c", decision.RootElement.GetProperty("conversationId").GetString());
+        Assert.Equal("accept", decision.RootElement.GetProperty("answer").GetString());
+        Assert.Equal(offer.OfferId, decision.RootElement.GetProperty("offerId").GetString());
+        Assert.False(decision.RootElement.TryGetProperty("briefing", out _));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.AnswerBriefingOfferAsync("c", "s", "invalid", true));
+    }
+
+    [Fact]
     public async Task OptionalControlsPreserveAnExplicitFocusResetAndOmitUnsupportedFields()
     {
         using var handler = new Transport();
@@ -175,6 +273,33 @@ public sealed class InsightsClientTests
         await client.SavePreferencesAsync(current with { FocusUntil = null });
         using var cleared = JsonDocument.Parse(handler.Bodies[^1]!);
         Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("focusUntil").ValueKind);
+    }
+
+    [Fact]
+    public async Task LegacyZoneOmissionPreservesRevisionAndExplicitResets()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var patch = new InsightPreferences
+        {
+            Revision = 3,
+            TimeZone = "UTC-03",
+            PreserveTimeZone = true,
+            Paused = true
+        };
+        await client.SavePreferencesAsync(patch);
+        using var first = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.False(first.RootElement.TryGetProperty("timeZone", out _));
+        Assert.False(first.RootElement.TryGetProperty("preserveTimeZone", out _));
+        Assert.False(first.RootElement.TryGetProperty("focusUntil", out _));
+        Assert.Equal(3, first.RootElement.GetProperty("revision").GetInt32());
+        Assert.True(first.RootElement.GetProperty("paused").GetBoolean());
+        await client.SavePreferencesAsync(patch with { FocusUntil = null });
+        using var reset = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.False(reset.RootElement.TryGetProperty("timeZone", out _));
+        Assert.Equal(JsonValueKind.Null, reset.RootElement.GetProperty("focusUntil").ValueKind);
     }
 
     [Fact]
@@ -361,6 +486,7 @@ public sealed class InsightsClientTests
             object response = request.RequestUri.Segments[^1] switch
             {
                 "status" when Paths.Count == 1 => new { available = true },
+                "voice" => new { offerId = Guid.NewGuid(), count = 3, briefing = "Updates" },
                 "preferences" when Paths.Count == 1 => new { revision = 4 },
                 "preferences" => new { revision = 5, clarifyDates = false, voice = false, reflectOnFeedback = false,
                     shadow = false, respectAvailability = false, focusUntil = (DateTimeOffset?)null },
@@ -371,6 +497,10 @@ public sealed class InsightsClientTests
                     revision = 7, rememberFeedback = false, smartCatchUp = true, backgroundInvestigations = true,
                     reviewBehavior = true, reflections = new[] { "Recent lesson" },
                     investigationLimit = 5,
+                    spokenBriefings = true, briefingLength = "brief",
+                    timeZone = "America/New_York",
+                    workSchedule = new[] { new { day = 7, start = "22:30", end = "06:45" } },
+                    evaluation = new InsightEvaluation(30, 5, 2, 1, 0, 3, 1, 1, 8, "Fewer reports", "Keep rating"),
                     suggestions = new[] { new { id = "proposal", text = "Wait for the summary?", question = true, evidence = "Two timing reports" } },
                     situations = new[]
                     {
@@ -379,11 +509,12 @@ public sealed class InsightsClientTests
                             id = Guid.NewGuid(), title = "Publish", summary = "New SDK", updatedAt = DateTimeOffset.UtcNow,
                             links = new[] { new { itemId = Guid.NewGuid(), title = "Test", reason = "Shared topic", relationship = "suggested" } },
                             history = new[] { new { at = DateTimeOffset.UtcNow, detail = "Publisher changed" } },
-                            plan = "Check the manifest", investigation = "Checks pending"
+                            plan = "Check the manifest", investigation = "Checks pending",
+                            outlook = new InsightOutlook("behind", "Late", null, null, [], [], [], "Review", [])
                         }
                     },
                     goals = new[] { new { id = "goal", title = "Publish", state = "active", matches = new[] { "item" },
-                        steps = new[] { new { label = "pr owner/repo#1", done = true, detail = "Verified" } } } },
+                        steps = new[] { new { label = "pr owner/repo#1", done = true, detail = "Verified", minutes = 90 } } } },
                     signals = new[] { new { id = "signal", kind = "fewer", reason = "Earlier feedback", expiresAt = DateTimeOffset.UtcNow } },
                     groups = new[] { new { title = "Group", summary = "Summary", urgent = true, itemIds = new[] { "item" } } },
                     futureField = 1

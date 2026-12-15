@@ -32,10 +32,4 @@ public sealed partial class InsightPreferencesView : UserControl
         Learning.Visibility = section == "Learning" ? Visibility.Visible : Visibility.Collapsed;
         Models.Visibility = section == "Models" ? Visibility.Visible : Visibility.Collapsed;
     }
-
-    private void UseLocalZone(object sender, RoutedEventArgs e)
-    {
-        var local = TimeZoneInfo.Local.Id;
-        Zone.Text = TimeZoneInfo.TryConvertWindowsIdToIanaId(local, out var zone) ? zone : local;
-    }
 }

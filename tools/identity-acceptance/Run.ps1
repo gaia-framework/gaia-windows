@@ -15,9 +15,14 @@ param(
     [switch] $RoundTripContinuity,
     [switch] $RoundTripSituations,
     [switch] $RoundTripQuestions,
+    [switch] $RoundTripHorizon,
     [switch] $ConfirmTestReminder
 )
 $ErrorActionPreference = 'Stop'
+if ($RoundTripHorizon -and (!$Insights -or $ReviewSetup -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
+    throw 'Use -RoundTripHorizon separately with -Insights on a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_HORIZON = if ($RoundTripHorizon) { 'true' } else { 'false' }
 if ($ReviewSetup -and (!$Insights -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
     throw 'Use -ReviewSetup separately with -Insights on a disposable owner with Insights off.'
 }

@@ -6,7 +6,7 @@ namespace GaiaDesktop.Shared.ViewModels.Insights;
 /// <summary>Separate evidence and proposals from records that are only available to link.</summary>
 public sealed class InsightSituationCard
 {
-    public InsightSituationCard(InsightSituation data)
+    public InsightSituationCard(InsightSituation data, TimeZoneInfo? planningZone = null)
     {
         Data = data;
         var links = data.Links
@@ -18,7 +18,15 @@ public sealed class InsightSituationCard
         Options = links.Where(link => link.Data.Relationship is "available" or "excluded")
             .OrderByDescending(link => link.CanRestore).ToList();
         History = data.History.OrderByDescending(entry => entry.At).Select(entry => new InsightHistoryRow(entry)).ToList();
+        if (data.Outlook != null)
+            Outlook = new(data.Outlook, Evidence, planningZone ?? TimeZoneInfo.Utc);
     }
+
+    public InsightOutlookCard? Outlook { get; }
+
+    public bool HasOutlook => Outlook != null;
+
+    public string LegacyPlan => HasOutlook ? "" : Data.Plan ?? "";
 
     public InsightSituation Data { get; }
 

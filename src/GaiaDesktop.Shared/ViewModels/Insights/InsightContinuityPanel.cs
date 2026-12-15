@@ -42,6 +42,8 @@ public sealed record InsightGoalCard(InsightGoal Data, IReadOnlyList<InsightRela
 {
     public InsightSituationCard? Situation { get; init; }
 
+    public string Target { get; init; } = "";
+
     public bool HasSituation => Situation != null;
 
     public string Progress
@@ -77,6 +79,8 @@ public sealed record InsightStepRow(InsightGoal Goal, InsightMilestone Step, int
 
     public bool CanCheck => !Automatic && Goal.State != "completed";
 
+    public string Estimate => Step.Minutes is { } minutes ? $"{minutes:N0} min estimated" : "";
+
     public string Detail => this switch
     {
         { Inactive: true } => "Automatic check inactive",
@@ -85,9 +89,17 @@ public sealed record InsightStepRow(InsightGoal Goal, InsightMilestone Step, int
         _ => "Automatic · " + Step.Detail
     };
 
-    public InsightGoalUpdate Toggle() => new(Goal.Title, Goal.State,
-        Goal.Steps.Select((entry, index) => new InsightMilestoneUpdate(entry.Label,
-            !InsightGoalEditor.IsTracker(entry.Label) && (index == Index ? !entry.Done : entry.Done))).ToList(), Goal.Id);
+    public InsightGoalUpdate Toggle()
+    {
+        var update = new InsightGoalUpdate(Goal.Title, Goal.State, Goal.Steps.Select((entry, index) =>
+        {
+            var step = new InsightMilestoneUpdate(entry.Label,
+                !InsightGoalEditor.IsTracker(entry.Label) && (index == Index ? !entry.Done : entry.Done));
+            return entry.Minutes.HasValue ? step with { Minutes = entry.Minutes } : step;
+        }).ToList(), Goal.Id);
+
+        return Goal.TargetAt.HasValue ? update with { TargetAt = Goal.TargetAt } : update;
+    }
 }
 
 public sealed record InsightSuggestionCard(InsightSuggestion Data)
@@ -124,9 +136,26 @@ public sealed class InsightContinuityPanel
     {
         Revision = data.Revision;
         Destination = destination;
+        if (data.SpokenBriefings.HasValue)
+            Briefings = new(data, saved.Voice);
+
+        if (data.SpokenBriefings.HasValue || data.WorkSchedule != null)
+            PlanningZone = InsightTimeZoneEditor.Resolve(data.TimeZone ?? saved.TimeZone);
+
+        if (data.WorkSchedule != null && (PlanningZone != null || data.TimeZone != null) &&
+            InsightWorkday.ValidationError(data.WorkSchedule) == null)
+        {
+            EditableZone = data.TimeZone;
+            WorkSchedule = data.WorkSchedule;
+            WorkHours = InsightWorkHoursEditor.Summary(data.WorkSchedule);
+        }
+
+        if (saved.Personalize && saved.Reliability?.LearnOutcomes == true && data.Evaluation != null)
+            Evaluation = new(data.Evaluation);
+
         Budget = data.InvestigationLimit is >= 0 and <= 12 ? new(data.InvestigationLimit.Value) : null;
         Situations = data.Situations?.Where(item => Guid.TryParseExact(item.Id, "D", out _))
-            .OrderByDescending(item => item.UpdatedAt).Select(item => new InsightSituationCard(item)).ToList() ?? [];
+            .OrderByDescending(item => item.UpdatedAt).Select(item => new InsightSituationCard(item, PlanningZone)).ToList() ?? [];
         Groups = data.Groups.OrderByDescending(group => group.Urgent)
             .Select(group => new InsightGroupCard(group, Links(group.ItemIds, group.Title))).ToList();
         Goals = data.Goals.Select(goal => GoalCard(goal, saved, data.BackgroundInvestigations)).ToList();
@@ -168,6 +197,26 @@ public sealed class InsightContinuityPanel
     public int Revision { get; }
 
     public string Destination { get; }
+
+    public TimeZoneInfo? PlanningZone { get; }
+
+    public IReadOnlyList<InsightWorkday>? WorkSchedule { get; }
+
+    public string? EditableZone { get; }
+
+    public string ZoneLabel => PlanningZone?.Id ?? "Unsupported time zone. Edit hours to choose a new one.";
+
+    public bool HasWorkHours => WorkSchedule != null;
+
+    public string WorkHours { get; } = "";
+
+    public InsightBriefingOptions? Briefings { get; }
+
+    public bool HasBriefings => Briefings != null;
+
+    public InsightEvaluationCard? Evaluation { get; }
+
+    public bool HasEvaluation => Evaluation != null;
 
     public InsightInvestigationBudget? Budget { get; }
 
@@ -219,7 +268,9 @@ public sealed class InsightContinuityPanel
         // Keep the goal's own update. Other records are already labeled by relationship in the situation.
         var situation = Situations.FirstOrDefault(card => card.Data.Id == goal.Id);
         var links = Links(goal.Matches.Where(id => situation?.Contains(id) != true).ToList(), goal.Title);
-        return new InsightGoalCard(goal, links, TrackingNote(goal, saved, background)) { Situation = situation };
+        var target = goal.TargetAt is { } date && PlanningZone != null && situation?.Outlook == null
+            ? $"Target · {TimeZoneInfo.ConvertTime(date, PlanningZone):g} ({PlanningZone.Id})" : "";
+        return new InsightGoalCard(goal, links, TrackingNote(goal, saved, background)) { Situation = situation, Target = target };
     }
 
     private static string TrackingNote(InsightGoal goal, InsightPreferences saved, bool background)

@@ -121,8 +121,8 @@ internal sealed partial class IdentityPageSmoke
             ((TextBox)form.FindName("GoalTitle")).Text = title;
             Desc<TextBox>(form).First(box => box.DataContext is InsightStepEditor).Text = "Verify the data";
             Invoke(Desc<Button>(form).First(button => button.Content as string == "Add milestone"));
-            await Until(() => Desc<TextBox>(form).Count(box => box.DataContext is InsightStepEditor) == 2);
-            Desc<TextBox>(form).Last(box => box.DataContext is InsightStepEditor).Text = "Share the report";
+            await Until(() => Desc<TextBox>(form).Count(box => box.Name == "MilestoneTitle") == 2);
+            Desc<TextBox>(form).Last(box => box.Name == "MilestoneTitle").Text = "Share the report";
             await Shot(OpenDialog(frame)!, "goal-editor.png");
             await SaveEditorAsync();
             var goal = (await client.GetContinuityAsync()).Goals.Single(goal => goal.Title == title);

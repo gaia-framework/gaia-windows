@@ -1,7 +1,8 @@
 <UserControl x:Class="GaiaDesktop.WinUI.Views.Pages.InsightPreferencesView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+             xmlns:local="using:GaiaDesktop.WinUI.Views.Pages"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
              xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
     <UserControl.Resources>
         <converters:BooleanToVisibilityConverter x:Key="Show"/>
@@ -178,7 +179,7 @@
                 <TextBlock x:Name="PushHelp" Text="Get a discreet alert when GAIA is in the background. Windows notification permissions apply." Margin="32,-6,0,0" Style="{StaticResource Note}"/>
                 <CheckBox Content="Voice offers" IsChecked="{Binding Voice, Mode=TwoWay}" IsEnabled="{Binding CanChangeVoice}"
                           AutomationProperties.HelpText="{Binding Text, ElementName=VoiceHelp}"/>
-                <TextBlock x:Name="VoiceHelp" Text="During eligible personal calls, GAIA can offer to review a time-sensitive commitment without reading its details aloud." Margin="32,-6,0,0" Style="{StaticResource Note}"/>
+                <TextBlock x:Name="VoiceHelp" Text="During eligible personal calls, GAIA can offer an update. To hear details after accepting, enable Spoken briefings in Account options on supported servers." Margin="32,-6,0,0" Style="{StaticResource Note}"/>
             </StackPanel>
         </Border>
         <Border x:Name="Availability" Style="{StaticResource Card}" Visibility="Collapsed">
@@ -216,16 +217,11 @@
             <StackPanel Spacing="10">
                 <TextBlock Text="Quiet hours and limits" Style="{StaticResource Heading}"/>
                 <TextBlock Text="{Binding NotificationLimitNote}" Style="{StaticResource Note}"/>
-                <toolkit:WrapPanel HorizontalSpacing="16" VerticalSpacing="12">
-                    <StackPanel Spacing="4">
-                        <TextBox Header="Time zone" x:Name="Zone" Width="212" PlaceholderText="America/New_York"
-                                 Text="{Binding TimeZone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                        <Button Content="Use device time zone" Click="UseLocalZone" Style="{StaticResource SubtleButtonStyle}"/>
-                    </StackPanel>
-                    <NumberBox x:Name="AlertLimit" Header="Daily interruption limit" VerticalAlignment="Top" Value="{Binding DailyLimit, Mode=TwoWay}"
-                               Minimum="0" Maximum="{Binding NotificationCeiling}" Width="192" SpinButtonPlacementMode="Inline"
-                               AutomationProperties.HelpText="{Binding NotificationLimitNote}"/>
-                </toolkit:WrapPanel>
+                <NumberBox x:Name="AlertLimit" Header="Daily interruption limit" HorizontalAlignment="Left" Value="{Binding DailyLimit, Mode=TwoWay}"
+                           Minimum="0" Maximum="{Binding NotificationCeiling}" Width="192" SpinButtonPlacementMode="Inline"
+                           AutomationProperties.HelpText="{Binding NotificationLimitNote}"/>
+                <local:InsightTimeZonePicker DataContext="{Binding ZoneEditor}"/>
+                <TextBlock Text="Quiet hours, working hours and briefings use this time zone." Style="{StaticResource Note}"/>
                 <TextBlock Text="Use the same start and end time to turn off quiet hours." Style="{StaticResource Note}"/>
                 <toolkit:WrapPanel HorizontalSpacing="16" VerticalSpacing="10">
                     <TimePicker Header="Quiet hours start" Time="{Binding QuietStart, Mode=TwoWay}" ClockIdentifier="24HourClock"/>
