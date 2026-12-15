@@ -4,6 +4,18 @@ public interface IVoiceCallCoordinator
 {
     bool IsActive { get; }
 
+    void StartInsightOffer(string conversationId, string sessionId, Audio.IAudioSessionService audio, CancellationToken token)
+    {
+    }
+
+    void StartInsightOffer(string conversationId, string sessionId, Audio.IAudioSessionService audio,
+        Action<InsightBriefingRequest?> display, CancellationToken token) =>
+        StartInsightOffer(conversationId, sessionId, audio, token);
+
+    void CancelInsightOffer()
+    {
+    }
+
     void NotifyClipUpdated(string sessionId, string entryId)
     {
     }

@@ -880,6 +880,11 @@
                         Command="{Binding SaveNotificationPreferencesCommand}"
                         Content="Save notification preferences" />
 
+                    <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="Insights" />
+                    <controls:SettingsCard Header="Private Insights inbox" Description="Updates arrive in Insights without starting a chat. Choose sources, control delivery or pause checks.">
+                        <Button Content="Manage Insights" Click="OnManageInsights" />
+                    </controls:SettingsCard>
+
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="AI Companion" />
                     <companion:CompanionSettingsSection />
 

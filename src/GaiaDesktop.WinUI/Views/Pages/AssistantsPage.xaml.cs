@@ -67,6 +67,14 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
+        private void OnOpenAssistantInsights(object sender, RoutedEventArgs e)
+        {
+            if (ViewModel.SelectedAssistant is { } assistant)
+            {
+                InsightsPageVisit.Open(assistantId: assistant.Id);
+            }
+        }
+
         private void OnOpenAssistantIdentity(object sender, RoutedEventArgs e)
         {
             if (ViewModel.SelectedAssistant is { } assistant)

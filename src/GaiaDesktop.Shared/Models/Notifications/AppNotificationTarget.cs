@@ -6,15 +6,26 @@ namespace GaiaDesktop.Shared.Models.Notifications
     {
         public static AppNotificationTarget NotificationsFeed { get; } = new("notifications");
 
+        public static AppNotificationTarget InsightsInbox { get; } = new("insights");
+
+        public string? NotificationId { get; init; }
+
         public static AppNotificationTarget Conversation(string conversationId) =>
             new("conversation", conversationId);
+
+        public static bool IsInsightId(string? id) =>
+            id is { Length: > 0 and <= 160 } && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
 
         public string ToArguments()
         {
             var arguments = $"kind={Uri.EscapeDataString(Kind)}";
-            return string.IsNullOrWhiteSpace(TargetId)
-                ? arguments
-                : $"{arguments}&targetId={Uri.EscapeDataString(TargetId)}";
+            if (!string.IsNullOrWhiteSpace(TargetId))
+                arguments += $"&targetId={Uri.EscapeDataString(TargetId)}";
+
+            if (!string.IsNullOrWhiteSpace(NotificationId))
+                arguments += $"&notificationId={Uri.EscapeDataString(NotificationId)}";
+
+            return arguments;
         }
 
         public static AppNotificationTarget Parse(string? arguments)
@@ -35,6 +46,9 @@ namespace GaiaDesktop.Shared.Models.Notifications
                 .Split(separator, StringSplitOptions.RemoveEmptyEntries)
                 .Select(part => part.Split('=', 2))
                 .Where(parts => parts.Length == 2)
+                .GroupBy(parts => Uri.UnescapeDataString(parts[0]), StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() == 1)
+                .Select(group => group.First())
                 .ToDictionary(
                     parts => Uri.UnescapeDataString(parts[0]),
                     parts => Uri.UnescapeDataString(parts[1]),
@@ -42,7 +56,10 @@ namespace GaiaDesktop.Shared.Models.Notifications
 
             return new AppNotificationTarget(
                 values.GetValueOrDefault("kind") ?? NotificationsFeed.Kind,
-                values.GetValueOrDefault("targetId"));
+                values.GetValueOrDefault("targetId"))
+            {
+                NotificationId = values.GetValueOrDefault("notificationId")
+            };
         }
 
         private static AppNotificationTarget ParsePushPayload(string arguments)
@@ -51,8 +68,28 @@ namespace GaiaDesktop.Shared.Models.Notifications
             try
             {
                 using var payload = JsonDocument.Parse(arguments);
-                if (!payload.RootElement.TryGetProperty("url", out var value) ||
+                if (payload.RootElement.ValueKind != JsonValueKind.Object ||
+                    !payload.RootElement.TryGetProperty("url", out var value) ||
                     value.ValueKind != JsonValueKind.String || value.GetString() is not { } url) return NotificationsFeed;
+
+                const string insightPrefix = "/insights/";
+                var insightNotice = payload.RootElement.TryGetProperty("notificationType", out var type)
+                    && type.ValueKind == JsonValueKind.String && type.GetString() == "insight.available";
+                if (insightNotice || url == "/insights" || url.StartsWith(insightPrefix, StringComparison.Ordinal))
+                {
+                    if (!insightNotice && payload.RootElement.TryGetProperty("notificationType", out _))
+                        return NotificationsFeed;
+
+                    var notificationId = payload.RootElement.TryGetProperty("notificationId", out var notice)
+                        && notice.ValueKind == JsonValueKind.String ? notice.GetString() : null;
+                    if (url == "/insights")
+                        return InsightsInbox with { NotificationId = notificationId };
+
+                    if (url.StartsWith(insightPrefix, StringComparison.Ordinal) && IsInsightId(url[insightPrefix.Length..]))
+                        return new AppNotificationTarget("insight", url[insightPrefix.Length..]) { NotificationId = notificationId };
+
+                    return NotificationsFeed;
+                }
 
                 const string workflowPrefix = "/workflow-executions/";
                 if (url.StartsWith(workflowPrefix, StringComparison.Ordinal) && Guid.TryParseExact(url[workflowPrefix.Length..], "D", out var runId))

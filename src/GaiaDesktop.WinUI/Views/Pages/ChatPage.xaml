@@ -1156,7 +1156,7 @@
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="viewmodels:ChatMessageViewModel">
                         <StackPanel>
-                            <TextBlock Text="Cited by identity" Style="{ThemeResource CaptionTextBlockStyle}" Margin="12,6,12,2"
+                            <TextBlock Text="Cited message" Style="{ThemeResource CaptionTextBlockStyle}" Margin="12,6,12,2"
                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                        Visibility="{Binding IsIdentityCitation, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <companion:CompanionStage x:Name="InlineCompanion" x:Load="{x:Bind HasCompanion, Mode=OneWay}"
@@ -1221,9 +1221,16 @@
         </Grid>
 
         <StackPanel Grid.Row="3" Margin="8,0,8,0">
+            <InfoBar IsClosable="False" IsOpen="{x:Bind ChatViewModel.HasDiscussionDraft, Mode=OneWay}"
+                     Title="Draft from Insights" Severity="Informational"
+                     Message="Edit before sending. Sending starts a regular saved chat.">
+                <InfoBar.ActionButton>
+                    <Button x:Name="CancelDiscussion" Content="Cancel draft" Click="OnReturnToIdentity"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar x:Name="IdentityCitation" IsClosable="False" IsOpen="False" Title="Identity source" Severity="Informational">
                 <InfoBar.ActionButton>
-                    <Button Content="Return to identity" Click="OnReturnToIdentity" />
+                    <Button x:Name="ReturnToCitation" Content="Return to identity" Click="OnReturnToIdentity" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar Margin="0,0,0,6" IsOpen="{x:Bind ChatViewModel.HasSubagentError, Mode=OneWay}"

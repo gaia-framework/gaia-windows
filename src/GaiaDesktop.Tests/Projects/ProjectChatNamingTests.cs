@@ -250,12 +250,14 @@ public sealed class ProjectChatNamingTests
         }
     }
 
-    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle)
+    internal static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle,
+        GaiaDesktop.Shared.Models.Chat.ChatComposerDraftSession? drafts = null)
     {
         var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
         object? Dependency(ParameterInfo parameter)
         {
             var type = parameter.ParameterType;
+            if (type == typeof(GaiaDesktop.Shared.Models.Chat.ChatComposerDraftSession)) return drafts;
             if (type == typeof(IChatMessageViewModelFactory)) return new ChatMessageViewModelFactory();
             if (type == typeof(IChatMessageViewModelMapper)) return new ChatMessageViewModelMapper();
             if (type == typeof(IChatRequestBuilderFactory)) return new ChatRequestBuilderFactory(new DefaultChatRequestBuilder());

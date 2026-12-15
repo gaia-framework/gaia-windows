@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v1.11.0 - 2026-12-15
+
+- Set working hours for each day, including overnight shifts, under Insights → Goals & learning. Search for an account time zone or copy the device zone once. Quiet hours, goal planning and briefings share the saved zone.
+- Set a target and working time estimates for a goal. See how the plan changes, check the facts behind a forecast and compare recent feedback with the previous period.
+- On supported personal calls, opt into brief or detailed spoken updates. GAIA waits for a separate answer before reading a briefing. Fresh calls are excluded.
+- Extend the Gaia.Sdk 4.4.0 Insights contracts with optional planning, weekly working hours and time zone, feedback and single-use spoken briefing support. Existing callers can omit the new fields.
+- Retry a failed companion renderer once, wait for corrected voice captions, and let AI reactions finish across quiet gaps in speech.
+- Set up optional Insights from the Windows inbox. Choose sources, topics, quiet hours and daily limits, preview delivery privately and pause checks without clearing history. Fresh conversations are excluded.
+- Review evidence, follow goal and release updates, and see what changed or why GAIA stayed quiet. Discuss an item in an editable, unsent chat draft with the same project and assistant.
+- Read the timing, cost and approval terms for a linked action before confirming. Expand the exact reminder, Watcher or workflow parameters for inspection.
+- Protect deadlines, acknowledge alerts, inspect delivery history and choose reminder times in Inbox, Catch up and Briefing. Opt in to clarifying missing dates in chat or voice. Windows rechecks an alert before opening it and keeps Back navigation in its original scope.
+- On compatible servers, verify Insights push notifications in the app and show one alert when live and push delivery overlap. Other notifications keep their configured delivery format.
+- Correct the packaged executable path Windows uses to start GAIA for a background push or notification click.
+- Choose whether Insights may investigate in the background, plan ahead or learn from feedback. Review suggestions and restore earlier choices. Control delivery, model usage and automatic reminders separately.
+- Add the authenticated Insights client, contracts and notification support in Gaia.Sdk 4.4.0. Existing callers can continue using their current APIs.
+
 ## v1.10.0 - 2026-12-13
 
 - Require uninterrupted Expressive mode from the moment a message is sent before using it for companion reactions.

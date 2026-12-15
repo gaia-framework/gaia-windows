@@ -59,6 +59,7 @@ namespace GaiaDesktop.Services.Session
         private int _presenceSequence;
         private long _lastConversationUserEventSequence;
         private long _lastNotificationUserEventSequence;
+        private long _lastInsightUserEventSequence;
         private bool _windowActive = true;
         private bool _windowVisible = true;
         private bool _disposed;
@@ -139,6 +140,7 @@ namespace GaiaDesktop.Services.Session
                 _lifecycleTask = null;
                 _socket = null;
                 _sessionId = Guid.NewGuid().ToString();
+                _lastInsightUserEventSequence = 0;
             }
 
             lifecycleCts?.Cancel();
@@ -480,6 +482,23 @@ namespace GaiaDesktop.Services.Session
 
             switch (eventType)
             {
+                case "insight.changed" when family == "insight" && sequence > 0:
+                    if (InsightInvalidation(eventPayload) is not { } change)
+                        break;
+
+                    lock (_syncRoot)
+                    {
+                        if (sequence <= _lastInsightUserEventSequence || cancellationToken.IsCancellationRequested)
+                            break;
+
+                        _lastInsightUserEventSequence = sequence;
+                    }
+
+                    // Hints carry no presentation data. Replays only invalidate the owner's active view.
+                    if (_notificationService is IInsightUpdates updates)
+                        updates.InvalidateInsights(change);
+
+                    break;
                 case "conversation.metadata.updated":
                     await HandleConversationUpdatedAsync(eventPayload);
                     break;
@@ -508,6 +527,22 @@ namespace GaiaDesktop.Services.Session
                     HandleNotificationDeleted(eventPayload);
                     break;
             }
+        }
+
+        internal static InsightChange? InsightInvalidation(JsonElement payload)
+        {
+            if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("reason", out var value)
+                || value.ValueKind != JsonValueKind.String)
+                return null;
+
+            return value.GetString() switch
+            {
+                "items" => InsightChange.Items,
+                "preferences" => InsightChange.Preferences,
+                "review" => InsightChange.Review,
+                "withdrawal" => InsightChange.Withdrawal,
+                _ => null
+            };
         }
 
         private async Task HandleConversationUpdatedAsync(JsonElement payload)
@@ -716,13 +751,15 @@ namespace GaiaDesktop.Services.Session
         {
             long conversationCursor;
             long notificationCursor;
+            long insightCursor;
             lock (_syncRoot)
             {
                 conversationCursor = Math.Max(_lastConversationUserEventSequence, _conversationService.UserEventCursor);
                 notificationCursor = Math.Max(_lastNotificationUserEventSequence, _notificationService.UserEventCursor);
+                insightCursor = _lastInsightUserEventSequence;
             }
 
-            var cursors = new Dictionary<string, long>();
+            var cursors = new Dictionary<string, long> { ["insight"] = insightCursor };
 
             if (conversationCursor > 0)
             {
@@ -734,20 +771,12 @@ namespace GaiaDesktop.Services.Session
                 cursors["notification"] = notificationCursor;
             }
 
-            object envelope = cursors.Count > 0 ? new
+            var envelope = new
             {
                 type = "user_events.subscribe",
                 payload = new
                 {
                     cursors
-                }
-            }
-
-            : new
-            {
-                type = "user_events.subscribe",
-                payload = new
-                {
                 }
             };
 

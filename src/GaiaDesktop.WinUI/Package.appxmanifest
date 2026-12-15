@@ -12,7 +12,7 @@
   <Identity
     Name="c04789f2-743d-47e7-955c-727c915c91a6"
     Publisher="CN=GAIA Framework"
-    Version="1.10.0.0" />
+    Version="1.11.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="c04789f2-743d-47e7-955c-727c915c91a6" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -53,13 +53,13 @@
 			<!--Register COM CLSID LocalServer32 registry key-->
 			<com:Extension Category="windows.comServer">
 				<com:ComServer>
-					<!-- Setting Executable to same as Application.Id above seemed to cause failure with COM Server registration -->
-					<com:ExeServer Executable="GaiaDesktop.WinUI\GaiaDesktop.WinUI.exe" Arguments="----AppNotificationActivated:" DisplayName="App notification activator">
+					<!-- This single-project MSIX places the app host at the package root. -->
+					<com:ExeServer Executable="GaiaDesktop.WinUI.exe" Arguments="----AppNotificationActivated:" DisplayName="App notification activator">
 						<com:Class Id="cb7cc799-1a1b-4bac-9013-e4067aa30105" DisplayName="App notification activator"/>
 					</com:ExeServer>
-          <com:ExeServer Executable="GaiaDesktop.WinUI\GaiaDesktop.WinUI.exe" Arguments="----WindowsAppRuntimePushServer:" DisplayName="Windows App SDK Push">
-            <com:Class Id="5a0ac9a3-bcde-4a9b-800c-a076b373b2d6" DisplayName="Windows App SDK Push"/>
-          </com:ExeServer>
+					<com:ExeServer Executable="GaiaDesktop.WinUI.exe" Arguments="----WindowsAppRuntimePushServer:" DisplayName="Windows App SDK Push">
+						<com:Class Id="5a0ac9a3-bcde-4a9b-800c-a076b373b2d6" DisplayName="Windows App SDK Push"/>
+					</com:ExeServer>
 				</com:ComServer>
 			</com:Extension>
 

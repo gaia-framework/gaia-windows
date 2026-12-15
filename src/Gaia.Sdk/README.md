@@ -4,6 +4,131 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Private Insights inbox
+
+Resolve `Gaia.Sdk.Insights.InsightsClient` through `AddGaiaSdk` for the signed-in owner.
+Opening an inbox never grants a source or approves an action. The default scope is personal.
+
+```csharp
+var insights = services.GetRequiredService<Gaia.Sdk.Insights.InsightsClient>();
+var status = await insights.GetStatusAsync(cancellationToken);
+if (status.Available && !status.Shadow)
+{
+    var page = await insights.ListAsync(token: cancellationToken);
+    // Render the items inside this owner's authenticated view.
+}
+```
+
+A missing status endpoint means the deployment does not support Insights. Fetch current preferences
+before editing, include their revision and explicitly opt in to each source. Review the preview
+before confirming an action. Refresh after conflicts and never replay an uncertain action.
+
+When `status.ReviewEnabled == true`, use `CatchUpAsync(scope)` to show a batch of changes.
+Only call `AcknowledgeCatchUpAsync(batch.Checkpoint, scope)` for a nonempty checkpoint after
+the owner reviews that batch. Reload on conflict. This leaves each item's read state unchanged.
+`QuietAsync(scope)` explains delivery decisions even while paused. Pass an optional
+`InsightQuietPreview` to compare temporary settings without sending alerts or saving changes.
+
+When `preferences.Reliability` is present, edit the returned object with a `with` expression.
+Send the full policy with the current preferences revision, including explicit zeroes and
+opt-outs. Hide new automatic reminder grants when `status.ActionsEnabled` is false or
+`status.AutomaticRemindersEnabled == false`. Allow revoking existing grants at all times.
+A reserved alert counts toward the daily limit. Treat project notifications,
+critical exceptions, outcome learning and automatic reminder creation as separate grants.
+After a conflict, fetch the current settings and ask the owner to review their choices again.
+
+Display `Priority`, optional `PlanningNote` and `Delivery.Events` from the authorized item.
+`RespondAsync(id, revision, "acknowledge")` stops follow-ups. Reading an insight alone
+does not acknowledge it. Only offer `"protect"` when `Delivery.CanProtect` is true.
+Use `ConfirmReceiptAsync` solely for the matching authenticated notification ID after
+presentation. Neither a device receipt nor a provider acceptance proves the owner saw it.
+Enable outcome feedback only with `LearnOutcomes`. When present, `LearnBehavior` is a
+separate opt-in for how the owner handles updates. It requires personalization.
+`PredictiveAlerts` requires planning. Leave absent fields unset on older deployments.
+
+Use `ReviewSuggestionAsync` with the current continuity revision and original scope.
+An absent effect changes ranking. A `briefing` effect holds routine updates for an
+existing briefing. For either, when `Undo` is true, offer only the corresponding
+restore action and submit it with `accept: true`. A `channels` suggestion can open
+delivery settings or be dismissed. Never accept it or enable a channel automatically.
+
+When `status.ContinuityEnabled == true` and Insights is active and visible, call
+`GetContinuityAsync(scope)` for goals, related updates, feedback signals and behavior summaries.
+Open related items with `GetAsync` and verify the current project and assistant before display.
+An item’s optional `Investigation` contains read-only context for its evidence.
+
+When `Situations` is present, show each goal’s current summary, optional plan, investigation and history.
+Only `verified` and `confirmed` links are established connections. Let the owner review `suggested`
+and `available` records with `ReviewSituationLinkAsync(revision, id, itemId, "confirm", scope)`.
+Use `"exclude"` for verified, confirmed or suggested links and `"restore"` for excluded records.
+Always use the original project and assistant with the current revision. Keep evidence private.
+When `InvestigationLimit` is present, pass an `InsightLearningUpdate` with that property set to 0–12
+to change the account’s daily check limit. Setting the limit does not grant access to sources.
+Optional suggestion `Question` and `Evidence` fields provide context for an explicit decision.
+
+When continuity includes `WorkSchedule`, the account owner can replace the full week via
+`UpdateLearningAsync(view.Revision, new() { WorkSchedule = [new(1, "09:00", "17:00"), new(7, "22:00", "06:00")] })`.
+Supply one interval on each selected day, Monday 1 through Sunday 7. Times are local
+to the account's existing Insights time zone. An earlier end time means the next day.
+The SDK rejects empty weeks, duplicate days, invalid 24-hour times, equal endpoints
+and overlaps, including across Sunday and Monday. Omit this field for unrelated changes.
+Older servers omit the field, so clients should hide schedule editing.
+
+When continuity also returns `TimeZone`, include a new `TimeZone` (for example
+`"Europe/Paris"`) in the same `InsightLearningUpdate` as `WorkSchedule` to save
+both against one revision. Omit it to keep the current zone. Reload preferences after
+a zone change. Quiet hours and scheduled briefings use this zone too. Explicit goal
+targets are absolute instants and keep the same instant when displayed in the new zone.
+
+In WinUI, use **Insights → Goals & learning → Edit hours** or **Settings → Delivery and
+escalation → Quiet hours and limits**. Choose a named IANA zone, GMT or UTC. The
+device shortcut copies its current zone once. If Windows cannot convert its zone
+without changing the clock rules, choose a named zone explicitly. Raw offsets and
+ambiguous abbreviations such as EST are rejected. If an older account stores an
+unsupported zone, set `PreserveTimeZone = true` on the preferences patch to omit
+`timeZone`. This lets the user pause Insights or revoke access before correcting
+the zone. Supply a supported zone and leave the flag false to save a replacement.
+
+On servers returning `SpokenBriefings` in continuity, a goal can carry a `TargetAt` instant
+and each milestone can carry an estimate of 1 to 4,800 working minutes. Omit either field to
+preserve the stored value or set it explicitly to null to clear it. Convert user input in
+the Insights time zone. Check for skipped and repeated local times before saving.
+
+Show a situation’s optional `Outlook` as a forecast. Separate observed facts from
+possible risks and show the latest start and milestone windows in the selected time zone.
+Only open `EvidenceIds` that still match verified or owner-confirmed links. An estimate
+does not reserve calendar time. The optional `Evaluation` compares scoped feedback counts
+over two successive windows of `Days` days. Display the reported sample size and avoid
+inferring an overall accuracy rate from unrated updates.
+
+Pass the latest continuity revision to `UpdateLearningAsync`, `SaveGoalAsync`,
+`DeleteGoalAsync` or `ResetSignalsAsync`. Use the returned revision for the next change.
+After a conflict, fetch the view again and let the owner review it. Learning choices apply
+account-wide. Goals and feedback resets apply only to the supplied scope. Omitting the signal
+ID resets all feedback signals there. Turning off Insights also removes goals.
+
+Treat milestones starting with `pr `, `release `, `npm ` or `consumer ` as automatic checks.
+Display their server-provided progress and keep manual completion disabled. GitHub checks
+require the owner’s selected repositories. Inform the owner before saving an npm check that
+it sends the package name and version to the public npm registry.
+
+An explicit `false` for `InsightStatus.VoiceEnabled` or `NotificationsEnabled` pauses the
+channel even when its owner preference is on. Let owners revoke saved permissions while paused.
+Older servers can omit these fields. Require owner consent and a fresh server-issued delivery
+decision on those servers too. The Windows client supports voice offers during eligible managed
+WebSocket calls. It skips Fresh, project, assistant, recorded and WebRTC calls.
+
+With voice permission already enabled, the account owner can opt in to `SpokenBriefings`
+and set `BriefingLength` to `brief` or `detailed` through `UpdateLearningAsync`. Call
+`RequestBriefingOfferAsync` only during a quiet opening. Do not read continuity data to
+probe permissions in a call. The server checks eligibility before looking up items.
+A contextual invitation supplies
+an offer ID and count for this session. Play only the known generic question, then wait
+for the owner’s response. Pass the same conversation, session and offer IDs to
+`AnswerBriefingOfferAsync` once. The offer expires after one minute. Stop if access,
+call state or playback changes. Never retry an uncertain decision or retain the returned
+speech in the transcript. Keep `RequestAnnouncementAsync` for generic offers.
+
 ## Calling an endpoint
 
 For painted image edits, read `IImagesClient.GetEditingCapabilitiesAsync` and select a model with `SupportsMask`. Use `UploadEditMaskAsync` with the first source image’s media ID and an opaque grayscale PNG matching its oriented dimensions. White requests a change and black protects the region. Put the original image first in the Run content and set `CreateRunRequestDto.ImageEditSelection` with the model, returned mask ID and source ID. The existing Run approval flow handles the edit.

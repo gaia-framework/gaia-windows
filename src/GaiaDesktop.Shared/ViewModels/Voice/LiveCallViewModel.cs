@@ -17,7 +17,7 @@ using GaiaDesktop.Shared.Services.Subagents;
 
 namespace GaiaDesktop.Shared.ViewModels.Voice;
 /// <summary>Normalized Live presentation shared by inline and standalone calls.</summary>
-public sealed class LiveCallViewModel : ObservableObject, IDisposable
+public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly IDispatcherService dispatcher;
@@ -26,6 +26,8 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
     private readonly VoiceFailureDiagnostics diagnostics;
     private ILiveVoiceSession? failingSession;
     private bool terminalFailure;
+    private bool insightOfferAttempted;
+    private string? insightConversationId;
     private readonly IVoiceSessionDataService? data;
     private readonly IVoiceCallCoordinator? callCoordinator;
     private readonly IVoiceRoomAudioFactory? roomFactory;
@@ -88,6 +90,9 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
 
         private set
         {
+            if (!value)
+                callCoordinator?.CancelInsightOffer();
+
             SetProperty(ref ready, value);
             RefreshCommands();
         }
@@ -185,16 +190,18 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         this.roomFactory = roomFactory;
         Input = new(data, imageFiles, clipboard);
         audio.AudioFailed += OnAudioFailed;
-        MicrophoneCommand = new AsyncRelayCommand(() => ControlAsync(async current =>
+        MicrophoneCommand = new AsyncRelayCommand(() => ControlAsync(async (current, token) =>
         {
+            callCoordinator?.CancelInsightOffer();
             microphoneMuted = !microphoneMuted;
             audio.SetMicrophoneMuted(microphoneMuted);
             roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
             OnPropertyChanged(nameof(MicrophoneLabel));
-            await current.SetMicrophoneMutedAsync(microphoneMuted);
+            await current.SetMicrophoneMutedAsync(microphoneMuted, token);
         }), () => Ready);
-        OutputCommand = new AsyncRelayCommand(() => ControlAsync(async current =>
+        OutputCommand = new AsyncRelayCommand(() => ControlAsync(async (current, token) =>
         {
+            callCoordinator?.CancelInsightOffer();
             outputMuted = !outputMuted;
 
             if (outputMuted)
@@ -202,9 +209,13 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
 
             roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
             OnPropertyChanged(nameof(OutputLabel));
-            await current.SetOutputMutedAsync(outputMuted);
+            await current.SetOutputMutedAsync(outputMuted, token);
         }), () => Ready);
-        RecordingCommand = new AsyncRelayCommand(() => ControlAsync(current => current.SetRecordingAsync(!recording)), () => Ready && recordingAllowed);
+        RecordingCommand = new AsyncRelayCommand(() => ControlAsync((current, token) =>
+        {
+            callCoordinator?.CancelInsightOffer();
+            return current.SetRecordingAsync(!recording, token);
+        }), () => Ready && recordingAllowed);
         ReplayCommand = new AsyncRelayCommand<VoiceRecordingDto>(async segment =>
         {
             if (data == null || segment?.MediaId == null || segment.SessionId != SessionId || !Recordings.Any(item => item.Id == segment.Id && item.MediaId == segment.MediaId))
@@ -269,7 +280,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Begin(ILiveVoiceSession? current)
+    public void Begin(ILiveVoiceSession? current, string? eligibleInsightConversationId = null)
     {
         UnsubscribeRecovery();
         roomAudio?.Dispose();
@@ -279,6 +290,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         workerReady = false;
         localReady = false;
         lifetime?.Cancel();
+        ShowBriefing(null);
         lifetime?.Dispose();
         lifetime = new CancellationTokenSource();
         presentation = new VoicePresentationQueue(dispatcher);
@@ -292,6 +304,8 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         Status = current == null ? "Disconnected" : "Connecting";
         SessionId = null;
         conversationId = null;
+        insightOfferAttempted = false;
+        insightConversationId = eligibleInsightConversationId;
         Error = "";
         connectionError = null;
         receivedSequence = -1;
@@ -405,6 +419,9 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
 
         var type = typeValue.GetString();
         var payload = value.GetProperty("payload");
+
+        if (ShouldCancelOffer(type, value, payload))
+            callCoordinator?.CancelInsightOffer();
 
         if (type is "conversation.entry.added" or "conversation.entry.updated" or "message.persisted")
         {
@@ -607,6 +624,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
                     Ready = true;
                     ClearRecoveredConnectionError();
                     Status = payload.TryGetProperty("restoredContext", out var restored) && restored.GetBoolean() ? "Ready · restored context" : "Ready";
+                    StartInsightOffer();
                 }
 
                 break;
@@ -1134,16 +1152,20 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         NotifyActivity();
     }
 
-    private async Task ControlAsync(Func<ILiveVoiceSession, Task> action)
+    private async Task ControlAsync(Func<ILiveVoiceSession, CancellationToken, Task> action)
     {
+        if (session == null || !Ready || lifetime == null)
+            return;
+
+        var token = lifetime.Token;
         try
         {
-            if (session != null && Ready)
-                await action(session);
+            await action(session, token);
         }
         catch (Exception exception)
         {
-            Error = exception.Message;
+            if (!token.IsCancellationRequested)
+                Error = exception.Message;
         }
     }
 
@@ -1219,6 +1241,24 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
             recovering.Recovering -= recoveryHandler;
 
         recoveryHandler = null;
+    }
+
+    // Only the managed PCM route provides both microphone activity and immediate interruption signals.
+    private void StartInsightOffer()
+    {
+        if (insightOfferAttempted || lifetime == null || SessionId == null || conversationId == null)
+            return;
+
+        insightOfferAttempted = true;
+        if (!CanHearBriefing)
+            return;
+
+        var owner = lifetime;
+        callCoordinator?.StartInsightOffer(conversationId, SessionId, audio, request =>
+        {
+            if (ReferenceEquals(owner, lifetime))
+                ShowBriefing(request);
+        }, lifetime.Token);
     }
 
     public void Dispose()

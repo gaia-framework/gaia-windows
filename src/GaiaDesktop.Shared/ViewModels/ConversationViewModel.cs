@@ -54,7 +54,7 @@ namespace GaiaDesktop.Shared.ViewModels
         public string? ProjectId
         {
             get => _projectId;
-            private set
+            internal set
             {
                 if (SetProperty(ref _projectId, value))
                 {

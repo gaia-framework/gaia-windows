@@ -53,6 +53,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IModelsClient, ModelsClient>();
         services.AddSingleton<IMemoriesClient, MemoriesClient>();
         services.AddSingleton<Gaia.Sdk.Identity.IdentityClient>();
+        services.AddSingleton<Gaia.Sdk.Insights.InsightsClient>();
         services.AddSingleton<INotificationsClient, NotificationsClient>();
         services.AddSingleton<IPromptsClient, PromptsClient>();
         services.AddSingleton<Gaia.Sdk.Projects.ProjectsClient>();
