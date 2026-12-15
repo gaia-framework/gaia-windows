@@ -699,6 +699,8 @@ public sealed partial class InsightsTests
 
         public bool? NotificationsEnabled { get; set; }
 
+        public bool PushEnabled { get; init; }
+
         public int? ModelRequestCeiling { get; set; }
 
         public int? NotificationCeiling { get; set; }
@@ -821,7 +823,7 @@ public sealed partial class InsightsTests
                     new("assistant:who", "Assistant", "assistant", ""),
                     new("project:ungranted", "Unapproved", "project", "")
                 } },
-                "preferences" => new InsightPreferences { Enabled = Enabled, Paused = Paused, Voice = true,
+                "preferences" => new InsightPreferences { Enabled = Enabled, Paused = Paused, Voice = true, Push = PushEnabled,
                     Reliability = Policy,
                     Shadow = Shadow,
                     ClarifyDates = ClarifyDates,
