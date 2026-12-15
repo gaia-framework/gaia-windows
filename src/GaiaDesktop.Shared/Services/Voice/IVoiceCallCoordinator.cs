@@ -8,6 +8,10 @@ public interface IVoiceCallCoordinator
     {
     }
 
+    void StartInsightOffer(string conversationId, string sessionId, Audio.IAudioSessionService audio,
+        Action<InsightBriefingRequest?> display, CancellationToken token) =>
+        StartInsightOffer(conversationId, sessionId, audio, token);
+
     void CancelInsightOffer()
     {
     }

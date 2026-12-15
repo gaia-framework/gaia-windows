@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Gaia.Sdk.Core;
+
 namespace Gaia.Sdk.Insights;
 
 public sealed partial class InsightsClient
@@ -16,12 +19,19 @@ public sealed partial class InsightsClient
             throw new ArgumentException("Choose at least one learning setting.", nameof(update));
         if (update.InvestigationLimit is < 0 or > 12)
             throw new ArgumentOutOfRangeException(nameof(update), "Choose 0 to 12 checks per day.");
+        if (update.BriefingLength is not (null or "brief" or "detailed"))
+            throw new ArgumentException("Choose brief or detailed spoken briefings.", nameof(update));
+        if (update.TimeZone is { } zone && zone is not ("UTC" or "GMT") &&
+            (!zone.Contains('/') || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var resolved) || !resolved.HasIanaId))
+            throw new ArgumentException("Choose an IANA time zone or UTC.", nameof(update));
+        if (update.WorkSchedule != null && InsightWorkday.ValidationError(update.WorkSchedule) is { } error)
+            throw new ArgumentException(error, nameof(update));
 
         return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, new
         {
             revision, scope?.ProjectId, scope?.AssistantId, action = "settings",
             update.RememberFeedback, update.SmartCatchUp, update.BackgroundInvestigations, update.ReviewBehavior,
-            update.InvestigationLimit
+            update.InvestigationLimit, update.SpokenBriefings, update.BriefingLength, update.WorkSchedule, update.TimeZone
         }, token);
     }
 
@@ -56,11 +66,23 @@ public sealed partial class InsightsClient
             goal.Steps.Any(step => string.IsNullOrWhiteSpace(step.Label) || step.Label.Length > 180))
             throw new ArgumentException("Use 1 to 10 milestones of 1 to 180 characters each.", nameof(goal));
 
-        return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, new
+        if (goal.Steps.Any(step => step.Minutes is < 1 or > 4800))
+            throw new ArgumentOutOfRangeException(nameof(goal), "Use 1 to 4800 minutes for each estimate.");
+
+        var payload = JsonSerializer.SerializeToNode(new
         {
             revision, scope?.ProjectId, scope?.AssistantId, action = "save_goal",
             goal.Id, goal.Title, goal.State, goal.Steps
-        }, token);
+        }, GaiaJson.Options)!.AsObject();
+
+        if (goal.HasTargetAt)
+            payload["targetAt"] = Instant(goal.TargetAt);
+
+        for (var i = 0; i < goal.Steps.Count; i++)
+            if (goal.Steps[i].HasMinutes && goal.Steps[i].Minutes == null)
+                payload["steps"]![i]!["minutes"] = null;
+
+        return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, payload, token);
     }
 
     public Task<InsightContinuity> DeleteGoalAsync(int revision, string id, InsightScope? scope = null,

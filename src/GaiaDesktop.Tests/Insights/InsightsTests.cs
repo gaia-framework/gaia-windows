@@ -681,6 +681,12 @@ public sealed partial class InsightsTests
 
         public int Leases { get; private set; }
 
+        public List<string> VoiceDecisions { get; } = [];
+
+        public HttpStatusCode? BriefingCapabilityFailure { get; init; }
+
+        public int BriefingCapabilityRequests { get; private set; }
+
         public bool Available { get; set; } = true;
 
         public bool Enabled { get; init; } = true;
@@ -705,9 +711,13 @@ public sealed partial class InsightsTests
 
         public int? NotificationCeiling { get; set; }
 
+        public bool? VoiceEnabled { get; init; }
+
         public bool? TimedReminders { get; init; }
 
         public string QuietEnd { get; init; } = "22:00";
+
+        public string SavedTimeZone { get; set; } = "UTC";
 
         public bool? Shadow { get; set; }
 
@@ -720,6 +730,8 @@ public sealed partial class InsightsTests
         public bool? ClarifyDates { get; init; }
 
         public InsightPreferences? LastSaved { get; private set; }
+
+        public string? PreferencesPatch { get; private set; }
 
         public string ApiBaseUrl { get; set; } = "https://insights.test/api/v1";
 
@@ -791,13 +803,37 @@ public sealed partial class InsightsTests
                 revision++;
 
             if (path == "voice")
+            {
+                var body = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken);
+                if (body.TryGetProperty("briefing", out var capable) && capable.GetBoolean())
+                {
+                    BriefingCapabilityRequests++;
+                    if (BriefingCapabilityFailure.HasValue)
+                        return new(BriefingCapabilityFailure.Value) { Content = JsonContent.Create(new { error = "Unsupported" }) };
+                }
+
                 Leases++;
+                if (SpokenBriefings == true)
+                {
+                    if (body.TryGetProperty("answer", out var answer))
+                    {
+                        VoiceDecisions.Add(answer.GetString()!);
+                        return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { briefing = "Schedule changed" }) };
+                    }
+
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(
+                        new { announcement = InsightVoiceOffer.Prompt, offerId = Guid.NewGuid(), count = 2 }) };
+                }
+            }
 
             if (path == "preferences" && request.Method == HttpMethod.Get)
                 BeforePreferences?.Invoke();
 
             if (path == "preferences" && request.Method == HttpMethod.Patch)
-                LastSaved = await request.Content!.ReadFromJsonAsync<InsightPreferences>(cancellationToken);
+            {
+                PreferencesPatch = await request.Content!.ReadAsStringAsync(cancellationToken);
+                LastSaved = await request.Content.ReadFromJsonAsync<InsightPreferences>(cancellationToken);
+            }
 
             if (path == "preview")
                 PreviewRequest = await request.Content!.ReadAsStringAsync(cancellationToken);
@@ -814,6 +850,7 @@ public sealed partial class InsightsTests
                     TimedReminders = TimedReminders,
                     NotificationCeiling = NotificationCeiling,
                     NotificationsEnabled = NotificationsEnabled,
+                    VoiceEnabled = VoiceEnabled,
                     ModelRequestCeiling = ModelRequestCeiling,
                     ReviewEnabled = ReviewEnabled
                 },
@@ -831,7 +868,7 @@ public sealed partial class InsightsTests
                     Sources = Policy == null
                         ? ["memory", "project:project", "assistant:who"]
                         : ["memory", "project:project", "assistant:who", "learned", "activity"],
-                    QuietEnd = QuietEnd },
+                    TimeZone = SavedTimeZone, QuietEnd = QuietEnd },
                 "catch-up" when Writes > 0 && !StaleCheckpoint => new InsightCatchUp([], now, now, null, 0),
                 "catch-up" => new InsightCatchUp([
                     item with { Id = "suggestion", Classification = "suggestion" }, item,

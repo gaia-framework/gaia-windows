@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Set working hours for each day, including overnight shifts, under Insights → Goals & learning. Search for an account time zone or copy the device zone once. Quiet hours, goal planning and briefings share the saved zone.
+- Set a target and working time estimates for a goal. See how the plan changes, check the facts behind a forecast and compare recent feedback with the previous period.
+- On supported personal calls, opt into brief or detailed spoken updates. GAIA waits for a separate answer before reading a briefing. Fresh calls are excluded.
+- Extend the pending Gaia.Sdk 4.4.0 Insights contracts with optional planning, weekly working hours and time zone, feedback and single-use spoken briefing support. Existing callers can omit the new fields.
 - Retry a failed companion renderer once, wait for corrected voice captions, and let AI reactions finish across quiet gaps in speech.
 - Set up optional Insights from the Windows inbox. Choose sources, topics, quiet hours and daily limits, preview delivery privately and pause checks without clearing history. Fresh conversations are excluded.
 - Review evidence, follow goal and release updates, and see what changed or why GAIA stayed quiet. Discuss an item in an editable, unsent chat draft with the same project and assistant.

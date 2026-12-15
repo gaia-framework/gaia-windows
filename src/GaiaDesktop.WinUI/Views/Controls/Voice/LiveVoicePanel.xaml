@@ -20,7 +20,23 @@
                 Visibility="{x:Bind ViewModel.HasActivity, Mode=OneWay, Converter={StaticResource Visible}}" />
             <Button x:Name="RecordingsButton" Content="Recordings" Click="Recordings_Click" />
         </controls:WrapPanel>
-        <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
+        <StackPanel Grid.Row="1" Spacing="8">
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="12"
+                    Visibility="{x:Bind ViewModel.HasBriefing, Mode=OneWay, Converter={StaticResource Visible}}">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="{x:Bind ViewModel.BriefingLabel, Mode=OneWay}" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                    <TextBlock Text="Choose below or say “Read my briefing”." TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"/>
+                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                        <Button Content="Read aloud" Command="{x:Bind ViewModel.ReadBriefingCommand, Mode=OneWay}" Style="{ThemeResource AccentButtonStyle}"/>
+                        <Button Content="Not now" Command="{x:Bind ViewModel.DismissBriefingCommand, Mode=OneWay}"/>
+                    </controls:WrapPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}"/>
+        </StackPanel>
         <ScrollViewer x:Name="CallDetails" Grid.Row="2" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,16,8" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="10">
                 <StackPanel Visibility="{x:Bind ShowInput, Mode=OneWay, Converter={StaticResource Visible}}">

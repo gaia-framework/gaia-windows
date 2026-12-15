@@ -12,7 +12,23 @@ public sealed record InsightSituation(
     public string? Plan { get; init; }
 
     public string? Investigation { get; init; }
+
+    public InsightOutlook? Outlook { get; init; }
 }
+
+/// <summary>Scoped evidence and a projection based on the currently authorized information.</summary>
+public sealed record InsightOutlook(
+    string Status,
+    string Summary,
+    DateTimeOffset? TargetAt,
+    DateTimeOffset? StartBy,
+    IReadOnlyList<InsightPlannedMilestone> Milestones,
+    IReadOnlyList<string> Facts,
+    IReadOnlyList<string> Risks,
+    string Next,
+    IReadOnlyList<string> EvidenceIds);
+
+public sealed record InsightPlannedMilestone(string Label, int Minutes, DateTimeOffset? StartAt, DateTimeOffset? FinishAt);
 
 /// <summary>Only verified and owner-confirmed records are established connections.</summary>
 public sealed record InsightSituationLink(string ItemId, string Title, string Reason, string Relationship);

@@ -46,3 +46,17 @@ public sealed record InsightDelivery(string Stage, int Attempts, bool Acknowledg
     bool CanProtect, IReadOnlyList<InsightDeliveryEvent> Events, string? Outcome = null, string? NotificationId = null);
 
 public sealed record InsightDeliveryEvent(string Stage, DateTimeOffset At, string Detail);
+
+/// <summary>Observations from feedback in one destination, including a comparison with the preceding window.</summary>
+public sealed record InsightEvaluation(
+    int Days,
+    int Helpful,
+    int Inaccurate,
+    int Mistimed,
+    int Missed,
+    int Dismissed,
+    int PreviousHelpful,
+    int PreviousRated,
+    int Rated,
+    string Summary,
+    string Advice);

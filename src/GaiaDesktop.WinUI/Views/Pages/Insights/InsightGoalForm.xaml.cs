@@ -18,7 +18,7 @@ public sealed partial class InsightGoalForm : UserControl
         if (DataContext is not InsightGoalEditor { CanAdd: true } editor)
             return;
 
-        editor.Steps.Add(new());
+        editor.AddStep();
         Steps.UpdateLayout();
         if (Steps.ContainerFromIndex(editor.Steps.Count - 1) is DependencyObject last &&
             Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(last) is UIElement field)
@@ -33,6 +33,15 @@ public sealed partial class InsightGoalForm : UserControl
         if (editor.CanRemove)
             editor.Steps.Remove(step);
         else
+        {
             step.Label = "";
+            step.Estimate = "";
+        }
+    }
+
+    private void ClearDate(object sender, RoutedEventArgs args)
+    {
+        if (DataContext is InsightGoalEditor editor)
+            editor.TargetDate = null;
     }
 }

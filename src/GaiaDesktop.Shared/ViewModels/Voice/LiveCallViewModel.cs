@@ -17,7 +17,7 @@ using GaiaDesktop.Shared.Services.Subagents;
 
 namespace GaiaDesktop.Shared.ViewModels.Voice;
 /// <summary>Normalized Live presentation shared by inline and standalone calls.</summary>
-public sealed class LiveCallViewModel : ObservableObject, IDisposable
+public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly IDispatcherService dispatcher;
@@ -290,6 +290,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         workerReady = false;
         localReady = false;
         lifetime?.Cancel();
+        ShowBriefing(null);
         lifetime?.Dispose();
         lifetime = new CancellationTokenSource();
         presentation = new VoicePresentationQueue(dispatcher);
@@ -419,9 +420,7 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
         var type = typeValue.GetString();
         var payload = value.GetProperty("payload");
 
-        if (type is "voice.audio.delta" or "voice.session.media" or "voice.error" or "voice.session.closed"
-            or "voice.task.result" or "voice.request.updated" or "conversation.entry.added" or "message.persisted"
-            or "voice.recording.updated" or "voice.playback.clear" or "conversation.entry.updated")
+        if (ShouldCancelOffer(type, value, payload))
             callCoordinator?.CancelInsightOffer();
 
         if (type is "conversation.entry.added" or "conversation.entry.updated" or "message.persisted")
@@ -1251,8 +1250,15 @@ public sealed class LiveCallViewModel : ObservableObject, IDisposable
             return;
 
         insightOfferAttempted = true;
-        if (!outputMuted && !microphoneMuted && !recording && !History && Ready && conversationId == insightConversationId)
-            callCoordinator?.StartInsightOffer(conversationId, SessionId, audio, lifetime.Token);
+        if (!CanHearBriefing)
+            return;
+
+        var owner = lifetime;
+        callCoordinator?.StartInsightOffer(conversationId, SessionId, audio, request =>
+        {
+            if (ReferenceEquals(owner, lifetime))
+                ShowBriefing(request);
+        }, lifetime.Token);
     }
 
     public void Dispose()

@@ -22,9 +22,23 @@ public sealed partial class InsightsPage
         ContinuityPane.LinkRequested += ReviewLink;
         ContinuityPane.BudgetRequested += SaveBudget;
         ContinuityPane.LearningRequested += OpenLearning;
+        ContinuityPane.DeliveryRequested += OpenDelivery;
+        ContinuityPane.BriefingsRequested += SaveBriefings;
+        ContinuityPane.WorkHoursRequested += EditWorkHours;
     }
 
     private async void OpenLearning() => await OpenSectionAsync("Learning");
+
+    private async void OpenDelivery() => await OpenSectionAsync("Delivery");
+
+    private async void SaveBriefings()
+    {
+        if (viewModel.Continuity is not { } panel)
+            return;
+
+        await viewModel.SaveSpokenBriefingsAsync(panel, token);
+        ArrangePanels();
+    }
 
     private async Task OpenSectionAsync(string key)
     {
@@ -136,13 +150,53 @@ public sealed partial class InsightsPage
         }
     }
 
+    private async void EditWorkHours()
+    {
+        if (viewModel.Continuity is not { WorkSchedule: { } schedule } panel ||
+            dialog != null || !viewModel.CanInteract || token.IsCancellationRequested || XamlRoot == null)
+            return;
+
+        var editor = new InsightWorkHoursEditor(schedule, panel.PlanningZone, panel.EditableZone, () => viewModel.Now);
+        var prompt = new ContentDialog
+        {
+            Title = "Working hours",
+            RequestedTheme = ActualTheme,
+            XamlRoot = XamlRoot,
+            PrimaryButtonText = "Save hours",
+            CloseButtonText = "Cancel",
+            IsPrimaryButtonEnabled = false,
+            Content = new InsightWorkHoursForm(editor)
+        };
+        dialog = prompt;
+        editor.PropertyChanged += (_, _) => prompt.IsPrimaryButtonEnabled = editor.CanSave;
+        try
+        {
+            if (await prompt.ShowAsync() != ContentDialogResult.Primary)
+                return;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return;
+        }
+        finally
+        {
+            dialog = null;
+        }
+
+        if (editor.Build() is { } update)
+        {
+            await viewModel.SaveWorkHoursAsync(panel, update, token, editor.ZoneEditor?.ChangedZone);
+            ArrangePanels();
+        }
+    }
+
     private async void EditGoal(InsightGoalCard? goal)
     {
         if (viewModel.Continuity is not { } panel || dialog != null || !viewModel.CanInteract ||
             token.IsCancellationRequested || XamlRoot == null)
             return;
 
-        var editor = new InsightGoalEditor(goal?.Data);
+        var editor = new InsightGoalEditor(goal?.Data, panel.PlanningZone);
         dialog = new ContentDialog
         {
             Title = goal == null ? "Add goal" : "Edit goal",

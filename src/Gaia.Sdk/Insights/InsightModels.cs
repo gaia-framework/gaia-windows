@@ -73,6 +73,10 @@ public sealed record InsightPreferences
 
     public string TimeZone { get; init; } = "UTC";
 
+    /// <summary>Omit timeZone from the preferences patch, leaving its saved value intact.</summary>
+    [JsonIgnore]
+    public bool PreserveTimeZone { get; init; }
+
     public string QuietStart { get; init; } = "22:00";
 
     public string QuietEnd { get; init; } = "08:00";

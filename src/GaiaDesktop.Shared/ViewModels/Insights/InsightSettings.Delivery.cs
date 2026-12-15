@@ -41,7 +41,7 @@ public sealed partial class InsightSettings
 
     private static bool AllowsQuietOverride(InsightStatus service, InsightPreferences preferences) =>
         service.ReliabilityEnabled == true && preferences.Reliability?.CriticalQuiet == true &&
-        TimeZoneInfo.TryFindSystemTimeZoneById(preferences.TimeZone, out _);
+        InsightTimeZoneEditor.Resolve(preferences.TimeZone) != null;
 
     private DateTimeOffset? ResolveFocus()
     {
@@ -51,7 +51,7 @@ public sealed partial class InsightSettings
             0 => null,
             1 => current.AddHours(1),
             2 => current.AddHours(4),
-            3 => Tomorrow(current, TimeZoneInfo.FindSystemTimeZoneById(TimeZone.Trim())),
+            3 => Tomorrow(current, ZoneEditor.Zone ?? throw new ArgumentException(ZoneEditor.Error)),
             4 when original.FocusUntil.HasValue => original.FocusUntil > current ? original.FocusUntil : null,
             _ => throw new ArgumentException("Choose how long to pause alerts in Availability.")
         };

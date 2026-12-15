@@ -4,6 +4,7 @@
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
     <UserControl.Resources>
         <converters:StringNullOrEmptyToVisibilityConverter x:Key="ShowText"/>
+        <converters:BooleanToVisibilityConverter x:Key="Show"/>
     </UserControl.Resources>
     <StackPanel Spacing="10">
         <ScrollViewer MaxHeight="420" x:Name="EditorScroll">
@@ -16,16 +17,37 @@
                     <ComboBoxItem Content="Paused"/>
                     <ComboBoxItem Content="Completed"/>
                 </ComboBox>
+                <StackPanel Spacing="6" Visibility="{Binding CanPlan, Converter={StaticResource Show}}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <CalendarDatePicker Header="Target date (optional)" Date="{Binding TargetDate, Mode=TwoWay}"
+                                            HorizontalAlignment="Stretch" PlaceholderText="Choose a date"/>
+                        <Button Grid.Column="1" Content="Clear" Click="ClearDate" VerticalAlignment="Bottom"
+                                AutomationProperties.Name="Clear target date" IsEnabled="{Binding HasTarget}"/>
+                    </Grid>
+                    <TimePicker Time="{Binding TargetTime, Mode=TwoWay}" ClockIdentifier="24HourClock"
+                                Header="{Binding TargetTimeLabel}" Visibility="{Binding HasTarget, Converter={StaticResource Show}}"/>
+                    <TextBlock Text="{Binding TargetHelp}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
                 <StackPanel Spacing="6">
                     <TextBlock Text="Milestones" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3"/>
                     <TextBlock Text="Add up to 10 steps. Check them off on your goal card or use the automatic release checks below." TextWrapping="Wrap"/>
+                    <TextBlock Text="List steps in order. Optional estimates use 1 to 4,800 working minutes per step."
+                               TextWrapping="Wrap" Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
                     <ItemsControl x:Name="Steps" ItemsSource="{Binding Steps}" AutomationProperties.Name="Edit milestones">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,4">
                                     <StackPanel Spacing="4">
-                                        <TextBox MaxLength="180" Text="{Binding Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        <TextBox x:Name="MilestoneTitle" MaxLength="180" Text="{Binding Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  AutomationProperties.Name="Milestone" PlaceholderText="Describe a step" TextWrapping="Wrap"/>
+                                        <Grid ColumnDefinitions="100,*" ColumnSpacing="8"
+                                              Visibility="{Binding CanPlan, Converter={StaticResource Show}}">
+                                            <TextBox x:Name="EstimateMinutes" Text="{Binding Estimate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.Name="Estimated minutes" PlaceholderText="Optional" InputScope="Number"/>
+                                            <TextBlock Grid.Column="1" Text="minutes" VerticalAlignment="Center" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
                                         <TextBlock Text="{Binding Hint}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                                    Visibility="{Binding Hint, Converter={StaticResource ShowText}}"/>

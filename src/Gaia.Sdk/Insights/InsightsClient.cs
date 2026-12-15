@@ -34,11 +34,15 @@ public sealed partial class InsightsClient(
 
     public Task<InsightPreferences> SavePreferencesAsync(InsightPreferences preferences, CancellationToken token = default)
     {
-        if (!preferences.HasFocusUntil)
+        if (!preferences.HasFocusUntil && !preferences.PreserveTimeZone)
             return SendJsonAsync<InsightPreferences>(HttpMethod.Patch, $"{Root}/preferences", preferences, token);
 
         var patch = JsonSerializer.SerializeToNode(preferences, GaiaJson.Options)!.AsObject();
-        patch["focusUntil"] = Instant(preferences.FocusUntil);
+        if (preferences.HasFocusUntil)
+            patch["focusUntil"] = Instant(preferences.FocusUntil);
+        if (preferences.PreserveTimeZone)
+            patch.Remove("timeZone");
+
         return SendJsonAsync<InsightPreferences>(HttpMethod.Patch, $"{Root}/preferences", patch, token);
     }
 
