@@ -7,6 +7,7 @@
 - Read the timing, cost and approval terms for a linked action before confirming. Expand the exact reminder, Watcher or workflow parameters for inspection.
 - Protect deadlines, acknowledge alerts, inspect delivery history and choose reminder times in Inbox, Catch up and Briefing. Opt in to clarifying missing dates in chat or voice. Windows rechecks an alert before opening it and keeps Back navigation in its original scope.
 - On compatible servers, verify Insights push notifications in the app and show one alert when live and push delivery overlap. Other notifications keep their configured delivery format.
+- Correct the packaged executable path Windows uses to start GAIA for a background push or notification click.
 - Choose whether Insights may investigate in the background, plan ahead or learn from feedback. Review suggestions and restore earlier choices. Control delivery, model usage and automatic reminders separately.
 - Add the authenticated Insights client, contracts and notification support in Gaia.Sdk 4.4.0. Existing callers can continue using their current APIs.
 
