@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.ObjectModel;
 using GaiaDesktop.Shared.ViewModels.Voice;
 
 namespace GaiaDesktop.Shared.ViewModels.Companion;
@@ -155,6 +156,17 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
     }
 
+    // Find the caller before limiting context. A single reply can contain
+    // several segments before the caller's final revision reaches us.
+    private int LastCallerIndex(ObservableCollection<VoiceCaptionViewModel> entries)
+    {
+        for (var i = entries.Count - 1; i >= firstCaption; i--)
+        {
+            if (entries[i].Speaker == "user" && !string.IsNullOrWhiteSpace(entries[i].Text)) return i;
+        }
+        return -1;
+    }
+
     public void Voice(LiveCallViewModel call, CompanionPreferences preferences, long now, bool renderReady)
     {
         if (!started) Begin(call);
@@ -188,8 +200,8 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
 
         // Keep the caller turn stable even if the assistant starts before the final revision.
-        var start = Math.Max(firstCaption, entries.Count - 4);
-        var user = entries.Skip(start).LastOrDefault(entry => entry.Speaker == "user" && !string.IsNullOrWhiteSpace(entry.Text));
+        var caller = LastCallerIndex(entries);
+        var user = caller < 0 ? null : entries[caller];
         if (user != null && user.Id != lastUser)
         {
             if (user.Id != observed)
@@ -236,8 +248,10 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             if (user.Partial ? !replyAt.HasValue || now - replyAt.Value < 250 : replyAt == null && now - changed < 350) return;
 
             lastUser = user.Id;
-            var lines = entries.Skip(start).TakeWhile(item => item != user).Append(user).Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
-                .TakeLast(4).Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
+            var start = Math.Max(firstCaption, caller - 3);
+            var lines = entries.Skip(start).Take(caller - start + 1)
+                .Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
+                .Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
             _ = RequestAsync(true, call.SessionId, new
             {
                 style = previous?.Style ?? preferences.StyleName,

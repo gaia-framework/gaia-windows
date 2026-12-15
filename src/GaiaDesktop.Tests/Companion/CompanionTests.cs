@@ -192,8 +192,10 @@ public sealed partial class LiveCallViewModelTests
         Assert.Single(probe.Requests);
     }
 
-    [Fact]
-    public async Task LateFinalWinsDuringReplyAndQuietPlayoutDoesNotInterrupt()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task LateFinalWinsDuringReplyAndQuietPlayoutDoesNotInterrupt(int segments)
     {
         using var audio = new Audio();
         using var model = new LiveCallViewModel(new Dispatcher(), audio, null);
@@ -206,9 +208,12 @@ public sealed partial class LiveCallViewModelTests
         user.Apply(1, "unfinished", true);
         model.Captions.Add(user);
         director.Voice(model, options, 10000, false);
-        var reply = new VoiceCaptionViewModel("reply", "assistant");
-        reply.Apply(1, "answer");
-        model.Captions.Add(reply);
+        for (var i = 0; i < segments; i++)
+        {
+            var reply = new VoiceCaptionViewModel($"reply-{i}", "assistant");
+            reply.Apply(1, "answer");
+            model.Captions.Add(reply);
+        }
         director.Voice(model, options, 10600, true);
         director.Voice(model, options, 10800, true);
         Assert.Empty(probe.Requests);
