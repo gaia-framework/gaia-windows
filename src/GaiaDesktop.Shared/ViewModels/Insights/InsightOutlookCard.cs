@@ -63,6 +63,9 @@ public sealed record InsightMilestoneWindow(InsightPlannedMilestone Step, TimeZo
             var start = TimeZoneInfo.ConvertTime(Step.StartAt.Value, Zone);
             var finish = TimeZoneInfo.ConvertTime(Step.FinishAt.Value, Zone);
             var end = start.Date == finish.Date ? $"{finish:t}" : $"{finish:g}";
+            if (start.Offset != finish.Offset || Zone.IsAmbiguousTime(start) || Zone.IsAmbiguousTime(finish))
+                return $"{start:g} (UTC{start:zzz}) – {end} (UTC{finish:zzz}) · {duration}";
+
             return $"{start:g} – {end} · {duration}";
         }
     }

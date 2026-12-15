@@ -15,7 +15,8 @@ public sealed partial class InsightsViewModel
     {
         var project = Projects.First(filter => filter.Id == Scope.ProjectId);
         var assistant = Assistants.First(filter => filter.Id == Scope.AssistantId);
-        Continuity = new(data, preferences!, $"{project.Label} · {assistant.Label}");
+        var voiceAvailable = status is { VoiceEnabled: not false, NotificationCeiling: not 0 };
+        Continuity = new(data, preferences!, $"{project.Label} · {assistant.Label}", voiceAvailable);
         if (Selected != null && !Continuity.Contains(Selected.Data.Id))
             CloseDetail();
     }

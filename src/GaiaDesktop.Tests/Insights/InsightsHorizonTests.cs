@@ -285,6 +285,46 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public void WorkWindowDisambiguatesRepeatedTimesAcrossFallBack()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var first = new DateTimeOffset(2027, 11, 7, 5, 30, 0, TimeSpan.Zero);
+        var window = new InsightMilestoneWindow(new("Check the service", 60, first, first.AddHours(1)), zone);
+        Assert.Contains("UTC-04:00", window.Window);
+        Assert.Contains("UTC-05:00", window.Window);
+        var normal = first.AddDays(1);
+        window = new(new("Check the service", 60, normal, normal.AddHours(1)), zone);
+        Assert.DoesNotContain("UTC", window.Window);
+    }
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 0)]
+    public async Task ServerPausedVoiceAllowsOptOutOnly(bool voice, int ceiling)
+    {
+        using var api = new Fixture
+        {
+            ContinuityEnabled = true,
+            SpokenBriefings = true,
+            VoiceEnabled = voice,
+            NotificationCeiling = ceiling
+        };
+        var vm = api.ViewModel();
+        await vm.LoadAsync(InsightTab.Continuity, new(), default);
+        var panel = vm.Continuity!;
+        var options = panel.Briefings!;
+        Assert.False(options.CanEnable);
+        Assert.True(options.CanEdit);
+        Assert.Contains("disabled on this server", options.Help);
+        options.Choice = 2;
+        await vm.SaveSpokenBriefingsAsync(panel, default);
+        Assert.Empty(api.ContinuityWrites);
+        options.Choice = 0;
+        await vm.SaveSpokenBriefingsAsync(panel, default);
+        Assert.False(Assert.Single(api.ContinuityWrites).GetProperty("spokenBriefings").GetBoolean());
+    }
+
+    [Fact]
     public void EvaluationAndSpokenControlsRespectConsentAndServerCapability()
     {
         var saved = new InsightPreferences { Reliability = new() { LearnOutcomes = true } };

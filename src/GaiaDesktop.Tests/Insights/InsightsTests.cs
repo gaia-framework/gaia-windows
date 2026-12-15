@@ -711,6 +711,8 @@ public sealed partial class InsightsTests
 
         public int? NotificationCeiling { get; set; }
 
+        public bool? VoiceEnabled { get; init; }
+
         public bool? TimedReminders { get; init; }
 
         public string QuietEnd { get; init; } = "22:00";
@@ -848,6 +850,7 @@ public sealed partial class InsightsTests
                     TimedReminders = TimedReminders,
                     NotificationCeiling = NotificationCeiling,
                     NotificationsEnabled = NotificationsEnabled,
+                    VoiceEnabled = VoiceEnabled,
                     ModelRequestCeiling = ModelRequestCeiling,
                     ReviewEnabled = ReviewEnabled
                 },

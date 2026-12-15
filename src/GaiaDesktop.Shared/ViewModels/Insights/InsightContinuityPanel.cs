@@ -132,12 +132,13 @@ public sealed record InsightSuggestionCard(InsightSuggestion Data)
 /// <summary>Immutable view of one server revision. Commands must originate from this exact view.</summary>
 public sealed class InsightContinuityPanel
 {
-    public InsightContinuityPanel(InsightContinuity data, InsightPreferences saved, string destination)
+    public InsightContinuityPanel(InsightContinuity data, InsightPreferences saved, string destination,
+        bool voiceAvailable = true)
     {
         Revision = data.Revision;
         Destination = destination;
         if (data.SpokenBriefings.HasValue)
-            Briefings = new(data, saved.Voice);
+            Briefings = new(data, saved, voiceAvailable);
 
         if (data.SpokenBriefings.HasValue || data.WorkSchedule != null)
             PlanningZone = InsightTimeZoneEditor.Resolve(data.TimeZone ?? saved.TimeZone);

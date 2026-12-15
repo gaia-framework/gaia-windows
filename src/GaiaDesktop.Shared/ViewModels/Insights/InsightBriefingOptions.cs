@@ -7,20 +7,31 @@ public sealed partial class InsightBriefingOptions : ObservableObject
 {
     private readonly int original;
 
-    public InsightBriefingOptions(InsightContinuity data, bool voice)
+    public InsightBriefingOptions(InsightContinuity data, InsightPreferences preferences, bool serviceAvailable)
     {
-        CanEnable = voice;
-        original = data.SpokenBriefings != true ? 0 : data.BriefingLength == "detailed" ? 2 : 1;
+        CanEnable = serviceAvailable && preferences.Voice;
+        original = data.SpokenBriefings switch
+        {
+            true when data.BriefingLength == "detailed" => 2,
+            true => 1,
+            _ => 0
+        };
         Choice = original;
+        Help = preferences switch
+        {
+            _ when !serviceAvailable => "Voice offers are disabled on this server.",
+            { Voice: false } => "Spoken updates are inactive. Turn on Voice offers in Delivery settings first.",
+            { DailyLimit: 0 } => "Voice offers are paused while your daily interruption limit is zero.",
+            { Level: "minimal" } => "Voice offers are paused while your activity level is Minimal.",
+            _ => "In an eligible personal call, GAIA asks before reading updates aloud. You can decline or interrupt. Fresh calls are excluded."
+        };
     }
 
     public bool CanEnable { get; }
 
     public bool CanEdit => CanEnable || original != 0;
 
-    public string Help => CanEnable
-        ? "In an eligible personal call, GAIA asks before reading updates aloud. You can decline or interrupt. Fresh calls are excluded."
-        : "Spoken updates are inactive. Turn on Voice offers in Delivery settings first.";
+    public string Help { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSave))]
