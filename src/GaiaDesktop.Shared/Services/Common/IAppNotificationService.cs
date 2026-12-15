@@ -14,6 +14,10 @@ namespace GaiaDesktop.Shared.Services.Common
         /// </summary>
         void Initialize();
 
+        bool IsWindowActive { get; }
+
+        Task ActivateAsync(string arguments);
+
         /// <summary>
         /// Shows a basic notification with the provided title and message.
         /// </summary>

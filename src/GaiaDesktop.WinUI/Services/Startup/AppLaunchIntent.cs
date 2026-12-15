@@ -8,14 +8,18 @@ namespace GaiaDesktop.WinUI.Services.Startup
 {
     internal sealed class AppLaunchIntent
     {
-        private AppLaunchIntent(bool background, bool startLocalAgent)
+        private AppLaunchIntent(bool background, bool startLocalAgent, bool push = false)
         {
             Background = background;
             StartLocalAgent = startLocalAgent;
+            Push = push;
         }
 
         public bool Background { get; }
         public bool StartLocalAgent { get; }
+        public bool Push { get; }
+
+        private static AppLaunchIntent PushActivation { get; } = new(background: true, startLocalAgent: false, push: true);
 
         public bool HasAnyIntent => Background || StartLocalAgent;
 
@@ -30,6 +34,9 @@ namespace GaiaDesktop.WinUI.Services.Startup
 
         public static AppLaunchIntent FromArguments(string? arguments)
         {
+            if (HasFlag(arguments, "----WindowsAppRuntimePushServer:"))
+                return PushActivation;
+
             return new AppLaunchIntent(
                 HasFlag(arguments, "--background"),
                 HasFlag(arguments, "--start-local-agent"));
@@ -37,6 +44,9 @@ namespace GaiaDesktop.WinUI.Services.Startup
 
         public static AppLaunchIntent FromActivation(AppActivationArguments? activationArguments)
         {
+            if (activationArguments?.Kind == ExtendedActivationKind.Push)
+                return PushActivation;
+
             if (activationArguments?.Kind == ExtendedActivationKind.StartupTask
                 && activationArguments.Data is IStartupTaskActivatedEventArgs startupTask
                 && string.Equals(

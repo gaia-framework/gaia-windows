@@ -3992,7 +3992,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void SyncNotificationPreferencesFromService()
         {
             var preferences = _notificationService.Preferences;
-            var nextPreferences = NotificationPreferenceCategories.All.Select(category =>
+            // Insights has its own revision-bound editor with the current server channel gates.
+            var nextPreferences = NotificationPreferenceCategories.SupportedBy(preferences)
+                .Where(category => category != NotificationPreferenceCategories.Insights).Select(category =>
             {
                 var preference = preferences?.Categories.TryGetValue(category, out var existingPreference) == true
                     ? existingPreference

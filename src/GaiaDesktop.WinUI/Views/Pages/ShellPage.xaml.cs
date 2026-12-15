@@ -4,6 +4,7 @@ using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Services.Notifications;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Insights;
 using GaiaDesktop.Shared.Services.Auth;
 using GaiaDesktop.Shared.Services.Voice;
 using GaiaDesktop.WinUI.Helpers;
@@ -82,7 +83,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             // Sidebar destinations start a fresh visit. Journal and source excursions
             // need their return chain without retaining unrelated top-level pages.
-            if (e.NavigationMode == NavigationMode.New && e.Parameter is not (IdentityPageVisit or IdentitySourceTarget))
+            if (e.NavigationMode == NavigationMode.New && e.Parameter is not (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion))
                 ContentFrame.BackStack.Clear();
 
             ViewModel.SetVoicePageActive(e.SourcePageType == typeof(VoiceChatPage));
@@ -102,6 +103,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(ComputersPage) => "Computers",
                 nameof(ProjectsPage) => "Projects",
                 nameof(IdentityPage) => "Settings",
+                nameof(InsightsPage) => "Insights",
                 nameof(WatchersPage) => "Watchers",
                 nameof(WorkflowsPage) => "Workflows",
                 nameof(TasksPage) => "Tasks",

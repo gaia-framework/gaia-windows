@@ -479,6 +479,12 @@ public sealed partial class ProjectsPage : Page, IDisposable
     });
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await Run(ct => Load(_project?.Id, ct));
+    private void Insights_Click(object sender, RoutedEventArgs e)
+    {
+        if (_project is { } project)
+            InsightsPageVisit.Open(projectId: project.Id);
+    }
+
     private async void Settings_Click(object sender, RoutedEventArgs e) => await Run(ct => Edit(_project, ct));
     private async void Back_Click(object sender, RoutedEventArgs e) => await Run(ct => Load(null, ct));
     private async void Section_Changed(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)

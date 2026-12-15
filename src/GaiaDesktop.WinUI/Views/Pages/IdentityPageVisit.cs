@@ -60,4 +60,4 @@ internal enum IdentityDetailSection { Entry, Evidence, Revisions }
 
 internal sealed record IdentityEntryRef(string Id, int Revision, DateTimeOffset RecordedAt, IdentityDetailSection Section, double ScrollOffset);
 
-internal sealed record IdentitySourceTarget(ConversationDto Conversation, string MessageId);
+internal sealed record IdentitySourceTarget(ConversationDto Conversation, string MessageId, bool FromInsights = false);

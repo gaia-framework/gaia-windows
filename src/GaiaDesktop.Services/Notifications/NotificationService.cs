@@ -9,7 +9,7 @@ using GaiaDesktop.Shared.Services.Notifications;
 
 namespace GaiaDesktop.Services.Notifications
 {
-    public class NotificationService : INotificationService
+    public partial class NotificationService : INotificationService, IInsightUpdates
     {
         private readonly ITokenStorageService _tokenStorageService;
         private readonly IUserSettingsService _userSettingsService;
@@ -19,6 +19,7 @@ namespace GaiaDesktop.Services.Notifications
         private readonly INotificationsClient _notificationsClient;
         private readonly ILoggerService _loggerService;
         private readonly object _syncRoot = new();
+        private readonly IDispatcherService? _dispatcher;
 
         private List<NotificationItem> _notifications = new();
         private NotificationPreferences? _preferences;
@@ -34,7 +35,11 @@ namespace GaiaDesktop.Services.Notifications
             IInAppNotificationService inAppNotificationService,
             IWindowsPushChannelService windowsPushChannelService,
             INotificationsClient notificationsClient,
-            ILoggerService loggerService)
+            ILoggerService loggerService,
+            IDispatcherService? dispatcher = null,
+            Gaia.Sdk.Insights.InsightsClient? insights = null,
+            Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
+            Gaia.Sdk.Core.IGaiaTokenProvider? tokenProvider = null)
         {
             _tokenStorageService = tokenStorageService;
             _userSettingsService = userSettingsService;
@@ -43,6 +48,12 @@ namespace GaiaDesktop.Services.Notifications
             _windowsPushChannelService = windowsPushChannelService;
             _notificationsClient = notificationsClient;
             _loggerService = loggerService;
+            _dispatcher = dispatcher;
+            _insights = insights;
+            _endpoint = endpoint;
+            _authorization = tokenProvider as Gaia.Sdk.Core.IGaiaAuthorizationNotifications;
+            if (windowsPushChannelService is IInsightPushEvents pushEvents)
+                pushEvents.InsightReceived += OnInsightReceived;
         }
 
         public event EventHandler? StateChanged;
@@ -283,7 +294,13 @@ namespace GaiaDesktop.Services.Notifications
                 _unreadCount = _notifications.Count(item => !item.Read && !item.Archived);
             }
 
-            if (!replayed)
+            if (notification.Type == "insight.available")
+            {
+                InvalidateInsights(InsightChange.Items);
+                if (!replayed)
+                    _ = VerifyInsightAsync(notification.Id, fromPush: false);
+            }
+            else if (!replayed)
             {
                 MaybeShowToast(notification, isWindowActive, activeConversationId);
             }
@@ -298,6 +315,9 @@ namespace GaiaDesktop.Services.Notifications
                 UpsertNotificationLocked(notification);
                 _unreadCount = _notifications.Count(item => !item.Read && !item.Archived);
             }
+
+            if (notification.Type == "insight.available")
+                InvalidateInsights(InsightChange.Items);
 
             RaiseStateChanged();
         }
@@ -359,14 +379,19 @@ namespace GaiaDesktop.Services.Notifications
 
         public void ApplyDeleted(string notificationId)
         {
+            bool insight;
             lock (_syncRoot)
             {
+                insight = _notifications.Any(item => item.Id == notificationId && item.Type == "insight.available");
                 _notifications = _notifications
                     .Where(notification => notification.Id != notificationId)
                     .OrderByDescending(notification => notification.CreatedAt)
                     .ToList();
                 _unreadCount = _notifications.Count(item => !item.Read && !item.Archived);
             }
+
+            if (insight)
+                InvalidateInsights(InsightChange.Items);
 
             RaiseStateChanged();
         }
@@ -376,6 +401,8 @@ namespace GaiaDesktop.Services.Notifications
             lock (_syncRoot)
             {
                 _notifications = new List<NotificationItem>();
+                Interlocked.Increment(ref permissionVersion);
+                presentedInsights.Clear();
                 _preferences = null;
                 _pushConfig = null;
                 _unreadCount = 0;
@@ -414,12 +441,17 @@ namespace GaiaDesktop.Services.Notifications
                 string.Equals(endpoint.Provider, NotificationPushProviders.WindowsPush, StringComparison.Ordinal)
                 && string.Equals(endpoint.DeviceId, deviceId, StringComparison.Ordinal));
 
-            if (existingEndpoint != null && string.Equals(existingEndpoint.Address, channel.Uri, StringComparison.Ordinal))
+            var sameChannel = existingEndpoint?.Address == channel.Uri;
+            if (sameChannel && existingEndpoint?.Metadata is { } metadata &&
+                metadata.GetValueOrDefault("platform")?.ToString() == "winui" &&
+                metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw")
             {
                 return;
             }
 
-            if (existingEndpoint != null)
+            // Upgrade a registered channel in place. Removing it first would leave a
+            // delivery gap if the request to advertise raw Insights failed.
+            if (existingEndpoint != null && !sameChannel)
             {
                 await _notificationsClient.UnregisterPushEndpointAsync(NotificationPushProviders.WindowsPush, deviceId, cancellationToken);
             }
@@ -438,6 +470,7 @@ namespace GaiaDesktop.Services.Notifications
                 {
                     ["notificationType"] = pushConfig.Windows.DefaultNotificationType,
                     ["platform"] = "winui",
+                    ["insightNotificationType"] = "raw",
                 },
                 UserAgent = Environment.OSVersion.VersionString,
             }, cancellationToken);
@@ -445,7 +478,7 @@ namespace GaiaDesktop.Services.Notifications
 
         private static NotificationPreferences EnsurePreferenceDefaults(NotificationPreferences preferences)
         {
-            foreach (var category in NotificationPreferenceCategories.All)
+            foreach (var category in NotificationPreferenceCategories.SupportedBy(preferences))
             {
                 if (!preferences.Categories.ContainsKey(category))
                 {
@@ -525,6 +558,27 @@ namespace GaiaDesktop.Services.Notifications
                 notification.Title,
                 string.IsNullOrWhiteSpace(notification.Preview) ? notification.Title : notification.Preview,
                 target);
+        }
+
+        private bool ShowInsight(NotificationItem notification, bool isWindowActive)
+        {
+            if (!FirstPresentation(notification.Id))
+                return false;
+
+            const string message = "You have an update to review in Insights.";
+            if (isWindowActive)
+            {
+                _inAppNotificationService.Display(message);
+                return true;
+            }
+
+            var id = notification.Action?.TargetId;
+            var target = notification.Action?.Type == "open_insight" && AppNotificationTarget.IsInsightId(id)
+                ? new AppNotificationTarget("insight", id)
+                : AppNotificationTarget.InsightsInbox;
+
+            _appNotificationService.ShowNotification("GAIA", message, target with { NotificationId = notification.Id });
+            return true;
         }
 
         private static string? ResolveConversationId(NotificationItem notification)

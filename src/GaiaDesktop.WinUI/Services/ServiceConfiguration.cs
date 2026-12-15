@@ -181,6 +181,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddSingleton<GaiaDesktop.Shared.Services.Subagents.ISubagentsService, GaiaDesktop.Services.Subagents.SubagentsService>();
             services.AddSingleton<IConversationService, ConversationService>();
             services.AddSingleton<INotificationService, NotificationService>();
+            services.AddSingleton(provider => (IInsightUpdates)provider.GetRequiredService<INotificationService>());
             services.AddSingleton<IUserSessionService, UserSessionService>();
             services.AddSingleton<IConnectedDevicesService, ConnectedDevicesService>();
             services.AddSingleton<IMemoryService, MemoryService>();
@@ -193,6 +194,8 @@ namespace GaiaDesktop.WinUI.Services
             services.AddSingleton<IRealtimeVoiceSessionService, RealtimeVoiceSessionService>();
             services.AddSingleton<VoiceMessageReplayService>();
             services.AddSingleton<IVoiceSessionDataService, VoiceSessionDataService>();
+            services.AddSingleton<IInsightOfferPlayer, WindowsInsightOfferPlayer>();
+            services.AddSingleton<InsightVoiceOffer>();
             services.AddSingleton<IVoiceCallCoordinator, VoiceCallCoordinator>();
             services.AddSingleton<IVoiceSessionManager>(serviceProvider => serviceProvider.GetRequiredService<VoiceChatViewModel>());
             services.AddSingleton<IVoiceCompanionWindowService, VoiceCompanionWindowService>();
@@ -228,6 +231,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<PromptsPageViewModel>();
             services.AddTransient<TasksPageViewModel>();
             services.AddTransient<WatchersPageViewModel>();
+            services.AddTransient<GaiaDesktop.Shared.ViewModels.Insights.InsightsViewModel>();
             services.AddTransient<WorkflowsPageViewModel>();
             services.AddTransient<LibraryPageViewModel>();
             services.AddSingleton<GaiaDesktop.Shared.ViewModels.Media.VideoRenderService>();

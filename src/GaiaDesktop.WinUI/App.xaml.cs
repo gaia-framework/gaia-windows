@@ -7,6 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
+using Microsoft.Windows.PushNotifications;
+using GaiaDesktop.Shared.Services.Notifications;
 using WinRT.Interop;
 using GaiaDesktop.Shared.Services.Auth;
 using GaiaDesktop.Shared.Services.ConnectedDevices;
@@ -23,6 +26,7 @@ namespace GaiaDesktop.WinUI
         public static Window? MainWindow { get; private set; }
 
         private CancellationTokenSource? _backgroundLocalAgentStartCts;
+        private readonly TaskCompletionSource _notificationsReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _disposed;
 
         public App()
@@ -50,7 +54,8 @@ namespace GaiaDesktop.WinUI
                 if (MainWindow == null)
                 {
                     MainWindow = new MainWindow();
-                    MainWindow.Activate();
+                    if (!launchIntent.Push)
+                        MainWindow.Activate();
                     await InitializeApplication();
                 }
 
@@ -73,7 +78,16 @@ namespace GaiaDesktop.WinUI
         // Handle subsequent activation events (from forwarded activations).
         private void OnAppActivated(object? sender, AppActivationArguments args)
         {
+            if (args.Kind is ExtendedActivationKind.Push or ExtendedActivationKind.AppNotification)
+            {
+                _ = RouteNotificationAsync(args);
+                return;
+            }
+
             var launchIntent = AppLaunchIntent.FromActivation(args);
+            if (launchIntent.Push)
+                return;
+
             var deepLinkService = ServiceHost.Services.GetRequiredService<IDeepLinkService>();
 
             if (MainWindow != null)
@@ -141,11 +155,55 @@ namespace GaiaDesktop.WinUI
         {
             try
             {
+                ServiceHost.Services.GetRequiredService<IWindowsPushChannelService>().Initialize();
+            }
+            catch (Exception ex)
+            {
+                LogException("Windows push setup", ex);
+            }
+
+            try
+            {
                 ServiceHost.Services.GetRequiredService<IAppNotificationService>().Initialize();
+                // Both COM handlers must be registered before reading the cold activation.
+                _ = RouteNotificationAsync(AppInstance.GetCurrent().GetActivatedEventArgs());
             }
             catch (InvalidOperationException ex)
             {
                 LogException("Windows notification setup", ex);
+            }
+            finally
+            {
+                _notificationsReady.TrySetResult();
+            }
+        }
+
+        private async Task RouteNotificationAsync(AppActivationArguments args)
+        {
+            try
+            {
+                if (args.Kind == ExtendedActivationKind.Push && args.Data is PushNotificationReceivedEventArgs push)
+                {
+                    var deferral = push.GetDeferral();
+                    try
+                    {
+                        await _notificationsReady.Task;
+                        await ServiceHost.Services.GetRequiredService<IWindowsPushChannelService>().ReceiveAsync(push.Payload);
+                    }
+                    finally
+                    {
+                        deferral.Complete();
+                    }
+                }
+                else if (args.Kind == ExtendedActivationKind.AppNotification && args.Data is AppNotificationActivatedEventArgs click)
+                {
+                    await _notificationsReady.Task;
+                    await ServiceHost.Services.GetRequiredService<IAppNotificationService>().ActivateAsync(click.Argument);
+                }
+            }
+            catch (Exception)
+            {
+                ServiceHost.Services.GetService<ILoggerService>()?.Warn("Could not process Windows notification activation.");
             }
         }
 

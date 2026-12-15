@@ -27,7 +27,7 @@ using Windows.Graphics.Imaging;
 namespace GaiaDesktop.WinUI.Acceptance;
 
 // Compiled only by the explicit opt-in build in Run.ps1.
-internal sealed class IdentityPageSmoke : App
+internal sealed partial class IdentityPageSmoke : App
 {
     [STAThread]
     public static void Main()
@@ -62,8 +62,18 @@ internal sealed class IdentityPageSmoke : App
         }
     }
 
-    private sealed record Access(string ApiBaseUrl, string Token) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
+    private sealed record Access(string ApiBaseUrl, string Token) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler, IGaiaAuthorizationNotifications
     {
+        public long AuthorizationGeneration { get; private set; } = 1;
+
+        public event Action? AuthorizationChanged;
+
+        public void Invalidate()
+        {
+            AuthorizationGeneration++;
+            AuthorizationChanged?.Invoke();
+        }
+
         public string? GetAccessToken() => Token;
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     }
@@ -74,6 +84,13 @@ internal sealed class IdentityPageSmoke : App
         var api = Environment.GetEnvironmentVariable("GAIA_IDENTITY_TEST_API") ?? "http://127.0.0.1:3001/api/v1";
         if (!new Uri(api).IsLoopback) throw new InvalidOperationException("The acceptance server must be loopback.");
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        if (TestInsights && json.RootElement.TryGetProperty("GAIA_INSIGHTS_FIXTURE_TOKEN", out var token))
+        {
+            Require(json.RootElement.GetProperty("GAIA_INSIGHTS_FIXTURE_API").GetString() == api,
+                "The token fixture must match the requested loopback deployment.");
+            return new Access(api, token.GetString() ?? throw new InvalidOperationException("Missing test token."));
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Post, api + "/auth/login")
         {
             Content = JsonContent.Create(new
@@ -135,7 +152,8 @@ internal sealed class IdentityPageSmoke : App
 
     private async Task VerifyAsync()
     {
-        var access = await LoginAsync();
+        var syntheticActivation = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVATION") == "true";
+        var access = syntheticActivation ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
         ServiceHost.Dispose();
         ServiceHost = ServiceConfiguration.BuildServiceHost(services =>
         {
@@ -146,8 +164,21 @@ internal sealed class IdentityPageSmoke : App
             services.AddSingleton<IGaiaEndpointProvider>(access);
             services.AddSingleton<IGaiaTokenProvider>(access);
             services.AddSingleton<IGaiaAuthRefreshHandler>(access);
+            if (syntheticActivation)
+                ConfigureSyntheticActivation(services, access);
         });
         var navigation = ServiceHost.Services.GetRequiredService<INavigationService>();
+        if (syntheticActivation)
+        {
+            await VerifyActivationAsync(navigation, access);
+            return;
+        }
+        if (TestInsights)
+        {
+            await VerifyInsightsAsync(navigation);
+            return;
+        }
+
         var surface = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
             <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" RequestedTheme="Dark" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
             """);
@@ -162,7 +193,7 @@ internal sealed class IdentityPageSmoke : App
         await Until(() => shell.IsLoaded && frame.ActualWidth > 0);
         _ = ServiceHost.Services.GetRequiredService<MemorySettingsViewModel>();
         navigation.NavigateTo(NavigationPageKeys.AssistantsPage);
-        await Until(() => frame.Content is AssistantsPage list && list.ViewModel.Assistants.Any());
+        await Until(() => frame.Content is AssistantsPage list && list.ViewModel.Assistants.Count > 0);
         async Task CompareCanvasAsync(string size, int width)
         {
             window.AppWindow.Resize(new(width, 850));
@@ -188,7 +219,7 @@ internal sealed class IdentityPageSmoke : App
             Trace($"{size} shell {shell.ActualWidth:F0} DIP: Assistants and Identity both {available:F0} DIP wide, left insets {root.Padding.Left:F0}/{workspace.Padding.Left:F0}, Identity right gutter {frameRight - optionRight:F0} DIP, scroll region {scroller.ActualWidth:F0} DIP, settings width {options.ActualWidth:F0} DIP.");
             await Shot(identity, size + "-identity-shell.png");
             Invoke((Button)identity.FindName("BackToOrigin"));
-            await Until(() => frame.Content is AssistantsPage again && again.ViewModel.Assistants.Any());
+            await Until(() => frame.Content is AssistantsPage again && again.ViewModel.Assistants.Count > 0);
         }
         await CompareCanvasAsync("wide", 1500);
         await CompareCanvasAsync("narrow", 600);
@@ -349,7 +380,7 @@ internal sealed class IdentityPageSmoke : App
         Trace("Returned to the Settings origin.");
 
         navigation.NavigateTo(NavigationPageKeys.AssistantsPage);
-        await Until(() => frame.Content is AssistantsPage a && a.ViewModel.Assistants.Any());
+        await Until(() => frame.Content is AssistantsPage a && a.ViewModel.Assistants.Count > 0);
         var assistantList = (AssistantsPage)frame.Content;
         var choice = assistantList.ViewModel.Assistants.First();
         var assistant = choice.ToAssistant();

@@ -3,6 +3,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto.Conversations;
 using GaiaDesktop.Shared.Enums;
+using GaiaDesktop.Shared.Models.Notifications;
 using Gaia.Sdk.Contracts.Models.Notifications;
 using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.Common;
@@ -180,13 +181,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private static IEnumerable<NotificationPreferenceRowViewModel> CreateDefaultPreferenceRows()
         {
-            return NotificationPreferenceCategories.All.Select(category =>
+            return NotificationPreferenceCategories.SupportedBy(null).Select(category =>
                 new NotificationPreferenceRowViewModel(category, GetCategoryLabel(category), GetCategoryDescription(category), false, false));
         }
 
         private void SyncPreferenceRows(NotificationPreferences? preferences)
         {
-            var nextPreferences = NotificationPreferenceCategories.All.Select(category =>
+            var nextPreferences = NotificationPreferenceCategories.SupportedBy(preferences)
+                .Where(category => category != NotificationPreferenceCategories.Insights).Select(category =>
             {
                 var preference = preferences?.Categories.TryGetValue(category, out var existingPreference) == true
                     ? existingPreference
@@ -310,6 +312,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            if (notification.IsInsight && !IsCurrentInsight(notification))
+                return;
+
             if (!notification.Read)
             {
                 try
@@ -320,6 +325,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 {
                     _loggerService.Error(ex, "Failed to mark notification as read before opening");
                 }
+            }
+
+            if (notification.IsInsight)
+            {
+                if (!IsCurrentInsight(notification))
+                    return;
+
+                _navigationService.NavigateTo(NavigationPageKeys.InsightsPage, notification.InsightId);
+                RequestClose?.Invoke(this, EventArgs.Empty);
+                return;
             }
 
             if (notification.OpensLibrary)
@@ -365,6 +380,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 _navigationService.NavigateTo(NavigationPageKeys.SettingsPage);
             }
+        }
+
+        private bool IsCurrentInsight(NotificationCardViewModel notification)
+        {
+            var target = notification.InsightId == null ? AppNotificationTarget.InsightsInbox
+                : new AppNotificationTarget("insight", notification.InsightId);
+            return InsightPush.MatchesActivation(target with { NotificationId = notification.Id },
+                _notificationService.Preferences?.UserId, _notificationService.Notifications);
         }
 
         private static string GetCategoryLabel(string category)
@@ -424,8 +447,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ? Uri.UnescapeDataString(Href["/library?video=".Length..]) : null;
         public string? WatcherId => ActionType == "open_watcher" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
         public string? WorkflowRunId => ActionType == "open_workflow_run" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
-        public string? TargetConversationId => !OpensLibrary && WatcherId is null && WorkflowRunId is null ? _notification.Action?.TargetId ?? _notification.SourceId : null;
-        public bool CanOpen => OpensLibrary || !string.IsNullOrWhiteSpace(WatcherId) || !string.IsNullOrWhiteSpace(WorkflowRunId)
+        public bool IsInsight => ActionType == "open_insight" || _notification.Type.StartsWith("insight.", StringComparison.Ordinal);
+        public string? InsightId => ActionType == "open_insight" && AppNotificationTarget.IsInsightId(_notification.Action?.TargetId)
+            ? _notification.Action?.TargetId : null;
+        public string? TargetConversationId => !IsInsight && !OpensLibrary && WatcherId is null && WorkflowRunId is null
+            ? _notification.Action?.TargetId ?? _notification.SourceId : null;
+        public bool CanOpen => IsInsight || OpensLibrary || !string.IsNullOrWhiteSpace(WatcherId) || !string.IsNullOrWhiteSpace(WorkflowRunId)
             || !string.IsNullOrWhiteSpace(TargetConversationId)
             || string.Equals(ActionType, "open_settings", StringComparison.Ordinal)
             || (!string.IsNullOrWhiteSpace(Href) && Href.Contains("settings", StringComparison.OrdinalIgnoreCase));

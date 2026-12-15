@@ -458,11 +458,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await AppendMessageAsync("Attempting to connect...", "info");
 
                 string? conversationId = null;
+                string? insightConversationId = null;
 
                 if (_conversationService != null)
                 {
                     var conversation = await _conversationService.CreateConversationAsync(new CreateConversationParams { Title = "Voice conversation", Model = _userSettingsService.Get<string>(UserSettings.ChatModel), Instructions = await ResolveRealtimeInstructionsAsync(SelectedVoiceModel?.IsLive != true), Tools = SelectedVoiceModel?.IsLive == true ? BuildSelectedTools() : null, });
                     conversationId = conversation?.Id ?? throw new InvalidOperationException("The voice conversation could not be created.");
+                    if (conversation is { Fresh: false, ProjectId: null } && string.IsNullOrEmpty(conversation.AssistantId))
+                        insightConversationId = conversationId;
                 }
 
                 lifetime.Token.ThrowIfCancellationRequested();
@@ -480,7 +483,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 _realtimeSession = connected;
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession));
+                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId));
 
                 if (_realtimeSession.IsOpen)
                 {
