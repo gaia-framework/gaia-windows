@@ -81,17 +81,15 @@ public sealed class InsightVoiceOffer(InsightsClient client, IGaiaTokenProvider 
             if (audio.GetPlaybackPosition().QueuedSamples > 0)
                 return;
 
+            if (await AllowedRevisionAsync(token) is not { } revision || audio.GetPlaybackPosition().QueuedSamples > 0)
+                return;
+
             var announcement = await client.RequestAnnouncementAsync(conversationId, sessionId, token);
             if (string.IsNullOrWhiteSpace(announcement))
                 return;
 
             token.ThrowIfCancellationRequested();
-            var permissions = await client.GetPreferencesAsync(token);
-            var status = await client.GetStatusAsync(token);
-            if (!status.Available || status.Shadow || status.VoiceEnabled == false ||
-                !permissions.Enabled || permissions.Paused || !permissions.Voice || permissions.Level == "minimal" ||
-                InsightSettings.SuppressInterruptions(status, permissions) ||
-                audio.GetPlaybackPosition().QueuedSamples > 0)
+            if (await AllowedRevisionAsync(token) != revision || audio.GetPlaybackPosition().QueuedSamples > 0)
                 return;
 
             token.ThrowIfCancellationRequested();
@@ -114,6 +112,16 @@ public sealed class InsightVoiceOffer(InsightsClient client, IGaiaTokenProvider 
             Interlocked.CompareExchange(ref current, null, source);
             source.Dispose();
         }
+    }
+
+    private async Task<int?> AllowedRevisionAsync(CancellationToken token)
+    {
+        var permissions = await client.GetPreferencesAsync(token);
+        if (!permissions.Enabled || !permissions.Voice || permissions.Paused)
+            return null;
+
+        var status = await client.GetStatusAsync(token);
+        return InsightSettings.CanRequestVoiceOffer(status, permissions) ? permissions.Revision : null;
     }
 
     private static bool HasActivity(ReadOnlySpan<byte> pcm)

@@ -223,17 +223,20 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 throw new InvalidOperationException("AppNotificationService not initialized. Call Initialize() first.");
             }
 
-            // Verified Insights may also arrive while hidden in the tray or behind another window.
+            // Insight delivery already checked foreground state and push consent on
+            // the UI thread. It also works in compact overlay and full-screen mode.
+            if (target?.Kind is "insight" or "insights")
+            {
+                AppNotificationManager.Default.Show(BuildNotification(title, message, target));
+                return;
+            }
+
             var windowId = Win32Interop.GetWindowIdFromWindow(_windowHandleService.GetWindowHandle());
             var aw = AppWindow.GetFromWindowId(windowId);
-            
-            if (aw.Presenter is OverlappedPresenter presenter)
+
+            if (aw.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
             {
-                if (presenter.State == OverlappedPresenterState.Minimized ||
-                    (target?.Kind is "insight" or "insights" && !IsWindowActive))
-                {
-                    AppNotificationManager.Default.Show(BuildNotification(title, message, target));
-                }
+                AppNotificationManager.Default.Show(BuildNotification(title, message, target));
             }
         }
 

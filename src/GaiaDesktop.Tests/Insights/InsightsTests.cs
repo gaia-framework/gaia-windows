@@ -562,7 +562,7 @@ public sealed partial class InsightsTests
     [Fact]
     public async Task LiveRevocationInterruptsAnActiveVoiceOffer()
     {
-        using var api = new Fixture();
+        using var api = new Fixture { Policy = new() { CriticalQuiet = true }, QuietEnd = "08:00" };
         var player = new Player();
         var updates = new Updates();
         using var offer = new InsightVoiceOffer(api.Client(), api, player, updates: updates);
@@ -693,6 +693,8 @@ public sealed partial class InsightsTests
 
         public bool? TimedReminders { get; init; }
 
+        public string QuietEnd { get; init; } = "22:00";
+
         public bool? Shadow { get; set; }
 
         public Action? BeforePreferences { get; set; }
@@ -813,7 +815,7 @@ public sealed partial class InsightsTests
                     Sources = Policy == null
                         ? ["memory", "project:project", "assistant:who"]
                         : ["memory", "project:project", "assistant:who", "learned", "activity"],
-                    QuietEnd = "22:00" },
+                    QuietEnd = QuietEnd },
                 "catch-up" when Writes > 0 && !StaleCheckpoint => new InsightCatchUp([], now, now, null, 0),
                 "catch-up" => new InsightCatchUp([
                     item with { Id = "suggestion", Classification = "suggestion" }, item,

@@ -25,13 +25,22 @@ public sealed partial class InsightSettings
     internal static int Limit(int? ceiling) => ceiling is >= 0 and <= 100 ? ceiling.Value : 100;
 
     public static bool SuppressInterruptions(InsightStatus service, InsightPreferences preferences, Insight? alert = null) =>
-        service.Shadow || preferences.Shadow == true || service.NotificationCeiling == 0 ||
-        preferences.DailyLimit < 1 || preferences.FocusUntil > service.ServerTime ||
-        (IsQuiet(preferences, service.ServerTime) && !CanInterruptQuiet(service, preferences, alert));
+        PausedDelivery(service, preferences) ||
+        (IsQuiet(preferences, service.ServerTime) && !(AllowsQuietOverride(service, preferences) &&
+            alert is { Priority: "critical", Classification: not "suggestion", Delivery.NotificationId: not null }));
 
-    private static bool CanInterruptQuiet(InsightStatus service, InsightPreferences preferences, Insight? alert) =>
+    // An announcement contains no item details. Only the server can verify its urgency.
+    public static bool CanRequestVoiceOffer(InsightStatus service, InsightPreferences preferences) =>
+        service.Available && service.VoiceEnabled != false && preferences.Enabled && !preferences.Paused &&
+        preferences.Voice && preferences.Level != "minimal" && !PausedDelivery(service, preferences) &&
+        (!IsQuiet(preferences, service.ServerTime) || AllowsQuietOverride(service, preferences));
+
+    private static bool PausedDelivery(InsightStatus service, InsightPreferences preferences) =>
+        service.Shadow || preferences.Shadow == true || service.NotificationCeiling == 0 ||
+        preferences.DailyLimit < 1 || preferences.FocusUntil > service.ServerTime;
+
+    private static bool AllowsQuietOverride(InsightStatus service, InsightPreferences preferences) =>
         service.ReliabilityEnabled == true && preferences.Reliability?.CriticalQuiet == true &&
-        alert is { Priority: "critical", Classification: not "suggestion", Delivery.NotificationId: not null } &&
         TimeZoneInfo.TryFindSystemTimeZoneById(preferences.TimeZone, out _);
 
     private DateTimeOffset? ResolveFocus()

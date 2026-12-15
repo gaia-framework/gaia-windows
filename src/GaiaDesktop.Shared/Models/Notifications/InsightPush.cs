@@ -34,7 +34,14 @@ public static class InsightPush
         string? notificationId = null) =>
         item.Delivery?.Acknowledged != true && CanOpen(item, item.Id, now, preferences) &&
         (!item.Read || (notificationId != null && item.Delivery?.NotificationId == notificationId &&
-            (item.Delivery.Protected || (item.Priority == "critical" && preferences?.Reliability?.RetryLimit > 0))));
+            AllowsReadAlert(item, preferences)));
+
+    // A confirmed deadline entering its urgent window can have its first critical
+    // delivery after it was read, even when the owner has disabled follow-ups.
+    private static bool AllowsReadAlert(Insight item, InsightPreferences? preferences) =>
+        item.Delivery?.Protected == true || (item.Priority == "critical" &&
+            (preferences?.Reliability?.RetryLimit > 0 ||
+             item is { Kind: "commitment", Urgent: true, ConfirmedDueAt: not null, Delivery.CanProtect: true }));
 
     // An alert may revisit a read item. Projects require both source and delivery permission.
     public static bool CanOpen(Insight item, string targetId, DateTimeOffset now, InsightPreferences? preferences = null) =>
