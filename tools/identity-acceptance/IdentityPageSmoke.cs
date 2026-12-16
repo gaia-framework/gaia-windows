@@ -175,6 +175,18 @@ internal sealed partial class IdentityPageSmoke : App
         }
         if (TestInsights)
         {
+            if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVITY_VOICE") == "true")
+            {
+                await VerifyActivityVoiceAsync();
+                return;
+            }
+
+            if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVITY") == "true")
+            {
+                await VerifyActivityBriefingAsync(navigation);
+                return;
+            }
+
             await VerifyInsightsAsync(navigation);
             return;
         }

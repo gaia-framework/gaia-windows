@@ -61,6 +61,15 @@ public static class ActivityRequests
         return new HttpRequestMessage(HttpMethod.Post, $"me/delegations/{Segment(id)}/commands") { Content = content };
     }
 
+    /// <summary>Builds GET /api/v1/me/activity/continuity.</summary>
+    public static HttpRequestMessage GetActivityContinuity(string? projectId = null, string? assistantId = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (assistantId is not null) queryParts.Add("assistantId=" + Uri.EscapeDataString(assistantId));
+        return new HttpRequestMessage(HttpMethod.Get, "me/activity/continuity" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
     /// <summary>Builds GET /api/v1/me/activity/summary.</summary>
     public static HttpRequestMessage GetActivitySummary()
     {
@@ -142,6 +151,13 @@ public static class ActivityRequests
     {
         ArgumentNullException.ThrowIfNull(content);
         return new HttpRequestMessage(HttpMethod.Post, "me/delegations") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/activity/continuity.</summary>
+    public static HttpRequestMessage UpdateActivityContinuity(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/activity/continuity") { Content = content };
     }
 }
 
@@ -2405,6 +2421,24 @@ public static class ModelsRequests
         var queryParts = new List<string>();
         if (type is not null) queryParts.Add("type=" + Uri.EscapeDataString(type));
         return new HttpRequestMessage(HttpMethod.Get, "models" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+}
+
+public static class MusicRequests
+{
+    /// <summary>Builds POST /api/v1/music.</summary>
+    public static HttpRequestMessage GenerateMusic(HttpContent content, string? delivery = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var queryParts = new List<string>();
+        if (delivery is not null) queryParts.Add("delivery=" + Uri.EscapeDataString(delivery));
+        return new HttpRequestMessage(HttpMethod.Post, "music" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts))) { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/music/models.</summary>
+    public static HttpRequestMessage ListMusicModels()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "music/models");
     }
 }
 

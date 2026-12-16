@@ -473,6 +473,9 @@ public sealed partial class ActivityPage
     {
         var content = new StackPanel { Spacing = 6 };
         content.Children.Add(Note(step.Title, true));
+        if (step.Dependencies.Length > 0)
+            content.Children.Add(Note(step.Dependencies));
+
         if (!singleStep)
             content.Children.Add(Note(step.Evidence));
 

@@ -1,10 +1,18 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using Gaia.Sdk.Insights;
+using GaiaDesktop.Shared.ViewModels.Activity;
 
 namespace GaiaDesktop.Shared.ViewModels.Insights;
 
 public sealed partial class InsightSettings
 {
     private readonly Func<DateTimeOffset> now;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAssignmentSettings))]
+    public partial AssignmentSettings? Assignments { get; internal set; }
+
+    public bool HasAssignmentSettings => Assignments != null;
 
     public bool HasAvailability => original.RespectAvailability.HasValue;
 

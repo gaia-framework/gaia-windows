@@ -68,6 +68,27 @@ Use `ReleaseActions` to show supported individual release changes. An enabled `R
 
 Only display `DelegationStep.Patch` on a verified private patch or a specific `apply-patch` step fetched for the current owner. Recheck the revision and patch contents before export. `DependsOn` contains one-based step numbers. An empty array marks an independent check. Follow-up audits and feedback use the existing revision-bound commands when offered by the latest plan.
 
+### Briefings, objectives and routines
+
+Use `ActivityScope` to select a single destination. Leaving both identifiers empty means Personal. Servers without this feature return HTTP 404. The same client and feed APIs still work independently.
+
+```csharp
+var scope = new ActivityScope();
+var view = await activity.GetContinuityAsync(scope, cancellationToken);
+foreach (var item in view.Items)
+    Console.WriteLine($"{item.Title} · {item.Reason}");
+
+// Only after the owner explicitly requests a draft.
+var draft = await activity.UpdateContinuityAsync(view.Revision,
+    ActivityChange.PlanNextSteps("Prepare the release checklist"), scope, cancellationToken);
+```
+
+`ActivityChange.MarkReviewed(view)` uses the displayed server timestamp and requires all sources to be available. Only submit it on explicit review. Send each change with the current revision and exact same scope. On HTTP 409, fetch the latest view for a new decision.
+
+Use `CreateObjective` and `UpdateObjective` to track milestones. `PlanObjective`, `Replan` and `UseRoutine` create editable previews. Show preserved receipts, removed steps, dependencies and permission. `ProposePlan` returns a `ProposalId` for an independent `GetAsync` and explicit review before starting. `DiscardPlan` removes the preview. Use `SaveRoutine` with a completed assignment revision to save a template, or `DeleteRoutine` to remove one.
+
+`Settings` requires both the alert mode (`inbox`, `important`, `all`) and the outcome learning choice. Preserve the other value when changing one setting. Learning is opt-in for future outcomes. `ForgetLesson` removes a learned outcome. Disabling learning clears learned suggestions and keeps saved routines.
+
 ## Private Insights inbox
 
 Resolve `Gaia.Sdk.Insights.InsightsClient` through `AddGaiaSdk` for the signed-in owner.

@@ -166,6 +166,8 @@ public sealed partial class ActivityViewModel(
     public void Clear()
     {
         ResetList();
+        Briefing = null;
+        SupportsBriefing = false;
         Filter = null;
         loaded = false;
         destinations.Clear();
@@ -245,6 +247,7 @@ public sealed partial class ActivityViewModel(
         }
 
         Online = true;
+        NotifyBriefingActions();
         OnPropertyChanged(nameof(CanDelegate));
         OnPropertyChanged(nameof(CanFreeze));
         OnPropertyChanged(nameof(PolicyNote));

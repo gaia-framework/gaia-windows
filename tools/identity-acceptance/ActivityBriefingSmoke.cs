@@ -1,0 +1,186 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Gaia.Sdk.Activity;
+using GaiaDesktop.Shared.Services.Common.Navigation;
+using GaiaDesktop.Shared.ViewModels.Activity;
+using GaiaDesktop.Shared.ViewModels.Insights;
+using GaiaDesktop.WinUI.Views.Pages;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace GaiaDesktop.WinUI.Acceptance;
+
+internal sealed partial class IdentityPageSmoke
+{
+    private async Task VerifyActivityBriefingAsync(INavigationService navigation)
+    {
+        var api = ServiceHost.Services.GetRequiredService<ActivityClient>();
+        var initial = await api.GetContinuityAsync();
+        Require(initial.Plan == null, "Remove any outstanding draft on the disposable owner first.");
+        var frame = new Frame();
+        navigation.MainFrame = frame;
+        var surface = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+            <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" RequestedTheme="Dark" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            """);
+        surface.Children.Add(frame);
+        var window = new Window { Content = surface, Title = "GAIA Activity acceptance" };
+        typeof(App).GetProperty(nameof(MainWindow))!.SetValue(null, window);
+        window.AppWindow.MoveAndResize(new(-3500, 30, 1280, 960));
+        window.Activate();
+        frame.Navigate(typeof(ActivityPage));
+        await Until(() => frame.Content is ActivityPage { IsLoaded: true });
+        var page = (ActivityPage)frame.Content;
+        var vm = (ActivityViewModel)page.DataContext;
+        var tabs = (SelectorBar)page.FindName("Tabs");
+        var pane = (ScrollViewer)page.FindName("BriefingPane");
+        await Until(() => !vm.Busy && vm.SupportsBriefing);
+        tabs.SelectedItem = (SelectorBarItem)page.FindName("BriefingTab");
+        await Until(() => !vm.Busy && pane.Visibility == Visibility.Visible);
+        await Shot(page, "briefing-initial.png");
+        Require((await api.GetContinuityAsync()).Since == initial.Since, "Viewing the briefing advanced the checkpoint.");
+
+        Button Find(DependencyObject parent, string label) => Desc<Button>(parent).First(
+            button => button.Content as string == label && button.Visibility == Visibility.Visible);
+        async Task<ContentDialog> Prompt(string title)
+        {
+            await Until(() => OpenDialog(frame)?.Title as string == title || !vm.Busy && vm.Message.Length != 0);
+            await Task.Delay(400);
+            Trace(title);
+            return OpenDialog(frame) ?? throw new InvalidOperationException(title + " unavailable. " + vm.Message);
+        }
+
+        static void Accept(ContentDialog dialog) => Invoke(Desc<Button>(dialog).First(button => button.Name == "PrimaryButton"));
+        async Task Ready(Func<bool> done)
+        {
+            await Until(() => !vm.Busy && OpenDialog(frame) == null && (done() || vm.Message.Length != 0));
+            Require(done(), vm.Message);
+            await Task.Delay(350);
+        }
+
+        var title = "Review the release checklist " + Guid.NewGuid().ToString("N")[..6];
+        var routine = "Release checklist " + title[^6..];
+        var objectives = (Expander)page.FindName("Objectives");
+        var routines = (Expander)page.FindName("SavedRoutines");
+        Invoke(Find(pane, "Alerts & learning"));
+        var settings = await Prompt("Alerts & learning");
+        Desc<ComboBox>(settings).Single().SelectedIndex = 2;
+        Desc<ToggleSwitch>(settings).Single().IsOn = true;
+        await Shot(settings, "assignment-alerts.png");
+        Accept(settings);
+        await Ready(() => vm.Briefing?.State is { Learning: true, Alerts: "all" });
+        Require(await api.GetContinuityAsync() is { Learning: true, Alerts: "all" }, "Settings were not saved.");
+
+        Invoke(Find(pane, "New objective"));
+        var goalEditor = await Prompt("New objective");
+        Desc<TextBox>(goalEditor).First(box => box.Header as string == "Objective").Text = title;
+        Desc<TextBox>(goalEditor).First(box => box.AcceptsReturn).Text = "Read the release notes";
+        Desc<CalendarDatePicker>(goalEditor).Single().Date = vm.Now.AddDays(7);
+        await Shot(goalEditor, "objective.png");
+        Accept(goalEditor);
+        await Ready(() => vm.Briefing?.State.Goals.Any(goal => goal.Title == title && goal.TargetAt != null) == true);
+        var goal = vm.Briefing!.State.Goals.First(g => g.Title == title);
+        objectives.IsExpanded = true;
+        await Until(() => Desc<Button>(objectives).Any(button => button.DataContext is ObjectiveRow row && row.Goal.Id == goal.Id));
+        Invoke(Find(objectives, "Plan next steps"));
+        var draft = await Prompt("Edit draft");
+        Require(vm.Briefing!.State.Plan?.GoalId == goal.Id && vm.Selected == null, "A draft started work or lost its objective.");
+        Desc<TextBox>(draft).First(box => box.AcceptsReturn).Text = "Review the release notes";
+        await Shot(draft, "draft-review.png");
+        Accept(draft);
+        await Ready(() => vm.Selected?.Assignment?.Status == "proposed");
+        var selected = vm.Selected!.Assignment!;
+        var id = selected.SourceId;
+        Require(selected.Title == title && selected.Permission == "track" && selected.ProjectId == null &&
+            selected.AssistantId == null && selected.Steps is [{ Kind: "manual", Label: "Review the release notes" }],
+            "Only an exact personal, manual test proposal can be started.");
+        Require((await api.GetAsync(id)).Status == "proposed", "Proposal started before confirmation.");
+        Require((await api.GetContinuityAsync()).Goals.Single(g => g.Id == goal.Id).AssignmentIds.Contains(id),
+            "Missing link to objective.");
+        await Shot(page, "proposal.png");
+        Invoke(Find(page, "Start assignment"));
+        Accept(await Prompt("Start assignment"));
+        await Ready(() => vm.Selected?.Item.Status != "proposed");
+        if (vm.Selected!.Item.Status != "waiting")
+        {
+            Invoke(Find(page, "Check again"));
+            await Ready(() => vm.Selected?.Item.Status == "waiting");
+        }
+
+        Invoke(Find(page, "Confirm step"));
+        Accept(await Prompt("Confirm step"));
+        await Ready(() => vm.Selected?.Item.Status == "completed");
+        Require((await api.GetAsync(id)).Steps.Single().Status == "confirmed", "Missing manual receipt.");
+        await Shot(page, "completed.png");
+        Invoke(Find(page, "Replan"));
+        var successor = await Prompt("Edit draft");
+        Require(vm.Briefing?.State.Plan is { Preserved.Count: 1 } next && next.SourceId == id,
+            "A completed assignment lost its receipt during replanning.");
+        await Shot(successor, "replan.png");
+        successor.Hide();
+        await Ready(() => vm.Briefing!.HasPlan);
+        Invoke(Find(pane, "Discard draft"));
+        Accept(await Prompt("Discard draft?"));
+        await Ready(() => !vm.Briefing!.HasPlan);
+        Require(vm.Briefing!.State.Lessons.Any(lesson => lesson.AssignmentId == id), "No learned outcome.");
+        Trace("Reviewed the exact proposal, started and confirmed one manual step, verified the receipt, replanned and discarded.");
+
+        await vm.OpenLinkedAssignmentAsync(vm.Briefing!, id, default);
+        Require(vm.Selected?.Assignment?.SourceId == id, "Wrong linked assignment.");
+        Invoke(Find(page, "Save routine"));
+        var saver = await Prompt("Save routine");
+        Desc<TextBox>(saver).Single(box => box.Header as string == "Routine name").Text = routine;
+        Accept(saver);
+        await Ready(() => vm.Briefing!.State.Routines.Any(r => r.Title == routine));
+        routines.IsExpanded = true;
+        await Shot(page, "saved-routine.png");
+        Invoke(Find(routines, "Use routine"));
+        var reuse = await Prompt("Edit draft");
+        Require(vm.Briefing?.State.Plan?.SourceId == id && vm.Briefing.State.Plan.Permission == "track",
+            "Routine did not yield a new track-only draft.");
+        await Shot(reuse, "routine-preview.png");
+        reuse.Hide();
+        await Ready(() => vm.Briefing!.HasPlan);
+        Invoke(Find(pane, "Discard draft"));
+        Accept(await Prompt("Discard draft?"));
+        await Ready(() => !vm.Briefing!.HasPlan);
+        Invoke(Find(objectives, "Confirm milestone"));
+        Accept(await Prompt("Confirm milestone?"));
+        await Ready(() => vm.Briefing!.State.Goals.Any(item => item.Id == goal.Id && item.Status == "completed"));
+        Trace("Saved and reused a routine, discarded it without executing, and explicitly advanced one milestone.");
+        pane.ChangeView(null, 0, null, true);
+        await Shot(page, "briefing-desktop.png");
+        window.AppWindow.Resize(new(470, 850));
+        surface.RequestedTheme = ElementTheme.Light;
+        await Shot(page, "briefing-compact.png");
+        var checkpoint = vm.Briefing!.State.AsOf;
+        Require(vm.Briefing.CanMark, "A partial briefing cannot be marked reviewed.");
+        Invoke(Find(pane, "Mark reviewed"));
+        await Ready(() => vm.Briefing!.State.Since == checkpoint);
+        Require((await api.GetContinuityAsync()).Since == checkpoint, "Wrong review timestamp.");
+        Trace("Verified the signed-in owner's explicit review checkpoint on a second read.");
+
+        frame.Navigate(typeof(InsightsPage), new InsightsPageVisit(new(), true) { Delivery = true });
+        await Until(() => frame.Content is InsightsPage { IsLoaded: true } page &&
+            page.DataContext is InsightsViewModel { Busy: false, Settings.Assignments.Alerts: "all" });
+        var insights = (InsightsPage)frame.Content;
+        await Until(() => Desc<Button>(insights).Any(control =>
+            control.Content as string == "Assignment alerts & learning" && control.IsLoaded && control.ActualHeight > 0));
+        var button = Find(insights, "Assignment alerts & learning");
+        button.StartBringIntoView();
+        await Shot(insights, "insights-delivery.png");
+        Invoke(button);
+        var restore = await Prompt("Assignment alerts & learning");
+        Desc<ComboBox>(restore).Single().SelectedIndex = initial.Alerts switch { "all" => 2, "important" => 1, _ => 0 };
+        Desc<ToggleSwitch>(restore).Single().IsOn = initial.Learning;
+        Accept(restore);
+        await Until(() => OpenDialog(frame) == null &&
+            insights.DataContext is InsightsViewModel { Busy: false, Settings.Assignments: { } saved } &&
+            saved.Alerts == initial.Alerts && saved.Learning == initial.Learning);
+        var final = await api.GetContinuityAsync();
+        Require(final.Alerts == initial.Alerts && final.Learning == initial.Learning && final.Routines.Any(r => r.Title == routine),
+            "Restoring learning and alerts removed an explicit routine or failed to persist.");
+        Trace("Restored assignment preferences from Insights. The owner retains test history, a completed objective and a reusable routine.");
+    }
+}

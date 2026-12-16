@@ -24,6 +24,20 @@ assign each card a separate row and span the available columns.
 
 Activity groups existing work and delegated assignments into Now, Monitoring and History. On wide windows, keep the selected item beside the feed. On compact windows, close the detail view to return to the same list. Source links open the existing task, watcher, conversation, goal or workflow page. Show incomplete source coverage explicitly.
 
+On supported servers, **Briefing** shows up to three important changes since your last review. Choose Personal, a project or an assistant. Use **Open briefing** on an assignment to see its exact destination. **Mark reviewed** records the displayed time across devices. Pending decisions stay visible. If a source is unavailable, refresh before marking reviewed.
+
+**Plan next steps** creates an editable draft. Describe the outcome or supply up to 16 steps. **New objective** follows up to 50 milestones across multiple assignments. Confirm each milestone after checking the result. **Replan** shows earlier evidence and any steps that need replacing. The original assignment keeps its status. Choose **Create proposal** to review the exact permissions, expiry and dependencies. Starting still takes a separate decision.
+
+In **Alerts & learning** or **Insights → Settings → Delivery and escalation**, choose inbox only, important alerts, or important alerts plus completions for the current destination. Device alerts require Insights push notifications. For project alerts, also select the project as a source and allow it under **Important alerts → Project alerts**. Assistant assignments stay in the inbox. Voice offers for assignments require both **Voice offers** and **Spoken briefings** during an eligible personal call.
+
+Learning from future outcomes is optional. Turning it off clears learned outcomes and suggestions. Routines you explicitly save on completed assignments remain available. Using one creates a new draft without reusing any approval.
+
+When the server sends a raw Windows push, the desktop app verifies the current owner, notification, assignment and delivery preferences before showing a generic alert in the background. The notification inbox alone never triggers an assignment alert. If Windows displays a server-rendered toast, opening it checks the owner and the matching inbox entry before navigating to Activity.
+
+**Mark reviewed** covers all updates through the displayed time, including those beyond the top three. Decisions remain visible. Changing an objective can remove its draft. Pause or stop any running assignments separately.
+
+For custom chat or voice tool selections, search **Settings → Tools** for `get_briefing`, `plan_next_steps` and `use_routine`. Enable the functions you want on a compatible server. They read or preview work in the current destination. Fresh conversations exclude these functions.
+
 Delegate previews the saved plan, scope, permissions and expiration before Start. Choose **Ask before changes** to review each proposed change separately. If the server allows **Schedule one personal reminder**, the owner can review and authorize one specific reminder in advance. GAIA can schedule it when all checks pass before expiry.
 
 On deployments with this capability, **More → Freeze changes** blocks new approvals for the account. Monitoring continues and previously dispatched work is not undone. Freezing the account or pausing a plan revokes pending reminder and release permissions. To resume approvals, review the warning in the same menu.

@@ -6968,6 +6968,28 @@ public sealed record GenerateImagesResponse
     public required List<Media> Media { get; init; }
 }
 
+public sealed record GenerateMusicBody
+{
+    [JsonPropertyName("prompt")]
+    public required string Prompt { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("format")]
+    public string? Format { get; init; }
+    [JsonPropertyName("referenceMediaId")]
+    public string? ReferenceMediaId { get; init; }
+    [JsonPropertyName("editMediaId")]
+    public string? EditMediaId { get; init; }
+}
+
+public sealed record GenerateMusicResponse
+{
+    [JsonPropertyName("media")]
+    public required List<Media> Media { get; init; }
+    [JsonPropertyName("completionNotified")]
+    public bool? CompletionNotified { get; init; }
+}
+
 public sealed record GenerateVideoBody
 {
     [JsonPropertyName("prompt")]
@@ -7006,6 +7028,144 @@ public sealed record GenerateVideoResponse
     public required List<string> Videos { get; init; }
     [JsonPropertyName("media")]
     public required List<Media> Media { get; init; }
+}
+
+public sealed record GetActivityContinuityResponse
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("asOf")]
+    public required string AsOf { get; init; }
+    [JsonPropertyName("since")]
+    public string? Since { get; init; }
+    [JsonPropertyName("partial")]
+    public required List<string> Partial { get; init; }
+    [JsonPropertyName("total")]
+    public required long Total { get; init; }
+    [JsonPropertyName("items")]
+    public required List<GetActivityContinuityResponseItemsItem> Items { get; init; }
+    [JsonPropertyName("alerts")]
+    public required string Alerts { get; init; }
+    [JsonPropertyName("learning")]
+    public required bool Learning { get; init; }
+    [JsonPropertyName("goals")]
+    public required List<GetActivityContinuityResponseGoalsItem> Goals { get; init; }
+    [JsonPropertyName("routines")]
+    public required List<GetActivityContinuityResponseRoutinesItem> Routines { get; init; }
+    [JsonPropertyName("lessons")]
+    public required List<GetActivityContinuityResponseLessonsItem> Lessons { get; init; }
+    [JsonPropertyName("suggestions")]
+    public required List<GetActivityContinuityResponseSuggestionsItem> Suggestions { get; init; }
+    [JsonPropertyName("plan")]
+    public GetActivityContinuityResponsePlan? Plan { get; init; }
+    [JsonPropertyName("proposalId")]
+    public string? ProposalId { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseGoalsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("milestones")]
+    public required List<string> Milestones { get; init; }
+    [JsonPropertyName("completed")]
+    public required long Completed { get; init; }
+    [JsonPropertyName("targetAt")]
+    public string? TargetAt { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("assignmentIds")]
+    public required List<string> AssignmentIds { get; init; }
+    [JsonPropertyName("next")]
+    public string? Next { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseItemsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+    [JsonPropertyName("sourceId")]
+    public required string SourceId { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+    [JsonPropertyName("reason")]
+    public required string Reason { get; init; }
+    [JsonPropertyName("needsYou")]
+    public required bool NeedsYou { get; init; }
+    [JsonPropertyName("conversationId")]
+    public string? ConversationId { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseLessonsItem
+{
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+}
+
+public sealed record GetActivityContinuityResponsePlan
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("steps")]
+    public required List<string> Steps { get; init; }
+    [JsonPropertyName("explanation")]
+    public required List<string> Explanation { get; init; }
+    [JsonPropertyName("preserved")]
+    public required List<string> Preserved { get; init; }
+    [JsonPropertyName("removed")]
+    public required List<string> Removed { get; init; }
+    [JsonPropertyName("permission")]
+    public required string Permission { get; init; }
+    [JsonPropertyName("goalId")]
+    public string? GoalId { get; init; }
+    [JsonPropertyName("sourceId")]
+    public string? SourceId { get; init; }
+    [JsonPropertyName("revision")]
+    public long? Revision { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseRoutinesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("steps")]
+    public required List<string> Steps { get; init; }
+    [JsonPropertyName("uses")]
+    public required long Uses { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseSuggestionsItem
+{
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
 }
 
 public sealed record GetActivitySummaryResponse
@@ -9362,6 +9522,48 @@ public sealed record ListModelsResponse
     public required List<Dictionary<string, JsonElement>> Models { get; init; }
     [JsonPropertyName("defaultModel")]
     public required string DefaultModel { get; init; }
+}
+
+public sealed record ListMusicModelsResponse
+{
+    [JsonPropertyName("models")]
+    public required List<ListMusicModelsResponseModelsItem> Models { get; init; }
+    [JsonPropertyName("defaultModel")]
+    public required string DefaultModel { get; init; }
+}
+
+public sealed record ListMusicModelsResponseModelsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("displayName")]
+    public required string DisplayName { get; init; }
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerModel")]
+    public required string ProviderModel { get; init; }
+    [JsonPropertyName("type")]
+    public string Type { get; } = "music";
+    [JsonPropertyName("capabilities")]
+    public required ListMusicModelsResponseModelsItemCapabilities Capabilities { get; init; }
+}
+
+public sealed record ListMusicModelsResponseModelsItemCapabilities
+{
+    [JsonPropertyName("formats")]
+    public required List<string> Formats { get; init; }
+    [JsonPropertyName("audioReference")]
+    public required bool AudioReference { get; init; }
+    [JsonPropertyName("editing")]
+    public required bool Editing { get; init; }
+    [JsonPropertyName("minReferenceSeconds")]
+    public required double MinReferenceSeconds { get; init; }
+    [JsonPropertyName("maxReferenceSeconds")]
+    public required double MaxReferenceSeconds { get; init; }
+    [JsonPropertyName("maxReferenceBytes")]
+    public required long MaxReferenceBytes { get; init; }
+    [JsonPropertyName("uploadPartBytes")]
+    public required long UploadPartBytes { get; init; }
 }
 
 public sealed record ListOwnedSpeechVoicesAudioAliasResponse
@@ -12416,6 +12618,344 @@ public sealed record TranscriptionCapabilitiesProvidersItemModelsItemSupportedLa
     public required string Code { get; init; }
     [JsonPropertyName("name")]
     public required string Name { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyDeleteRoutine
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "deleteRoutine";
+    [JsonPropertyName("routineId")]
+    public required string RoutineId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyDiscard
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "discard";
+    [JsonPropertyName("planId")]
+    public required string PlanId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyForget
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "forget";
+    [JsonPropertyName("lessonId")]
+    public required string LessonId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyObjective
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "objective";
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("milestones")]
+    public required List<string> Milestones { get; init; }
+    [JsonPropertyName("targetAt")]
+    public string? TargetAt { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyPlan
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "plan";
+    [JsonPropertyName("objective")]
+    public required string Objective { get; init; }
+    [JsonPropertyName("milestones")]
+    public List<string>? Milestones { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyPlan10
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "plan";
+    [JsonPropertyName("routineId")]
+    public required string RoutineId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyPlan11
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "plan";
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("assignmentRevision")]
+    public required long AssignmentRevision { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyPlan9
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "plan";
+    [JsonPropertyName("goalId")]
+    public required string GoalId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyPropose
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "propose";
+    [JsonPropertyName("planId")]
+    public required string PlanId { get; init; }
+    [JsonPropertyName("steps")]
+    public required List<string> Steps { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyRoutine
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "routine";
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("assignmentRevision")]
+    public required long AssignmentRevision { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodySeen
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "seen";
+    [JsonPropertyName("asOf")]
+    public required string AsOf { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodySettings
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "settings";
+    [JsonPropertyName("alerts")]
+    public required string Alerts { get; init; }
+    [JsonPropertyName("learning")]
+    public required bool Learning { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyVariant4
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public required string Action { get; init; }
+    [JsonPropertyName("goalId")]
+    public required string GoalId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponse
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("asOf")]
+    public required string AsOf { get; init; }
+    [JsonPropertyName("since")]
+    public string? Since { get; init; }
+    [JsonPropertyName("partial")]
+    public required List<string> Partial { get; init; }
+    [JsonPropertyName("total")]
+    public required long Total { get; init; }
+    [JsonPropertyName("items")]
+    public required List<UpdateActivityContinuityResponseItemsItem> Items { get; init; }
+    [JsonPropertyName("alerts")]
+    public required string Alerts { get; init; }
+    [JsonPropertyName("learning")]
+    public required bool Learning { get; init; }
+    [JsonPropertyName("goals")]
+    public required List<UpdateActivityContinuityResponseGoalsItem> Goals { get; init; }
+    [JsonPropertyName("routines")]
+    public required List<UpdateActivityContinuityResponseRoutinesItem> Routines { get; init; }
+    [JsonPropertyName("lessons")]
+    public required List<UpdateActivityContinuityResponseLessonsItem> Lessons { get; init; }
+    [JsonPropertyName("suggestions")]
+    public required List<UpdateActivityContinuityResponseSuggestionsItem> Suggestions { get; init; }
+    [JsonPropertyName("plan")]
+    public UpdateActivityContinuityResponsePlan? Plan { get; init; }
+    [JsonPropertyName("proposalId")]
+    public string? ProposalId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseGoalsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("milestones")]
+    public required List<string> Milestones { get; init; }
+    [JsonPropertyName("completed")]
+    public required long Completed { get; init; }
+    [JsonPropertyName("targetAt")]
+    public string? TargetAt { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("assignmentIds")]
+    public required List<string> AssignmentIds { get; init; }
+    [JsonPropertyName("next")]
+    public string? Next { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseItemsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+    [JsonPropertyName("sourceId")]
+    public required string SourceId { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+    [JsonPropertyName("reason")]
+    public required string Reason { get; init; }
+    [JsonPropertyName("needsYou")]
+    public required bool NeedsYou { get; init; }
+    [JsonPropertyName("conversationId")]
+    public string? ConversationId { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseLessonsItem
+{
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponsePlan
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("steps")]
+    public required List<string> Steps { get; init; }
+    [JsonPropertyName("explanation")]
+    public required List<string> Explanation { get; init; }
+    [JsonPropertyName("preserved")]
+    public required List<string> Preserved { get; init; }
+    [JsonPropertyName("removed")]
+    public required List<string> Removed { get; init; }
+    [JsonPropertyName("permission")]
+    public required string Permission { get; init; }
+    [JsonPropertyName("goalId")]
+    public string? GoalId { get; init; }
+    [JsonPropertyName("sourceId")]
+    public string? SourceId { get; init; }
+    [JsonPropertyName("revision")]
+    public long? Revision { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseRoutinesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("steps")]
+    public required List<string> Steps { get; init; }
+    [JsonPropertyName("uses")]
+    public required long Uses { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseSuggestionsItem
+{
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
 }
 
 public sealed record UpdateAssistantBody
@@ -15695,6 +16235,38 @@ public readonly record struct SelectActivityContextBody(JsonElement Value) : IWi
     public static SelectActivityContextBody FromPlan(SelectActivityContextBodyPlan value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public SelectActivityContextBodyPlan2 AsPlan2() => WireChoice.ReadTagged<SelectActivityContextBodyPlan2>(Value, "purpose", "plan");
     public static SelectActivityContextBody FromPlan2(SelectActivityContextBodyPlan2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<UpdateActivityContinuityBody>))]
+public readonly record struct UpdateActivityContinuityBody(JsonElement Value) : IWireChoice<UpdateActivityContinuityBody>
+{
+    public static UpdateActivityContinuityBody FromJson(JsonElement value) => new(value);
+    public UpdateActivityContinuityBodySeen AsSeen() => WireChoice.ReadTagged<UpdateActivityContinuityBodySeen>(Value, "action", "seen");
+    public static UpdateActivityContinuityBody FromSeen(UpdateActivityContinuityBodySeen value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodySettings AsSettings() => WireChoice.ReadTagged<UpdateActivityContinuityBodySettings>(Value, "action", "settings");
+    public static UpdateActivityContinuityBody FromSettings(UpdateActivityContinuityBodySettings value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyObjective AsObjective() => WireChoice.ReadTagged<UpdateActivityContinuityBodyObjective>(Value, "action", "objective");
+    public static UpdateActivityContinuityBody FromObjective(UpdateActivityContinuityBodyObjective value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyVariant4 AsVariant4() => Value.Deserialize<UpdateActivityContinuityBodyVariant4>(GaiaJson.Options)!;
+    public static UpdateActivityContinuityBody FromVariant4(UpdateActivityContinuityBodyVariant4 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyRoutine AsRoutine() => WireChoice.ReadTagged<UpdateActivityContinuityBodyRoutine>(Value, "action", "routine");
+    public static UpdateActivityContinuityBody FromRoutine(UpdateActivityContinuityBodyRoutine value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyDeleteRoutine AsDeleteRoutine() => WireChoice.ReadTagged<UpdateActivityContinuityBodyDeleteRoutine>(Value, "action", "deleteRoutine");
+    public static UpdateActivityContinuityBody FromDeleteRoutine(UpdateActivityContinuityBodyDeleteRoutine value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyForget AsForget() => WireChoice.ReadTagged<UpdateActivityContinuityBodyForget>(Value, "action", "forget");
+    public static UpdateActivityContinuityBody FromForget(UpdateActivityContinuityBodyForget value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyPlan AsPlan() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlan>(Value, "action", "plan");
+    public static UpdateActivityContinuityBody FromPlan(UpdateActivityContinuityBodyPlan value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyPlan9 AsPlan9() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlan9>(Value, "action", "plan");
+    public static UpdateActivityContinuityBody FromPlan9(UpdateActivityContinuityBodyPlan9 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyPlan10 AsPlan10() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlan10>(Value, "action", "plan");
+    public static UpdateActivityContinuityBody FromPlan10(UpdateActivityContinuityBodyPlan10 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyPlan11 AsPlan11() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlan11>(Value, "action", "plan");
+    public static UpdateActivityContinuityBody FromPlan11(UpdateActivityContinuityBodyPlan11 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyPropose AsPropose() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPropose>(Value, "action", "propose");
+    public static UpdateActivityContinuityBody FromPropose(UpdateActivityContinuityBodyPropose value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyDiscard AsDiscard() => WireChoice.ReadTagged<UpdateActivityContinuityBodyDiscard>(Value, "action", "discard");
+    public static UpdateActivityContinuityBody FromDiscard(UpdateActivityContinuityBodyDiscard value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<UpdateTaskBodyScheduleDueAt>))]

@@ -473,6 +473,157 @@ public sealed class ActivityTests
         Assert.Equal("notifications", AppNotificationTarget.Parse("{\"url\":\"/activity/../unauthorized\"}").Kind);
     }
 
+    [Fact]
+    public async Task BriefingProbeIsOptionalAndReadingDoesNotMarkReviewed()
+    {
+        using var server = new TestServer { MissingBriefing = true };
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        await vm.LoadBriefingAsync(vm.Destinations[0], default, probe: true);
+        Assert.True(vm.Online);
+        Assert.False(vm.SupportsBriefing);
+        Assert.NotEmpty(vm.Rows);
+        Assert.Null(vm.Briefing);
+
+        server.MissingBriefing = false;
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        Assert.True(vm.SupportsBriefing);
+        Assert.True(vm.Briefing!.CanMark);
+        Assert.Equal(0, server.BriefingWrites);
+        Assert.DoesNotContain("?", server.BriefingPath);
+    }
+
+    [Fact]
+    public async Task ConflictRefreshesOnlyTheReviewedDestinationAndPreservesUnsentEdits()
+    {
+        using var server = new TestServer { BriefingConflict = true };
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        var scope = new ActivityDestination("Project/Assistant", Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        await vm.LoadBriefingAsync(scope, default);
+        var first = vm.Briefing!;
+        first.Editor!.Steps = "Keep me";
+        server.Snapshot = server.Snapshot with { Revision = 4, Partial = ["insight"] };
+        Assert.False(await vm.ChangeBriefingAsync(first, ActivityChange.MarkReviewed(first.State), default));
+        Assert.Contains("changed", vm.Message);
+        Assert.False(vm.Briefing!.CanMark);
+        Assert.Equal(4, vm.Briefing.State.Revision);
+        Assert.Equal("Keep me", vm.Briefing.Editor!.Steps);
+        Assert.Equal($"?projectId={scope.ProjectId}&assistantId={scope.AssistantId}", server.BriefingPath);
+        Assert.False(await vm.ChangeBriefingAsync(first, ActivityChange.Settings("all", true), default));
+        Assert.Equal(1, server.BriefingWrites);
+
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        Assert.NotEqual("Keep me", vm.Briefing.Editor!.Steps);
+        server.SwitchOnRead = true;
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        Assert.Null(vm.Briefing);
+        Assert.False(vm.Current);
+    }
+
+    [Fact]
+    public async Task EditedDraftRequiresAnExplicitSeparateStartAndNeverReplaysDispatchedSteps()
+    {
+        using var server = new TestServer();
+        var id = Guid.NewGuid().ToString();
+        server.Plan = server.Plan with
+        {
+            Id = id, SourceId = id, Status = "proposed", Actions = ["start"], Permission = "track",
+            Steps = [new("Read notes", "manual", "pending", "", null)]
+        };
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        var view = vm.Briefing!;
+        view.Editor!.Steps = "Read notes\nafter 2: Check results";
+        Assert.False(await vm.ProposeBriefingPlanAsync(view, default));
+        Assert.Contains("earlier", vm.Message);
+        Assert.Equal(0, server.BriefingWrites);
+
+        view.Editor.Steps = "Read notes";
+        server.Snapshot = server.Snapshot with { Revision = 4, Plan = null, ProposalId = id };
+        Assert.True(await vm.ProposeBriefingPlanAsync(view, default));
+        Assert.Equal(1, server.BriefingWrites);
+        Assert.Equal(0, server.Commands);
+        Assert.Equal("proposed", vm.Selected!.Assignment!.Status);
+        Assert.Contains(vm.Decisions, d => d.Command == "start");
+        Assert.False(vm.CanSaveRoutine);
+        Assert.False(vm.CanReplan);
+        server.Plan = server.Plan with
+        {
+            Status = "failed",
+            Steps = [new("workflow", "workflow", "failed", "", null, AuthorizedAt: DateTimeOffset.UtcNow)]
+        };
+        await vm.RefreshAsync(default);
+        Assert.False(vm.CanReplan);
+        server.Plan = server.Plan with
+        {
+            Status = "completed",
+            Steps = [new("workflow", "workflow", "verified", "", server.Time.Now, AuthorizedAt: server.Time.Now)]
+        };
+        await vm.RefreshAsync(default);
+        Assert.True(vm.CanSaveRoutine);
+        Assert.True(vm.CanReplan);
+    }
+
+    [Fact]
+    public void AReviewCoversEveryUpdateAndDependencyChecksLeaveOrdinaryTextAlone()
+    {
+        using var server = new TestServer();
+        var view = new ActivityBriefing(new("Personal"), server.Snapshot with { Total = 12 }, true);
+        Assert.Contains("all 12 updates", view.ReviewNote);
+        var draft = view.Editor!;
+        draft.Steps = "after lunch call Sam\nafter 1: pr team/app#1";
+        Assert.Empty(draft.Validate(16));
+        draft.Steps = "Check notes\nafter 1,1: pr team/app#1";
+        Assert.Contains("only once", draft.Validate(16));
+        draft.Steps = "Check notes\nCheck notes";
+        Assert.Contains("distinct", draft.Validate(16));
+    }
+
+    [Fact]
+    public void DeliveryExplainsTheCurrentDestinationWithoutChangingTheStoredPreference()
+    {
+        using var server = new TestServer();
+        var saved = server.Snapshot with { Alerts = "all", Learning = true };
+        var personal = AssignmentSettings.From(saved, new());
+        Assert.True(personal.CanAlert);
+        Assert.Contains("Spoken briefings", personal.DeliveryHelp);
+        Assert.Equal("all", personal.DisplayMode);
+
+        var project = AssignmentSettings.From(saved, new(Guid.NewGuid().ToString()));
+        Assert.True(project.CanAlert);
+        Assert.Contains("source", project.DeliveryHelp);
+        Assert.Contains("Project alerts", project.DeliveryHelp);
+
+        foreach (var parent in new[] { null, project.Scope.ProjectId })
+        {
+            var assistant = AssignmentSettings.From(saved, new(parent, Guid.NewGuid().ToString()));
+            Assert.False(assistant.CanAlert);
+            Assert.Equal("inbox", assistant.DisplayMode);
+            Assert.Equal("all", assistant.Alerts);
+            Assert.Contains("Inbox only", assistant.Summary);
+            Assert.Contains("Learning on", assistant.Summary);
+            Assert.Contains("unavailable", assistant.DeliveryHelp);
+        }
+    }
+
+    [Fact]
+    public async Task MarkReviewedUsesTheOriginalServerInstantAcrossMidnight()
+    {
+        using var server = new TestServer();
+        server.Time.Now = server.Snapshot.AsOf;
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        var view = vm.Briefing!;
+        server.Time.Now = server.Time.Now.AddDays(45);
+        Assert.Equal(view.State.AsOf.AddDays(45), server.Time.GetUtcNow());
+        Assert.True(await vm.ChangeBriefingAsync(view, ActivityChange.MarkReviewed(view.State), default));
+        Assert.Equal(view.State.AsOf, server.Seen);
+        Assert.Equal(1, server.BriefingWrites);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch.AddYears(50);
@@ -519,6 +670,20 @@ public sealed class ActivityTests
 
         public int Commands { get; private set; }
 
+        public bool MissingBriefing { get; set; }
+
+        public bool BriefingConflict { get; init; }
+
+        public int BriefingWrites { get; private set; }
+
+        public DateTimeOffset? Seen { get; private set; }
+
+        public string BriefingPath { get; private set; } = "";
+
+        public ActivityContinuity Snapshot { get; set; } = new(3, new DateTimeOffset(2026, 12, 31, 23, 59, 59, TimeSpan.Zero),
+            [], 0, [], "inbox", false, [], [], [], [], Plan: new(Guid.NewGuid().ToString(), "Release",
+                ["Check notes"], [], [], [], "track"));
+
         public Assignment Plan { get; set; } = new()
         {
             Source = "delegation", SourceId = "assignment", Id = "assignment", Title = "Release",
@@ -532,8 +697,31 @@ public sealed class ActivityTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var segment = request.RequestUri!.Segments[^1];
+            if (segment == Plan.SourceId)
+                return Json(Plan);
+
             switch (segment)
             {
+                case "continuity":
+                    if (MissingBriefing)
+                        return new(HttpStatusCode.NotFound);
+
+                    if (SwitchOnRead)
+                        AuthorizationGeneration++;
+
+                    BriefingPath = request.RequestUri.Query;
+                    if (request.Method == HttpMethod.Post)
+                    {
+                        BriefingWrites++;
+                        if (BriefingConflict)
+                            return new(HttpStatusCode.Conflict);
+
+                        var fields = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
+                        if (fields.TryGetProperty("asOf", out var checkpoint))
+                            Seen = checkpoint.GetDateTimeOffset();
+                    }
+
+                    return Json(Snapshot);
                 case "capabilities":
                     return Json(Policy);
                 case "appointments":

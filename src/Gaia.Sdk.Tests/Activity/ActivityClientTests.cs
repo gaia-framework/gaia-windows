@@ -157,6 +157,74 @@ public sealed class ActivityClientTests
         Assert.Equal(3, backend.Count);
     }
 
+    [Fact]
+    public async Task ContinuityBindsTheReviewedScopeAndSendsExactlyOneAction()
+    {
+        using var backend = new Server();
+        using var http = new HttpClient(backend);
+        var client = new ActivityClient(http, backend, backend, backend);
+        var personal = await client.GetContinuityAsync();
+        Assert.Equal("GET /api/v1/me/activity/continuity", backend.Path);
+        Assert.Equal("Waiting", Assert.Single(personal.Items).Reason);
+        await client.UpdateContinuityAsync(personal.Revision, ActivityChange.MarkReviewed(personal));
+        Assert.Equal("POST /api/v1/me/activity/continuity", backend.Path);
+        Assert.Equal(3, backend.Body.EnumerateObject().Count());
+        Assert.Equal("2027-01-01T00:00:00.123Z", backend.Body.GetProperty("asOf").GetString());
+        Assert.Equal("seen", backend.Body.GetProperty("action").GetString());
+
+        var scope = new ActivityScope(Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        var id = Guid.NewGuid().ToString();
+        await client.GetContinuityAsync(scope);
+        Assert.Equal($"GET /api/v1/me/activity/continuity?projectId={scope.ProjectId}&assistantId={scope.AssistantId}", backend.Path);
+        var changes = new (ActivityChange Change, string Action, string Fields)[]
+        {
+            (ActivityChange.Settings("important", false), "settings", "alerts learning"),
+            (ActivityChange.CreateObjective("Launch", ["Check", "Prepare"]), "objective", "title milestones"),
+            (ActivityChange.CreateObjective("Launch", ["Check"], personal.AsOf), "objective", "title milestones targetAt"),
+            (ActivityChange.UpdateObjective(id, "advance"), "advance", "goalId"),
+            (ActivityChange.SaveRoutine(new(id, 8), "Review"), "routine", "title assignmentId assignmentRevision"),
+            (ActivityChange.ForgetLesson(id), "forget", "lessonId"),
+            (ActivityChange.DeleteRoutine(id), "deleteRoutine", "routineId"),
+            (ActivityChange.PlanNextSteps("Launch"), "plan", "objective"),
+            (ActivityChange.PlanNextSteps("Launch", ["Check"]), "plan", "objective milestones"),
+            (ActivityChange.PlanObjective(id), "plan", "goalId"),
+            (ActivityChange.UseRoutine(id), "plan", "routineId"),
+            (ActivityChange.Replan(new(id, 8)), "plan", "assignmentId assignmentRevision"),
+            (ActivityChange.ProposePlan(id, "Review", ["Check"]), "propose", "planId title steps"),
+            (ActivityChange.DiscardPlan(id), "discard", "planId")
+        };
+
+        foreach (var (change, action, fields) in changes)
+        {
+            await client.UpdateContinuityAsync(42, change, scope);
+            Assert.Equal("POST /api/v1/me/activity/continuity", backend.Path);
+            Assert.Equal(action, backend.Body.GetProperty("action").GetString());
+            Assert.Equal(42, backend.Body.GetProperty("revision").GetInt32());
+            Assert.Equal(scope.ProjectId, backend.Body.GetProperty("projectId").GetString());
+            Assert.Equal(scope.AssistantId, backend.Body.GetProperty("assistantId").GetString());
+            Assert.Equal(("action revision projectId assistantId " + fields).Split(' ').Order(),
+                backend.Body.EnumerateObject().Select(pair => pair.Name).Order());
+            if (backend.Body.TryGetProperty("assignmentRevision", out var version))
+                Assert.Equal(8, version.GetInt32());
+        }
+    }
+
+    [Fact]
+    public void InvalidBriefingChangesCannotBecomeAssignments()
+    {
+        var id = Guid.NewGuid().ToString();
+        Assert.Throws<ArgumentException>(() => ActivityChange.Settings("everything", true));
+        Assert.Throws<ArgumentException>(() => ActivityChange.CreateObjective("Launch", []));
+        Assert.Throws<ArgumentException>(() => ActivityChange.UpdateObjective(id, "start"));
+        Assert.Throws<ArgumentException>(() => ActivityChange.ProposePlan(id, "Launch", ["one\ntwo"]));
+        Assert.Throws<ArgumentException>(() => ActivityChange.ProposePlan(id, "Launch", [new string('x', 301)]));
+        Assert.Throws<ArgumentException>(() => ActivityChange.PlanNextSteps("Launch", Enumerable.Repeat("a", 17).ToArray()));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActivityChange.Replan(new(id, 0)));
+        Assert.Throws<ArgumentException>(() => ActivityChange.DiscardPlan(".."));
+        Assert.Throws<ArgumentException>(() => ActivityChange.MarkReviewed(new(0, DateTimeOffset.UnixEpoch,
+            ["insight"], 0, [], "inbox", false, [], [], [], [])));
+    }
+
     private sealed class Server : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
         public string ApiBaseUrl => "https://test.invalid/api/v1";
@@ -189,6 +257,9 @@ public sealed class ActivityClientTests
                 "appointments" => new { items = Array.Empty<object>(), incomplete = true },
                 "policy" => new { enabled = true, mode = "execute", context = false, maxSteps = 16, dailyChangeLimit = 20, dailyChangesUsed = 2 },
                 "summary" => new { needsYou = 1, active = 2, asOf = DateTimeOffset.UnixEpoch },
+                "continuity" => new ActivityContinuity(42, new DateTimeOffset(2026, 12, 31, 19, 0, 0, 123, TimeSpan.FromHours(-5)),
+                    [], 1, [new() { Id = "1", Source = "delegation", SourceId = "a", Title = "Review", Status = "review", Reason = "Waiting" }],
+                    "inbox", false, [], [], [], []),
                 "activity" => new { items = new[] { new { id = "id", sourceId = "id", source = "future-source", title = "Title", status = "pending" } } },
                 "handoffs" => new { code = "ABCDEF", expiresAt = DateTimeOffset.UnixEpoch },
                 "revoke" => new { revoked = true },

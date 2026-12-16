@@ -177,6 +177,12 @@
                 <CheckBox Content="Push notifications" IsChecked="{Binding Push, Mode=TwoWay}" IsEnabled="{Binding CanChangePush}"
                           AutomationProperties.HelpText="{Binding Text, ElementName=PushHelp}"/>
                 <TextBlock x:Name="PushHelp" Text="Get a discreet alert when GAIA is in the background. Windows notification permissions apply." Margin="32,-6,0,0" Style="{StaticResource Note}"/>
+                <StackPanel Spacing="4" Visibility="{Binding HasAssignmentSettings, Converter={StaticResource Show}}">
+                    <Button Content="Assignment alerts &amp; learning" Click="OpenAssignments"/>
+                    <TextBlock Text="{Binding Assignments.Summary}" Style="{StaticResource Note}"/>
+                    <TextBlock Text="Saved separately for this destination. Save changes to push notifications and quiet hours here."
+                               Style="{StaticResource Note}"/>
+                </StackPanel>
                 <CheckBox Content="Voice offers" IsChecked="{Binding Voice, Mode=TwoWay}" IsEnabled="{Binding CanChangeVoice}"
                           AutomationProperties.HelpText="{Binding Text, ElementName=VoiceHelp}"/>
                 <TextBlock x:Name="VoiceHelp" Text="During eligible personal calls, GAIA can offer an update. To hear details after accepting, enable Spoken briefings in Account options on supported servers." Margin="32,-6,0,0" Style="{StaticResource Note}"/>

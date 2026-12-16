@@ -14,6 +14,10 @@ The login file must contain `email` and `password`. Keep it outside source contr
 
 ## Insights review
 
+Use `-Insights -RoundTripActivity` on a disposable loopback owner with Activity and Insights enabled and no pending drafts. This drives the native briefing, assignment preferences, an ongoing objective, an edited proposal, one manual assignment, replanning, learning, a routine and the explicit review checkpoint. It captures wide and compact layouts and restores the assignment preferences through Insights. The owner retains test activity, an objective, a routine and review history.
+
+Run `-Insights -LiveActivityVoice` separately with an authorized Live provider and a disposable account on a loopback deployment. This creates a personal voice conversation and sends a question synthesized by Windows through the SDK. It checks the three Activity functions in the catalog, a completed `get_briefing` call, received audio and an unchanged review checkpoint. The test uses the WinUI call panel with a silent audio sink. It never opens the microphone. The provider can charge for the call and the account retains the conversation.
+
 Use `-Insights -RoundTripHorizon` separately with a disposable owner on a loopback server.
 Enable Insights and planning. This creates a two-step goal, verifies timing,
 checks off a step, confirms replanning, captures dark and compact light layouts and removes

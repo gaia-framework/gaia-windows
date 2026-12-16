@@ -11,7 +11,7 @@ using Microsoft.Windows.PushNotifications;
 
 namespace GaiaDesktop.Services.WinUI.Notification
 {
-    public class WindowsPushChannelService : IWindowsPushChannelService, IInsightPushEvents
+    public class WindowsPushChannelService : IWindowsPushChannelService, IInsightPushEvents, IActivityPushEvents
     {
         private readonly IAppSettingsService _appSettingsService;
         private readonly ILoggerService _loggerService;
@@ -26,6 +26,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
         }
 
         public event Func<string, Task>? InsightReceived;
+
+        public event Func<string, Task>? ActivityReceived;
 
         public bool IsSupported => PushNotificationManager.IsSupported();
 
@@ -91,9 +93,14 @@ namespace GaiaDesktop.Services.WinUI.Notification
             _isRegistered = true;
         }
 
-        public Task ReceiveAsync(ReadOnlyMemory<byte> payload) =>
-            InsightPush.NotificationId(payload) is { } id && InsightReceived is { } receive
+        public Task ReceiveAsync(ReadOnlyMemory<byte> payload)
+        {
+            if (InsightPush.AssignmentNotificationId(payload) is { } notice && ActivityReceived is { } activity)
+                return activity(notice);
+
+            return InsightPush.NotificationId(payload) is { } id && InsightReceived is { } receive
                 ? receive(id) : Task.CompletedTask;
+        }
 
         private async void OnPushReceived(PushNotificationManager sender, PushNotificationReceivedEventArgs args)
         {

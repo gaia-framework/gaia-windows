@@ -43,7 +43,8 @@ namespace GaiaDesktop.Services.Notifications
             IDispatcherService? dispatcher = null,
             Gaia.Sdk.Insights.InsightsClient? insights = null,
             Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
-            Gaia.Sdk.Core.IGaiaTokenProvider? tokenProvider = null)
+            Gaia.Sdk.Core.IGaiaTokenProvider? tokenProvider = null,
+            Gaia.Sdk.Activity.ActivityClient? activity = null)
         {
             _tokenStorageService = tokenStorageService;
             _userSettingsService = userSettingsService;
@@ -54,10 +55,14 @@ namespace GaiaDesktop.Services.Notifications
             _loggerService = loggerService;
             _dispatcher = dispatcher;
             _insights = insights;
+            _activity = activity;
             _endpoint = endpoint;
             _authorization = tokenProvider as Gaia.Sdk.Core.IGaiaAuthorizationNotifications;
             if (windowsPushChannelService is IInsightPushEvents pushEvents)
                 pushEvents.InsightReceived += OnInsightReceived;
+
+            if (windowsPushChannelService is IActivityPushEvents activityPush)
+                activityPush.ActivityReceived += OnAssignmentReceivedAsync;
         }
 
         public event EventHandler? StateChanged;
@@ -303,6 +308,11 @@ namespace GaiaDesktop.Services.Notifications
                 InvalidateInsights(InsightChange.Items);
                 if (!replayed)
                     _ = VerifyInsightAsync(notification.Id, fromPush: false);
+            }
+            else if (notification.Type == "activity.updated")
+            {
+                // Inbox events are unconditional. Only the separate push can authorize an interruption.
+                InvalidateActivity();
             }
             else if (!replayed)
             {

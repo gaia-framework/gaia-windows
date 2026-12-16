@@ -16,9 +16,19 @@ param(
     [switch] $RoundTripSituations,
     [switch] $RoundTripQuestions,
     [switch] $RoundTripHorizon,
+    [switch] $RoundTripActivity,
+    [switch] $LiveActivityVoice,
     [switch] $ConfirmTestReminder
 )
 $ErrorActionPreference = 'Stop'
+if ($RoundTripActivity -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' -and $_ -ne 'RoundTripActivity' }) -or $ReviewSetup -or $MarkReviewed)) {
+    throw 'Run -RoundTripActivity separately with -Insights and a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_ACTIVITY = if ($RoundTripActivity) { 'true' } else { 'false' }
+if ($LiveActivityVoice -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }) -or $ReviewSetup -or $MarkReviewed)) {
+    throw 'Run -LiveActivityVoice separately with -Insights and a disposable owner.'
+}
+$env:GAIA_INSIGHTS_SMOKE_ACTIVITY_VOICE = if ($LiveActivityVoice) { 'true' } else { 'false' }
 if ($RoundTripHorizon -and (!$Insights -or $ReviewSetup -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
     throw 'Use -RoundTripHorizon separately with -Insights on a disposable owner.'
 }

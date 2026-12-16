@@ -25,6 +25,10 @@ internal sealed record InsightsPageVisit(InsightScope Scope, bool Settings)
 
     internal string? GoalId { get; init; }
 
+    internal string? InsightId { get; init; }
+
+    internal bool Delivery { get; init; }
+
     internal static void Open(string? projectId = null, string? assistantId = null, bool settings = false) =>
         App.Current.ServiceHost.Services.GetRequiredService<INavigationService>()
             .NavigateTo(NavigationPageKeys.InsightsPage, new InsightsPageVisit(new(projectId, assistantId), settings));
@@ -81,7 +85,10 @@ public sealed partial class InsightsPage : Page, IDisposable
 
         var tab = position?.Tab ?? (visit?.GoalId != null ? InsightTab.Continuity :
             visit?.Settings == true ? InsightTab.Settings : InsightTab.Inbox);
-        await LoadAsync(tab, visit?.Scope ?? new(), position?.Id ?? target);
+        await LoadAsync(tab, visit?.Scope ?? new(), position?.Id ?? visit?.InsightId ?? target);
+        if (visit?.Delivery == true && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Settings)
+            FocusSettingsSection("Delivery");
+
         if (visit?.GoalId is { } goalId && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Continuity)
         {
             ContinuityPane.UpdateLayout();

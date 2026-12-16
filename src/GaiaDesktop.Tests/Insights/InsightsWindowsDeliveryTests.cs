@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
+using Gaia.Sdk.Activity;
 using Gaia.Sdk.Contracts.Models.Notifications;
 using Gaia.Sdk.Contracts.Services.Common;
 using Gaia.Sdk.Notifications;
@@ -112,6 +113,64 @@ public sealed partial class InsightsTests
         return api;
     }
 
+    [Theory]
+    [InlineData("allowed", 1)]
+    [InlineData("inbox", 0)]
+    [InlineData("read", 0)]
+    [InlineData("wrong-owner", 0)]
+    [InlineData("reviewed", 0)]
+    [InlineData("consent", 0)]
+    [InlineData("stale", 0)]
+    [InlineData("assistant", 0)]
+    [InlineData("project", 0)]
+    [InlineData("newer", 0)]
+    [InlineData("completion", 0)]
+    public async Task OnlyAnAuthorizedRawAssignmentHintCanAlertOnce(string scenario, int expected)
+    {
+        using var server = new NotificationServer();
+        using var http = new HttpClient(server, false);
+        using var api = PushVerificationApi(server.Notice.Id);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        var id = Guid.NewGuid().ToString();
+        var notice = server.Notice;
+        notice.Type = "activity.updated";
+        notice.Action = new() { Type = "open_activity", TargetId = id };
+        notice.Read = scenario == "read";
+        if (scenario == "wrong-owner")
+            notice.UserId = "another";
+        if (scenario == "stale")
+            notice.CreatedAt = DateTimeOffset.UtcNow.AddHours(-1);
+        if (scenario == "consent")
+            api.BeforePreferences = () => service.InvalidateInsights(InsightChange.Preferences);
+
+        server.Assignment = new()
+        {
+            Id = id, SourceId = id, Source = "delegation", Title = "Private title", Objective = "Private title",
+            Permission = "track", Status = scenario == "completion" ? "completed" : "waiting",
+            NeedsYou = scenario != "completion", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+            Events = [new(scenario == "newer" ? notice.CreatedAt.AddHours(1) : notice.CreatedAt, "Private detail")],
+            AssistantId = scenario == "assistant" ? Guid.NewGuid().ToString() : null,
+            ProjectId = scenario == "project" ? Guid.NewGuid().ToString() : null
+        };
+        server.Continuity = new(1, DateTimeOffset.UtcNow, [], 0, [], scenario == "inbox" ? "inbox" : "important",
+            false, [], [], [], [], scenario == "reviewed" ? notice.CreatedAt : null);
+
+        service.ApplyCreated(notice, false, false, null);
+        Assert.Empty(channel.Alerts);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            data = new { notificationType = notice.Type, notificationId = notice.Id, url = "/activity/" + Guid.NewGuid() }
+        });
+        Assert.Null(InsightPush.NotificationId(payload));
+        await channel.ReceiveAsync(payload);
+        await channel.ReceiveAsync(payload);
+        Assert.Equal(expected, channel.Alerts.Count);
+        if (expected == 1)
+            Assert.Equal(new AppNotificationTarget("activity", id) { NotificationId = notice.Id }, channel.Alerts[0]);
+        Assert.Equal(0, api.Writes);
+    }
+
     private static NotificationService CreateNotifications(Fixture api, HttpClient http, PushChannel channel)
     {
         var tokens = DispatchProxy.Create<ITokenStorageService, Stub>();
@@ -122,10 +181,11 @@ public sealed partial class InsightsTests
 
         return new NotificationService(tokens, settings, channel, DispatchProxy.Create<IInAppNotificationService, Stub>(),
             channel, new NotificationsClient(http, api, api, api), DispatchProxy.Create<ILoggerService, Stub>(),
-            channel, api.Client(), api, api);
+            channel, api.Client(), api, api, new ActivityClient(http, api, api, api));
     }
 
-    private sealed class PushChannel : IWindowsPushChannelService, IInsightPushEvents, IAppNotificationService, IDispatcherService
+    private sealed class PushChannel : IWindowsPushChannelService, IInsightPushEvents, IActivityPushEvents,
+        IAppNotificationService, IDispatcherService
     {
         public const string Address = "https://push.test/channel";
 
@@ -134,6 +194,8 @@ public sealed partial class InsightsTests
         public bool IsWindowActive => false;
 
         public event Func<string, Task>? InsightReceived;
+
+        public event Func<string, Task>? ActivityReceived;
 
         public List<AppNotificationTarget?> Alerts { get; } = [];
 
@@ -151,7 +213,8 @@ public sealed partial class InsightsTests
             Task.FromResult<WindowsPushChannelInfo?>(new() { Uri = Address });
 
         public Task ReceiveAsync(ReadOnlyMemory<byte> payload) =>
-            InsightReceived!(Assert.IsType<string>(InsightPush.NotificationId(payload)));
+            InsightPush.AssignmentNotificationId(payload) is { } id ? ActivityReceived!(id) :
+                InsightReceived!(Assert.IsType<string>(InsightPush.NotificationId(payload)));
 
         public Task RunOnUIThreadAsync(Action action)
         {
@@ -174,6 +237,10 @@ public sealed partial class InsightsTests
         public string DefaultType { get; init; } = "toast";
 
         public NotificationPushEndpoint? Endpoint { get; set; }
+
+        public Assignment? Assignment { get; set; }
+
+        public ActivityContinuity? Continuity { get; set; }
 
         public int Registrations { get; private set; }
 
@@ -219,6 +286,8 @@ public sealed partial class InsightsTests
                 "endpoints" => new { endpoints = Endpoint == null ? Array.Empty<NotificationPushEndpoint>() : [Endpoint] },
                 "preferences" => new { userId = "owner", categories = new { insights = new { push = true } } },
                 "notifications" => new { notifications = new[] { Notice } },
+                "continuity" when Continuity != null => Continuity,
+                _ when Assignment?.Id == path => Assignment,
                 _ => throw new InvalidOperationException(path)
             };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(result) };

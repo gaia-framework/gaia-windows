@@ -509,7 +509,8 @@
             <ScrollViewer Grid.Row="1" Grid.Column="1" x:Name="SettingsScroll">
                 <StackPanel Spacing="12" Margin="0,0,24,16">
                     <local:InsightPreferencesView x:Name="PreferencesEditor" DataContext="{Binding Settings}"
-                                                  SourcesRequested="OpenSources" DeliveryRequested="OpenDelivery"/>
+                                                  SourcesRequested="OpenSources" DeliveryRequested="OpenDelivery"
+                                                  AssignmentsRequested="OpenAssignmentSettings"/>
                     <Button Content="View check status" x:Name="SettingsStatus" Click="ShowDiagnostics" Visibility="Collapsed"/>
                     <Button Content="Remove all Insights permissions" Click="RevokeAll"
                             Visibility="{Binding CanRevokeAll, Converter={StaticResource Show}}"/>
