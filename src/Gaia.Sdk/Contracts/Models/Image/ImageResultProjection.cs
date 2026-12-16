@@ -14,13 +14,16 @@ public static class ImageResultProjection
     public static IReadOnlyList<MessageContentItem> ReadVideos(string? function, string? status, JsonElement? result) =>
         ReadMedia(function == "generate_video", "video", status, result);
 
+    public static IReadOnlyList<MessageContentItem> ReadMusic(string? function, string? status, JsonElement? result) =>
+        ReadMedia(function == "generate_music", "audio", status, result);
+
     private static List<MessageContentItem> ReadMedia(bool supported, string kind, string? status, JsonElement? result)
     {
         if (!supported || status != "completed" || !result.HasValue)
             return [];
         var value = result.Value;
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var wrapped)) value = wrapped;
-        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(kind + "s", out var images)
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(kind == "audio" ? "audio" : kind + "s", out var images)
             || images.ValueKind != JsonValueKind.Array) return [];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var output = new List<MessageContentItem>();

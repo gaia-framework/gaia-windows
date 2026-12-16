@@ -16,6 +16,17 @@ namespace GaiaDesktop.Shared.Models.Notifications
         public static bool IsInsightId(string? id) =>
             id is { Length: > 0 and <= 160 } && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
 
+        internal static AppNotificationTarget? FromLibraryHref(string? url)
+        {
+            if (url == "/library") return new("library");
+            if (url == null || !(url.StartsWith("/library?music=", StringComparison.Ordinal) ||
+                url.StartsWith("/library?video=", StringComparison.Ordinal))) return null;
+
+            var id = Uri.UnescapeDataString(url[(url.IndexOf('=') + 1)..]);
+            return id is { Length: > 0 and <= 160 } && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
+                ? new("library", id) : null;
+        }
+
         public string ToArguments()
         {
             var arguments = $"kind={Uri.EscapeDataString(Kind)}";
@@ -90,6 +101,8 @@ namespace GaiaDesktop.Shared.Models.Notifications
 
                     return NotificationsFeed;
                 }
+
+                if (FromLibraryHref(url) is { } library) return library;
 
                 const string workflowPrefix = "/workflow-executions/";
                 if (url.StartsWith(workflowPrefix, StringComparison.Ordinal) && Guid.TryParseExact(url[workflowPrefix.Length..], "D", out var runId))

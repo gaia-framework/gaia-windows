@@ -2240,7 +2240,9 @@ public sealed partial class ToolStatusTests
 
         var independentContent = root.Elements().Where(element => element != header).ToArray();
 
-        Assert.Equal(5, independentContent.Length);
+        Assert.Equal(7, independentContent.Length);
+        Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolMusic", StringComparison.Ordinal) == true);
+        Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("IsMusicToolRunning", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolVideos", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("IsVideoToolRunning", StringComparison.Ordinal) == true);
         Assert.All(independentContent, element => Assert.Equal("0,2,0,6", (string?)element.Attribute("Margin")));

@@ -552,7 +552,7 @@ namespace GaiaDesktop.Services.Notifications
             if (notification.Action?.Type == "open_workflow_run" && (notification.Action.TargetId ?? notification.SourceId) is { } runId)
                 target = new AppNotificationTarget("workflow_run", runId);
 
-            if (notification.Type is "media.video_saved" or "media.video_failed")
+            if (notification.Type is "media.video_saved" or "media.video_failed" or "media.music_saved" or "media.music_failed")
                 target = new AppNotificationTarget("library", notification.SourceType == "media" ? notification.SourceId : null);
             _appNotificationService.ShowNotification(
                 notification.Title,
@@ -605,7 +605,8 @@ namespace GaiaDesktop.Services.Notifications
             if (notificationType == "workflow.notification") return NotificationPreferenceCategories.Workflows;
             if (notificationType.StartsWith("watcher.", StringComparison.Ordinal)) return NotificationPreferenceCategories.Watchers;
 
-            if (notificationType.StartsWith("scheduled_task.", StringComparison.Ordinal))
+            if (notificationType.StartsWith("scheduled_task.", StringComparison.Ordinal) ||
+                notificationType is "media.music_saved" or "media.music_failed")
             {
                 return NotificationPreferenceCategories.ScheduledTasks;
             }

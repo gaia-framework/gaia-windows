@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Create music in the Media Library using a prompt or an instrumental reference. Listen to tracks in chat, view lyrics, and edit a saved song when the model supports it.
+- Gaia.Sdk 4.5.0 adds music model discovery, generation and chat result support. Existing callers can keep using the same media and chat APIs.
+
 ## v1.11.0 - 2026-12-15
 
 - Set working hours for each day, including overnight shifts, under Insights → Goals & learning. Search for an account time zone or copy the device zone once. Quiet hours, goal planning and briefings share the saved zone.

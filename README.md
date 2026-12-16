@@ -30,6 +30,10 @@ Local storage is limited to client responsibilities:
 
 Generated media remains in the server-backed Media Library unless the user explicitly downloads it.
 
+When the server offers music models, open **Media Library → Create music**. Choose a new track, upload or select an instrumental MP3 or WAV, or edit a compatible saved track. Describe the sound, lyrics and timing in the prompt. Edits create a new track. You can continue in the background and open the saved track from Notifications.
+
+In chat, enable **Music generation** in **Media tools** and ask GAIA to create a song. Audio attachments require a chat model with audio input. Select **Listen to track** on the tool result to hear it.
+
 ## Projects
 
 - [Gaia.Sdk](src/Gaia.Sdk/README.md) — authenticated GAIA clients, API contracts and generated HTTP requests. See the [SDK HTTP method reference](docs/sdk-http-methods.md).

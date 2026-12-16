@@ -4,6 +4,32 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Music generation
+
+After registering `AddGaiaSdk`, discover the server's music models before showing creation controls.
+Hide unsupported options when the server lacks a music catalog or returns an empty list.
+
+```csharp
+var media = services.GetRequiredService<Gaia.Sdk.Media.MediaCreationClient>();
+var models = await media.ListMusicModelsAsync(cancellationToken);
+var model = models.FirstOrDefault();
+if (model != null)
+{
+    var request = new Gaia.Sdk.Media.MusicGenerationRequest(
+        model.Id, "A minute of playful piano and brushed drums", model.Capabilities.Formats[0]);
+    var result = await media.GenerateMusicAsync(request, cancellationToken);
+    var track = result.Media.First();
+}
+```
+
+For an instrumental reference, check `AudioReference` and use `ReferenceMediaId` with a saved recording.
+For an edit, check `Editing`, `track.IsEditableMusic` and `track.GenerationModel == model.Id`, then set
+`EditMediaId` to the original track ID. Use only one input per request. Keep the returned GAIA ID and
+request a fresh playback link with `IMediaClient.GetMediaAsync` when reopening a track.
+
+Generation submits once and saves results to the Media Library. Canceling the local wait can leave
+a render in progress. Check the library and notifications before submitting again.
+
 ## Private Insights inbox
 
 Resolve `Gaia.Sdk.Insights.InsightsClient` through `AddGaiaSdk` for the signed-in owner.

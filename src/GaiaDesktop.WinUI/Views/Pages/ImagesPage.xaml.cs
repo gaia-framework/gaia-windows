@@ -18,6 +18,7 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using System.Threading;
 using System.Threading.Tasks;
 using Gaia.Sdk.Contracts.Dto.Media;
 using Windows.Media.Playback;
@@ -54,6 +55,20 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private HashSet<string> _layerModels = [];
         private static VideoRenderService Renders => App.Current.ServiceHost.Services.GetRequiredService<VideoRenderService>();
+
+        private List<MusicModel> _musicModels = [];
+        private static MusicRenderService MusicRenders => App.Current.ServiceHost.Services.GetRequiredService<MusicRenderService>();
+
+        private async void CreateMusicClicked(object sender, RoutedEventArgs e) => await OpenMusicComposerAsync();
+
+        private async Task OpenMusicComposerAsync(MediaDto? edit = null)
+        {
+            if (_musicModels.Count == 0) return;
+
+            using var dialog = new MusicComposerDialog(_musicModels, edit) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            await dialog.ShowAsync();
+            if (_active) await ViewModel.LoadAsync();
+        }
 
         private async void CreateVideoClicked(object sender, RoutedEventArgs e)
         {
@@ -113,16 +128,21 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void UpdateRenderStatus()
         {
-            int count = Renders.Pending;
-            RenderStatus.Text = count == 1 ? "Generating 1 video…" : $"Generating {count} videos…";
-            RenderStatus.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            int videos = Renders.Pending;
+            int tracks = MusicRenders.Pending;
+            var labels = new List<string>();
+            if (videos > 0) labels.Add(videos == 1 ? "1 video" : $"{videos} videos");
+            if (tracks > 0) labels.Add(tracks == 1 ? "1 track" : $"{tracks} tracks");
+            RenderStatus.Text = $"Generating {string.Join(" and ", labels)}…";
+            RenderStatus.Visibility = labels.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void RendersChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(async () =>
         {
             if (!_active) return;
             UpdateRenderStatus();
-            if (Renders.Pending == 0) await ViewModel.LoadAsync();
+            bool finished = e is MusicRenderChangedEventArgs music ? music.Finished : Renders.Pending == 0;
+            if (finished) await ViewModel.LoadAsync();
         });
 
 
@@ -160,9 +180,12 @@ namespace GaiaDesktop.WinUI.Views.Pages
             _active = true;
             Renders.Changed -= RendersChanged;
             Renders.Changed += RendersChanged;
+            MusicRenders.Changed -= RendersChanged;
+            MusicRenders.Changed += RendersChanged;
             UpdateRenderStatus();
             var services = App.Current.ServiceHost.Services;
             _ = DiscoverVideoModelsAsync(services);
+            var musicCatalog = DiscoverMusicModelsAsync(services);
             try
             {
                 var catalog = await services.GetRequiredService<IModelService>().GetImageModelsAsync();
@@ -173,19 +196,35 @@ namespace GaiaDesktop.WinUI.Views.Pages
             await ViewModel.LoadAsync();
             if (!string.IsNullOrEmpty(_requestedMediaId))
             {
-                await ViewModel.FocusItemAsync(_requestedMediaId);
-                if (_active && ViewModel.SelectedItems.FirstOrDefault() is { IsVideo: true } video)
+                var requested = _requestedMediaId;
+                _requestedMediaId = null;
+                await ViewModel.FocusItemAsync(requested);
+                if (_active && ViewModel.SelectedItems.FirstOrDefault(m => m.Id == requested) is { } item && (item.IsVideo || item.IsAudio))
                 {
-                    using var dialog = new MediaPlaybackDialog(video)
-                    {
-                        XamlRoot = XamlRoot,
-                        RequestedTheme = ActualTheme,
-                        CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
-                    };
-                    _playbackDialog = dialog;
-                    try { await dialog.ShowAsync(); }
-                    finally { _playbackDialog = null; }
+                    if (item.IsEditableMusic) await musicCatalog;
+                    if (_active) await ShowPlaybackAsync(item);
                 }
+            }
+        }
+
+        private async Task DiscoverMusicModelsAsync(IServiceProvider services)
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var models = await services.GetRequiredService<MediaCreationClient>().ListMusicModelsAsync(deadline.Token);
+                if (!_active) return;
+
+                _musicModels = models.ToList();
+                CreateMusic.Visibility = _musicModels.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                UpdateResponsiveLayout(ActualWidth);
+            }
+            catch (Exception)
+            {
+                // Older deployments do not advertise music models.
+                if (!_active) return;
+                _musicModels = [];
+                CreateMusic.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -206,7 +245,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void UpdateResponsiveLayout(double availableWidth)
         {
-            var useExpandedHeader = availableWidth >= ExpandedHeaderMinimumWidth;
+            var useExpandedHeader = availableWidth >= ExpandedHeaderMinimumWidth + (_musicModels.Count > 0 ? 144 : 0);
             Grid.SetRow(LibraryCommandBar, useExpandedHeader ? 0 : 1);
             Grid.SetColumn(LibraryCommandBar, useExpandedHeader ? 1 : 0);
             Grid.SetColumnSpan(LibraryCommandBar, useExpandedHeader ? 1 : 2);
@@ -349,15 +388,27 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 return;
             }
 
+            await ShowPlaybackAsync(media);
+        }
+
+        private async Task ShowPlaybackAsync(MediaDto media)
+        {
+            var editable = media.IsEditableMusic && _musicModels.Any(m => m.Id == media.GenerationModel && m.Capabilities.Editing);
             using var dialog = new MediaPlaybackDialog(media)
             {
                 XamlRoot = XamlRoot,
                 RequestedTheme = ActualTheme,
                 CloseButtonText = (string)Application.Current.Resources["LibraryViewerDoneButtonText"],
             };
+            if (editable) dialog.PrimaryButtonText = "Edit track";
+
             _playbackDialog = dialog;
-            try { await dialog.ShowAsync(); }
+            ContentDialogResult result;
+            try { result = await dialog.ShowAsync(); }
             finally { _playbackDialog = null; }
+
+            if (_active && editable && result == ContentDialogResult.Primary)
+                await OpenMusicComposerAsync(media);
         }
 
         protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
@@ -365,6 +416,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             base.OnNavigatingFrom(e);
             _active = false;
             Renders.Changed -= RendersChanged;
+            MusicRenders.Changed -= RendersChanged;
             _playbackDialog?.Hide();
             ViewModel.Dispose();
         }
