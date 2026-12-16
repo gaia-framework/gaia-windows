@@ -9,8 +9,12 @@ using GaiaDesktop.Shared.Services.Notifications;
 
 namespace GaiaDesktop.Services.Notifications
 {
-    public partial class NotificationService : INotificationService, IInsightUpdates
+    public partial class NotificationService : INotificationService, IInsightUpdates, IActivityUpdates
     {
+        public event Action? ActivityChanged;
+
+        public void InvalidateActivity() => ActivityChanged?.Invoke();
+
         private readonly ITokenStorageService _tokenStorageService;
         private readonly IUserSettingsService _userSettingsService;
         private readonly IAppNotificationService _appNotificationService;

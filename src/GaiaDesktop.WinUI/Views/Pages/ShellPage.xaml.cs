@@ -66,6 +66,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
 
             _isDetached = true;
+            DetachActivity();
             Loaded -= Page_Loaded;
             Unloaded -= ShellPage_Unloaded;
             _eventAggregator.NotificationRaised -= EventAggregator_NotificationRaised;
@@ -83,7 +84,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             // Sidebar destinations start a fresh visit. Journal and source excursions
             // need their return chain without retaining unrelated top-level pages.
-            if (e.NavigationMode == NavigationMode.New && e.Parameter is not (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion))
+            if (e.NavigationMode == NavigationMode.New && e.Parameter is not (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion or ActivityVisit))
                 ContentFrame.BackStack.Clear();
 
             ViewModel.SetVoicePageActive(e.SourcePageType == typeof(VoiceChatPage));
@@ -104,6 +105,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(ProjectsPage) => "Projects",
                 nameof(IdentityPage) => "Settings",
                 nameof(InsightsPage) => "Insights",
+                nameof(ActivityPage) => "Activity",
                 nameof(WatchersPage) => "Watchers",
                 nameof(WorkflowsPage) => "Workflows",
                 nameof(TasksPage) => "Tasks",
@@ -275,6 +277,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void Page_Loaded(object sender, RoutedEventArgs e)
         {
             UpdateNavigationInset();
+            AttachActivity();
 
             if (App.MainWindow != null)
             {

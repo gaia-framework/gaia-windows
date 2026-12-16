@@ -15,6 +15,40 @@ namespace GaiaDesktop.Tests;
 
 public sealed class ChatImageDraftSettingsTests
 {
+    [Theory]
+    [InlineData(null, "", null)]
+    [InlineData("project", "", null)]
+    [InlineData("project", "assistant", "assistant")]
+    public void DelegatingFromChatUsesItsActualScopeAndPreservesDrafts(string? project, string assistant, string? expectedAssistant)
+    {
+        using var page = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
+        page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "saved", Fresh = false, ProjectId = project, AssistantId = assistant });
+        var origin = page.GetDelegationOrigin();
+        Assert.NotNull(origin);
+        Assert.Equal(project, origin.ProjectId);
+        Assert.Equal(expectedAssistant, origin.AssistantId);
+
+        page.IsRecording = true;
+        Assert.Null(page.GetDelegationOrigin());
+        page.IsRecording = false;
+        page.UserInput = "Keep this draft";
+        Assert.Null(page.GetDelegationOrigin());
+        page.UserInput = "";
+        Assert.True(page.UseImageForEdit(new MessageContentItem { Type = "image", MediaId = "saved-image" }));
+        Assert.Null(page.GetDelegationOrigin());
+        Assert.Single(page.SavedImageReferences);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void UnknownOrFreshChatDoesNotOfferDelegation(bool? fresh)
+    {
+        using var page = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
+        page.CurrentConversation = new() { Id = "saved", Fresh = fresh };
+        Assert.Null(page.GetDelegationOrigin());
+    }
+
     [Fact]
     public async Task LibraryDraftSurvivesNavigationWithoutConsumingOtherDrafts()
     {

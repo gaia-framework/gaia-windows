@@ -68,6 +68,9 @@ class Models:
                 member += "Value"
             field_type = self.type_of(prop, name + member)
             required = field in schema.get("required", [])
+            # SDK 4 supports servers and existing callers predating Insights.
+            if name == "NotificationPreferencesCategories" and field == "insights":
+                required = False
             lines.append(f"    [JsonPropertyName({json.dumps(field)})]")
             if prop.get("type") == "string" and isinstance(prop.get("const"), str) and required:
                 lines.append(f"    public string {member} {{ get; }} = {json.dumps(prop['const'])};")
@@ -217,8 +220,14 @@ def typed_method(group, path, spec, inherited, models, parameters_for, form_vari
         else:
             method, result = "SendResponseAsync", "HttpResponseMessage"
     task = "Task" if result == "void" else f"Task<{result}>"
-    return (f"    public {task} {name}Async({', '.join(signature)}) =>\n"
+    code = (f"    public {task} {name}Async({', '.join(signature)}) =>\n"
             f"        {method}(() => {group}Requests.{name}({', '.join(arguments)}){auth}, cancellationToken: cancellationToken);")
+    if name == "GenerateVideo" and "delivery" in arguments:
+        # Preserve the SDK 4 positional cancellation token, including default literals.
+        code += ("\n\n    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]\n"
+                 f"    public {task} {name}Async({signature[0]}, CancellationToken cancellationToken = default) =>\n"
+                 f"        {name}Async(body, delivery: null, cancellationToken: cancellationToken);")
+    return code
 
 
 def generate_typed(document, output, identifier, parameters_for):

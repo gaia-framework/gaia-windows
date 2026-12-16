@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Link release tags, drafts, publication and npm provenance checks to earlier verified merges. Set a change limit for each assignment and review delivery and outcome counts in Activity.
+
+- Inspect exact release targets and private dependency diffs in Activity. When available, approve individual changes or authorize the listed release actions once. The SDK exposes the server’s optional release and dependency capabilities.
+
+- Choose a personal appointment for GAIA to verify, review a private dependency diff, and set daily change limits or disable context sharing under Activity options. The Windows SDK exposes these controls and keeps existing freeze calls compatible.
+
+- Open Activity to review work that needs you, follow monitors and see previous outcomes. Review a delegated plan before starting, inspect its evidence and continue on another device with a short-lived code.
+- Where enabled, authorize one personal reminder after reviewing the checks, timing and expiry. Freeze new changes across devices from Activity.
+- The Windows SDK adds `ActivityClient` for the owner feed, delegated work, revision-bound decisions and handoffs. Existing callers can keep their current APIs.
+
 ## v1.11.0 - 2026-12-15
 
 - Set working hours for each day, including overnight shifts, under Insights → Goals & learning. Search for an account time zone or copy the device zone once. Quiet hours, goal planning and briefings share the saved zone.

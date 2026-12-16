@@ -41,6 +41,10 @@ def parameters_for(path, spec, inherited):
         if any(existing == arg for _, existing, _ in args):
             arg = location + identifier(name)
         required = param.get("required", False)
+        # Preserve SDK 4's nullable revision signatures. Modern servers reject
+        # missing revisions rather than deleting an entry without a precondition.
+        if name == "revision" and spec["operationId"] in {"forgetAssistantIdentityEntry", "forgetGaiaIdentityEntry"}:
+            required = False
         args.append((kind, arg, required))
         (fields if location == "query" else headers).append((name, arg, kind, required))
 
@@ -83,7 +87,12 @@ def operation(path, method, spec, inherited):
         lines.append("        return request;")
     else:
         lines.append("        return " + ctor)
-    return "\n".join(lines + ["    }"])
+    lines.append("    }")
+    # Keep the original one-argument method for existing compiled SDK consumers.
+    if spec["operationId"] == "generateVideo" and any(name == "delivery" for _, name, _ in args):
+        lines.extend(["", "    public static HttpRequestMessage GenerateVideo(HttpContent content) =>",
+                      "        GenerateVideo(content, delivery: null);"])
+    return "\n".join(lines)
 
 
 def generate(document):
