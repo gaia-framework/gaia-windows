@@ -27,6 +27,40 @@ public sealed class ActivityTests
     }
 
     [Fact]
+    public async Task OverlappingPagesUseTheNewestRevisionBeforeApplyingDestinationFilters()
+    {
+        using var server = new TestServer { Paged = true };
+        var vm = server.Create();
+        await vm.ChangeSectionAsync(ActivitySection.History, default);
+        vm.ChooseDestination(new("Personal"));
+        Assert.Single(vm.Rows);
+
+        server.Plan = server.Plan with { Revision = 8, ProjectId = "project" };
+        await vm.LoadMoreAsync(default);
+        Assert.Empty(vm.Rows);
+        vm.ChooseDestination(new("Project", "project"));
+        Assert.Equal(8, vm.Rows.Single(row => row.Item.Id == "assignment").Item.Revision);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(null)]
+    public async Task EditingAPausedAssignmentPreservesItsChangeLimit(int? limit)
+    {
+        using var server = new TestServer();
+        server.Plan = server.Plan with { Status = "paused", Actions = ["resume"], ChangeLimit = limit };
+        var vm = server.Create();
+        await vm.RefreshAsync(default, "assignment");
+
+        var draft = vm.Revision(vm.Selected!.Assignment!);
+        Assert.NotNull(draft);
+        Assert.Equal(limit, draft.ChangeLimit);
+        Assert.True(draft.DestinationLocked);
+        Assert.Equal(new AssignmentRevision("assignment", server.Plan.Revision), draft.Replaces);
+    }
+
+    [Fact]
     public void LinkedReleaseUsesMatchingRepositoryAndTagOnly()
     {
         var policy = new DelegationCapabilities(true, "execute", true, 16) { ReleaseActions = ["publish"] };

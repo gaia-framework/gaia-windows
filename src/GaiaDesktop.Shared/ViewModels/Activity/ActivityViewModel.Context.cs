@@ -20,7 +20,7 @@ public sealed partial class ActivityViewModel
 
         return new(reviewed.Objective, string.Join(Environment.NewLine, reviewed.Steps.Select(s => s.Label)),
             reviewed.Permission, Resolve(reviewed.ProjectId, reviewed.AssistantId), null, reviewed.GoalId,
-            new AssignmentRevision(reviewed.SourceId, reviewed.Revision), DestinationLocked: true);
+            new AssignmentRevision(reviewed.SourceId, reviewed.Revision), DestinationLocked: true, ChangeLimit: reviewed.ChangeLimit);
     }
 
     public Task<ActivitySelection?> SelectPlanAsync(Assignment selected, CancellationToken token)

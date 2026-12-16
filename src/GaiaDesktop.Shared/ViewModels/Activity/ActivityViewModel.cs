@@ -271,8 +271,11 @@ public sealed partial class ActivityViewModel(
 
     private void Display()
     {
-        var rows = items.Where(item => Filter?.Includes(item) ?? true)
-            .DistinctBy(item => item.Id).Select(Row);
+        // Activity can change while older pages are being read. Resolve overlaps before filtering by destination.
+        var rows = items.GroupBy(item => item.Id)
+            .Select(group => group.OrderByDescending(item => item.Revision).ThenByDescending(item => item.UpdatedAt).First())
+            .Where(item => Filter?.Includes(item) ?? true)
+            .Select(Row);
         Rows = Section == ActivitySection.Now
             ? rows.GroupBy(r => r.Priority).OrderBy(g => g.Key).SelectMany(g => g
                 .Select((r, index) => index == 0 ? r with { Heading = r.Group } : r)).ToList()

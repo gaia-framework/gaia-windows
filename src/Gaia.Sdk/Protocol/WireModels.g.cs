@@ -1920,6 +1920,10 @@ public sealed record ClaimDelegationResponse
     public long? Done { get; init; }
     [JsonPropertyName("total")]
     public long? Total { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+    [JsonPropertyName("changesUsed")]
+    public long? ChangesUsed { get; init; }
     [JsonPropertyName("replaces")]
     public ClaimDelegationResponseReplaces? Replaces { get; init; }
     [JsonPropertyName("goalId")]
@@ -2563,6 +2567,10 @@ public sealed record CommandDelegationResponse
     public long? Done { get; init; }
     [JsonPropertyName("total")]
     public long? Total { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+    [JsonPropertyName("changesUsed")]
+    public long? ChangesUsed { get; init; }
     [JsonPropertyName("replaces")]
     public CommandDelegationResponseReplaces? Replaces { get; init; }
     [JsonPropertyName("goalId")]
@@ -7142,6 +7150,8 @@ public sealed record GetDelegationCapabilitiesResponse
     public required bool Frozen { get; init; }
     [JsonPropertyName("policyRevision")]
     public required long PolicyRevision { get; init; }
+    [JsonPropertyName("metrics")]
+    public GetDelegationCapabilitiesResponseMetrics? Metrics { get; init; }
     [JsonPropertyName("dailyChangeLimit")]
     public long? DailyChangeLimit { get; init; }
     [JsonPropertyName("dailyChangesUsed")]
@@ -7161,6 +7171,12 @@ public sealed record GetDelegationCapabilitiesResponse
     public bool? SelectedReminders { get; init; }
     [JsonPropertyName("drafts")]
     public required bool Drafts { get; init; }
+    [JsonPropertyName("releases")]
+    public bool? Releases { get; init; }
+    [JsonPropertyName("releaseActions")]
+    public List<string>? ReleaseActions { get; init; }
+    [JsonPropertyName("resolverAvailable")]
+    public bool? ResolverAvailable { get; init; }
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
     [JsonPropertyName("mode")]
@@ -7169,6 +7185,24 @@ public sealed record GetDelegationCapabilitiesResponse
     public required bool Context { get; init; }
     [JsonPropertyName("maxSteps")]
     public required long MaxSteps { get; init; }
+}
+
+public sealed record GetDelegationCapabilitiesResponseMetrics
+{
+    [JsonPropertyName("pendingNotifications")]
+    public required long PendingNotifications { get; init; }
+    [JsonPropertyName("oldestPendingSeconds")]
+    public required long OldestPendingSeconds { get; init; }
+    [JsonPropertyName("retries")]
+    public required long Retries { get; init; }
+    [JsonPropertyName("duplicateChangesBlocked")]
+    public required long DuplicateChangesBlocked { get; init; }
+    [JsonPropertyName("completed")]
+    public required long Completed { get; init; }
+    [JsonPropertyName("failed")]
+    public required long Failed { get; init; }
+    [JsonPropertyName("uncertain")]
+    public required long Uncertain { get; init; }
 }
 
 public sealed record GetDelegationResponse
@@ -7205,6 +7239,10 @@ public sealed record GetDelegationResponse
     public long? Done { get; init; }
     [JsonPropertyName("total")]
     public long? Total { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+    [JsonPropertyName("changesUsed")]
+    public long? ChangesUsed { get; init; }
     [JsonPropertyName("replaces")]
     public GetDelegationResponseReplaces? Replaces { get; init; }
     [JsonPropertyName("goalId")]
@@ -8844,6 +8882,10 @@ public sealed record ListActivityResponseItemsItem
     public long? Done { get; init; }
     [JsonPropertyName("total")]
     public long? Total { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+    [JsonPropertyName("changesUsed")]
+    public long? ChangesUsed { get; init; }
 }
 
 public sealed record ListAssistantIdentityChangesResponse
@@ -11131,6 +11173,8 @@ public sealed record ProactiveInsightRevisionsItem
 
 public sealed record ProposeDelegationBody
 {
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
     [JsonPropertyName("objective")]
     public required string Objective { get; init; }
     [JsonPropertyName("steps")]
@@ -11191,6 +11235,10 @@ public sealed record ProposeDelegationResponse
     public long? Done { get; init; }
     [JsonPropertyName("total")]
     public long? Total { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+    [JsonPropertyName("changesUsed")]
+    public long? ChangesUsed { get; init; }
     [JsonPropertyName("replaces")]
     public ProposeDelegationResponseReplaces? Replaces { get; init; }
     [JsonPropertyName("goalId")]
@@ -11886,6 +11934,8 @@ public sealed record SetDelegationPolicyResponse
     public required bool Frozen { get; init; }
     [JsonPropertyName("policyRevision")]
     public required long PolicyRevision { get; init; }
+    [JsonPropertyName("metrics")]
+    public SetDelegationPolicyResponseMetrics? Metrics { get; init; }
     [JsonPropertyName("dailyChangeLimit")]
     public long? DailyChangeLimit { get; init; }
     [JsonPropertyName("dailyChangesUsed")]
@@ -11905,6 +11955,12 @@ public sealed record SetDelegationPolicyResponse
     public bool? SelectedReminders { get; init; }
     [JsonPropertyName("drafts")]
     public required bool Drafts { get; init; }
+    [JsonPropertyName("releases")]
+    public bool? Releases { get; init; }
+    [JsonPropertyName("releaseActions")]
+    public List<string>? ReleaseActions { get; init; }
+    [JsonPropertyName("resolverAvailable")]
+    public bool? ResolverAvailable { get; init; }
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
     [JsonPropertyName("mode")]
@@ -11913,6 +11969,24 @@ public sealed record SetDelegationPolicyResponse
     public required bool Context { get; init; }
     [JsonPropertyName("maxSteps")]
     public required long MaxSteps { get; init; }
+}
+
+public sealed record SetDelegationPolicyResponseMetrics
+{
+    [JsonPropertyName("pendingNotifications")]
+    public required long PendingNotifications { get; init; }
+    [JsonPropertyName("oldestPendingSeconds")]
+    public required long OldestPendingSeconds { get; init; }
+    [JsonPropertyName("retries")]
+    public required long Retries { get; init; }
+    [JsonPropertyName("duplicateChangesBlocked")]
+    public required long DuplicateChangesBlocked { get; init; }
+    [JsonPropertyName("completed")]
+    public required long Completed { get; init; }
+    [JsonPropertyName("failed")]
+    public required long Failed { get; init; }
+    [JsonPropertyName("uncertain")]
+    public required long Uncertain { get; init; }
 }
 
 public sealed record SetFreshChatDefaultBody
@@ -12127,6 +12201,10 @@ public sealed record StartDelegationResponse
     public long? Done { get; init; }
     [JsonPropertyName("total")]
     public long? Total { get; init; }
+    [JsonPropertyName("changeLimit")]
+    public long? ChangeLimit { get; init; }
+    [JsonPropertyName("changesUsed")]
+    public long? ChangesUsed { get; init; }
     [JsonPropertyName("replaces")]
     public StartDelegationResponseReplaces? Replaces { get; init; }
     [JsonPropertyName("goalId")]

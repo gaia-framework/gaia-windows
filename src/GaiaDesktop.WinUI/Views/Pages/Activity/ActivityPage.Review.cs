@@ -321,18 +321,24 @@ public sealed partial class ActivityPage
         panel.Children.Add(expiry);
         panel.Children.Add(error);
 
-        ActivityDraft? next = null;
-        bool Valid()
+        ActivityDraft? ReadDraft()
         {
             if (permission.SelectedIndex < 0 || expiry.SelectedIndex < 0 || destination.SelectedItem is not ActivityDestination selected)
-                return false;
+                return null;
 
-            next = draft with
+            return draft with
             {
                 Objective = objective.Text, Steps = steps.Text, Permission = choices[permission.SelectedIndex],
                 Destination = selected, Days = days[expiry.SelectedIndex],
                 ChangeLimit = budget.Visibility == Visibility.Visible && limit.SelectedIndex > 0 ? limit.SelectedIndex - 1 : null
             };
+        }
+
+        bool Valid()
+        {
+            if (ReadDraft() is not { } next)
+                return false;
+
             error.Text = next.Validate(vm.Capabilities);
             if (!string.IsNullOrWhiteSpace(link.Text) && ActivityClient.CanonicalGitHubLink(link.Text) == null)
                 error.Text = "Choose a github.com pull request or release URL.";
@@ -344,7 +350,7 @@ public sealed partial class ActivityPage
 
         var accepted = await ShowAsync("Delegate", panel, "Review plan", "Cancel", Valid);
         await picker.CancelAsync();
-        if (!accepted || next == null)
+        if (!accepted || ReadDraft() is not { } next)
             return null;
 
         var safeLink = ActivityClient.CanonicalGitHubLink(link.Text);

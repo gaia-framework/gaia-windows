@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Gaia.Sdk.Protocol;
+using Gaia.Sdk.Protocol.Models;
 
 namespace Gaia.Sdk.Tests;
 
@@ -14,6 +16,30 @@ public sealed class RequestBuilderTests
         Assert.Equal(HttpMethod.Post, command.Method);
         Assert.Equal("me/delegations/item/commands", command.RequestUri!.OriginalString);
         Assert.Same(content, command.Content);
+    }
+
+    [Fact]
+    public void GeneratedDelegationContractsCarryTheBudgetAndAdvertisedReleaseActions()
+    {
+        var body = new ProposeDelegationBody { Objective = "Track a release", Permission = "review", ChangeLimit = 0 };
+        Assert.Equal(0, JsonSerializer.SerializeToElement(body).GetProperty("changeLimit").GetInt32());
+
+        var policy = JsonSerializer.Deserialize<GetDelegationCapabilitiesResponse>("""
+            {
+              "frozen": false, "policyRevision": 1, "workflows": false, "reminders": false,
+              "drafts": false, "enabled": true, "mode": "execute", "context": true, "maxSteps": 16,
+              "releases": true, "releaseActions": ["tag"], "resolverAvailable": true,
+              "metrics": {
+                "pendingNotifications": 1, "oldestPendingSeconds": 2, "retries": 3, "duplicateChangesBlocked": 4,
+                "completed": 5, "failed": 6, "uncertain": 7
+              }
+            }
+            """);
+        Assert.NotNull(policy);
+        Assert.True(policy.Releases);
+        Assert.Equal("tag", Assert.Single(policy.ReleaseActions!));
+        Assert.Equal(4, policy.Metrics?.DuplicateChangesBlocked);
+        Assert.True(policy.ResolverAvailable);
     }
 
     [Fact]

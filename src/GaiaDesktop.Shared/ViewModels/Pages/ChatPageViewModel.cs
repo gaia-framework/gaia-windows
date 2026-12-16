@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Shared.Services.Runs;
+using GaiaDesktop.Shared.ViewModels.Activity;
 using GaiaDesktop.Shared.Services.Chat;
 using Gaia.Sdk.Contracts.Dto;
 using GaiaDesktop.Shared.Dto;
@@ -397,7 +398,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public bool IsAssistantChat { get => !string.IsNullOrWhiteSpace(CurrentConversation?.AssistantId); }
 
         public bool CanDelegateInActivity => CurrentConversation is { Fresh: false, Id.Length: > 0 }
-            && !IsRealtimeCallActive && !HasActiveRun && string.IsNullOrWhiteSpace(UserInput);
+            && !IsRealtimeCallActive && !IsRecording && !HasActiveRun && ComposerAvailable
+            && string.IsNullOrWhiteSpace(UserInput) && AttachedImages.Count == 0 && SavedImageReferences.Count == 0;
+
+        public ActivityOrigin? GetDelegationOrigin() => CanDelegateInActivity
+            ? new(CurrentConversation.ProjectId, IsAssistantChat ? CurrentConversation.AssistantId : null)
+            : null;
 
         public string IdentityName => IsAssistantChat
             ? string.IsNullOrWhiteSpace(CurrentConversation.AssistantName) ? "Assistant" : CurrentConversation.AssistantName
@@ -532,6 +538,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 SetProperty(ref _isRecording, value);
                 OnPropertyChanged(nameof(CurrentRecordIcon));
                 OnPropertyChanged(nameof(RecordActionLabel));
+                OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
                 StartRealtimeCallCommand?.NotifyCanExecuteChanged();
             }
@@ -574,6 +581,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void NotifyComposerAvailability()
         {
+            OnPropertyChanged(nameof(CanDelegateInActivity));
             OnPropertyChanged(nameof(CanStartRealtimeCall));
             StartRealtimeCallCommand.NotifyCanExecuteChanged();
             (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();

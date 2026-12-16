@@ -64,11 +64,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void Delegate_Click(object sender, RoutedEventArgs args)
         {
-            if (!ChatViewModel.CanDelegateInActivity)
-                return;
-
-            var chat = ChatViewModel.CurrentConversation;
-            ActivityVisit.Open(new(chat.ProjectId, chat.AssistantId));
+            if (ChatViewModel.GetDelegationOrigin() is { } origin)
+                ActivityVisit.Open(origin);
         }
 
         private void OpenIdentity_Click(object sender, RoutedEventArgs args)
