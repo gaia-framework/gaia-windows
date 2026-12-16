@@ -105,7 +105,10 @@ public sealed partial class ActivityPage
         {
             Header = "Change limit for this plan",
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = Enumerable.Range(0, 17).Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)).Prepend("Planned changes only").ToList(),
+            ItemsSource = Enumerable.Range(0, 17)
+                .Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Prepend(draft.Replaces is null ? "Planned changes only" : "Keep previous limit")
+                .ToList(),
             SelectedIndex = draft.ChangeLimit + 1 ?? 0
         };
         panel.Children.Add(picker);
