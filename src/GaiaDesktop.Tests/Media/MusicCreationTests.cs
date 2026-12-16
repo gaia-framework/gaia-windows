@@ -82,6 +82,8 @@ public sealed partial class MediaCreationTests
 
     [Theory]
     [InlineData("""{"models":[]}""")]
+    [InlineData("""{"models":null}""")]
+    [InlineData("""{"models":[{"type":"music","id":"provider/model","capabilities":{"formats":[null]}}]}""")]
     [InlineData("""{"models":[{"type":"chat","id":"another/model","capabilities":{"formats":["wav"]}}]}""")]
     [InlineData("""{"models":[{"type":"music","id":"provider/model","capabilities":{"formats":[]}}]}""")]
     public async Task EmptyOrUnfilteredCatalogDoesNotOfferMusic(string catalog)
@@ -215,6 +217,36 @@ public sealed partial class MediaCreationTests
         Assert.Equal(0, renders.Pending);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LostResponseOnlyWarnsAfterTheComposerCloses(bool background)
+    {
+        var authority = new Authority();
+        var sends = 0;
+        var closed = false;
+        using var transport = new Handler((_, _) =>
+        {
+            sends++;
+            closed = background;
+            throw new HttpRequestException("Disconnected");
+        });
+        using var http = new HttpClient(transport);
+        var toast = new Toast();
+        using var renders = new MusicRenderService(new MediaCreationClient(http, authority, authority, authority), new EventAggregator(), toast);
+
+        var request = new MusicGenerationRequest(TrackModel.Id, "song", "mp3");
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => renders.RenderAsync(request, () => closed));
+
+        Assert.Contains("Check your library", error.Message);
+        Assert.Equal(1, sends);
+        Assert.Equal(0, renders.Pending);
+        if (background)
+            Assert.Equal(error.Message, Assert.Single(toast.Messages));
+        else
+            Assert.Empty(toast.Messages);
+    }
+
     [Fact]
     public async Task LogoutStopsWaitingWithoutSubmittingAnotherGeneration()
     {
@@ -230,14 +262,16 @@ public sealed partial class MediaCreationTests
         });
         using var http = new HttpClient(transport);
         var events = new EventAggregator();
-        using var renders = new MusicRenderService(new MediaCreationClient(http, authority, authority, authority), events, new Toast());
-        var waiting = renders.RenderAsync(new MusicGenerationRequest(TrackModel.Id, "song", "mp3"));
+        var toast = new Toast();
+        using var renders = new MusicRenderService(new MediaCreationClient(http, authority, authority, authority), events, toast);
+        var waiting = renders.RenderAsync(new MusicGenerationRequest(TrackModel.Id, "song", "mp3"), () => true);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(1, renders.Pending);
 
         events.PublishLogoutRequested(new());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => waiting);
+        Assert.Empty(toast.Messages);
         Assert.Equal(1, calls);
         Assert.Equal(0, renders.Pending);
     }

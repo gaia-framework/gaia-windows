@@ -35,10 +35,13 @@ public sealed class MusicRenderService : IDisposable
 
     public event EventHandler<MusicRenderChangedEventArgs>? Changed;
 
-    public async Task<MediaDto> RenderAsync(MusicGenerationRequest request)
+    public async Task<MediaDto> RenderAsync(MusicGenerationRequest request, Func<bool>? isBackground = null)
     {
-        using var wait = new CancellationTokenSource(TimeSpan.FromMinutes(7));
-        _pending.TryAdd(wait, 0);
+        using var logout = new CancellationTokenSource();
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(logout.Token);
+        wait.CancelAfter(TimeSpan.FromMinutes(7));
+        _pending.TryAdd(logout, 0);
+
         try
         {
             Changed?.Invoke(this, new(false));
@@ -50,13 +53,18 @@ public sealed class MusicRenderService : IDisposable
             if (!result.CompletionNotified) _toast.Display("Music saved to your Media Library.");
             return saved;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or GaiaApiException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidDataException or GaiaApiException)
         {
+            // The composer handles foreground errors. A lost response in the background may
+            // mean the server never received the request and cannot send a notification.
+            if (ex is not GaiaApiException && !logout.IsCancellationRequested && isBackground?.Invoke() == true)
+                _toast.Display(Unconfirmed, 6000);
+
             throw new InvalidOperationException(FailureMessage(ex), ex);
         }
         finally
         {
-            _pending.TryRemove(wait, out _);
+            _pending.TryRemove(logout, out _);
             Changed?.Invoke(this, new(true));
         }
     }
@@ -72,6 +80,7 @@ public sealed class MusicRenderService : IDisposable
             "Music generation is busy. Wait a moment before trying again.",
         GaiaApiException { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout } => Unconfirmed,
         GaiaApiException api => api.Message,
+        InvalidDataException invalid => invalid.Message,
         _ => Unconfirmed,
     };
 

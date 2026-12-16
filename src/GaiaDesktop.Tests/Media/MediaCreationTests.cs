@@ -396,7 +396,9 @@ public sealed partial class MediaCreationTests
 
     private sealed class Toast : IInAppNotificationService
     {
-        public void Display(string message, int duration = 3000) { }
+        public List<string> Messages { get; } = [];
+
+        public void Display(string message, int duration = 3000) => Messages.Add(message);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

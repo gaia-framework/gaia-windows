@@ -314,7 +314,7 @@ public sealed partial class MusicComposerDialog : ContentDialog, IDisposable
         CloseButtonText = "Run in background";
         try
         {
-            var track = await _renders.RenderAsync(_composer.Build());
+            var track = await _renders.RenderAsync(_composer.Build(), () => _closed);
             if (_closed) return;
 
             _saved = track;

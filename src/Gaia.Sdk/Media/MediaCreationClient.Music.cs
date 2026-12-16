@@ -12,7 +12,10 @@ public sealed partial class MediaCreationClient
         var catalog = await GetJsonAsync<MusicCatalog>("/models?type=music", cancellation);
 
         // Older servers can ignore an unfamiliar catalog filter.
-        return catalog.Models.Where(model => model is { Type: "music", Id.Length: > 0, Capabilities.Formats.Length: > 0 }).ToList();
+        return (catalog.Models ?? [])
+            .Where(model => model is { Type: "music", Id.Length: > 0, Capabilities.Formats.Length: > 0 } &&
+                model.Capabilities.Formats.All(format => !string.IsNullOrWhiteSpace(format)))
+            .ToList();
     }
 
     /// <summary>Submits one generation for library delivery. Stopping the wait may leave a render in progress.</summary>
