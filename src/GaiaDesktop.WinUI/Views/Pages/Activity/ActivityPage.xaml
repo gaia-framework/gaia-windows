@@ -183,7 +183,7 @@
                                                 <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" FontWeight="SemiBold"
                                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                                                 <HyperlinkButton Content="{Binding OpenLabel}" Click="OpenBriefedItem" Padding="0,4"
-                                                                 AutomationProperties.Name="{Binding Row.AccessibleTitle}"
+                                                                 AutomationProperties.Name="{Binding OpenName}" AutomationProperties.HelpText="{Binding Reason}"
                                                                  Visibility="{Binding CanOpen, Converter={StaticResource Show}}"/>
                                             </StackPanel>
                                         </Border>
@@ -212,17 +212,17 @@
                                                     <TextBlock Text="{Binding Next}" TextWrapping="Wrap"
                                                                Visibility="{Binding Next, Converter={StaticResource TextVisible}}"/>
                                                     <toolkit:WrapPanel HorizontalSpacing="6" VerticalSpacing="6">
-                                                        <Button Content="Plan next steps" Click="PlanObjective"
+                                                        <Button Content="Plan next steps" Click="PlanObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
                                                                 Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
-                                                        <Button Content="Confirm milestone" Tag="advance" Click="ChangeObjective"
+                                                        <Button Content="Confirm milestone" Tag="advance" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Next}"
                                                                 Visibility="{Binding CanAdvance, Converter={StaticResource Show}}"/>
-                                                        <Button Content="Pause" Tag="pause" Click="ChangeObjective"
+                                                        <Button Content="Pause" Tag="pause" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
                                                                 Visibility="{Binding Active, Converter={StaticResource Show}}"/>
-                                                        <Button Content="Resume" Tag="resume" Click="ChangeObjective"
+                                                        <Button Content="Resume" Tag="resume" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
                                                                 Visibility="{Binding Paused, Converter={StaticResource Show}}"/>
-                                                        <Button Content="Finish" Tag="finish" Click="ChangeObjective"
+                                                        <Button Content="Finish" Tag="finish" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
                                                                 Visibility="{Binding Active, Converter={StaticResource Show}}"/>
-                                                        <Button Content="Delete" Tag="deleteGoal" Click="ChangeObjective"/>
+                                                        <Button Content="Delete" Tag="deleteGoal" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"/>
                                                     </toolkit:WrapPanel>
                                                     <Expander Header="Milestones and assignments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                                                         <StackPanel Spacing="6">
@@ -254,8 +254,9 @@
                                                     <TextBlock Text="{Binding Uses}" Style="{StaticResource Note}"/>
                                                     <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                                                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
-                                                        <Button Content="Use routine" Click="UseRoutine" Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
-                                                        <Button Content="Delete" Click="DeleteRoutine"/>
+                                                        <Button Content="Use routine" Click="UseRoutine" AutomationProperties.HelpText="{Binding Routine.Title}"
+                                                                Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Delete" Click="DeleteRoutine" AutomationProperties.HelpText="{Binding Routine.Title}"/>
                                                     </toolkit:WrapPanel>
                                                 </StackPanel>
                                             </DataTemplate>
@@ -272,7 +273,7 @@
                                                 <StackPanel Spacing="6" Margin="0,0,0,12">
                                                     <TextBlock Text="{Binding Title}" Style="{StaticResource Title}"/>
                                                     <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"/>
-                                                    <Button Content="Review suggested routine" Click="SuggestedRoutine"/>
+                                                    <Button Content="Review suggested routine" Click="SuggestedRoutine" AutomationProperties.HelpText="{Binding Title}"/>
                                                 </StackPanel>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -284,8 +285,8 @@
                                                     <TextBlock Text="{Binding Title}" Style="{StaticResource Title}"/>
                                                     <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"/>
                                                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
-                                                        <Button Content="Open assignment" Click="OpenLinkedAssignment"/>
-                                                        <Button Content="Forget" Click="ForgetLesson"/>
+                                                        <Button Content="Open assignment" Click="OpenLinkedAssignment" AutomationProperties.HelpText="{Binding Title}"/>
+                                                        <Button Content="Forget" Click="ForgetLesson" AutomationProperties.HelpText="{Binding Title}"/>
                                                     </toolkit:WrapPanel>
                                                 </StackPanel>
                                             </DataTemplate>

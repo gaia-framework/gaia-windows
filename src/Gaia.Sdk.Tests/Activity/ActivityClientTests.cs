@@ -225,9 +225,34 @@ public sealed class ActivityClientTests
             ["insight"], 0, [], "inbox", false, [], [], [], [])));
     }
 
-    private sealed class Server : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
+    [Theory]
+    [InlineData("same", 2)]
+    [InlineData("account", 1)]
+    [InlineData("endpoint", 1)]
+    public async Task AReviewedChangeCanOnlyRenewCredentialsWithinTheSameOwnerAndEndpoint(string renewal, int requests)
     {
-        public string ApiBaseUrl => "https://test.invalid/api/v1";
+        using var backend = new Server { Renewal = renewal };
+        using var http = new HttpClient(backend);
+        var client = new ActivityClient(http, backend, backend, backend);
+        var save = client.UpdateContinuityAsync(42, ActivityChange.Settings("important", false));
+        if (renewal == "same")
+            Assert.Equal(42, (await save).Revision);
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => save);
+
+        Assert.Equal(requests, backend.Count);
+    }
+
+    private sealed class Server : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler,
+        IGaiaAuthorizationNotifications
+    {
+        public string ApiBaseUrl { get; private set; } = "https://test.invalid/api/v1";
+
+        public string? Renewal { get; init; }
+
+        public long AuthorizationGeneration { get; private set; }
+
+        public event Action? AuthorizationChanged;
 
         public string Path { get; private set; } = "";
 
@@ -237,12 +262,26 @@ public sealed class ActivityClientTests
 
         public string? GetAccessToken() => "owner";
 
-        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default)
+        {
+            if (Renewal == "account")
+            {
+                AuthorizationGeneration++;
+                AuthorizationChanged?.Invoke();
+            }
+            if (Renewal == "endpoint")
+                ApiBaseUrl = "https://another.invalid/api/v1";
+
+            return Task.FromResult<string?>(Renewal == null ? null : "renewed");
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Count++;
-            Assert.Equal("Bearer owner", request.Headers.Authorization?.ToString());
+            if (Count == 1 && Renewal != null)
+                return new(HttpStatusCode.Unauthorized);
+
+            Assert.Equal(Renewal == null ? "Bearer owner" : "Bearer renewed", request.Headers.Authorization?.ToString());
             Path = $"{request.Method} {request.RequestUri!.PathAndQuery}";
             if (request.Content != null)
                 Body = await request.Content.ReadFromJsonAsync<JsonElement>(token);

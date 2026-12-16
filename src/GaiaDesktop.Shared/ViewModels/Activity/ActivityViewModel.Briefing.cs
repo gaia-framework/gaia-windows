@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Gaia.Sdk.Activity;
 using Gaia.Sdk.Core;
@@ -7,6 +8,11 @@ namespace GaiaDesktop.Shared.ViewModels.Activity;
 
 public sealed partial class ActivityViewModel
 {
+    private readonly Dictionary<ActivityScope, (string PlanId, ActivityPlanEditor Editor)> editors = [];
+
+    public ActivityDestination DraftDestination(bool showingBriefing) =>
+        showingBriefing && Briefing != null ? Briefing.Destination : Filter ?? Destinations[0];
+
     [ObservableProperty]
     public partial ActivityBriefing? Briefing { get; private set; }
 
@@ -51,15 +57,16 @@ public sealed partial class ActivityViewModel
             {
                 await FetchBriefingAsync(destination, token);
             }
-            catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.NotFound)
+            catch (GaiaApiException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
             {
                 Briefing = null;
+                editors.Remove(destination.Scope);
                 if (probe)
                     SupportsBriefing = false;
                 else
                     Message = "This briefing is unavailable. Choose another destination or refresh Activity.";
             }
-            catch (Exception error) when (probe && error is GaiaApiException or HttpRequestException or TaskCanceledException)
+            catch (Exception error) when (probe && error is GaiaApiException or HttpRequestException or TaskCanceledException or JsonException)
             {
                 // A failed capability probe must not take the regular Activity feed offline.
                 Check(token);
@@ -78,9 +85,13 @@ public sealed partial class ActivityViewModel
     private void ShowBriefing(ActivityDestination destination, ActivityContinuity state)
     {
         var next = new ActivityBriefing(destination, state, CanDelegate);
-        if (state.Plan != null && Briefing is { Editor: { } editor } previous &&
-            previous.Destination.Scope == destination.Scope && previous.State.Plan?.Id == state.Plan.Id)
-            next.Editor = editor;
+        var scope = destination.Scope;
+        if (state.Plan == null)
+            editors.Remove(scope);
+        else if (editors.TryGetValue(scope, out var saved) && saved.PlanId == state.Plan.Id)
+            next.Editor = saved.Editor;
+        else
+            editors[scope] = (state.Plan.Id, next.Editor!);
 
         Briefing = next;
         SupportsBriefing = true;

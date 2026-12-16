@@ -519,10 +519,37 @@ public sealed class ActivityTests
 
         await vm.LoadBriefingAsync(vm.Destinations[0], default);
         Assert.NotEqual("Keep me", vm.Briefing.Editor!.Steps);
+        vm.Briefing.Editor.Steps = "Personal notes";
+        await vm.LoadBriefingAsync(scope, default);
+        Assert.Equal("Keep me", vm.Briefing!.Editor!.Steps);
+        Assert.Equal(scope, vm.DraftDestination(true));
+        Assert.Equal(vm.Destinations[0], vm.DraftDestination(false));
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        Assert.Equal("Personal notes", vm.Briefing!.Editor!.Steps);
+        server.Snapshot = server.Snapshot with
+        {
+            Plan = server.Snapshot.Plan! with { Id = Guid.NewGuid().ToString(), Steps = ["Replacement"] }
+        };
+        await vm.LoadBriefingAsync(scope, default);
+        Assert.Equal("Replacement", vm.Briefing!.Editor!.Steps);
         server.SwitchOnRead = true;
         await vm.LoadBriefingAsync(vm.Destinations[0], default);
         Assert.Null(vm.Briefing);
         Assert.False(vm.Current);
+    }
+
+    [Fact]
+    public async Task AnIncompleteOptionalResponseKeepsTheLegacyActivityFeedAvailable()
+    {
+        using var server = new TestServer();
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        server.Snapshot = server.Snapshot with { Partial = null! };
+        await vm.LoadBriefingAsync(vm.Destinations[0], default, probe: true);
+        Assert.True(vm.Online);
+        Assert.NotEmpty(vm.Rows);
+        Assert.False(vm.SupportsBriefing);
+        Assert.Null(vm.Briefing);
     }
 
     [Fact]

@@ -9,6 +9,9 @@ namespace GaiaDesktop.Services.Notifications;
 public partial class NotificationService
 {
     private readonly ActivityClient? _activity;
+    private long assignmentAlertVersion;
+
+    public void InvalidateAssignmentAlerts() => Interlocked.Increment(ref assignmentAlertVersion);
 
     // A raw WNS message is a hint. Ignore the supplied text, destination and URL.
     private async Task OnAssignmentReceivedAsync(string id)
@@ -19,6 +22,7 @@ public partial class NotificationService
             var server = _endpoint?.ApiBaseUrl;
             var generation = _authorization?.AuthorizationGeneration;
             var version = Interlocked.Read(ref permissionVersion);
+            var alertVersion = Interlocked.Read(ref assignmentAlertVersion);
             if (string.IsNullOrWhiteSpace(token) || _dispatcher == null || _insights == null || _activity == null)
                 return;
 
@@ -45,13 +49,14 @@ public partial class NotificationService
                 return;
 
             var state = await _activity.GetContinuityAsync(new(assignment.ProjectId), timeout.Token);
-            if (state.Alerts is not ("important" or "all") || state.Since >= notice.CreatedAt ||
+            if (state.Alerts is not ("important" or "all") || state.Since >= assignment.Events[0].At ||
                 state.Alerts == "important" && assignment is { Status: "completed", NeedsYou: false })
                 return;
 
             await _dispatcher.RunOnUIThreadAsync(() =>
             {
-                if (version != Interlocked.Read(ref permissionVersion) || server != _endpoint?.ApiBaseUrl ||
+                if (alertVersion != Interlocked.Read(ref assignmentAlertVersion) ||
+                    version != Interlocked.Read(ref permissionVersion) || server != _endpoint?.ApiBaseUrl ||
                     generation != _authorization?.AuthorizationGeneration || token != _tokenStorageService.GetToken() ||
                     _tokenStorageService.IsTokenExpired() || _appNotificationService.IsWindowActive ||
                     Notifications.Any(row => row.Id == id && (row.Read || row.Archived)) || !FirstPresentation(id))

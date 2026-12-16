@@ -81,7 +81,7 @@ public sealed partial class ActivityPage
         if (!vm.CanDelegate || !vm.CanAct)
             return;
 
-        var destination = origin == null ? vm.Filter ?? vm.Destinations[0] : vm.Resolve(origin.ProjectId, origin.AssistantId);
+        var destination = origin == null ? vm.DraftDestination(showBriefing) : vm.Resolve(origin.ProjectId, origin.AssistantId);
         var draft = initial ?? vm.Draft ?? new ActivityDraft(origin?.Objective ?? "", string.Join(Environment.NewLine, origin?.Steps ?? []),
             "track", destination, null, origin?.GoalId, DestinationLocked: origin != null);
         origin = null;

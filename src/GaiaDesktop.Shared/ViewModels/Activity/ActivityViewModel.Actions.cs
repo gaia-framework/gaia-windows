@@ -291,6 +291,10 @@ public sealed partial class ActivityViewModel
 
         if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         {
+            if (Briefing != null)
+                editors.Remove(Briefing.Destination.Scope);
+
+            Briefing = null;
             Selected = null;
             Proposal = null;
             ResetList();

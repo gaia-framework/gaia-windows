@@ -200,7 +200,7 @@ public sealed partial class ActivityPage
         panel.Children.Add(title);
         panel.Children.Add(steps);
         panel.Children.Add(Note("For checks and private preparations, use “after 1,2: ” to require both earlier steps or “after none: ” for an independent check."));
-        panel.Children.Add(Note("Creating a proposal sends these edits for your review. You decide separately whether to start. Unsent edits stay on this page."));
+        panel.Children.Add(Note("Creating a proposal sends these edits for your review. You decide separately whether to start. Unsent edits stay on this page until the draft changes or you leave Activity."));
         panel.Children.Add(error);
         var allowed = ActivityDraft.Permissions(vm.Capabilities).Contains(plan.Permission);
         if (!allowed)

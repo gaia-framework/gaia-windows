@@ -90,8 +90,9 @@ public sealed partial class ActivityPage
 
     private async void MarkBriefingReviewed(object sender, RoutedEventArgs args)
     {
-        if (vm.Briefing is { CanMark: true } reviewed)
-            await ChangeAsync(reviewed, ActivityChange.MarkReviewed(reviewed.State));
+        if (vm.Briefing is { CanMark: true } reviewed &&
+            await ChangeAsync(reviewed, ActivityChange.MarkReviewed(reviewed.State)))
+            updates?.InvalidateAssignmentAlerts();
     }
 
     private async void EditBriefingSettings(object sender, RoutedEventArgs args)
@@ -100,8 +101,9 @@ public sealed partial class ActivityPage
             return;
 
         var editor = new AssignmentOptions(reviewed.Settings, reviewed.Destination.Label);
-        if (await ShowAsync("Alerts & learning", editor.Panel, "Save", "Cancel") && editor.Change is { } change)
-            await ChangeAsync(reviewed, change);
+        if (await ShowAsync("Alerts & learning", editor.Panel, "Save", "Cancel") && editor.Change is { } change &&
+            await ChangeAsync(reviewed, change))
+            updates?.InvalidateAssignmentAlerts();
     }
 
     private async void ForgetLesson(object sender, RoutedEventArgs args)

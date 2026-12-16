@@ -104,6 +104,8 @@ public sealed record BriefingRow(ActivityRow Row, string Reason)
     public bool CanOpen => Row.Item.Source == "delegation" || Row.HasSource;
 
     public string OpenLabel => Row.Item.Source == "delegation" ? "Open assignment" : "Open source";
+
+    public string OpenName => $"{OpenLabel} · {Row.Item.Title}";
 }
 
 public sealed record ObjectiveRow(ActivityObjective Goal, bool Enabled)

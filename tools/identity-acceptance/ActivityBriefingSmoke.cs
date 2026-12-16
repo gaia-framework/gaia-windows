@@ -54,7 +54,7 @@ internal sealed partial class IdentityPageSmoke
 
         async Task<ContentDialog> Prompt(string title)
         {
-            await Until(() => OpenDialog(frame)?.Title as string == title || !vm.Busy && vm.Message.Length != 0);
+            await Until(() => OpenDialog(frame)?.Title as string == title);
             await Task.Delay(400);
             Trace(title);
             return OpenDialog(frame) ?? throw new InvalidOperationException(title + " unavailable. " + vm.Message);
@@ -63,7 +63,8 @@ internal sealed partial class IdentityPageSmoke
         static void Accept(ContentDialog dialog) => Invoke(Desc<Button>(dialog).First(button => button.Name == "PrimaryButton"));
         async Task Ready(Func<bool> done)
         {
-            await Until(() => !vm.Busy && OpenDialog(frame) == null && (done() || vm.Message.Length != 0));
+            // A previous conflict message can still be visible between closing and submitting a fresh review.
+            await Until(() => !vm.Busy && OpenDialog(frame) == null && done());
             Require(done(), vm.Message);
             await Task.Delay(350);
         }
@@ -84,7 +85,7 @@ internal sealed partial class IdentityPageSmoke
         Invoke(await Find(pane, "New objective"));
         var goalEditor = await Prompt("New objective");
         Desc<TextBox>(goalEditor).First(box => box.Header as string == "Objective").Text = title;
-        Desc<TextBox>(goalEditor).First(box => box.AcceptsReturn).Text = "Read the release notes";
+        Desc<TextBox>(goalEditor).First(box => box.AcceptsReturn).Text = "Read the release notes\nReview the checklist";
         Desc<CalendarDatePicker>(goalEditor).Single().Date = vm.Now.AddDays(7);
         await Shot(goalEditor, "objective.png");
         Accept(goalEditor);
@@ -95,6 +96,25 @@ internal sealed partial class IdentityPageSmoke
         Invoke(await Find(objectives, "Plan next steps", MatchesGoal));
         var draft = await Prompt("Edit draft");
         Require(vm.Briefing!.State.Plan?.GoalId == goal.Id && vm.Selected == null, "A draft started work or lost its objective.");
+        // Simulate another device replacing the draft while the native review dialog remains open.
+        var typed = Desc<TextBox>(draft).First(box => box.AcceptsReturn);
+        typed.Text = "Stale notes";
+        var replaced = await api.UpdateContinuityAsync(vm.Briefing.State.Revision, ActivityChange.PlanObjective(goal.Id));
+        Require(replaced.Plan != null && replaced.Plan.Id != vm.Briefing.State.Plan!.Id, "The second preview was not distinct.");
+        await Task.Delay(650);
+        Require(OpenDialog(frame) == draft && typed.Text == "Stale notes", "A refresh overwrote the open editor.");
+        Accept(draft);
+        await Ready(() => vm.Briefing?.State.Plan?.Id == replaced.Plan!.Id);
+        var latest = await api.GetContinuityAsync();
+        Require(vm.Selected == null && latest.Plan?.Id == replaced.Plan!.Id && latest.Revision == replaced.Revision &&
+            latest.Goals.Single(item => item.Id == goal.Id).AssignmentIds.Count == 0,
+            "A stale submission applied to the replacement plan.");
+        await Shot(page, "draft-conflict.png");
+        Invoke(await Find(pane, "Edit draft"));
+        draft = await Prompt("Edit draft");
+        Require(Desc<TextBox>(draft).First(box => box.AcceptsReturn).Text != "Stale notes",
+            "Another plan inherited the discarded preview's edits.");
+        Trace("A second device replaced the reviewed draft. Stale confirmation produced no proposal or write.");
         Desc<TextBox>(draft).First(box => box.AcceptsReturn).Text = "Review the release notes";
         await Shot(draft, "draft-review.png");
         Accept(draft);
@@ -158,6 +178,19 @@ internal sealed partial class IdentityPageSmoke
         Accept(await Prompt("Discard draft?"));
         await Ready(() => !vm.Briefing!.HasPlan);
         objectives.IsExpanded = true;
+        Invoke(await Find(objectives, "Confirm milestone", MatchesGoal));
+        var staleConfirmation = await Prompt("Confirm milestone?");
+        var advanced = await api.UpdateContinuityAsync(vm.Briefing!.State.Revision, ActivityChange.UpdateObjective(goal.Id, "advance"));
+        await Task.Delay(650);
+        Require(OpenDialog(frame) == staleConfirmation, "A refresh replaced the open milestone confirmation.");
+        Accept(staleConfirmation);
+        await Ready(() => vm.Briefing!.State.Revision == advanced.Revision);
+        var current = await api.GetContinuityAsync();
+        Require(current.Revision == advanced.Revision &&
+            current.Goals.Single(item => item.Id == goal.Id) is { Completed: 1, Status: "active", Next: "Review the checklist" },
+            "A stale confirmation advanced the next milestone.");
+        Trace("A second device advanced the first milestone. The stale confirmation did not advance the second.");
+        await Shot(page, "milestone-conflict.png");
         Invoke(await Find(objectives, "Confirm milestone", MatchesGoal));
         Accept(await Prompt("Confirm milestone?"));
         await Ready(() => vm.Briefing!.State.Goals.Any(item => item.Id == goal.Id && item.Status == "completed"));

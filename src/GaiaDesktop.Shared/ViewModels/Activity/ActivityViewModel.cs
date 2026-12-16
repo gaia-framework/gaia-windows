@@ -167,6 +167,7 @@ public sealed partial class ActivityViewModel(
     {
         ResetList();
         Briefing = null;
+        editors.Clear();
         SupportsBriefing = false;
         Filter = null;
         loaded = false;

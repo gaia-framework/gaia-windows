@@ -85,6 +85,8 @@ var draft = await activity.UpdateContinuityAsync(view.Revision,
 
 `ActivityChange.MarkReviewed(view)` uses the displayed server timestamp and requires all sources to be available. Only submit it on explicit review. Send each change with the current revision and exact same scope. On HTTP 409, fetch the latest view for a new decision.
 
+Provide `IGaiaAuthorizationNotifications` on your token provider when supporting account changes. Activity continuity checks the authorization generation and endpoint when renewing credentials. If either changes during a request, discard the prior view and load the current owner's destination again.
+
 Use `CreateObjective` and `UpdateObjective` to track milestones. `PlanObjective`, `Replan` and `UseRoutine` create editable previews. Show preserved receipts, removed steps, dependencies and permission. `ProposePlan` returns a `ProposalId` for an independent `GetAsync` and explicit review before starting. `DiscardPlan` removes the preview. Use `SaveRoutine` with a completed assignment revision to save a template, or `DeleteRoutine` to remove one.
 
 `Settings` requires both the alert mode (`inbox`, `important`, `all`) and the outcome learning choice. Preserve the other value when changing one setting. Learning is opt-in for future outcomes. `ForgetLesson` removes a learned outcome. Disabling learning clears learned suggestions and keeps saved routines.

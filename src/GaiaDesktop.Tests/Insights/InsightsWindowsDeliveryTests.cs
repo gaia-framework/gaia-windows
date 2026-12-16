@@ -11,6 +11,7 @@ using GaiaDesktop.Shared.Models.Notifications;
 using GaiaDesktop.Shared.Services.Authentication;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Notifications;
+using GaiaDesktop.Shared.ViewModels.Insights;
 using Stub = GaiaDesktop.Tests.ChatImageDraftSettingsTests.InterfaceStub;
 
 namespace GaiaDesktop.Tests.Insights;
@@ -124,6 +125,9 @@ public sealed partial class InsightsTests
     [InlineData("read", 0)]
     [InlineData("wrong-owner", 0)]
     [InlineData("reviewed", 0)]
+    [InlineData("delayed", 0)]
+    [InlineData("edited-settings", 0)]
+    [InlineData("account", 0)]
     [InlineData("consent", 0)]
     [InlineData("stale", 0)]
     [InlineData("assistant", 0)]
@@ -148,18 +152,34 @@ public sealed partial class InsightsTests
             notice.CreatedAt = DateTimeOffset.UtcNow.AddHours(-1);
         if (scenario == "consent")
             api.BeforePreferences = () => service.InvalidateInsights(InsightChange.Preferences);
+        if (scenario == "edited-settings")
+            channel.BeforePresentation = service.InvalidateAssignmentAlerts;
+        if (scenario == "account")
+            channel.BeforePresentation = api.SignOut;
+
+        var eventTime = scenario switch
+        {
+            "newer" => notice.CreatedAt.AddHours(1),
+            "delayed" => notice.CreatedAt.AddMinutes(-2),
+            _ => notice.CreatedAt
+        };
 
         server.Assignment = new()
         {
             Id = id, SourceId = id, Source = "delegation", Title = "Private title", Objective = "Private title",
             Permission = "track", Status = scenario == "completion" ? "completed" : "waiting",
             NeedsYou = scenario != "completion", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
-            Events = [new(scenario == "newer" ? notice.CreatedAt.AddHours(1) : notice.CreatedAt, "Private detail")],
+            Events = [new(eventTime, "Private detail")],
             AssistantId = scenario == "assistant" ? Guid.NewGuid().ToString() : null,
             ProjectId = scenario == "project" ? Guid.NewGuid().ToString() : null
         };
         server.Continuity = new(1, DateTimeOffset.UtcNow, [], 0, [], scenario == "inbox" ? "inbox" : "important",
-            false, [], [], [], [], scenario == "reviewed" ? notice.CreatedAt : null);
+            false, [], [], [], [], scenario switch
+            {
+                "reviewed" => notice.CreatedAt,
+                "delayed" => notice.CreatedAt.AddMinutes(-1),
+                _ => null
+            });
 
         service.ApplyCreated(notice, false, false, null);
         Assert.Empty(channel.Alerts);
@@ -174,6 +194,35 @@ public sealed partial class InsightsTests
         if (expected == 1)
             Assert.Equal(new AppNotificationTarget("activity", id) { NotificationId = notice.Id }, channel.Alerts[0]);
         Assert.Equal(0, api.Writes);
+    }
+
+    [Fact]
+    public async Task AssignmentSettingsFailuresDoNotDiscardOtherInsightsEditsOrRetryAStaleRevision()
+    {
+        using var server = new NotificationServer
+        {
+            Continuity = new(4, DateTimeOffset.UtcNow, [], 0, [], "inbox", false, [], [], [], [])
+        };
+        using var http = new HttpClient(server, false);
+        using var api = new Fixture();
+        var vm = new InsightsViewModel(api.Client(), api, api, clock: api.Clock, activity: new ActivityClient(http, api, api, api));
+        await vm.LoadAsync(InsightTab.Settings, new(), default);
+        var settings = vm.Settings!;
+        var original = settings.Assignments!;
+        settings.Paused = true;
+        server.Continuity = server.Continuity with { Revision = 5 };
+        server.Conflict = true;
+        await vm.SaveAssignmentSettingsAsync(original, ActivityChange.Settings("all", false), default);
+        Assert.Equal(5, settings.Assignments!.Revision);
+        Assert.Contains("changed", vm.Message);
+        await vm.SaveAssignmentSettingsAsync(original, ActivityChange.Settings("all", false), default);
+        Assert.Equal(1, server.Writes);
+        Assert.Same(settings, vm.Settings);
+        Assert.True(settings.Paused);
+        server.Continuity = server.Continuity with { Goals = null! };
+        await vm.LoadAsync(InsightTab.Settings, new(), default);
+        Assert.NotNull(vm.Settings);
+        Assert.Null(vm.Settings.Assignments);
     }
 
     private static NotificationService CreateNotifications(Fixture api, HttpClient http, PushChannel channel)
@@ -197,6 +246,8 @@ public sealed partial class InsightsTests
         public bool IsSupported => true;
 
         public bool IsWindowActive => false;
+
+        public Action? BeforePresentation { get; set; }
 
         public event Func<string, Task>? InsightReceived;
 
@@ -223,6 +274,7 @@ public sealed partial class InsightsTests
 
         public Task RunOnUIThreadAsync(Action action)
         {
+            BeforePresentation?.Invoke();
             action();
             if (Interlocked.Increment(ref verifications) == 2)
                 VerifiedBoth.TrySetResult();
@@ -247,6 +299,10 @@ public sealed partial class InsightsTests
 
         public ActivityContinuity? Continuity { get; set; }
 
+        public bool Conflict { get; set; }
+
+        public int Writes { get; private set; }
+
         public int Registrations { get; private set; }
 
         public int Unregisters { get; private set; }
@@ -268,6 +324,13 @@ public sealed partial class InsightsTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.Segments[^1];
+            if (path == "continuity" && request.Method == HttpMethod.Post)
+            {
+                Writes++;
+                if (Conflict)
+                    return new(HttpStatusCode.PreconditionFailed);
+            }
+
             if (path == "endpoints" && request.Method == HttpMethod.Post)
             {
                 Registrations++;

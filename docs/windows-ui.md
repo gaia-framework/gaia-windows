@@ -30,6 +30,8 @@ If an incomplete briefing lists Insights, check **Connected sources** in Insight
 
 **Plan next steps** creates an editable draft. Describe the outcome or supply up to 16 steps. **Replan** shows earlier evidence and any steps that need replacing. The original assignment keeps its status. Choose **Create proposal** to review the exact permissions, expiry and dependencies. Starting still takes a separate decision.
 
+Unsent edits stay in memory when you switch destinations on the Activity page. Returning to the same draft restores them. Leaving Activity, switching accounts, or replacing the draft clears those edits. If another device changes the draft or advances a milestone, review the latest version before confirming again.
+
 **New objective** follows up to 50 milestones across multiple assignments. Confirm each milestone after checking the result. Changing an objective can remove its draft. Pause or stop any running assignments separately.
 
 In **Alerts & learning** or **Insights → Settings → Delivery and escalation**, choose inbox only, important alerts, or important alerts plus completions for the current destination. Device alerts require Insights push notifications. For project alerts, also select the project as a source and allow it under **Important alerts → Project alerts**. Assistant assignments stay in the inbox. Voice offers for assignments require both **Voice offers** and **Spoken briefings** during an eligible personal call.

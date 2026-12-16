@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Review the top three changes in Activity → Briefing, plan milestones across assignments, and turn completed work into reusable routines. Configure assignment alerts and optional outcome learning in Activity or Insights.
+- Keep draft edits when switching destinations in Activity. Windows checks the current assignment and review time before presenting a delayed alert.
 - The .NET SDK adds scoped briefing and draft operations to `ActivityClient`. Existing callers can continue using their current APIs.
 
 - Create music in the Media Library using a prompt or an instrumental reference. Listen to tracks in chat, view lyrics, and edit a saved song when the model supports it.

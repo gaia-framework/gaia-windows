@@ -11,4 +11,6 @@ public interface IActivityUpdates
     event Action? ActivityChanged;
 
     void InvalidateActivity();
+
+    void InvalidateAssignmentAlerts();
 }
