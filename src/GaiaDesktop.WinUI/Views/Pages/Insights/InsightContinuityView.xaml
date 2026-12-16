@@ -239,6 +239,8 @@
                                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
                                         <Button Content="Edit goal" Click="Edit" AutomationProperties.Name="{Binding EditLabel}"
                                                 ToolTipService.ToolTip="Edit milestones, pause or complete this goal"/>
+                                        <Button Content="Delegate" Click="DelegateGoal"
+                                                ToolTipService.ToolTip="Review a plan for the remaining steps in Activity"/>
                                         <Button Content="Delete" Click="Delete" AutomationProperties.Name="{Binding DeleteLabel}"
                                                 Style="{StaticResource SubtleButtonStyle}"/>
                                     </toolkit:WrapPanel>

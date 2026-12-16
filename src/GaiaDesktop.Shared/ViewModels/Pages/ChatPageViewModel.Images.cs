@@ -158,6 +158,7 @@ public partial class ChatPageViewModel
         OnPropertyChanged(nameof(SupportsVideo));
         OnPropertyChanged(nameof(SupportsAudio));
         OnPropertyChanged(nameof(MediaUploads));
+        OnPropertyChanged(nameof(CanDelegateInActivity));
         OnPropertyChanged(nameof(ShowMediaSettingsAction));
         OnPropertyChanged(nameof(MediaIssue));
         OnPropertyChanged(nameof(HasMediaIssue));

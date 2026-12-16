@@ -423,6 +423,19 @@ public sealed partial class MediaCreationTests
     }
 
     [Theory]
+    [InlineData("media.music_saved", "/library?music=track", "library")]
+    [InlineData("media.video_saved", "/library?video=clip", "library")]
+    [InlineData("media.music_failed", "/library", "library")]
+    [InlineData("activity.updated", "/library?music=track", "notifications")]
+    [InlineData("media.music_saved", "/activity/b2544d40-1066-4dbe-90ed-ba8bd4e0c9e2", "notifications")]
+    public void MediaAndActivityPushTargetsStaySeparate(string notificationType, string url, string kind)
+    {
+        var arguments = JsonSerializer.Serialize(new { notificationType, url, notificationId = "notice" });
+
+        Assert.Equal(kind, AppNotificationTarget.Parse(arguments).Kind);
+    }
+
+    [Theory]
     [InlineData("/library?music=")]
     [InlineData("/library?music=track%2Fother")]
     [InlineData("/library?music=track&next=target")]

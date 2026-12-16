@@ -32,6 +32,42 @@ request a fresh playback link with `IMediaClient.GetMediaAsync` when reopening a
 Generation submits once and saves results to the Media Library. Canceling the local wait can leave
 a render in progress. Check the library and notifications before submitting again.
 
+## Activity and delegated work
+
+The optional `DelegationProposal.ChangeLimit` accepts 0–16 writes over the lifetime of a plan. Omit it to use the number of planned writes. A plan with zero may still run read-only checks. Show the server’s `ChangeLimit` and `ChangesUsed` in the review, and check `DelegationCapabilities.Metrics` for account-level delivery and outcome counts. Older servers may omit these fields.
+
+In supported release plans, `tag org/repo v1.2.3 @1` uses the verified merge from step 1. A matching `draft-release org/repo v1.2.3 @1` in step 3 allows `publish org/repo @3 v1.2.3 @1`. Use `provenance org/repo @org/sdk@1.2.3 latest @1` for a read-only package check. Keep the original references through review. The server binds each one to a verified result in that repository.
+
+Resolve `Gaia.Sdk.Activity.ActivityClient` through `AddGaiaSdk`. Activity combines work visible to the signed-in owner. Follow opaque cursors within the requested section. Check `Partial` before interpreting an empty result as an all-clear.
+
+```csharp
+var activity = services.GetRequiredService<Gaia.Sdk.Activity.ActivityClient>();
+var current = await activity.ListAsync(token: cancellationToken);
+var options = await activity.CapabilitiesAsync(cancellationToken);
+if (options.Enabled)
+{
+    var proposal = await activity.ProposeAsync(new(
+        "Review the release notes", "track", ["Check the release notes"],
+        DateTimeOffset.UtcNow.AddDays(2)), cancellationToken);
+    // Display the destination, expiry, permission and all steps before asking to start.
+    Console.WriteLine($"{proposal.Title} · {proposal.Status} · revision {proposal.Revision}");
+}
+```
+
+After explicit review, call `StartAsync(proposal.Id, proposal.Revision, requestId, cancellationToken)`. Generate one GUID per decision and reuse it only to retry the identical request. A stale revision requires reloading the assignment and reviewing it again. A proposal is saved for later review even when it is never started.
+
+Use `CommandAsync` only for actions offered by the latest assignment. Starting an assignment does not authorize a later external change. Check the deployment's capabilities and account freeze before offering approval. A handoff code opens the assignment for the same owner and conveys no approval.
+
+If `SelectedReminders` and `Reminders` are enabled, a new personal plan can use permission `selected` and end with one `remind` step. Show the exact reminder, checks and expiry. Only after explicit consent, send `CommandAsync(proposal.SourceId, "authorize", proposal.Revision, requestId, cancellationToken)` instead of starting it. Pausing the plan or freezing changes revokes that advance permission.
+
+Request `AppointmentsAsync` when someone opens the personal appointment picker. Show the date and title locally. Copy only the selected `Label` into the proposal. Show partial coverage when `Incomplete` is true and let the server recheck that occurrence before any dependent action.
+
+`SetFrozenAsync` preserves the owner's other settings. To change the personal limit or context sharing, use `SetPolicyAsync` with the current policy revision and frozen state. A zero limit blocks new changes, a null limit restores the deployment allowance, and a null context preference leaves sharing unchanged. A settings change invalidates outstanding advance permissions.
+
+Use `ReleaseActions` to show supported individual release changes. An enabled `Releases` capability also permits a `release` proposal with automatic checks and listed changes. Show all actions, pinned targets, expiry and patch contents before sending the explicit `authorize` command. Never infer this authorization from a saved plan or start command. After a pause, the owner reviews each remaining change separately. If `ResolverAvailable` is absent, show the limited dependency preparation option.
+
+Only display `DelegationStep.Patch` on a verified private patch or a specific `apply-patch` step fetched for the current owner. Recheck the revision and patch contents before export. `DependsOn` contains one-based step numbers. An empty array marks an independent check. Follow-up audits and feedback use the existing revision-bound commands when offered by the latest plan.
+
 ## Private Insights inbox
 
 Resolve `Gaia.Sdk.Insights.InsightsClient` through `AddGaiaSdk` for the signed-in owner.

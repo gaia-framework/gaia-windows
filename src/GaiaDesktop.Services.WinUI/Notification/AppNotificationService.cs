@@ -99,6 +99,12 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 parameter = target.TargetId;
             }
 
+            if (target.Kind == "activity" && await VerifyActivityAsync(target))
+            {
+                page = NavigationPageKeys.ActivityPage;
+                parameter = target.TargetId;
+            }
+
             if (target.Kind == "workflow_run" && Guid.TryParse(target.TargetId, out _))
             {
                 page = NavigationPageKeys.WorkflowsPage;
@@ -136,7 +142,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
                 _windowManagerService.BringToForeground();
-                if (target.Kind is "insights" or "insight" &&
+                if (target.Kind is "insights" or "insight" or "activity" &&
                     (server != _endpoint.ApiBaseUrl || token != _tokens.GetToken() || _tokens.IsTokenExpired() ||
                      generation != _authorization?.AuthorizationGeneration))
                     return;
@@ -150,6 +156,21 @@ namespace GaiaDesktop.Services.WinUI.Notification
                     _navigationService.NavigateTo(page, parameter);
                 }
             });
+        }
+
+        private async Task<bool> VerifyActivityAsync(AppNotificationTarget target)
+        {
+            try
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var preferences = await _notifications.GetPreferencesAsync(deadline.Token);
+                var feed = await _notifications.ListNotificationsAsync(false, deadline.Token);
+                return target.MatchesActivity(preferences.UserId, feed.Notifications);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private async Task<bool> VerifyInsightTargetAsync(AppNotificationTarget target)

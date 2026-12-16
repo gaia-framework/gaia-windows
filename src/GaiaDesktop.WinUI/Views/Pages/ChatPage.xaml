@@ -1043,6 +1043,11 @@
                         </AppBarButton>
                         <CommandBar.SecondaryCommands>
                             <AppBarButton
+                                Click="Delegate_Click"
+                                Label="Delegate in Activity"
+                                Icon="Bullets"
+                                Visibility="{x:Bind ChatViewModel.CanDelegateInActivity, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <AppBarButton
                                 Click="OpenIdentity_Click"
                                 Icon="Contact"
                                 Label="{x:Bind ChatViewModel.IdentityLabel, Mode=OneWay}" />

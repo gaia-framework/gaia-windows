@@ -315,6 +315,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (notification.IsInsight && !IsCurrentInsight(notification))
                 return;
 
+            if (notification.IsActivity && !IsCurrentActivity(notification))
+                return;
+
             if (!notification.Read)
             {
                 try
@@ -325,6 +328,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 {
                     _loggerService.Error(ex, "Failed to mark notification as read before opening");
                 }
+            }
+
+            if (notification.IsActivity)
+            {
+                if (!IsCurrentActivity(notification))
+                    return;
+
+                _navigationService.NavigateTo(NavigationPageKeys.ActivityPage, notification.AssignmentId);
+                RequestClose?.Invoke(this, EventArgs.Empty);
+                return;
             }
 
             if (notification.IsInsight)
@@ -381,6 +394,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _navigationService.NavigateTo(NavigationPageKeys.SettingsPage);
             }
         }
+
+        private bool IsCurrentActivity(NotificationCardViewModel notification) =>
+            new AppNotificationTarget("activity", notification.AssignmentId) { NotificationId = notification.Id }
+                .MatchesActivity(_notificationService.Preferences?.UserId, _notificationService.Notifications);
 
         private bool IsCurrentInsight(NotificationCardViewModel notification)
         {
@@ -453,9 +470,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public bool IsInsight => ActionType == "open_insight" || _notification.Type.StartsWith("insight.", StringComparison.Ordinal);
         public string? InsightId => ActionType == "open_insight" && AppNotificationTarget.IsInsightId(_notification.Action?.TargetId)
             ? _notification.Action?.TargetId : null;
-        public string? TargetConversationId => !IsInsight && !OpensLibrary && WatcherId is null && WorkflowRunId is null
+        public bool IsActivity => ActionType == "open_activity" || _notification.Type == "activity.updated";
+        public string? AssignmentId => ActionType == "open_activity" && Guid.TryParseExact(_notification.Action?.TargetId, "D", out _)
+            ? _notification.Action?.TargetId : null;
+        public string? TargetConversationId => !IsInsight && !IsActivity && !OpensLibrary && WatcherId is null && WorkflowRunId is null
             ? _notification.Action?.TargetId ?? _notification.SourceId : null;
-        public bool CanOpen => IsInsight || OpensLibrary || !string.IsNullOrWhiteSpace(WatcherId) || !string.IsNullOrWhiteSpace(WorkflowRunId)
+        public bool CanOpen => AssignmentId != null || IsInsight || OpensLibrary || !string.IsNullOrWhiteSpace(WatcherId) || !string.IsNullOrWhiteSpace(WorkflowRunId)
             || !string.IsNullOrWhiteSpace(TargetConversationId)
             || string.Equals(ActionType, "open_settings", StringComparison.Ordinal)
             || (!string.IsNullOrWhiteSpace(Href) && Href.Contains("settings", StringComparison.OrdinalIgnoreCase));

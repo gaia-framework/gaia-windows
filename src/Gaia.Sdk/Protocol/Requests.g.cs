@@ -38,6 +38,113 @@ public static class APIReferenceRequests
     }
 }
 
+public static class ActivityRequests
+{
+    /// <summary>Builds POST /api/v1/me/context/handoffs/claim.</summary>
+    public static HttpRequestMessage ClaimDelegation(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/context/handoffs/claim") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/context/selections/clear.</summary>
+    public static HttpRequestMessage ClearActivityContext(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/context/selections/clear") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/delegations/{id}/commands.</summary>
+    public static HttpRequestMessage CommandDelegation(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"me/delegations/{Segment(id)}/commands") { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/me/activity/summary.</summary>
+    public static HttpRequestMessage GetActivitySummary()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/activity/summary");
+    }
+
+    /// <summary>Builds GET /api/v1/me/delegations/{id}.</summary>
+    public static HttpRequestMessage GetDelegation(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"me/delegations/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/me/delegations/capabilities.</summary>
+    public static HttpRequestMessage GetDelegationCapabilities()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/delegations/capabilities");
+    }
+
+    /// <summary>Builds GET /api/v1/me/activity.</summary>
+    public static HttpRequestMessage ListActivity(string? section = null, string? cursor = null, long? limit = null)
+    {
+        var queryParts = new List<string>();
+        if (section is not null) queryParts.Add("section=" + Uri.EscapeDataString(section));
+        if (cursor is not null) queryParts.Add("cursor=" + Uri.EscapeDataString(cursor));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Get, "me/activity" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/delegations/appointments.</summary>
+    public static HttpRequestMessage ListDelegationAppointments()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/delegations/appointments");
+    }
+
+    /// <summary>Builds POST /api/v1/me/delegations/proposals.</summary>
+    public static HttpRequestMessage ProposeDelegation(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/delegations/proposals") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/context/selections/resolve.</summary>
+    public static HttpRequestMessage ResolveActivityContext(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/context/selections/resolve") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/context/handoffs/revoke.</summary>
+    public static HttpRequestMessage RevokeDelegation(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/context/handoffs/revoke") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/context/selections.</summary>
+    public static HttpRequestMessage SelectActivityContext(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/context/selections") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/delegations/policy.</summary>
+    public static HttpRequestMessage SetDelegationPolicy(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/delegations/policy") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/context/handoffs.</summary>
+    public static HttpRequestMessage ShareDelegation(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/context/handoffs") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/delegations.</summary>
+    public static HttpRequestMessage StartDelegation(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/delegations") { Content = content };
+    }
+}
+
 public static class AdaptiveIdentityRequests
 {
     /// <summary>Builds PATCH /api/v1/assistants/{assistantId}/identity/journal/{id}.</summary>
@@ -1442,6 +1549,179 @@ public static class ImagesRequests
     }
 }
 
+public static class InsightsRequests
+{
+    /// <summary>Builds POST /api/v1/me/insights/catch-up/acknowledge.</summary>
+    public static HttpRequestMessage AcknowledgeInsightCatchUp(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/catch-up/acknowledge") { Content = content };
+    }
+
+    /// <summary>Builds DELETE /api/v1/me/insights/history.</summary>
+    public static HttpRequestMessage ClearInsightHistory()
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, "me/insights/history");
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/{id}/actions.</summary>
+    public static HttpRequestMessage ConfirmInsightAction(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"me/insights/{Segment(id)}/actions") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/quiet.</summary>
+    public static HttpRequestMessage ExplainQuietInsights(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/quiet") { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/{id}.</summary>
+    public static HttpRequestMessage GetInsight(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"me/insights/{Segment(id)}");
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/briefing.</summary>
+    public static HttpRequestMessage GetInsightBriefing(string? projectId = null, string? assistantId = null, string? after = null, long? limit = null, string? history = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (assistantId is not null) queryParts.Add("assistantId=" + Uri.EscapeDataString(assistantId));
+        if (after is not null) queryParts.Add("after=" + Uri.EscapeDataString(after));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (history is not null) queryParts.Add("history=" + Uri.EscapeDataString(history));
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/briefing" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/catch-up.</summary>
+    public static HttpRequestMessage GetInsightCatchUp(string? projectId = null, string? assistantId = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (assistantId is not null) queryParts.Add("assistantId=" + Uri.EscapeDataString(assistantId));
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/catch-up" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/continuity.</summary>
+    public static HttpRequestMessage GetInsightContinuity(string? projectId = null, string? assistantId = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (assistantId is not null) queryParts.Add("assistantId=" + Uri.EscapeDataString(assistantId));
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/continuity" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/diagnostics.</summary>
+    public static HttpRequestMessage GetInsightDiagnostics()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/diagnostics");
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/{id}/evidence.</summary>
+    public static HttpRequestMessage GetInsightEvidence(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"me/insights/{Segment(id)}/evidence");
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/preferences.</summary>
+    public static HttpRequestMessage GetInsightPreferences()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/preferences");
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/status.</summary>
+    public static HttpRequestMessage GetInsightStatus()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/status");
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/history/import.</summary>
+    public static HttpRequestMessage ImportInsightHistory(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/history/import") { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/sources.</summary>
+    public static HttpRequestMessage ListInsightSources(string? destinationsOnly = null)
+    {
+        var queryParts = new List<string>();
+        if (destinationsOnly is not null) queryParts.Add("destinationsOnly=" + Uri.EscapeDataString(destinationsOnly));
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/sources" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights.</summary>
+    public static HttpRequestMessage ListInsights(string? projectId = null, string? assistantId = null, string? after = null, long? limit = null, string? history = null)
+    {
+        var queryParts = new List<string>();
+        if (projectId is not null) queryParts.Add("projectId=" + Uri.EscapeDataString(projectId));
+        if (assistantId is not null) queryParts.Add("assistantId=" + Uri.EscapeDataString(assistantId));
+        if (after is not null) queryParts.Add("after=" + Uri.EscapeDataString(after));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (history is not null) queryParts.Add("history=" + Uri.EscapeDataString(history));
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/{id}/actions/preview.</summary>
+    public static HttpRequestMessage PreviewInsightAction(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"me/insights/{Segment(id)}/actions/preview") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/history/preview.</summary>
+    public static HttpRequestMessage PreviewInsightHistory(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/history/preview") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/{id}/feedback.</summary>
+    public static HttpRequestMessage RecordInsightFeedback(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"me/insights/{Segment(id)}/feedback") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/refresh.</summary>
+    public static HttpRequestMessage RefreshInsights(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/refresh") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/voice.</summary>
+    public static HttpRequestMessage RequestInsightOffer(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/voice") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/{id}/response.</summary>
+    public static HttpRequestMessage RespondToInsightAlert(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"me/insights/{Segment(id)}/response") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/continuity.</summary>
+    public static HttpRequestMessage UpdateInsightContinuity(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/continuity") { Content = content };
+    }
+
+    /// <summary>Builds PATCH /api/v1/me/insights/preferences.</summary>
+    public static HttpRequestMessage UpdateInsightPreferences(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Patch, "me/insights/preferences") { Content = content };
+    }
+}
+
 public static class IntegrationsRequests
 {
     /// <summary>Builds GET /api/v1/integrations/google/oauth/callback.</summary>
@@ -1907,6 +2187,19 @@ public static class MediaRequests
         return new HttpRequestMessage(HttpMethod.Put, $"media/{Segment(id)}/library");
     }
 
+    /// <summary>Builds POST /api/v1/media/uploads.</summary>
+    public static HttpRequestMessage BeginMediaUpload(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "media/uploads") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/media/uploads/{uploadId}/complete.</summary>
+    public static HttpRequestMessage CompleteMediaUpload(string uploadId)
+    {
+        return new HttpRequestMessage(HttpMethod.Post, $"media/uploads/{Segment(uploadId)}/complete");
+    }
+
     /// <summary>Builds DELETE /api/v1/media/{id}.</summary>
     public static HttpRequestMessage DeleteMedia(string id)
     {
@@ -1964,10 +2257,31 @@ public static class MediaRequests
         return new HttpRequestMessage(HttpMethod.Get, "media" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
     }
 
+    /// <summary>Builds PUT /api/v1/media/uploads/{uploadId}/parts/{index}.</summary>
+    public static HttpRequestMessage PutMediaUploadPart(string uploadId, string index, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, $"media/uploads/{Segment(uploadId)}/parts/{Segment(index)}") { Content = content };
+    }
+
     /// <summary>Builds DELETE /api/v1/media/{id}/library.</summary>
     public static HttpRequestMessage RemoveMediaFromLibrary(string id)
     {
         return new HttpRequestMessage(HttpMethod.Delete, $"media/{Segment(id)}/library");
+    }
+
+    /// <summary>Builds POST /api/v1/media/images.</summary>
+    public static HttpRequestMessage UploadMediaImage(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "media/images") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/media/videos.</summary>
+    public static HttpRequestMessage UploadMediaVideo(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "media/videos") { Content = content };
     }
 }
 
@@ -2976,11 +3290,16 @@ public static class UsersRequests
 public static class VideosRequests
 {
     /// <summary>Builds POST /api/v1/videos.</summary>
-    public static HttpRequestMessage GenerateVideo(HttpContent content)
+    public static HttpRequestMessage GenerateVideo(HttpContent content, string? delivery = null)
     {
         ArgumentNullException.ThrowIfNull(content);
-        return new HttpRequestMessage(HttpMethod.Post, "videos") { Content = content };
+        var queryParts = new List<string>();
+        if (delivery is not null) queryParts.Add("delivery=" + Uri.EscapeDataString(delivery));
+        return new HttpRequestMessage(HttpMethod.Post, "videos" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts))) { Content = content };
     }
+
+    public static HttpRequestMessage GenerateVideo(HttpContent content) =>
+        GenerateVideo(content, delivery: null);
 }
 
 public static class VoiceSessionsRequests

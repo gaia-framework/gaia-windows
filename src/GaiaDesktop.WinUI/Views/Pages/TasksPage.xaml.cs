@@ -25,12 +25,19 @@ public sealed partial class TasksPage : Page, IDisposable
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(15) };
     private CancellationTokenSource? _lifetime;
     private ContentDialog? _dialog;
+    private string? requestedTask;
 
     public TasksPage()
     {
         _viewModel = App.Current.ServiceHost.Services.GetRequiredService<TasksPageViewModel>();
         InitializeComponent();
         DataContext = _viewModel;
+    }
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        requestedTask = e.Parameter as string;
     }
 
     private async void Page_Loaded(object sender, RoutedEventArgs args)
@@ -42,6 +49,14 @@ public sealed partial class TasksPage : Page, IDisposable
         _timer.Tick += Timer_Tick;
         _timer.Start();
         await _viewModel.RefreshAsync(_lifetime.Token);
+        if (requestedTask != null && _lifetime != null)
+        {
+            _viewModel.Filter = "all";
+            _viewModel.Selected = _viewModel.Items.FirstOrDefault(item => item.Id == requestedTask);
+            if (_viewModel.Selected != null)
+                TasksList.ScrollIntoView(_viewModel.Selected);
+        }
+
         UpdateState();
     }
 

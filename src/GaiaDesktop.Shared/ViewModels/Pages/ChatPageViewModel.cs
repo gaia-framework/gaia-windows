@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Shared.Services.Runs;
+using GaiaDesktop.Shared.ViewModels.Activity;
 using GaiaDesktop.Shared.Services.Chat;
 using Gaia.Sdk.Contracts.Dto;
 using GaiaDesktop.Shared.Dto;
@@ -396,6 +397,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool IsAssistantChat { get => !string.IsNullOrWhiteSpace(CurrentConversation?.AssistantId); }
 
+        public bool CanDelegateInActivity => CurrentConversation is { Fresh: false, Id.Length: > 0 }
+            && !IsRealtimeCallActive && !IsRecording && !HasActiveRun && ComposerAvailable
+            && string.IsNullOrWhiteSpace(UserInput) && AttachedImages.Count == 0 && SavedImageReferences.Count == 0;
+
+        public ActivityOrigin? GetDelegationOrigin() => CanDelegateInActivity
+            ? new(CurrentConversation.ProjectId, IsAssistantChat ? CurrentConversation.AssistantId : null)
+            : null;
+
         public string IdentityName => IsAssistantChat
             ? string.IsNullOrWhiteSpace(CurrentConversation.AssistantName) ? "Assistant" : CurrentConversation.AssistantName
             : "GAIA";
@@ -443,6 +452,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _pausedRun = null;
                 RunPauseMessage = "";
                 _currentConversation = value;
+                OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
                 OnPropertyChanged(nameof(IdentityLabel));
                 UpdateRunStatusActivity();
@@ -477,7 +487,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string UserInput
         {
             get => _userInput;
-            set => SetProperty(ref _userInput, value);
+            set
+            {
+                if (SetProperty(ref _userInput, value))
+                    OnPropertyChanged(nameof(CanDelegateInActivity));
+            }
         }
 
         public bool IsTyping
@@ -498,6 +512,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 CompanionWorkStartedAt = Environment.TickCount64;
             }
             SetProperty(ref _isTyping, value, nameof(IsTyping));
+            OnPropertyChanged(nameof(CanDelegateInActivity));
             UpdateCompanionAnchor();
             OnPropertyChanged(nameof(CurrentIcon));
             OnPropertyChanged(nameof(CurrentCommand));
@@ -523,6 +538,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 SetProperty(ref _isRecording, value);
                 OnPropertyChanged(nameof(CurrentRecordIcon));
                 OnPropertyChanged(nameof(RecordActionLabel));
+                OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
                 StartRealtimeCallCommand?.NotifyCanExecuteChanged();
             }
@@ -540,6 +556,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
+                OnPropertyChanged(nameof(CanDelegateInActivity));
                 NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
@@ -564,6 +581,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void NotifyComposerAvailability()
         {
+            OnPropertyChanged(nameof(CanDelegateInActivity));
             OnPropertyChanged(nameof(CanStartRealtimeCall));
             StartRealtimeCallCommand.NotifyCanExecuteChanged();
             (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();
@@ -3629,6 +3647,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             CurrentConversation.UpdateFromDto(updatedConversation);
             edit.ApplyModelOptions?.Invoke();
             OnPropertyChanged(nameof(CurrentConversation));
+            OnPropertyChanged(nameof(CanDelegateInActivity));
             OnPropertyChanged(nameof(ImageEditingGuidance));
             NotifyPaintedAreaChanged();
             _eventAggregator.PublishChatUpdated(new Events.ChatUpdatedEvent { Conversation = updatedConversation });

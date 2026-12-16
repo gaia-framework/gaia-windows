@@ -12,6 +12,7 @@ public sealed partial class InsightContinuityView : UserControl
     public InsightContinuityView() => InitializeComponent();
 
     internal event Action<InsightGoalCard?>? EditRequested;
+    internal event Action<InsightGoalCard>? DelegateRequested;
     internal event Action<InsightGoalCard>? DeleteRequested;
     internal event Action<InsightStepRow>? CheckRequested;
     internal event Action<InsightSignalCard?>? ForgetRequested;
@@ -73,6 +74,12 @@ public sealed partial class InsightContinuityView : UserControl
     }
 
     private void Add(object sender, RoutedEventArgs args) => EditRequested?.Invoke(null);
+
+    private void DelegateGoal(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { DataContext: InsightGoalCard card })
+            DelegateRequested?.Invoke(card);
+    }
 
     private void Edit(object sender, RoutedEventArgs args)
     {

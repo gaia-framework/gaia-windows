@@ -23,6 +23,8 @@ internal sealed record InsightsPageVisit(InsightScope Scope, bool Settings)
 
     internal Position? ReturnTo { get; init; }
 
+    internal string? GoalId { get; init; }
+
     internal static void Open(string? projectId = null, string? assistantId = null, bool settings = false) =>
         App.Current.ServiceHost.Services.GetRequiredService<INavigationService>()
             .NavigateTo(NavigationPageKeys.InsightsPage, new InsightsPageVisit(new(projectId, assistantId), settings));
@@ -77,8 +79,18 @@ public sealed partial class InsightsPage : Page, IDisposable
             position = null;
         }
 
-        var tab = position?.Tab ?? (visit?.Settings == true ? InsightTab.Settings : InsightTab.Inbox);
+        var tab = position?.Tab ?? (visit?.GoalId != null ? InsightTab.Continuity :
+            visit?.Settings == true ? InsightTab.Settings : InsightTab.Inbox);
         await LoadAsync(tab, visit?.Scope ?? new(), position?.Id ?? target);
+        if (visit?.GoalId is { } goalId && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Continuity)
+        {
+            ContinuityPane.UpdateLayout();
+            var button = FindControl<Button>(ContinuityPane, candidate =>
+                candidate.DataContext is InsightGoalCard card && card.Data.Id == goalId);
+            button?.StartBringIntoView();
+            button?.Focus(FocusState.Programmatic);
+        }
+
         if (position == null || token.IsCancellationRequested || viewModel.Selected?.Data.Id != position.Id)
             return;
 

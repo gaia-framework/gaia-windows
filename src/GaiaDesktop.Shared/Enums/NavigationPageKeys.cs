@@ -28,6 +28,7 @@ namespace GaiaDesktop.Shared.Enums
         SpeechPage,
         WorkflowsPage,
         IdentityPage,
-        InsightsPage
+        InsightsPage,
+        ActivityPage
     }
 }

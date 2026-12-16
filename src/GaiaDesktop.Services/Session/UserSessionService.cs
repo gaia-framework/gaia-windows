@@ -482,6 +482,10 @@ namespace GaiaDesktop.Services.Session
 
             switch (eventType)
             {
+                case "activity.changed" when !cancellationToken.IsCancellationRequested:
+                    if (_notificationService is IActivityUpdates activity)
+                        activity.InvalidateActivity();
+                    break;
                 case "insight.changed" when family == "insight" && sequence > 0:
                     if (InsightInvalidation(eventPayload) is not { } change)
                         break;

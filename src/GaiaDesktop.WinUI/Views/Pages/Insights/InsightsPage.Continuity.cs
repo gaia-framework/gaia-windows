@@ -15,6 +15,7 @@ public sealed partial class InsightsPage
         ContinuityPane.ChangeRequested += ChangeLearning;
         ContinuityPane.CheckRequested += CheckStep;
         ContinuityPane.EditRequested += EditGoal;
+        ContinuityPane.DelegateRequested += DelegateGoal;
         ContinuityPane.DeleteRequested += DeleteGoal;
         ContinuityPane.ForgetRequested += Forget;
         ContinuityPane.FollowRequested += FollowInsight;
@@ -38,6 +39,27 @@ public sealed partial class InsightsPage
 
         await viewModel.SaveSpokenBriefingsAsync(panel, token);
         ArrangePanels();
+    }
+
+    private void DelegateMeeting(object sender, RoutedEventArgs args)
+    {
+        if (!viewModel.CanInteract || viewModel.Selected is not { CanDelegateMeeting: true } selected)
+            return;
+
+        var meeting = selected.Data;
+        var at = meeting.ExpiresAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var check = FormattableString.Invariant($"appointment {meeting.Id} {meeting.Revision} {at}");
+        ActivityVisit.Open(new(null, null, Objective: $"Prepare for my meeting on {meeting.ExpiresAt.LocalDateTime:g}",
+            Steps: new[] { check, "Review my meeting notes" }));
+    }
+
+    private void DelegateGoal(InsightGoalCard card)
+    {
+        if (!viewModel.CanInteract || viewModel.Continuity?.Goals.Contains(card) != true)
+            return;
+
+        ActivityVisit.Open(new(viewModel.Scope.ProjectId, viewModel.Scope.AssistantId, card.Data.Id,
+            card.Data.Title, card.Data.Steps.Where(step => !step.Done).Select(step => step.Label).ToArray()));
     }
 
     private async Task OpenSectionAsync(string key)
