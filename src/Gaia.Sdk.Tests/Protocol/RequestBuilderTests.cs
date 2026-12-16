@@ -5,6 +5,32 @@ namespace Gaia.Sdk.Tests;
 public sealed class RequestBuilderTests
 {
     [Fact]
+    public void GeneratedActivityRequestsCarryOpaqueCursorsAndTheReviewedAssignment()
+    {
+        using var page = ActivityRequests.ListActivity("history", "+/&", 7);
+        Assert.Equal("me/activity?section=history&cursor=%2B%2F%26&limit=7", page.RequestUri!.OriginalString);
+        using var content = new StringContent("{}");
+        using var command = ActivityRequests.CommandDelegation("item", content);
+        Assert.Equal(HttpMethod.Post, command.Method);
+        Assert.Equal("me/delegations/item/commands", command.RequestUri!.OriginalString);
+        Assert.Same(content, command.Content);
+    }
+
+    [Fact]
+    public void ExistingSdk4ProtocolSignaturesRemainAvailable()
+    {
+        using var content = new StringContent("{}");
+        Func<HttpContent, HttpRequestMessage> generate = VideosRequests.GenerateVideo;
+        using var legacy = generate(content);
+        Assert.Equal("videos", legacy.RequestUri!.OriginalString);
+        Assert.NotNull(typeof(GaiaProtocolClient).GetMethod("GenerateVideoAsync",
+            [typeof(Gaia.Sdk.Protocol.Models.GenerateVideoBody), typeof(CancellationToken)]));
+        long? revision = 2;
+        using var forget = AdaptiveIdentityRequests.ForgetGaiaIdentityEntry("entry", revision);
+        Assert.Equal("me/identity/journal/entry?revision=2", forget.RequestUri!.OriginalString);
+    }
+
+    [Fact]
     public void ListMessagesEscapesTheIdAndOmitsAbsentFilters()
     {
         using var request = ConversationsRequests.ListConversationMessages("a/b");

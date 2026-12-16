@@ -146,6 +146,12 @@
                         ToolTipService.ToolTip="Media Library" />
 
                     <muxc:NavigationViewItemHeader Content="Other" />
+                    <muxc:NavigationViewItem x:Name="ActivityNavigationItem" Content="Activity" Tag="Activity"
+                                             ToolTipService.ToolTip="Work GAIA is doing for you">
+                        <muxc:NavigationViewItem.Icon>
+                            <FontIcon Glyph="&#xE9D9;"/>
+                        </muxc:NavigationViewItem.Icon>
+                    </muxc:NavigationViewItem>
                     <muxc:NavigationViewItem
                         Content="Connected Devices"
                         Tag="ConnectedDevices"

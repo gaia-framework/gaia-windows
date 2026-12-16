@@ -130,6 +130,10 @@ public sealed partial record InsightRow(Insight Data)
 
     public bool Active => Data.State == "active";
 
+    public bool CanDelegateMeeting => Data is
+        { Kind: "meeting", State: "active", Classification: "verified", ProjectId: null, AssistantId: null } &&
+        Data.Evidence.Any(e => e.Source.StartsWith("calendar:", StringComparison.Ordinal));
+
     public bool Unread => Active && !Data.Read && Data.Delivery?.Acknowledged != true;
 
     public bool CanUndo => Data.State is "snoozed" or "dismissed" or "resolved";

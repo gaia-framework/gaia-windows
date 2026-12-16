@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gaia.Sdk.Contracts.Models.Notifications;
 
 namespace GaiaDesktop.Shared.Models.Notifications
 {
@@ -15,6 +16,12 @@ namespace GaiaDesktop.Shared.Models.Notifications
 
         public static bool IsInsightId(string? id) =>
             id is { Length: > 0 and <= 160 } && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_');
+
+        public bool MatchesActivity(string? owner, IEnumerable<NotificationItem> items) =>
+            Kind == "activity" && !string.IsNullOrEmpty(owner) && Guid.TryParseExact(TargetId, "D", out _) &&
+            IsInsightId(NotificationId) && items.Any(item => item.Id == NotificationId && item.UserId == owner &&
+                item is { Archived: false, Type: "activity.updated", Action.Type: "open_activity" } &&
+                item.Action.TargetId == TargetId);
 
         public string ToArguments()
         {
@@ -90,6 +97,14 @@ namespace GaiaDesktop.Shared.Models.Notifications
 
                     return NotificationsFeed;
                 }
+
+                const string activityPrefix = "/activity/";
+                if (url.StartsWith(activityPrefix, StringComparison.Ordinal) &&
+                    Guid.TryParseExact(url[activityPrefix.Length..], "D", out var assignment) &&
+                    type.ValueKind == JsonValueKind.String && type.GetString() == "activity.updated" &&
+                    payload.RootElement.TryGetProperty("notificationId", out var activityId) &&
+                    activityId.ValueKind == JsonValueKind.String && IsInsightId(activityId.GetString()))
+                    return new AppNotificationTarget("activity", assignment.ToString()) { NotificationId = activityId.GetString() };
 
                 const string workflowPrefix = "/workflow-executions/";
                 if (url.StartsWith(workflowPrefix, StringComparison.Ordinal) && Guid.TryParseExact(url[workflowPrefix.Length..], "D", out var runId))

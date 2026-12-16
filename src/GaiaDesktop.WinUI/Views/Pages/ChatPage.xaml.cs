@@ -62,6 +62,15 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 && _runStatusWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         }
 
+        private void Delegate_Click(object sender, RoutedEventArgs args)
+        {
+            if (!ChatViewModel.CanDelegateInActivity)
+                return;
+
+            var chat = ChatViewModel.CurrentConversation;
+            ActivityVisit.Open(new(chat.ProjectId, chat.AssistantId));
+        }
+
         private void OpenIdentity_Click(object sender, RoutedEventArgs args)
         {
             var assistantId = ChatViewModel.IsAssistantChat ? ChatViewModel.CurrentConversation.AssistantId : null;
