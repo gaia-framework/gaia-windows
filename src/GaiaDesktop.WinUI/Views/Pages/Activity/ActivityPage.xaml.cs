@@ -168,8 +168,14 @@ public sealed partial class ActivityPage : Page, IDisposable
     private async Task RefreshAsync()
     {
         await vm.RefreshAsync(token, requestedId);
-        if (vm.Online)
+        if (!disposed && vm.CanAct && vm.Message.Length == 0)
+        {
             requestedId = null;
+            if (showBriefing && vm.Briefing is { } briefing)
+                await vm.LoadBriefingAsync(briefing.Destination, token);
+            else if (!vm.SupportsBriefing)
+                await vm.LoadBriefingAsync(vm.Destinations[0], token, probe: true);
+        }
 
         Render();
     }
@@ -182,15 +188,23 @@ public sealed partial class ActivityPage : Page, IDisposable
             return;
 
         binding = true;
-        Tabs.SelectedItem = Tabs.Items[(int)vm.Section];
+        showBriefing &= vm.SupportsBriefing && vm.Briefing != null;
+        BriefingTab.Visibility = Show(vm.SupportsBriefing);
+        Tabs.SelectedItem = showBriefing ? BriefingTab : Tabs.Items[(int)vm.Section];
+        BriefingPane.Visibility = Show(showBriefing);
+        FeedFooter.Visibility = Feed.Visibility = Show(!showBriefing);
+        EmptyFeed.Visibility = Show(!showBriefing && vm.Empty.Length > 0);
         OpenHistory.Visibility = Show(vm.Section != ActivitySection.History);
         ClaimOption.Visibility = Show(vm.CanClaim);
         LimitsOption.Visibility = Show(vm.CanSetPolicy);
         FreezeOption.Visibility = Show(vm.CanFreeze);
         FreezeOption.Text = vm.PolicyAction;
-        var filters = new ActivityDestination[] { new("All destinations") }.Concat(vm.Destinations).ToArray();
+        var selected = showBriefing ? vm.Briefing!.Destination : vm.Filter;
+        var filters = showBriefing
+            ? vm.Destinations.Append(selected!).Distinct().ToArray()
+            : new ActivityDestination[] { new("All destinations") }.Concat(vm.Destinations).ToArray();
         Destination.ItemsSource = filters;
-        Destination.SelectedIndex = Math.Max(0, Array.IndexOf(filters, vm.Filter));
+        Destination.SelectedIndex = Math.Max(0, Array.IndexOf(filters, selected));
         binding = false;
 
         ArrangePanels();
@@ -222,17 +236,29 @@ public sealed partial class ActivityPage : Page, IDisposable
             return;
 
         requestedId = null;
+        if (sender.SelectedItem == BriefingTab)
+        {
+            await ShowBriefingAsync(vm.Filter ?? vm.Briefing?.Destination ?? vm.Destinations[0]);
+            return;
+        }
+
+        showBriefing = false;
         await vm.ChangeSectionAsync((ActivitySection)sender.Items.IndexOf(sender.SelectedItem), token);
         Render();
     }
 
-    private void DestinationChanged(object sender, SelectionChangedEventArgs args)
+    private async void DestinationChanged(object sender, SelectionChangedEventArgs args)
     {
         if (binding || !IsLoaded)
             return;
 
-        vm.ChooseDestination(Destination.SelectedIndex > 0 ? Destination.SelectedItem as ActivityDestination : null);
-        ArrangePanels();
+        if (showBriefing && Destination.SelectedItem is ActivityDestination destination)
+            await ShowBriefingAsync(destination);
+        else
+        {
+            vm.ChooseDestination(Destination.SelectedIndex > 0 ? Destination.SelectedItem as ActivityDestination : null);
+            Render();
+        }
     }
 
     private async void OpenRow(object sender, ItemClickEventArgs args)
@@ -248,7 +274,10 @@ public sealed partial class ActivityPage : Page, IDisposable
     {
         await vm.OpenAsync(null, token);
         ArrangePanels();
-        Feed.Focus(FocusState.Programmatic);
+        if (showBriefing)
+            Tabs.Focus(FocusState.Programmatic);
+        else
+            Feed.Focus(FocusState.Programmatic);
     }
 
     private async void More(object sender, RoutedEventArgs args)
@@ -281,9 +310,20 @@ public sealed partial class ActivityPage : Page, IDisposable
         if (!vm.CanAct || vm.Selected?.Item is not { } item)
             return;
 
+        await OpenSourceAsync(item);
+    }
+
+    private async Task OpenSourceAsync(ActivityItem item)
+    {
         var nav = services.GetRequiredService<INavigationService>();
         switch (item.Source)
         {
+            case "insight":
+                nav.NavigateTo(NavigationPageKeys.InsightsPage, new InsightsPageVisit(new(item.ProjectId, item.AssistantId), false)
+                {
+                    InsightId = item.SourceId
+                });
+                break;
             case "watcher":
                 nav.NavigateTo(NavigationPageKeys.WatchersPage, item.SourceId);
                 break;

@@ -24,6 +24,7 @@ Use [ActivityClient](../src/Gaia.Sdk/README.md#activity-and-delegated-work) for 
 | TypeScript ActivityClient | .NET ActivityClient | Request builder |
 | --- | --- | --- |
 | `summary`, `list` | `SummaryAsync`, `ListAsync` | `GetActivitySummary`, `ListActivity` |
+| `continuity`, `updateContinuity` | `GetContinuityAsync`, `UpdateContinuityAsync` | `GetActivityContinuity`, `UpdateActivityContinuity` |
 | `capabilities` | `CapabilitiesAsync` | `GetDelegationCapabilities` |
 | `policy`, `updatePolicy` | `SetFrozenAsync`, `SetPolicyAsync` | `SetDelegationPolicy` |
 | `appointments` | `AppointmentsAsync` | `ListDelegationAppointments` |

@@ -13,5 +13,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)InsightsSituationSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsHorizonSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InsightsVoiceSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ActivityBriefingSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ActivityVoiceSmoke.cs" />
   </ItemGroup>
 </Project>

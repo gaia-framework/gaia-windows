@@ -5,6 +5,8 @@ namespace GaiaDesktop.Shared.ViewModels.Activity;
 
 public sealed record ActivityDestination(string Label, string? ProjectId = null, string? AssistantId = null)
 {
+    public ActivityScope Scope => new(ProjectId, AssistantId);
+
     public bool Includes(ActivityItem item) => ProjectId == item.ProjectId && AssistantId == item.AssistantId;
 }
 
@@ -38,6 +40,13 @@ public sealed record ActivityDecision(string Command, string Label, string? Warn
 
 public sealed record ActivityEvidence(DelegationStep Step, int Number)
 {
+    public string Dependencies => Step.DependsOn switch
+    {
+        null => "",
+        { Count: 0 } => "Independent step",
+        var numbers => $"After {(numbers.Count == 1 ? "step" : "steps")} {string.Join(", ", numbers)}"
+    };
+
     public string Title
     {
         get
@@ -91,6 +100,7 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
         "watcher" => "Watcher",
         "task" => "Scheduled task",
         "goal" => "Goal",
+        "insight" => "Insight",
         "workflow" => "Workflow",
         _ => "Activity"
     };
@@ -144,7 +154,7 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
     public bool CanRevise => Assignment is { Status: "paused" } plan && plan.Actions.Contains("resume") &&
         plan.Steps.All(s => s.AuthorizedAt == null && s.ExecutionId == null);
 
-    public bool HasSource => Item.Source is "watcher" or "task" or "workflow" or "goal" || Item.ConversationId != null;
+    public bool HasSource => Item.Source is "watcher" or "task" or "workflow" or "goal" or "insight" || Item.ConversationId != null;
 
     private IEnumerable<ActivityDecision> Available => Assignment?.Actions.Distinct().Select(command =>
         command == "stop" && Item.Status == "completed"

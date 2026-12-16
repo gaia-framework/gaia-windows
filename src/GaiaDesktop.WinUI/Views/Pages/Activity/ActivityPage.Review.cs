@@ -81,7 +81,7 @@ public sealed partial class ActivityPage
         if (!vm.CanDelegate || !vm.CanAct)
             return;
 
-        var destination = origin == null ? vm.Filter ?? vm.Destinations[0] : vm.Resolve(origin.ProjectId, origin.AssistantId);
+        var destination = origin == null ? vm.DraftDestination(showBriefing) : vm.Resolve(origin.ProjectId, origin.AssistantId);
         var draft = initial ?? vm.Draft ?? new ActivityDraft(origin?.Objective ?? "", string.Join(Environment.NewLine, origin?.Steps ?? []),
             "track", destination, null, origin?.GoalId, DestinationLocked: origin != null);
         origin = null;
@@ -473,6 +473,9 @@ public sealed partial class ActivityPage
     {
         var content = new StackPanel { Spacing = 6 };
         content.Children.Add(Note(step.Title, true));
+        if (step.Dependencies.Length > 0)
+            content.Children.Add(Note(step.Dependencies));
+
         if (!singleStep)
             content.Children.Add(Note(step.Evidence));
 

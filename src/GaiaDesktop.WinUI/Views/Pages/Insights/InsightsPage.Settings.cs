@@ -93,6 +93,34 @@ public sealed partial class InsightsPage
 
     private void OpenDelivery(object? sender, EventArgs args) => FocusSettingsSection("Delivery");
 
+    private async void OpenAssignmentSettings(object? sender, EventArgs args)
+    {
+        if (viewModel.Settings?.Assignments is not { } reviewed || !viewModel.CanInteract || dialog != null || XamlRoot == null)
+            return;
+
+        var editor = new AssignmentOptions(reviewed, viewModel.AssignmentDestination);
+        dialog = new ContentDialog
+        {
+            Title = "Assignment alerts & learning",
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Content = new ScrollViewer { Content = editor.Panel, MaxHeight = Math.Max(140, XamlRoot.Size.Height - 240) },
+            PrimaryButtonText = "Save assignment settings",
+            CloseButtonText = "Cancel"
+        };
+
+        try
+        {
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && editor.Change is { } change)
+                await viewModel.SaveAssignmentSettingsAsync(reviewed, change, token);
+        }
+        finally
+        {
+            dialog = null;
+            ArrangePanels();
+        }
+    }
+
     private void FocusSettingsSection(string key)
     {
         SelectSettingsSection(key);

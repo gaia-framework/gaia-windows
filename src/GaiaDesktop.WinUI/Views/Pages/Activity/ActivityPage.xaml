@@ -84,6 +84,7 @@
                         <SelectorBarItem Text="Now"/>
                         <SelectorBarItem Text="Monitoring"/>
                         <SelectorBarItem Text="History"/>
+                        <SelectorBarItem x:Name="BriefingTab" Text="Briefing" Visibility="Collapsed"/>
                     </SelectorBar>
                     <ComboBox x:Name="Destination" DisplayMemberPath="Label" MaxWidth="260" MinWidth="180"
                               SelectionChanged="DestinationChanged" AutomationProperties.Name="Filter by destination"/>
@@ -125,8 +126,8 @@
                     </ListView.ItemTemplate>
                 </ListView>
 
-                <Border Grid.Row="1" Style="{StaticResource Card}" VerticalAlignment="Top" Margin="0,0,20,0"
-                        Visibility="{Binding Empty, Converter={StaticResource TextVisible}}">
+                <Border x:Name="EmptyFeed" Grid.Row="1" Style="{StaticResource Card}" VerticalAlignment="Top" Margin="0,0,20,0"
+                        Visibility="Collapsed">
                     <StackPanel Spacing="8">
                         <TextBlock Text="{Binding Empty}" Style="{StaticResource Title}"/>
                         <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
@@ -136,11 +137,168 @@
                     </StackPanel>
                 </Border>
 
-                <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,20,0">
+                <Grid Grid.Row="2" x:Name="FeedFooter" ColumnDefinitions="*,Auto" Margin="0,0,20,0">
                     <TextBlock Text="{Binding Checked}" Style="{StaticResource Note}" VerticalAlignment="Center"/>
                     <Button Grid.Column="1" Content="Load more" Click="More" IsEnabled="{Binding Online}"
                             Visibility="{Binding HasMore, Converter={StaticResource Show}}"/>
                 </Grid>
+                <ScrollViewer Grid.Row="1" Grid.RowSpan="2" x:Name="BriefingPane" Visibility="Collapsed"
+                              Padding="0,2,20,0" IsEnabled="{Binding Online}">
+                    <Grid x:Name="BriefingLayout" DataContext="{Binding Briefing}" ColumnDefinitions="*,0"
+                          RowDefinitions="Auto,Auto" RowSpacing="18" SizeChanged="BriefingResized">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Since your last check" Style="{ThemeResource SubtitleTextBlockStyle}"
+                                           TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+                                <TextBlock Text="{Binding ScopeLabel}" Style="{StaticResource Note}"/>
+                                <TextBlock Text="{Binding Partial}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                           Visibility="{Binding Partial, Converter={StaticResource TextVisible}}"/>
+                            </StackPanel>
+                            <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                <Button Content="Plan next steps" Click="PlanNext" Style="{ThemeResource AccentButtonStyle}"
+                                        Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
+                                <Button Content="New objective" Click="NewObjective"/>
+                                <Button Content="Alerts &amp; learning" Click="EditBriefingSettings"/>
+                            </toolkit:WrapPanel>
+                            <Border Style="{StaticResource Card}" Visibility="{Binding HasPlan, Converter={StaticResource Show}}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{Binding PlanTitle}" Style="{StaticResource Title}"/>
+                                    <TextBlock Text="No work starts until you review and start a proposal." Style="{StaticResource Note}"/>
+                                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                        <Button Content="Edit draft" Click="EditBriefingDraft"/>
+                                        <Button Content="Discard draft" Click="DiscardBriefingDraft"/>
+                                    </toolkit:WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding Summary}" Style="{StaticResource Title}" AutomationProperties.LiveSetting="Polite"/>
+                            <ItemsControl ItemsSource="{Binding Rows}" AutomationProperties.Name="Most important updates">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Card}" Margin="0,0,0,6">
+                                            <StackPanel Spacing="5">
+                                                <TextBlock Text="{Binding Caption}" Style="{StaticResource Note}"/>
+                                                <TextBlock Text="{Binding Row.Item.Title}" Style="{StaticResource Title}"/>
+                                                <TextBlock Text="{Binding Row.Item.Detail}" TextWrapping="Wrap"
+                                                           Visibility="{Binding Row.Item.Detail, Converter={StaticResource TextVisible}}"/>
+                                                <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                                           Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                                                <HyperlinkButton Content="{Binding OpenLabel}" Click="OpenBriefedItem" Padding="0,4"
+                                                                 AutomationProperties.Name="{Binding OpenName}" AutomationProperties.HelpText="{Binding Reason}"
+                                                                 Visibility="{Binding CanOpen, Converter={StaticResource Show}}"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Spacing="4" Visibility="{Binding CanMark, Converter={StaticResource Show}}">
+                                <Button Content="Mark reviewed" Click="MarkBriefingReviewed"/>
+                                <TextBlock Text="{Binding ReviewNote}"
+                                           Style="{StaticResource Note}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" x:Name="BriefingLibrary" Spacing="12">
+                            <TextBlock Text="Plans &amp; routines" Style="{ThemeResource SubtitleTextBlockStyle}"
+                                       TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+                            <Expander x:Name="Objectives" Header="{Binding ObjectivesTitle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Add milestones to follow work across multiple assignments." Style="{StaticResource Note}"
+                                               Visibility="{Binding EmptyObjectives, Converter={StaticResource Show}}"/>
+                                    <ItemsControl ItemsSource="{Binding Objectives}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="8" Margin="0,0,0,14">
+                                                    <TextBlock Text="{Binding Goal.Title}" Style="{StaticResource Title}"/>
+                                                    <TextBlock Text="{Binding Progress}" Style="{StaticResource Note}"/>
+                                                    <TextBlock Text="{Binding Next}" TextWrapping="Wrap"
+                                                               Visibility="{Binding Next, Converter={StaticResource TextVisible}}"/>
+                                                    <toolkit:WrapPanel HorizontalSpacing="6" VerticalSpacing="6">
+                                                        <Button Content="Plan next steps" Click="PlanObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
+                                                                Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Confirm milestone" Tag="advance" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Next}"
+                                                                Visibility="{Binding CanAdvance, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Pause" Tag="pause" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
+                                                                Visibility="{Binding Active, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Resume" Tag="resume" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
+                                                                Visibility="{Binding Paused, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Finish" Tag="finish" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"
+                                                                Visibility="{Binding Active, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Delete" Tag="deleteGoal" Click="ChangeObjective" AutomationProperties.HelpText="{Binding Goal.Title}"/>
+                                                    </toolkit:WrapPanel>
+                                                    <Expander Header="Milestones and assignments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                                        <StackPanel Spacing="6">
+                                                            <TextBlock Text="{Binding Milestones}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                                            <ItemsControl ItemsSource="{Binding Assignments}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <HyperlinkButton Content="{Binding Label}" Click="OpenLinkedAssignment"/>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Expander>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Expander>
+                            <Expander x:Name="SavedRoutines" Header="{Binding RoutinesTitle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Open a completed assignment and choose Save routine. Each use creates a draft for review."
+                                               Style="{StaticResource Note}" Visibility="{Binding EmptyRoutines, Converter={StaticResource Show}}"/>
+                                    <ItemsControl ItemsSource="{Binding Routines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="6" Margin="0,0,0,12">
+                                                    <TextBlock Text="{Binding Routine.Title}" Style="{StaticResource Title}"/>
+                                                    <TextBlock Text="{Binding Uses}" Style="{StaticResource Note}"/>
+                                                    <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                                        <Button Content="Use routine" Click="UseRoutine" AutomationProperties.HelpText="{Binding Routine.Title}"
+                                                                Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>
+                                                        <Button Content="Delete" Click="DeleteRoutine" AutomationProperties.HelpText="{Binding Routine.Title}"/>
+                                                    </toolkit:WrapPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="{Binding LessonsTitle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{Binding LearningNote}" Style="{StaticResource Note}"/>
+                                    <ItemsControl ItemsSource="{Binding State.Suggestions}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="6" Margin="0,0,0,12">
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Title}"/>
+                                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"/>
+                                                    <Button Content="Review suggested routine" Click="SuggestedRoutine" AutomationProperties.HelpText="{Binding Title}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding State.Lessons}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="6" Margin="0,0,0,12">
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Title}"/>
+                                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"/>
+                                                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                                                        <Button Content="Open assignment" Click="OpenLinkedAssignment" AutomationProperties.HelpText="{Binding Title}"/>
+                                                        <Button Content="Forget" Click="ForgetLesson" AutomationProperties.HelpText="{Binding Title}"/>
+                                                    </toolkit:WrapPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Expander>
+                            <TextBlock Text="{Binding Settings.Summary}" Style="{StaticResource Note}"/>
+                            <HyperlinkButton Content="Delivery and quiet hours in Insights" Click="OpenAssignmentDelivery" Padding="0,4"/>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
             </Grid>
 
             <ScrollViewer x:Name="Detail" Visibility="Collapsed" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
@@ -186,6 +344,12 @@
                                 Visibility="{Binding Selected.HasSource, Converter={StaticResource Show}}"/>
                         <Button Content="Revise plan" Click="Replan"
                                 Visibility="{Binding CanRevise, Converter={StaticResource Show}}"/>
+                        <Button Content="Replan" Click="PlanRemaining"
+                                Visibility="{Binding CanReplan, Converter={StaticResource Show}}"/>
+                        <Button Content="Save routine" Click="SaveRoutine"
+                                Visibility="{Binding CanSaveRoutine, Converter={StaticResource Show}}"/>
+                        <Button Content="Open briefing" Click="AssignmentBriefing"
+                                Visibility="{Binding CanOpenBriefing, Converter={StaticResource Show}}"/>
                         <Button Content="Use this plan" Click="UsePlan"
                                 Visibility="{Binding CanShare, Converter={StaticResource Show}}"/>
                         <Button Content="Continue on another device" Click="Share"
@@ -202,6 +366,8 @@
                                             <TextBlock Text="{Binding Target}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                        FontFamily="Consolas" Visibility="{Binding Target, Converter={StaticResource TextVisible}}"/>
                                             <TextBlock Text="{Binding Evidence}" Style="{StaticResource Note}"/>
+                                            <TextBlock Text="{Binding Dependencies}" Style="{StaticResource Note}"
+                                                       Visibility="{Binding Dependencies, Converter={StaticResource TextVisible}}"/>
                                             <TextBlock Text="{Binding Step.Detail}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                                        Visibility="{Binding Step.Detail, Converter={StaticResource TextVisible}}"/>
                                             <Button Content="Open workflow execution" Click="OpenWorkflow"
