@@ -1,20 +1,31 @@
+using System.Net;
 using System.Text.Json.Serialization;
 using Gaia.Sdk.Contracts.Dto.Media;
+using Gaia.Sdk.Core;
 
 namespace Gaia.Sdk.Media;
 
 public sealed partial class MediaCreationClient
 {
-    private sealed record MusicCatalog(List<MusicModel> Models);
+    private sealed record MusicCatalog(List<MusicModel> Models, string? DefaultModel);
 
     public async Task<IReadOnlyList<MusicModel>> ListMusicModelsAsync(CancellationToken cancellation = default)
     {
-        var catalog = await GetJsonAsync<MusicCatalog>("/models?type=music", cancellation);
+        MusicCatalog catalog;
+        try
+        {
+            catalog = await GetJsonAsync<MusicCatalog>("/music/models", cancellation);
+        }
+        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Earlier servers lack this route. The shared v1 catalog cannot serve music models.
+            return [];
+        }
 
-        // Older servers can ignore an unfamiliar catalog filter.
         return (catalog.Models ?? [])
             .Where(model => model is { Type: "music", Id.Length: > 0, Capabilities.Formats.Length: > 0 } &&
                 model.Capabilities.Formats.All(format => !string.IsNullOrWhiteSpace(format)))
+            .OrderByDescending(model => model.Id == catalog.DefaultModel)
             .ToList();
     }
 

@@ -42,7 +42,7 @@ public sealed partial class MediaCreationTests
 
             if (request.Method == HttpMethod.Get)
                 return Response("""
-                    {"models":[{"id":"provider/music","provider":"provider","providerModel":"music","displayName":"Music",
+                    {"defaultModel":"provider/music","models":[{"id":"provider/music","provider":"provider","providerModel":"music","displayName":"Music",
                     "type":"music","capabilities":{"formats":["mp3","wav"],"audioReference":true,"editing":true,
                     "minReferenceSeconds":3,"maxReferenceSeconds":307,"maxReferenceBytes":67108864,"uploadPartBytes":8388608}}]}
                     """);
@@ -77,7 +77,55 @@ public sealed partial class MediaCreationTests
         Assert.Equal("Original chorus", result.SongText);
         Assert.Equal("Drift", result.SongTitle);
         Assert.Equal(0, renders.Pending);
-        Assert.Equal(["/models?type=music", "/music?delivery=library"], calls);
+        Assert.Equal(["/music/models", "/music?delivery=library"], calls);
+    }
+
+    [Fact]
+    public async Task MusicDiscoveryUsesAuthenticatedCatalogWithConfiguredDefaultFirst()
+    {
+        var authority = new Authority();
+        using var transport = new Handler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/music/models", request.RequestUri!.PathAndQuery);
+            Assert.Equal("fixture", request.Headers.Authorization!.Parameter);
+
+            return Task.FromResult(Response("""
+                {"defaultModel":"provider/b","models":[
+                    {"id":"provider/a","provider":"provider","type":"music","capabilities":{"formats":["wav"]}},
+                    {"id":"provider/b","provider":"provider","type":"music","capabilities":{"formats":["mp3"]}}
+                ]}
+                """));
+        });
+        using var http = new HttpClient(transport);
+        var client = new MediaCreationClient(http, authority, authority, authority);
+
+        var models = await client.ListMusicModelsAsync();
+
+        Assert.Equal(["provider/b", "provider/a"], models.Select(model => model.Id));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task MusicDiscoveryOnlyTreatsMissingRouteAsUnsupported(HttpStatusCode status)
+    {
+        var calls = new List<string>();
+        var authority = new Authority();
+        using var transport = new Handler((request, _) =>
+        {
+            calls.Add(request.RequestUri!.PathAndQuery);
+            return Task.FromResult(Response("{}", status));
+        });
+        using var http = new HttpClient(transport);
+        var client = new MediaCreationClient(http, authority, authority, authority);
+
+        if (status == HttpStatusCode.NotFound)
+            Assert.Empty(await client.ListMusicModelsAsync());
+        else
+            Assert.Equal(status, (await Assert.ThrowsAsync<GaiaApiException>(() => client.ListMusicModelsAsync())).StatusCode);
+
+        Assert.Equal(["/music/models"], calls);
     }
 
     [Theory]

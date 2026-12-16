@@ -6,8 +6,10 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Music generation
 
-After registering `AddGaiaSdk`, discover the server's music models before showing creation controls.
-Hide unsupported options when the server lacks a music catalog or returns an empty list.
+After registering `AddGaiaSdk`, use `ListMusicModelsAsync` before showing creation controls.
+It calls the authenticated `GET /api/v1/music/models` operation (`listMusicModels`) without a query.
+The existing `GET /api/v1/models` catalog stays unchanged. The configured default appears first when available.
+If the server returns 404 or has no music models, the SDK returns an empty list. Hide creation controls in that case.
 
 ```csharp
 var media = services.GetRequiredService<Gaia.Sdk.Media.MediaCreationClient>();
