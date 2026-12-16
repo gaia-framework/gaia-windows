@@ -352,7 +352,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (notification.OpensLibrary)
             {
-                _navigationService.NavigateTo(NavigationPageKeys.LibraryPage, notification.VideoId);
+                _navigationService.NavigateTo(NavigationPageKeys.LibraryPage, notification.MediaId);
                 RequestClose?.Invoke(this, EventArgs.Empty);
                 return;
             }
@@ -459,9 +459,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string CreatedAtLabel => _notification.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture);
         public string? ActionType => _notification.Action?.Type;
         public string? Href => _notification.Action?.Href;
-        public bool OpensLibrary => ActionType == "open_url" && (Href == "/library" || Href?.StartsWith("/library?video=", StringComparison.Ordinal) == true);
-        public string? VideoId => OpensLibrary && Href?.StartsWith("/library?video=", StringComparison.Ordinal) == true
-            ? Uri.UnescapeDataString(Href["/library?video=".Length..]) : null;
+        private AppNotificationTarget? Library => ActionType == "open_url" ? AppNotificationTarget.FromLibraryHref(Href) : null;
+
+        public bool OpensLibrary => Library != null;
+
+        public string? MediaId => Library?.TargetId;
+
         public string? WatcherId => ActionType == "open_watcher" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
         public string? WorkflowRunId => ActionType == "open_workflow_run" ? _notification.Action?.TargetId ?? _notification.SourceId : null;
         public bool IsInsight => ActionType == "open_insight" || _notification.Type.StartsWith("insight.", StringComparison.Ordinal);

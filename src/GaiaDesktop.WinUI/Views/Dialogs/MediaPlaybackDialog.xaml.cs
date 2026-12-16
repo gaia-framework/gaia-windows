@@ -69,6 +69,7 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
         _audio = media.IsAudio;
         InitializeComponent();
         Title = _audio ? "Audio details" : "Video details";
+        if (_audio) PlayerSurface.Background = null;
         Player.SetMediaPlayer(_player);
         _player.MediaFailed += Player_Failed;
         _player.MediaOpened += PlayerOpened;
@@ -126,7 +127,7 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
         PlaybackViewport.Width = viewport.Width;
         double contentWidth = viewport.Width;
         PlaybackViewport.MaxHeight = viewport.Height;
-        PlayerSurface.Height = _audio ? Math.Min(108, viewport.Height) :
+        PlayerSurface.Height = _audio ? Math.Min(76, viewport.Height) :
             Math.Min(contentWidth * 9 / 16, viewport.Height * (Info.Visibility == Visibility.Visible ? 0.64 : 1));
         Player.TransportControls.IsCompact = contentWidth < 600;
     }
@@ -152,6 +153,7 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
 
     private void ShowFacts(MediaDto media)
     {
+        if (media.IsMusic) Title = "Music details";
         Info.Visibility = Visibility.Visible;
         var session = _player.PlaybackSession;
         var seconds = session.NaturalDuration.TotalSeconds > 0 ? session.NaturalDuration.TotalSeconds : media.Duration;

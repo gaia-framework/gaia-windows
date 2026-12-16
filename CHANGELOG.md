@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Create music in the Media Library using a prompt or an instrumental reference. Listen to tracks in chat, view lyrics, and edit a saved song when the model supports it.
+- Gaia.Sdk 4.5.0 adds music model discovery, generation and chat result support. Existing callers can keep using the same media and chat APIs.
+
 - Link release tags, drafts, publication and npm provenance checks to earlier verified merges. Set a change limit for each assignment and review delivery and outcome counts in Activity.
 
 - Inspect exact release targets and private dependency diffs in Activity. When available, approve individual changes or authorize the listed release actions once. The SDK exposes the server’s optional release and dependency capabilities.

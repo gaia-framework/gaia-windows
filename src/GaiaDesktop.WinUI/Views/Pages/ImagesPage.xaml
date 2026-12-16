@@ -38,11 +38,25 @@
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="AudioPreviewTemplate">
-            <Grid>
-                <MediaPlayerElement AreTransportControlsEnabled="True" AutoPlay="False" Tag="audio"
-                    Loaded="MediaPlayerLoaded" Unloaded="MediaPlayerUnloaded"
-                    Source="{Binding AudioSignedUrl, Converter={StaticResource MediaPlaybackSource}}" />
-            </Grid>
+            <Button
+                HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderThickness="0" CornerRadius="8"
+                AutomationProperties.Name="{Binding Converter={StaticResource CardText}, ConverterParameter=play}"
+                ToolTipService.ToolTip="Play audio"
+                Click="DetailsClicked">
+                <StackPanel Spacing="12">
+                    <Border HorizontalAlignment="Center" Width="44" Height="44" CornerRadius="22"
+                            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1">
+                        <FontIcon Glyph="&#xE768;" FontSize="18"
+                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                  AutomationProperties.AccessibilityView="Raw" />
+                    </Border>
+                    <TextBlock HorizontalAlignment="Center" Text="{Binding Converter={StaticResource CardText}, ConverterParameter=recording}"
+                               Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+            </Button>
         </DataTemplate>
         <DataTemplate x:Key="VideoPreviewTemplate">
             <Button
@@ -135,6 +149,7 @@
                 IsDynamicOverflowEnabled="True">
                 <AppBarButton Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Icon="Pictures" Label="Create image" />
                 <AppBarButton x:Name="CreateVideo" Click="CreateVideoClicked" Icon="Video" Label="Create video" />
+                <AppBarButton x:Name="CreateMusic" Click="CreateMusicClicked" Icon="MusicInfo" Label="Create music" Visibility="Collapsed" />
                 <AppBarButton Click="UploadClicked" Icon="Upload" Label="Upload images" />
                 <CommandBar.SecondaryCommands>
                 <AppBarButton Command="{x:Bind ViewModel.RefreshCommand}" Icon="Refresh" Label="Refresh" />
@@ -193,8 +208,13 @@
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVis}}">
                 <FontIcon Glyph="&#xEB9F;" FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" Text="No media found" />
-                <TextBlock HorizontalAlignment="Center" Text="Try another search or add an image." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Content="Create image" />
+                <TextBlock HorizontalAlignment="Center" Text="Try another search or create new media."
+                           TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <controls:WrapPanel HorizontalAlignment="Center" HorizontalSpacing="8" VerticalSpacing="8">
+                    <Button Command="{x:Bind ViewModel.ShowGenerateImageDialogCommand}" Content="Create image" />
+                    <Button Visibility="{Binding Visibility, ElementName=CreateVideo}" Click="CreateVideoClicked" Content="Create video" />
+                    <Button Visibility="{Binding Visibility, ElementName=CreateMusic}" Click="CreateMusicClicked" Content="Create music" />
+                </controls:WrapPanel>
             </StackPanel>
             <GridView
                 x:Name="MediaGridView"
@@ -244,7 +264,8 @@
                                         <TextBlock Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding FileSizeLabel}" />
                                     </Grid>
                                     <TextBlock Grid.Row="1" Style="{StaticResource BodyStrongTextBlockStyle}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                        Text="{Binding Converter={StaticResource CardText}, ConverterParameter=title}" ToolTipService.ToolTip="{Binding FileName}" />
+                                        Text="{Binding Converter={StaticResource CardText}, ConverterParameter=title}"
+                                        ToolTipService.ToolTip="{Binding Converter={StaticResource CardText}, ConverterParameter=title}" />
                                     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
                                         <Button Content="Details" Click="DetailsClicked" />
                                         <DropDownButton Content="Edit" Click="EditMenuClicked" Visibility="{Binding IsImage, Converter={StaticResource BoolToVis}}" />

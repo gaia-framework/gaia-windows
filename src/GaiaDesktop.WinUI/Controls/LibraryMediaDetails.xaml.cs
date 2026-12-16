@@ -1,4 +1,5 @@
 using Gaia.Sdk.Contracts.Dto.Media;
+using GaiaDesktop.WinUI.Common.Converters;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
@@ -30,13 +31,21 @@ public sealed partial class LibraryMediaDetails : UserControl
         AddFact("Type", media.MimeType);
         AddFact("Size", media.FileSizeLabel);
         AddFact("Created", media.CreatedAt == default ? null : media.CreatedAt.LocalDateTime.ToString("g", CultureInfo.CurrentCulture));
-        AddFact("Source", media.Origin);
+        AddFact("Source", media.Origin?.Replace('_', ' '));
         AddFact("Filename", media.FileName);
 
         CopyText.Content = "Copy prompt";
         CopyName.Content = "Copy filename";
         _fileName = media.FileName;
         CopyName.Visibility = string.IsNullOrWhiteSpace(_fileName) ? Visibility.Collapsed : Visibility.Visible;
+        TrackHeading.Visibility = media.IsMusic ? Visibility.Visible : Visibility.Collapsed;
+        SongTitle.Text = media.SongTitle ?? "";
+        SongTitle.Visibility = SongTitle.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MusicSummary.Text = media.IsMusic
+            ? $"{LibraryCardTextConverter.RecordingSummary(media.MimeType, duration)} · {media.FileSizeLabel}" : "";
+        CopySong.Content = "Copy song text";
+        SongText.Text = media.SongText ?? "";
+        SongSection.Visibility = string.IsNullOrWhiteSpace(SongText.Text) ? Visibility.Collapsed : Visibility.Visible;
         Prompt.Text = media.Prompt ?? "";
         if (string.IsNullOrWhiteSpace(media.Prompt)) FileInfo.IsExpanded = true;
         PromptSection.Visibility = string.IsNullOrWhiteSpace(media.Prompt) ? Visibility.Collapsed : Visibility.Visible;
@@ -59,6 +68,8 @@ public sealed partial class LibraryMediaDetails : UserControl
     }
 
     private void CopyPrompt(object sender, RoutedEventArgs e) => Copy(CopyText, Prompt.Text, "Prompt copied");
+
+    private void CopySongText(object sender, RoutedEventArgs e) => Copy(CopySong, SongText.Text, "Song text copied");
 
     private void CopyFileName(object sender, RoutedEventArgs e) => Copy(CopyName, _fileName, "Filename copied");
 

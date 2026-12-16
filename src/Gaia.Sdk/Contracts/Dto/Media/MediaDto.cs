@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Gaia.Sdk.Contracts.Dto.Media;
@@ -60,6 +61,28 @@ public sealed class MediaDto
 
     [JsonIgnore]
     public bool IsAudio => Type == "audio";
+
+    [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public bool IsMusic => IsAudio && HasFlag("music");
+
+    [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public bool IsEditableMusic => IsMusic && HasFlag("editable");
+
+    [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public string? SongText => IsMusic ? ReadText("songText") : null;
+
+    [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public string? SongTitle => IsMusic ? ReadText("songTitle")?.Trim() : null;
+
+    private string? ReadText(string name) => Metadata?.GetValueOrDefault(name) switch
+    {
+        string value => value,
+        JsonElement { ValueKind: JsonValueKind.String } value => value.GetString(),
+        _ => null,
+    };
+
+    private bool HasFlag(string name) => Metadata?.GetValueOrDefault(name) is
+        true or JsonElement { ValueKind: JsonValueKind.True };
 
     [JsonIgnore]
     public bool IsVideo => Type == "video";

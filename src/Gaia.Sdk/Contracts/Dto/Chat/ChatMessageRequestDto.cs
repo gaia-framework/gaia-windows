@@ -89,10 +89,22 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public bool IsVideoToolRunning => FunctionName == "generate_video" && Status is "running" or "executing" or "in_progress";
 
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public System.Collections.ObjectModel.ObservableCollection<MessageContentItem> ToolMusic { get; } = [];
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool HasToolMusic => ToolMusic.Count > 0;
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool IsMusicToolRunning => FunctionName == "generate_music" && Status is "running" or "executing" or "in_progress";
+
         private void ReconcileToolImages()
         {
             Reconcile(_toolImages, Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.Read(FunctionName, Status, DisplayResult));
             Reconcile(ToolVideos, Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.ReadVideos(FunctionName, Status, DisplayResult));
+            Reconcile(ToolMusic, Gaia.Sdk.Contracts.Models.Image.ImageResultProjection.ReadMusic(FunctionName, Status, DisplayResult));
+            OnPropertyChanged(nameof(HasToolMusic));
+            OnPropertyChanged(nameof(IsMusicToolRunning));
             OnPropertyChanged(nameof(HasToolImages));
             OnPropertyChanged(nameof(HasToolVideos));
             OnPropertyChanged(nameof(ToolImageHeading));

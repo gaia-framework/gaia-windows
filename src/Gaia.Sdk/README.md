@@ -4,6 +4,34 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Music generation
+
+After registering `AddGaiaSdk`, use `ListMusicModelsAsync` before showing creation controls.
+It calls the authenticated `GET /api/v1/music/models` operation (`listMusicModels`) without a query.
+The existing `GET /api/v1/models` catalog stays unchanged. The configured default appears first when available.
+If the server returns 404 or has no music models, the SDK returns an empty list. Hide creation controls in that case.
+
+```csharp
+var media = services.GetRequiredService<Gaia.Sdk.Media.MediaCreationClient>();
+var models = await media.ListMusicModelsAsync(cancellationToken);
+var model = models.FirstOrDefault();
+if (model != null)
+{
+    var request = new Gaia.Sdk.Media.MusicGenerationRequest(
+        model.Id, "A minute of playful piano and brushed drums", model.Capabilities.Formats[0]);
+    var result = await media.GenerateMusicAsync(request, cancellationToken);
+    var track = result.Media.First();
+}
+```
+
+For an instrumental reference, check `AudioReference` and use `ReferenceMediaId` with a saved recording.
+For an edit, check `Editing`, `track.IsEditableMusic` and `track.GenerationModel == model.Id`, then set
+`EditMediaId` to the original track ID. Use only one input per request. Keep the returned GAIA ID and
+request a fresh playback link with `IMediaClient.GetMediaAsync` when reopening a track.
+
+Generation submits once and saves results to the Media Library. Canceling the local wait can leave
+a render in progress. Check the library and notifications before submitting again.
+
 ## Activity and delegated work
 
 The optional `DelegationProposal.ChangeLimit` accepts 0–16 writes over the lifetime of a plan. Omit it to use the number of planned writes. A plan with zero may still run read-only checks. Show the server’s `ChangeLimit` and `ChangesUsed` in the review, and check `DelegationCapabilities.Metrics` for account-level delivery and outcome counts. Older servers may omit these fields.
