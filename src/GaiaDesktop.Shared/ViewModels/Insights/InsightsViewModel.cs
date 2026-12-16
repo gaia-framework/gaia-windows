@@ -1,5 +1,6 @@
 using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Gaia.Sdk.Activity;
 using Gaia.Sdk.Assistants;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Insights;
@@ -19,7 +20,8 @@ public sealed partial class InsightsViewModel(
     ProjectsClient? projects = null,
     IAssistantsClient? assistants = null,
     INotificationService? notifications = null,
-    TimeProvider? clock = null) : ObservableObject
+    TimeProvider? clock = null,
+    ActivityClient? activity = null) : ObservableObject
 {
     private readonly IGaiaAuthorizationNotifications? authorization = tokenProvider as IGaiaAuthorizationNotifications;
     private readonly TimeProvider time = clock ?? TimeProvider.System;
@@ -231,6 +233,7 @@ public sealed partial class InsightsViewModel(
                 !service.Shadow && service.VoiceEnabled != false, service.ModelRequestCeiling,
                 service.NotificationCeiling, service.ServerShadow ?? (service.Shadow && saved.Shadow != true), () => Now,
                 service.ActionsEnabled && service.AutomaticRemindersEnabled != false);
+            await LoadAssignmentSettingsAsync(Settings, token);
             Health = "Saved status · " + Health;
             return;
         }

@@ -182,6 +182,23 @@
                         </StackPanel>
                     </Grid>
                 </muxc:Expander>
+                <ProgressBar Margin="0,2,0,6" IsIndeterminate="True" AutomationProperties.Name="Creating music"
+                    Visibility="{Binding IsMusicToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <StackPanel Margin="0,2,0,6" Spacing="6" Visibility="{Binding HasToolMusic, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="Generated music" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding ToolMusic}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Click="PlayUserMedia" AutomationProperties.Name="Listen to generated music">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE768;" FontSize="14" />
+                                        <TextBlock Text="Listen to track" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
                 <ProgressBar Margin="0,2,0,6" IsIndeterminate="True" AutomationProperties.Name="Creating video"
                     Visibility="{Binding IsVideoToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <StackPanel Margin="0,2,0,6" Spacing="6" Visibility="{Binding HasToolVideos, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -1025,6 +1042,11 @@
                             </AppBarButton.Icon>
                         </AppBarButton>
                         <CommandBar.SecondaryCommands>
+                            <AppBarButton
+                                Click="Delegate_Click"
+                                Label="Delegate in Activity"
+                                Icon="Bullets"
+                                Visibility="{x:Bind ChatViewModel.CanDelegateInActivity, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <AppBarButton
                                 Click="OpenIdentity_Click"
                                 Icon="Contact"

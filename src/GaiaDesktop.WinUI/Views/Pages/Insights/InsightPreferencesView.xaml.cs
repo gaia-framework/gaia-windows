@@ -11,6 +11,9 @@ public sealed partial class InsightPreferencesView : UserControl
 
     public event EventHandler? SourcesRequested;
     public event EventHandler? DeliveryRequested;
+    public event EventHandler? AssignmentsRequested;
+
+    private void OpenAssignments(object sender, RoutedEventArgs args) => AssignmentsRequested?.Invoke(this, EventArgs.Empty);
 
     private void OpenDelivery(object sender, RoutedEventArgs args) => DeliveryRequested?.Invoke(this, EventArgs.Empty);
 

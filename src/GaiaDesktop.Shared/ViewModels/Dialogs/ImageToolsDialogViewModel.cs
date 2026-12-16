@@ -11,6 +11,8 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
     public ToolFunctionSelectionViewModel? Generation { get; private set; }
     public ToolFunctionSelectionViewModel? Editing { get; private set; }
     public ToolFunctionSelectionViewModel? Video { get; private set; }
+    public ToolFunctionSelectionViewModel? Music { get; private set; }
+    public bool MusicAvailable => Music != null;
     public bool VideoAvailable => Video != null;
     public bool GenerationAvailable => Generation != null;
     public bool EditingAvailable => Editing != null;
@@ -32,6 +34,7 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
             await tools.LoadAsync();
             var functions = tools.VisibleGroups.SelectMany(group => group.Functions).ToList();
             Generation = functions.FirstOrDefault(function => function.FunctionName == "generate_image");
+            Music = functions.FirstOrDefault(function => function.FunctionName == "generate_music");
             Video = functions.FirstOrDefault(function => function.FunctionName == "generate_video");
             Editing = functions.FirstOrDefault(function => function.FunctionName == "edit_image");
             HasLoadError = tools.HasError;
@@ -44,6 +47,7 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
             Generation = null;
             Editing = null;
             Video = null;
+            Music = null;
             ErrorMessage = "Media tools could not load. Try again when the server is available.";
         }
         finally

@@ -323,6 +323,8 @@
                         </toolkit:WrapPanel>
                         <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Margin="0,6,0,0"
                                            Visibility="{Binding Active, Converter={StaticResource Show}}">
+                            <Button Content="Delegate" Click="DelegateMeeting" ToolTipService.ToolTip="Check this appointment before completing a plan"
+                                    Visibility="{Binding CanDelegateMeeting, Converter={StaticResource Show}}"/>
                             <Button x:Name="DiscussButton" Click="Discuss" AutomationProperties.Name="Discuss with GAIA"
                                     ToolTipService.ToolTip="Preview a new chat. You decide whether to send."
                                     AutomationProperties.HelpText="Review a draft for a new regular chat. Nothing is sent automatically.">
@@ -507,7 +509,8 @@
             <ScrollViewer Grid.Row="1" Grid.Column="1" x:Name="SettingsScroll">
                 <StackPanel Spacing="12" Margin="0,0,24,16">
                     <local:InsightPreferencesView x:Name="PreferencesEditor" DataContext="{Binding Settings}"
-                                                  SourcesRequested="OpenSources" DeliveryRequested="OpenDelivery"/>
+                                                  SourcesRequested="OpenSources" DeliveryRequested="OpenDelivery"
+                                                  AssignmentsRequested="OpenAssignmentSettings"/>
                     <Button Content="View check status" x:Name="SettingsStatus" Click="ShowDiagnostics" Visibility="Collapsed"/>
                     <Button Content="Remove all Insights permissions" Click="RevokeAll"
                             Visibility="{Binding CanRevokeAll, Converter={StaticResource Show}}"/>

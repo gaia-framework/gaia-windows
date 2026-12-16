@@ -7,7 +7,11 @@ namespace GaiaDesktop.Shared.Models.Notifications;
 /// <summary>Raw WNS messages carry only a hint. Never display their text or follow their URL.</summary>
 public static class InsightPush
 {
-    public static string? NotificationId(ReadOnlyMemory<byte> payload)
+    public static string? NotificationId(ReadOnlyMemory<byte> payload) => ReadId(payload, "insight.available");
+
+    public static string? AssignmentNotificationId(ReadOnlyMemory<byte> payload) => ReadId(payload, "activity.updated");
+
+    private static string? ReadId(ReadOnlyMemory<byte> payload, string expectedType)
     {
         if (payload.Length is 0 or > 8192)
             return null;
@@ -18,7 +22,7 @@ public static class InsightPush
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data) ||
                 data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("notificationType", out var type) ||
-                type.ValueKind != JsonValueKind.String || type.GetString() != "insight.available" ||
+                type.ValueKind != JsonValueKind.String || type.GetString() != expectedType ||
                 !data.TryGetProperty("notificationId", out var id) || id.ValueKind != JsonValueKind.String)
                 return null;
 

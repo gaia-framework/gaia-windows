@@ -11,7 +11,7 @@ using GaiaDesktop.Shared.ViewModels.Media;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class MediaCreationTests
+public sealed partial class MediaCreationTests
 {
     private static readonly VideoCapabilities FrameCaps = new(true, true, false, true, ["16:9"], ["720p"], 2, true, true,
         true, new() { ["imageToVideo"] = new(3, 8, 5, [3, 5, 8]) }, 8, false, false, false, null, true, true,
@@ -396,7 +396,9 @@ public sealed class MediaCreationTests
 
     private sealed class Toast : IInAppNotificationService
     {
-        public void Display(string message, int duration = 3000) { }
+        public List<string> Messages { get; } = [];
+
+        public void Display(string message, int duration = 3000) => Messages.Add(message);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

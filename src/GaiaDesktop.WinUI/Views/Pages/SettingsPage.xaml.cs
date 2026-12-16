@@ -70,6 +70,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void OnManageInsights(object sender, RoutedEventArgs e) => InsightsPageVisit.Open(settings: true);
 
+        private void OnOpenActivity(object sender, RoutedEventArgs e) => ActivityVisit.Open();
+
         private void OnOpenGaiaIdentity(object sender, RoutedEventArgs e) => IdentityPageVisit.Open();
 
         private void backButton_Click(object sender, RoutedEventArgs e)

@@ -9,8 +9,12 @@ using GaiaDesktop.Shared.Services.Notifications;
 
 namespace GaiaDesktop.Services.Notifications
 {
-    public partial class NotificationService : INotificationService, IInsightUpdates
+    public partial class NotificationService : INotificationService, IInsightUpdates, IActivityUpdates
     {
+        public event Action? ActivityChanged;
+
+        public void InvalidateActivity() => ActivityChanged?.Invoke();
+
         private readonly ITokenStorageService _tokenStorageService;
         private readonly IUserSettingsService _userSettingsService;
         private readonly IAppNotificationService _appNotificationService;
@@ -39,7 +43,8 @@ namespace GaiaDesktop.Services.Notifications
             IDispatcherService? dispatcher = null,
             Gaia.Sdk.Insights.InsightsClient? insights = null,
             Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
-            Gaia.Sdk.Core.IGaiaTokenProvider? tokenProvider = null)
+            Gaia.Sdk.Core.IGaiaTokenProvider? tokenProvider = null,
+            Gaia.Sdk.Activity.ActivityClient? activity = null)
         {
             _tokenStorageService = tokenStorageService;
             _userSettingsService = userSettingsService;
@@ -50,10 +55,14 @@ namespace GaiaDesktop.Services.Notifications
             _loggerService = loggerService;
             _dispatcher = dispatcher;
             _insights = insights;
+            _activity = activity;
             _endpoint = endpoint;
             _authorization = tokenProvider as Gaia.Sdk.Core.IGaiaAuthorizationNotifications;
             if (windowsPushChannelService is IInsightPushEvents pushEvents)
                 pushEvents.InsightReceived += OnInsightReceived;
+
+            if (windowsPushChannelService is IActivityPushEvents activityPush)
+                activityPush.ActivityReceived += OnAssignmentReceivedAsync;
         }
 
         public event EventHandler? StateChanged;
@@ -300,6 +309,11 @@ namespace GaiaDesktop.Services.Notifications
                 if (!replayed)
                     _ = VerifyInsightAsync(notification.Id, fromPush: false);
             }
+            else if (notification.Type == "activity.updated")
+            {
+                // Inbox events are unconditional. Only the separate push can authorize an interruption.
+                InvalidateActivity();
+            }
             else if (!replayed)
             {
                 MaybeShowToast(notification, isWindowActive, activeConversationId);
@@ -444,13 +458,14 @@ namespace GaiaDesktop.Services.Notifications
             var sameChannel = existingEndpoint?.Address == channel.Uri;
             if (sameChannel && existingEndpoint?.Metadata is { } metadata &&
                 metadata.GetValueOrDefault("platform")?.ToString() == "winui" &&
-                metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw")
+                metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw" &&
+                metadata.GetValueOrDefault("activityNotificationType")?.ToString() == "raw")
             {
                 return;
             }
 
             // Upgrade a registered channel in place. Removing it first would leave a
-            // delivery gap if the request to advertise raw Insights failed.
+            // delivery gap if the request to advertise raw Insights and Activity failed.
             if (existingEndpoint != null && !sameChannel)
             {
                 await _notificationsClient.UnregisterPushEndpointAsync(NotificationPushProviders.WindowsPush, deviceId, cancellationToken);
@@ -471,6 +486,7 @@ namespace GaiaDesktop.Services.Notifications
                     ["notificationType"] = pushConfig.Windows.DefaultNotificationType,
                     ["platform"] = "winui",
                     ["insightNotificationType"] = "raw",
+                    ["activityNotificationType"] = "raw",
                 },
                 UserAgent = Environment.OSVersion.VersionString,
             }, cancellationToken);
@@ -552,7 +568,7 @@ namespace GaiaDesktop.Services.Notifications
             if (notification.Action?.Type == "open_workflow_run" && (notification.Action.TargetId ?? notification.SourceId) is { } runId)
                 target = new AppNotificationTarget("workflow_run", runId);
 
-            if (notification.Type is "media.video_saved" or "media.video_failed")
+            if (notification.Type is "media.video_saved" or "media.video_failed" or "media.music_saved" or "media.music_failed")
                 target = new AppNotificationTarget("library", notification.SourceType == "media" ? notification.SourceId : null);
             _appNotificationService.ShowNotification(
                 notification.Title,
@@ -605,7 +621,8 @@ namespace GaiaDesktop.Services.Notifications
             if (notificationType == "workflow.notification") return NotificationPreferenceCategories.Workflows;
             if (notificationType.StartsWith("watcher.", StringComparison.Ordinal)) return NotificationPreferenceCategories.Watchers;
 
-            if (notificationType.StartsWith("scheduled_task.", StringComparison.Ordinal))
+            if (notificationType.StartsWith("scheduled_task.", StringComparison.Ordinal) ||
+                notificationType is "media.music_saved" or "media.music_failed")
             {
                 return NotificationPreferenceCategories.ScheduledTasks;
             }

@@ -885,6 +885,10 @@
                         <Button Content="Manage Insights" Click="OnManageInsights" />
                     </controls:SettingsCard>
 
+                    <controls:SettingsCard Header="Activity and delegation" Description="Review assignments, pause monitoring or freeze new approvals across devices.">
+                        <Button Content="Open Activity" Click="OnOpenActivity" />
+                    </controls:SettingsCard>
+
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="AI Companion" />
                     <companion:CompanionSettingsSection />
 

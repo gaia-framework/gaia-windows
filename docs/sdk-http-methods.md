@@ -17,6 +17,23 @@ python -B eng/generate-sdk-requests.py $spec
 
 The package test discovers the public operations in a freshly restored standalone consumer and round-trips the supplied JSON examples through its request and response types.
 
+## Activity and delegated goals
+
+Use [ActivityClient](../src/Gaia.Sdk/README.md#activity-and-delegated-work) for the signed-in owner. Use `ActivityRequests` for the low-level builders. `GaiaProtocolClient` exposes the corresponding typed operations with the `Async` suffix.
+
+| TypeScript ActivityClient | .NET ActivityClient | Request builder |
+| --- | --- | --- |
+| `summary`, `list` | `SummaryAsync`, `ListAsync` | `GetActivitySummary`, `ListActivity` |
+| `continuity`, `updateContinuity` | `GetContinuityAsync`, `UpdateContinuityAsync` | `GetActivityContinuity`, `UpdateActivityContinuity` |
+| `capabilities` | `CapabilitiesAsync` | `GetDelegationCapabilities` |
+| `policy`, `updatePolicy` | `SetFrozenAsync`, `SetPolicyAsync` | `SetDelegationPolicy` |
+| `appointments` | `AppointmentsAsync` | `ListDelegationAppointments` |
+| `propose`, `start` | `ProposeAsync`, `StartAsync` | `ProposeDelegation`, `StartDelegation` |
+| `get`, `command` | `GetAsync`, `CommandAsync` | `GetDelegation`, `CommandDelegation` |
+| `select` | `SelectLinkAsync`, `SelectPlanAsync` | `SelectActivityContext` |
+| `resolve`, `clear` | `ResolveAsync`, `ClearAsync` | `ResolveActivityContext`, `ClearActivityContext` |
+| `share`, `claim`, `revoke` | `ShareAsync`, `ClaimAsync`, `RevokeAsync` | `ShareDelegation`, `ClaimDelegation`, `RevokeDelegation` |
+
 ## Computers and workspace desktops
 
 Use `ComputersClient` for inventory, paging, placement details, personal Computer selection, preferences and lifecycle operations. Supply the same operation ID when recovering a lifecycle request. Pass the selected Computer in `CreateRunRequestDto.ComputerId` and any retained workspace IDs in `WorkspaceIds`.

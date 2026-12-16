@@ -232,9 +232,11 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<TasksPageViewModel>();
             services.AddTransient<WatchersPageViewModel>();
             services.AddTransient<GaiaDesktop.Shared.ViewModels.Insights.InsightsViewModel>();
+            services.AddTransient<GaiaDesktop.Shared.ViewModels.Activity.ActivityViewModel>();
             services.AddTransient<WorkflowsPageViewModel>();
             services.AddTransient<LibraryPageViewModel>();
             services.AddSingleton<GaiaDesktop.Shared.ViewModels.Media.VideoRenderService>();
+            services.AddSingleton<GaiaDesktop.Shared.ViewModels.Media.MusicRenderService>();
             services.AddTransient<NewImageDialogViewModel>();
             services.AddSingleton<VoiceChatViewModel>();
             services.AddTransient<LoginPageViewModel>();
