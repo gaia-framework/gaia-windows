@@ -198,8 +198,14 @@ public sealed partial class ActivityPage
 
     private void ShowLibrarySection(Expander section)
     {
+        if (section == SavedRoutines)
+            Objectives.IsExpanded = false;
+
         section.IsExpanded = true;
         BriefingPane.UpdateLayout();
-        section.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+        if (Grid.GetRow(BriefingLibrary) == 0)
+            BriefingPane.ChangeView(null, 0, null, true);
+        else
+            section.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
     }
 }

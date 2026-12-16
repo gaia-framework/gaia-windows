@@ -134,9 +134,9 @@ internal sealed partial class IdentityPageSmoke
         var bytes = new byte[4800];
         int read;
         while ((read = resampler.Read(bytes, 0, bytes.Length)) > 0)
-            pcm.Write(bytes, 0, read);
+            await pcm.WriteAsync(bytes.AsMemory(0, read));
 
-        pcm.Write(new byte[96000]);
+        await pcm.WriteAsync(new byte[96000]);
         return pcm.ToArray();
     }
 }

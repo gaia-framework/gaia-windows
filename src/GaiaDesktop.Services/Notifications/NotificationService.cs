@@ -458,13 +458,14 @@ namespace GaiaDesktop.Services.Notifications
             var sameChannel = existingEndpoint?.Address == channel.Uri;
             if (sameChannel && existingEndpoint?.Metadata is { } metadata &&
                 metadata.GetValueOrDefault("platform")?.ToString() == "winui" &&
-                metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw")
+                metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw" &&
+                metadata.GetValueOrDefault("activityNotificationType")?.ToString() == "raw")
             {
                 return;
             }
 
             // Upgrade a registered channel in place. Removing it first would leave a
-            // delivery gap if the request to advertise raw Insights failed.
+            // delivery gap if the request to advertise raw Insights and Activity failed.
             if (existingEndpoint != null && !sameChannel)
             {
                 await _notificationsClient.UnregisterPushEndpointAsync(NotificationPushProviders.WindowsPush, deviceId, cancellationToken);
@@ -485,6 +486,7 @@ namespace GaiaDesktop.Services.Notifications
                     ["notificationType"] = pushConfig.Windows.DefaultNotificationType,
                     ["platform"] = "winui",
                     ["insightNotificationType"] = "raw",
+                    ["activityNotificationType"] = "raw",
                 },
                 UserAgent = Environment.OSVersion.VersionString,
             }, cancellationToken);

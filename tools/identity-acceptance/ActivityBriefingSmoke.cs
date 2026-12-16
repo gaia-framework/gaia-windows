@@ -41,8 +41,17 @@ internal sealed partial class IdentityPageSmoke
         await Shot(page, "briefing-initial.png");
         Require((await api.GetContinuityAsync()).Since == initial.Since, "Viewing the briefing advanced the checkpoint.");
 
-        Button Find(DependencyObject parent, string label) => Desc<Button>(parent).First(
-            button => button.Content as string == label && button.Visibility == Visibility.Visible);
+        // A realtime refresh can temporarily disable or replace a button after a dialog closes.
+        // Resolve the enabled control just before invoking it, including the exact source on repeated cards.
+        async Task<Button> Find(DependencyObject parent, string label, Func<object, bool>? matches = null)
+        {
+            Button? target = null;
+            await Until(() => (target = Desc<Button>(parent).FirstOrDefault(button =>
+                button.Content as string == label && button.IsLoaded && button.IsEnabled && button.ActualHeight > 0 &&
+                button.Visibility == Visibility.Visible && (matches == null || matches(button.DataContext)))) != null);
+            return target!;
+        }
+
         async Task<ContentDialog> Prompt(string title)
         {
             await Until(() => OpenDialog(frame)?.Title as string == title || !vm.Busy && vm.Message.Length != 0);
@@ -63,7 +72,7 @@ internal sealed partial class IdentityPageSmoke
         var routine = "Release checklist " + title[^6..];
         var objectives = (Expander)page.FindName("Objectives");
         var routines = (Expander)page.FindName("SavedRoutines");
-        Invoke(Find(pane, "Alerts & learning"));
+        Invoke(await Find(pane, "Alerts & learning"));
         var settings = await Prompt("Alerts & learning");
         Desc<ComboBox>(settings).Single().SelectedIndex = 2;
         Desc<ToggleSwitch>(settings).Single().IsOn = true;
@@ -72,7 +81,7 @@ internal sealed partial class IdentityPageSmoke
         await Ready(() => vm.Briefing?.State is { Learning: true, Alerts: "all" });
         Require(await api.GetContinuityAsync() is { Learning: true, Alerts: "all" }, "Settings were not saved.");
 
-        Invoke(Find(pane, "New objective"));
+        Invoke(await Find(pane, "New objective"));
         var goalEditor = await Prompt("New objective");
         Desc<TextBox>(goalEditor).First(box => box.Header as string == "Objective").Text = title;
         Desc<TextBox>(goalEditor).First(box => box.AcceptsReturn).Text = "Read the release notes";
@@ -82,8 +91,8 @@ internal sealed partial class IdentityPageSmoke
         await Ready(() => vm.Briefing?.State.Goals.Any(goal => goal.Title == title && goal.TargetAt != null) == true);
         var goal = vm.Briefing!.State.Goals.First(g => g.Title == title);
         objectives.IsExpanded = true;
-        await Until(() => Desc<Button>(objectives).Any(button => button.DataContext is ObjectiveRow row && row.Goal.Id == goal.Id));
-        Invoke(Find(objectives, "Plan next steps"));
+        bool MatchesGoal(object context) => context is ObjectiveRow row && row.Goal.Id == goal.Id;
+        Invoke(await Find(objectives, "Plan next steps", MatchesGoal));
         var draft = await Prompt("Edit draft");
         Require(vm.Briefing!.State.Plan?.GoalId == goal.Id && vm.Selected == null, "A draft started work or lost its objective.");
         Desc<TextBox>(draft).First(box => box.AcceptsReturn).Text = "Review the release notes";
@@ -99,53 +108,57 @@ internal sealed partial class IdentityPageSmoke
         Require((await api.GetContinuityAsync()).Goals.Single(g => g.Id == goal.Id).AssignmentIds.Contains(id),
             "Missing link to objective.");
         await Shot(page, "proposal.png");
-        Invoke(Find(page, "Start assignment"));
+        Invoke(await Find(page, "Start assignment"));
         Accept(await Prompt("Start assignment"));
         await Ready(() => vm.Selected?.Item.Status != "proposed");
         if (vm.Selected!.Item.Status != "waiting")
         {
-            Invoke(Find(page, "Check again"));
+            Invoke(await Find(page, "Check again"));
             await Ready(() => vm.Selected?.Item.Status == "waiting");
         }
 
-        Invoke(Find(page, "Confirm step"));
+        Invoke(await Find(page, "Confirm step"));
         Accept(await Prompt("Confirm step"));
         await Ready(() => vm.Selected?.Item.Status == "completed");
         Require((await api.GetAsync(id)).Steps.Single().Status == "confirmed", "Missing manual receipt.");
         await Shot(page, "completed.png");
-        Invoke(Find(page, "Replan"));
+        Invoke(await Find(page, "Replan"));
         var successor = await Prompt("Edit draft");
         Require(vm.Briefing?.State.Plan is { Preserved.Count: 1 } next && next.SourceId == id,
             "A completed assignment lost its receipt during replanning.");
         await Shot(successor, "replan.png");
         successor.Hide();
         await Ready(() => vm.Briefing!.HasPlan);
-        Invoke(Find(pane, "Discard draft"));
+        Invoke(await Find(pane, "Discard draft"));
         Accept(await Prompt("Discard draft?"));
         await Ready(() => !vm.Briefing!.HasPlan);
         Require(vm.Briefing!.State.Lessons.Any(lesson => lesson.AssignmentId == id), "No learned outcome.");
         Trace("Reviewed the exact proposal, started and confirmed one manual step, verified the receipt, replanned and discarded.");
 
-        await vm.OpenLinkedAssignmentAsync(vm.Briefing!, id, default);
-        Require(vm.Selected?.Assignment?.SourceId == id, "Wrong linked assignment.");
-        Invoke(Find(page, "Save routine"));
+        var outcomes = Desc<Expander>(pane).Single(item => item.Header as string == vm.Briefing!.LessonsTitle);
+        outcomes.IsExpanded = true;
+        Invoke(await Find(outcomes, "Open assignment", context => context is ActivityLesson lesson && lesson.AssignmentId == id));
+        await Ready(() => vm.Selected?.Assignment?.SourceId == id);
+        outcomes.IsExpanded = false;
+        Invoke(await Find(page, "Save routine"));
         var saver = await Prompt("Save routine");
         Desc<TextBox>(saver).Single(box => box.Header as string == "Routine name").Text = routine;
         Accept(saver);
         await Ready(() => vm.Briefing!.State.Routines.Any(r => r.Title == routine));
-        routines.IsExpanded = true;
+        Require(routines.IsExpanded && !objectives.IsExpanded, "The saved routine was hidden below the objective list.");
         await Shot(page, "saved-routine.png");
-        Invoke(Find(routines, "Use routine"));
+        Invoke(await Find(routines, "Use routine", context => context is RoutineRow item && item.Routine.Title == routine));
         var reuse = await Prompt("Edit draft");
         Require(vm.Briefing?.State.Plan?.SourceId == id && vm.Briefing.State.Plan.Permission == "track",
             "Routine did not yield a new track-only draft.");
         await Shot(reuse, "routine-preview.png");
         reuse.Hide();
         await Ready(() => vm.Briefing!.HasPlan);
-        Invoke(Find(pane, "Discard draft"));
+        Invoke(await Find(pane, "Discard draft"));
         Accept(await Prompt("Discard draft?"));
         await Ready(() => !vm.Briefing!.HasPlan);
-        Invoke(Find(objectives, "Confirm milestone"));
+        objectives.IsExpanded = true;
+        Invoke(await Find(objectives, "Confirm milestone", MatchesGoal));
         Accept(await Prompt("Confirm milestone?"));
         await Ready(() => vm.Briefing!.State.Goals.Any(item => item.Id == goal.Id && item.Status == "completed"));
         Trace("Saved and reused a routine, discarded it without executing, and explicitly advanced one milestone.");
@@ -154,9 +167,10 @@ internal sealed partial class IdentityPageSmoke
         window.AppWindow.Resize(new(470, 850));
         surface.RequestedTheme = ElementTheme.Light;
         await Shot(page, "briefing-compact.png");
+        var markReviewed = await Find(pane, "Mark reviewed");
         var checkpoint = vm.Briefing!.State.AsOf;
         Require(vm.Briefing.CanMark, "A partial briefing cannot be marked reviewed.");
-        Invoke(Find(pane, "Mark reviewed"));
+        Invoke(markReviewed);
         await Ready(() => vm.Briefing!.State.Since == checkpoint);
         Require((await api.GetContinuityAsync()).Since == checkpoint, "Wrong review timestamp.");
         Trace("Verified the signed-in owner's explicit review checkpoint on a second read.");
@@ -165,9 +179,7 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => frame.Content is InsightsPage { IsLoaded: true } page &&
             page.DataContext is InsightsViewModel { Busy: false, Settings.Assignments.Alerts: "all" });
         var insights = (InsightsPage)frame.Content;
-        await Until(() => Desc<Button>(insights).Any(control =>
-            control.Content as string == "Assignment alerts & learning" && control.IsLoaded && control.ActualHeight > 0));
-        var button = Find(insights, "Assignment alerts & learning");
+        var button = await Find(insights, "Assignment alerts & learning");
         button.StartBringIntoView();
         await Shot(insights, "insights-delivery.png");
         Invoke(button);

@@ -22,8 +22,9 @@ public sealed partial class InsightsTests
     [InlineData(PushChannel.Address, "toast", 0)]
     [InlineData(PushChannel.Address, "raw", 0)]
     [InlineData("https://push.test/expired", "toast", 1)]
-    public async Task WindowsAdvertisesRawInsightsOnceWithoutReplacingAnUnchangedChannel(
-        string? previousAddress, string defaultType, int expectedUnregisters)
+    [InlineData(PushChannel.Address, "toast", 0, true)]
+    public async Task WindowsAdvertisesRawInsightsAndActivityOnceWithoutReplacingAnUnchangedChannel(
+        string? previousAddress, string defaultType, int expectedUnregisters, bool previouslyReceivedInsights = false)
     {
         using var api = new Fixture();
         using var server = new NotificationServer { DefaultType = defaultType };
@@ -36,6 +37,9 @@ public sealed partial class InsightsTests
                 Address = previousAddress,
                 Metadata = new() { ["platform"] = "winui", ["notificationType"] = defaultType }
             };
+
+            if (previouslyReceivedInsights)
+                server.Endpoint.Metadata["insightNotificationType"] = "raw";
         }
 
         using var http = new HttpClient(server, false);
@@ -51,6 +55,7 @@ public sealed partial class InsightsTests
         Assert.Equal("winui", endpoint.Metadata!["platform"]?.ToString());
         Assert.Equal(defaultType, endpoint.Metadata["notificationType"]?.ToString());
         Assert.Equal("raw", endpoint.Metadata["insightNotificationType"]?.ToString());
+        Assert.Equal("raw", endpoint.Metadata["activityNotificationType"]?.ToString());
     }
 
     [Theory]
