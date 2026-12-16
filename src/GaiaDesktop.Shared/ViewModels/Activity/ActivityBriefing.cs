@@ -51,14 +51,20 @@ public sealed class ActivityBriefing(ActivityDestination destination, ActivityCo
     public string Summary => state.Total switch
     {
         0 when CanMark => "You’re caught up.",
-        0 => "No changes from available sources.",
+        0 => "No updates from the sources checked.",
         1 => "1 update",
         _ when state.Total > 3 => $"Top 3 of {state.Total} updates",
         _ => $"{state.Total} updates"
     };
 
     public string Partial => CanMark ? "" :
-        $"Missing sources · {string.Join(", ", state.Partial)}. Refresh before marking reviewed.";
+        $"Briefing incomplete. Couldn’t check {string.Join(", ", state.Partial.Select(SourceName))}. " +
+        (state.Partial.Contains("insight")
+            ? "Review Connected sources in Insights settings. Learned memory requires Memory learning to be on. "
+            : "") +
+        "Refresh before marking reviewed.";
+
+    private static string SourceName(string source) => source == "insight" ? "Insights" : source;
 
     public IReadOnlyList<BriefingRow> Rows { get; } = state.Items.Take(3)
         .Select(item => new BriefingRow(new ActivityRow(item with

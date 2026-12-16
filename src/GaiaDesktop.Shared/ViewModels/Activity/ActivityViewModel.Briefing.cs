@@ -20,7 +20,8 @@ public sealed partial class ActivityViewModel
         assignment.Steps.All(step => step.Status is not ("uncertain" or "running") &&
             (step.AuthorizedAt == null || step.Status is "verified" or "confirmed"));
 
-    public bool CanSaveRoutine => CanOpenBriefing && Selected?.Assignment is { Status: "completed", Steps.Count: > 0 } assignment &&
+    public bool CanSaveRoutine => CanOpenBriefing &&
+        Selected?.Assignment is { Status: "completed", NeedsYou: false, Steps.Count: > 0 } assignment &&
         assignment.Steps.All(step => step.Status is "verified" or "confirmed");
 
     partial void OnSelectedChanged(ActivityRow? value) => NotifyBriefingActions();
@@ -85,7 +86,21 @@ public sealed partial class ActivityViewModel
         SupportsBriefing = true;
     }
 
-    public async Task<bool> ChangeBriefingAsync(ActivityBriefing reviewed, ActivityChange change, CancellationToken token)
+    public Task<bool> SaveRoutineAsync(ActivityBriefing reviewed, Assignment assignment, string title, CancellationToken token)
+    {
+        if (!CanSaveRoutine || !ReferenceEquals(Selected?.Assignment, assignment) || !reviewed.Destination.Includes(assignment))
+            return Task.FromResult(false);
+
+        var change = ActivityChange.SaveRoutine(new(assignment.SourceId, assignment.Revision), title);
+        return ChangeBriefingAsync(reviewed, change,
+            "Check Saved routines first. You can save each successful assignment once. Assignments with feedback or audit warnings are ineligible.", token);
+    }
+
+    public Task<bool> ChangeBriefingAsync(ActivityBriefing reviewed, ActivityChange change, CancellationToken token) =>
+        ChangeBriefingAsync(reviewed, change, "This briefing or assignment changed. Review the latest version before trying again.", token);
+
+    private async Task<bool> ChangeBriefingAsync(ActivityBriefing reviewed, ActivityChange change, string conflictMessage,
+        CancellationToken token)
     {
         if (!CanAct || !ReferenceEquals(Briefing, reviewed))
             return false;
@@ -104,7 +119,7 @@ public sealed partial class ActivityViewModel
             catch (GaiaApiException error) when (error.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed)
             {
                 await FetchBriefingAsync(destination, token);
-                Message = "This briefing or assignment changed. Review the latest version before trying again.";
+                Message = conflictMessage;
             }
             catch (GaiaApiException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
             {

@@ -152,15 +152,21 @@ public sealed partial class ActivityPage
             Header = "Routine name", MaxLength = 200, Text = selected.Title[..Math.Min(200, selected.Title.Length)]
         };
         var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(Note($"Save a template in {destination.Label}. Using it opens a new draft. Permissions and approvals never carry over."));
+        panel.Children.Add(Note($"Save one template for this assignment in {destination.Label}. Using it opens a new draft. Permissions and approvals never carry over."));
         panel.Children.Add(title);
+        var error = Note("");
+        panel.Children.Add(error);
         panel.Children.Add(Note("Source steps", true));
         foreach (var step in vm.Selected!.Evidence)
             panel.Children.Add(Note(step.Title));
 
-        if (await ShowAsync("Save routine", panel, "Save", "Cancel", () => !string.IsNullOrWhiteSpace(title.Text)) &&
-            vm.CanSaveRoutine && ReferenceEquals(vm.Selected?.Assignment, selected) &&
-            await ChangeAsync(reviewed, ActivityChange.SaveRoutine(new(selected.SourceId, selected.Revision), title.Text)))
+        if (!await ShowAsync("Save routine", panel, "Save", "Cancel",
+            () => Valid(error, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : "")))
+            return;
+
+        var saved = await vm.SaveRoutineAsync(reviewed, selected, title.Text, token);
+        Render();
+        if (saved && !disposed)
         {
             await vm.OpenAsync(null, token);
             showBriefing = true;

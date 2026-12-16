@@ -507,6 +507,10 @@ public sealed class ActivityTests
         Assert.False(await vm.ChangeBriefingAsync(first, ActivityChange.MarkReviewed(first.State), default));
         Assert.Contains("changed", vm.Message);
         Assert.False(vm.Briefing!.CanMark);
+        Assert.Contains("Briefing incomplete", vm.Briefing.Partial);
+        Assert.Contains("Connected sources in Insights settings", vm.Briefing.Partial);
+        Assert.Contains("Learned memory", vm.Briefing.Partial);
+        Assert.Contains("sources checked", vm.Briefing.Summary);
         Assert.Equal(4, vm.Briefing.State.Revision);
         Assert.Equal("Keep me", vm.Briefing.Editor!.Steps);
         Assert.Equal($"?projectId={scope.ProjectId}&assistantId={scope.AssistantId}", server.BriefingPath);
@@ -558,12 +562,38 @@ public sealed class ActivityTests
         Assert.False(vm.CanReplan);
         server.Plan = server.Plan with
         {
-            Status = "completed",
+            Status = "completed", NeedsYou = true,
             Steps = [new("workflow", "workflow", "verified", "", server.Time.Now, AuthorizedAt: server.Time.Now)]
         };
         await vm.RefreshAsync(default);
+        Assert.False(vm.CanSaveRoutine);
+        server.Plan = server.Plan with { NeedsYou = false };
+        await vm.RefreshAsync(default);
         Assert.True(vm.CanSaveRoutine);
         Assert.True(vm.CanReplan);
+    }
+
+    [Fact]
+    public async Task SavingARoutineRechecksTheSourceAndExplainsAnIneligibleOrAlreadySavedResult()
+    {
+        using var server = new TestServer { BriefingConflict = true };
+        var id = Guid.NewGuid().ToString();
+        server.Plan = server.Plan with
+        {
+            Id = id, SourceId = id, Status = "completed", NeedsYou = false,
+            Steps = [new("Read notes", "manual", "confirmed", "", server.Time.Now)]
+        };
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        Assert.True(await vm.OpenLinkedAssignmentAsync(vm.Briefing!, id, default));
+        var selected = vm.Selected!.Assignment!;
+        Assert.False(await vm.SaveRoutineAsync(vm.Briefing!, selected with { Revision = 1 }, "Read notes", default));
+        Assert.Equal(0, server.BriefingWrites);
+        Assert.False(await vm.SaveRoutineAsync(vm.Briefing!, selected, "Read notes", default));
+        Assert.Equal(1, server.BriefingWrites);
+        Assert.Contains("Saved routines", vm.Message);
+        Assert.Contains("feedback or audit warnings", vm.Message);
     }
 
     [Fact]

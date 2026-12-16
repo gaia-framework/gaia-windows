@@ -26,13 +26,15 @@ Activity groups existing work and delegated assignments into Now, Monitoring and
 
 On supported servers, **Briefing** shows up to three important changes since your last review. Choose Personal, a project or an assistant. Use **Open briefing** on an assignment to see its exact destination. **Mark reviewed** covers all updates through the displayed time across devices, including those beyond the top three. Pending decisions stay visible. If a source is unavailable, refresh before marking reviewed.
 
+If an incomplete briefing lists Insights, check **Connected sources** in Insights settings. Learned memory needs Memory learning to be on. If you want to keep learning paused, you can deselect Learned memory as a source and refresh.
+
 **Plan next steps** creates an editable draft. Describe the outcome or supply up to 16 steps. **Replan** shows earlier evidence and any steps that need replacing. The original assignment keeps its status. Choose **Create proposal** to review the exact permissions, expiry and dependencies. Starting still takes a separate decision.
 
 **New objective** follows up to 50 milestones across multiple assignments. Confirm each milestone after checking the result. Changing an objective can remove its draft. Pause or stop any running assignments separately.
 
 In **Alerts & learning** or **Insights → Settings → Delivery and escalation**, choose inbox only, important alerts, or important alerts plus completions for the current destination. Device alerts require Insights push notifications. For project alerts, also select the project as a source and allow it under **Important alerts → Project alerts**. Assistant assignments stay in the inbox. Voice offers for assignments require both **Voice offers** and **Spoken briefings** during an eligible personal call.
 
-Learning from future outcomes is optional. Turning it off clears learned outcomes and suggestions. Routines you explicitly save on completed assignments remain available. Using one creates a new draft without reusing any approval.
+Learning from future outcomes is optional. Turning it off clears learned outcomes and suggestions. You can save one routine per successful assignment without feedback or audit warnings. Saved routines remain available when learning is off. Using one creates a new draft without reusing any approval.
 
 Windows registers for raw assignment pushes on compatible servers. The app verifies the current owner, notification, assignment and delivery preferences before showing a generic alert in the background. The notification inbox alone never triggers an assignment alert. If Windows displays a server-rendered toast, opening it checks the owner and the matching inbox entry before navigating to Activity.
 
