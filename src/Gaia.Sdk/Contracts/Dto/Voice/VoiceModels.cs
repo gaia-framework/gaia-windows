@@ -8,6 +8,18 @@ public sealed class VoiceModelDto
 
     public string DisplayName { get; set; } = string.Empty;
 
+    // Providers can offer the same model name. Keep its qualified ID for the wire.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayLabel
+    {
+        get
+        {
+            var label = string.IsNullOrWhiteSpace(DisplayName) ? ProviderModel : DisplayName;
+            return string.IsNullOrWhiteSpace(Provider) || label.Contains(Provider, StringComparison.OrdinalIgnoreCase)
+                ? label : $"{label} · {Provider.ToUpperInvariant()}";
+        }
+    }
+
     public string Provider { get; set; } = string.Empty;
 
     public string ProviderModel { get; set; } = string.Empty;

@@ -11,6 +11,35 @@ namespace GaiaDesktop.Tests.Activity;
 
 public sealed class ActivityTests
 {
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("2028-02-29T10:00:00Z", true)]
+    [InlineData("2028-02-29T10:00:00.123456789+05:30", true)]
+    [InlineData("2028-02-29T10:00:00-04:00", true)]
+    [InlineData("2027-02-29T10:00:00Z", false)]
+    [InlineData("2028-02-30T10:00:00Z", false)]
+    [InlineData("2028-02-29T10:00Z", false)]
+    [InlineData("2028-02-29T10:00:00", false)]
+    [InlineData("2028-02-29T10:00:00+0530", false)]
+    [InlineData("2028-02-29T10:00:00+24:59", false)]
+    [InlineData("2028-02-29T24:00:00Z", false)]
+    [InlineData("2028-02-29T10:00:00.Z", false)]
+    [InlineData("2028-02-29T10:00:00.aZ", false)]
+    public void RoutineTimesRequireRealCalendarDaysSecondsAndAnExplicitOffset(string input, bool valid)
+    {
+        var error = RoutineRow.InputError(new("p1", "Wait until", "date"), input);
+        Assert.Equal(valid, error.Length == 0);
+    }
+
+    [Fact]
+    public void LongOrMultilineRoutineTargetsCannotBeSilentlyShortened()
+    {
+        var field = new ActivityRoutineParameter("p1", "Repository", "repository");
+        Assert.Empty(RoutineRow.InputError(field, new string('a', 160)));
+        Assert.Contains("160", RoutineRow.InputError(field, new string('a', 161)));
+        Assert.Contains("one line", RoutineRow.InputError(field, "owner/repo\r\nother/repo"));
+    }
+
     [Fact]
     public async Task HistoryAdvancesOpaqueCursorAndStopsOnRepeatedPage()
     {
@@ -248,6 +277,22 @@ public sealed class ActivityTests
         await vm.SetPolicyAsync(vm.Capabilities!, null, true, default);
         Assert.Null(vm.Capabilities!.OwnerDailyLimit);
         Assert.True(vm.CanClaim);
+    }
+
+    [Theory]
+    [InlineData("published", "Check published release")]
+    [InlineData("sync", "Check branch sync")]
+    [InlineData("build", "Check build")]
+    public void ReleaseChecksShowTheExactTargetAndAReadableHeading(string kind, string title)
+    {
+        var label = $"{kind} demo/app {new string('c', 40)} develop";
+        var check = new ActivityEvidence(new(label, kind, "pending", "Check the pinned target.", null), 2);
+        Assert.Equal($"2. {title}", check.Title);
+        Assert.Equal(label, check.Target);
+        Assert.Null(check.Operation);
+        var manual = new ActivityEvidence(check.Step with { Kind = "manual" }, 2);
+        Assert.Equal($"2. {label}", manual.Title);
+        Assert.Empty(manual.Target);
     }
 
     [Fact]
@@ -621,6 +666,95 @@ public sealed class ActivityTests
         Assert.Equal(1, server.BriefingWrites);
         Assert.Contains("Saved routines", vm.Message);
         Assert.Contains("feedback or audit warnings", vm.Message);
+    }
+
+    [Fact]
+    public void DraftShowsLocalReceiptTimeWithoutChangingEvidenceOrUnknownFormats()
+    {
+        const string receipt = "Review · confirmed · 2026-12-16T21:45:23.045Z";
+        const string explanation = "Reviewed · manually";
+        var plan = new ActivityPlan("id", "Release", ["Check"], [], [receipt, explanation], [], "track");
+        var editor = new ActivityPlanEditor(plan);
+        var time = new DateTimeOffset(2026, 12, 16, 21, 45, 23, TimeSpan.Zero);
+
+        Assert.Equal($"Review · confirmed · {time.LocalDateTime:g}", editor.Evidence[0]);
+        Assert.Equal(explanation, editor.Evidence[1]);
+        Assert.Equal(receipt, plan.Preserved[0]);
+        Assert.Equal("Not used yet", new RoutineRow(new("id", "Release", ["Check"], 0), true).Uses);
+    }
+
+    [Fact]
+    public void VersionedRoutinesRespectOptOutAndSeparateVerifiedAndConfirmedResults()
+    {
+        using var server = new TestServer();
+        var routine = new ActivityRoutine("id", "Release", ["Review the checks"], 1)
+        {
+            Enabled = false,
+            Version = 2,
+            History = [new(1, "Original")]
+        };
+        var state = server.Snapshot with
+        {
+            Planning = new(true, true, false, 1, 2),
+            Reliability = new(2, 7, 0, 0, 1, 1),
+            Routines = [routine],
+            Recommendations = [new("id", 2, "Target changed", "Review")]
+        };
+
+        var briefing = new ActivityBriefing(new("Personal"), state, true);
+        Assert.True(briefing.CanConfigure);
+        Assert.True(briefing.HasRecommendations);
+        Assert.Contains("2 verified", briefing.Reliability);
+        Assert.Contains("7 owner-confirmed", briefing.Reliability);
+        var row = Assert.Single(briefing.Routines);
+        Assert.True(row.CanEdit && row.CanRestore);
+        Assert.False(row.CanPlan);
+
+        var legacy = new ActivityBriefing(new("Personal"), server.Snapshot, true);
+        Assert.False(legacy.CanConfigure || legacy.HasRecommendations);
+        Assert.Empty(legacy.Reliability);
+    }
+
+    [Fact]
+    public void LongRoutinesKeepAllStepsAvailableWithoutPushingActionsOffScreen()
+    {
+        var original = new ActivityRoutine("id", "Release", ["Check release"], 1);
+        var shortRow = new RoutineRow(original, true);
+        Assert.False(shortRow.LongPreview);
+        Assert.Equal("1. Check release", shortRow.ShortPreview);
+        var steps = Enumerable.Range(1, 12).Select(i => $"Confirm milestone {i}").ToArray();
+        var row = new RoutineRow(original with { Steps = steps }, true);
+        Assert.True(row.LongPreview);
+        Assert.Empty(row.ShortPreview);
+        Assert.Equal("Routine steps (12)", row.StepsTitle);
+        Assert.EndsWith("12. Confirm milestone 12", row.Steps);
+    }
+
+    [Fact]
+    public void AVersionOnlyShowsItsOwnSavedValuesAndRecentAssignmentsUseTheRecordedVersion()
+    {
+        var original = new ActivityRoutineVersion(1, "Original")
+        {
+            Enabled = false,
+            Parameters = [new("p1", "Package", "package", "app@1.0.0"), new("p2", "Tag", "tag", " ")]
+        };
+        var execution = new ActivityRoutineExecution("id", 1, "Earlier", "completed", DateTimeOffset.UnixEpoch);
+        var routine = new ActivityRoutine("id", "Release", ["Check release"], 2)
+        {
+            Version = 3,
+            Parameters = [new("p1", "Package", "package", "app@2.0.0")],
+            Executions = [execution, execution with { AssignmentId = "later", Version = 2, UpdatedAt = execution.UpdatedAt.AddDays(1) }]
+        };
+
+        var row = new RoutineRow(routine, true);
+        Assert.Equal("later", row.Recent[0].Execution.AssignmentId);
+        Assert.Contains("Version 2", row.Recent[0].OpenName);
+        Assert.Contains("Version 1", row.Recent[^1].OpenName);
+        var history = new RoutineRevisionRow(original);
+        Assert.Equal("app@1.0.0", Assert.Single(history.Defaults).Value);
+        Assert.Contains("Off", history.Caption);
+        Assert.Contains("unavailable", new RoutineRevisionRow(new(1, "Legacy")).DefaultsLabel);
+        Assert.False(new RoutineRow(routine with { Executions = null }, true).HasRecent);
     }
 
     [Fact]

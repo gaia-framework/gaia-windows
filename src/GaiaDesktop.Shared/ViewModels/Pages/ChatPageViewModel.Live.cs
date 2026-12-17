@@ -3,6 +3,7 @@ using GaiaDesktop.Shared.Models.Chat;
 using Gaia.Sdk.Contracts.Dto.Realtime;
 using Gaia.Sdk.Contracts.Dto.Voice;
 using GaiaDesktop.Shared.Models.Settings;
+using GaiaDesktop.Shared.Models.Realtime;
 using Gaia.Sdk.Contracts.Services.Voice;
 using GaiaDesktop.Shared.Services.Voice;
 using GaiaDesktop.Shared.ViewModels.Voice;
@@ -198,14 +199,20 @@ public partial class ChatPageViewModel
                     return;
 
                 var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
-                var defaultModel = legacy?.Providers.FirstOrDefault(provider => provider.Name == savedProvider)?.DefaultModel;
+                var providers = RealtimeProviderSelection.ForCalls(legacy, catalog.Models);
+                var selected = providers.FirstOrDefault(provider =>
+                    string.Equals(provider.Name, savedProvider, StringComparison.OrdinalIgnoreCase));
                 var previous = SelectedVoiceModel?.Id;
                 VoiceModels.Clear();
 
                 foreach (var model in catalog.Models.Where(model => model.Availability.Configured))
                     VoiceModels.Add(model);
 
-                SelectedVoiceModel = VoiceModels.FirstOrDefault(model => model.Id == previous) ?? VoiceModels.FirstOrDefault(model => model.Provider == savedProvider && model.ProviderModel == defaultModel) ?? VoiceModels.FirstOrDefault(model => model.Runtime == "realtime");
+                SelectedVoiceModel = VoiceModels.FirstOrDefault(model => model.Id == previous)
+                    ?? RealtimeProviderSelection.SelectModel(VoiceModels, selected)
+                    ?? VoiceModels.FirstOrDefault(model => model.Runtime == "realtime")
+                    ?? VoiceModels.FirstOrDefault(model => model.IsDefault)
+                    ?? VoiceModels.FirstOrDefault();
 
                 var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
                 SelectedVoice = VoiceChoices.FirstOrDefault(voice => voice.Id == savedVoice) ?? SelectedVoice;

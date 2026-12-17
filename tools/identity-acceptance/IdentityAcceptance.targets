@@ -15,5 +15,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)InsightsVoiceSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ActivityBriefingSmoke.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ActivityVoiceSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VoiceModelSmoke.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)VoiceRoomSmoke.cs" />
   </ItemGroup>
 </Project>

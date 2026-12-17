@@ -55,6 +55,8 @@ public sealed record ReleaseStep(string Kind, string Title, params ReleaseField[
         new("published", "Check published release", ReleaseField.Tag, ReleaseField.Commit)
     ];
 
+    internal static string? Caption(string kind) => All.FirstOrDefault(step => step.Kind == kind)?.Title;
+
     public static IEnumerable<ReleaseStep> Available(DelegationCapabilities policy, bool writes) =>
         All.Where(step => ReleaseOperation.Find(step.Kind) is not { } action || writes && action.Allowed(policy));
 

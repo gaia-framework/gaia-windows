@@ -20,6 +20,37 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public void ChangedEvidenceNeedsReviewAndOnlyVersionedItemsOfferRelationshipChoices()
+    {
+        var situation = Situation("confirmed", "verified", "excluded");
+        var legacy = new InsightSituationConnection(situation, situation.Links[0]);
+        Assert.False(legacy.CanChoose || legacy.CanConfirm);
+
+        var link = new InsightSituationConnection(situation, situation.Links[1] with
+        {
+            Relation = "blocks", NeedsReview = true, ItemRevision = 2
+        });
+        Assert.Equal("blocks", link.Selection.Value);
+        Assert.Equal(7, link.Relations.Count);
+        Assert.True(link.CanChoose && link.CanConfirm);
+        Assert.NotEmpty(link.ReviewNotice);
+        Assert.False(new InsightSituationConnection(situation, situation.Links[2] with { ItemRevision = 1 }).CanChoose);
+    }
+
+    [Fact]
+    public void EstablishedLinksComeFirstAndChangedSuggestionsRequireCurrentEvidence()
+    {
+        var data = Situation("suggested", "verified");
+        var card = new InsightSituationCard(data with
+        {
+            Links = [data.Links[0] with { NeedsReview = true }, data.Links[1] with { ItemRevision = 1 }]
+        });
+        Assert.Equal("verified", card.Evidence[0].Data.Relationship);
+        Assert.True(card.Evidence[0].CanConfirm);
+        Assert.False(card.Evidence[1].CanConfirm);
+    }
+
+    [Fact]
     public void SituationSeparatesPossibleConnectionsAndRejectsUnknownStates()
     {
         var data = Situation("verified", "confirmed", "suggested", "available", "excluded", "future");

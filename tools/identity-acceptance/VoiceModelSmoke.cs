@@ -1,0 +1,328 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Gaia.Sdk.Activity;
+using Gaia.Sdk.Memories;
+using Gaia.Sdk.Voice;
+using GaiaDesktop.Shared.Models.Settings;
+using GaiaDesktop.Shared.Services.Audio;
+using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Services.Conversations;
+using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.WinUI.Views.Pages;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using NAudio.Wave;
+
+namespace GaiaDesktop.WinUI.Acceptance;
+
+internal sealed partial class IdentityPageSmoke
+{
+    private static async Task VerifyCallDetailsAsync(Grid surface, VoiceChatViewModel vm)
+    {
+        var details = Desc<Button>(surface).Single(button => button.Content as string == "Call details");
+        var flyout = (Flyout)details.Flyout;
+        flyout.ShowAt(details);
+        try
+        {
+            await Until(() => flyout.IsOpen && flyout.Content is FrameworkElement { ActualHeight: > 0 });
+            await Until(() => Desc<TextBlock>(flyout.Content).Any(label => label.Text == vm.CallInstructionsSummary));
+            var labels = Desc<TextBlock>(flyout.Content).Select(label => label.Text).ToList();
+            Require(labels.Contains(vm.SelectedVoiceModel!.DisplayLabel), "Missing model in compact call details.");
+            Require(labels.Contains(vm.SelectedRealtimeVoice!.DisplayLabel), "Missing voice in compact call details.");
+            Require(labels.Contains(vm.CallInstructionsSummary), "Missing call instructions in compact call details.");
+            Trace("Verified compact call details and instructions.");
+        }
+        finally
+        {
+            flyout.Hide();
+        }
+    }
+
+    private async Task VerifyVoiceModelAsync(string modelId)
+    {
+        var services = ServiceHost.Services;
+        var audio = services.GetRequiredService<IAudioSessionService>() as VoiceLoopback
+            ?? throw new InvalidOperationException("The synthetic audio device is required.");
+        var settings = services.GetRequiredService<IUserSettingsService>();
+        var activity = services.GetRequiredService<ActivityClient>();
+        var fresh = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO") == "FreshRoom";
+        var (question, instructions, tools) = GetVoiceScenario();
+        var before = tools.Length == 0 ? null : await activity.GetContinuityAsync();
+        if (before != null)
+        {
+            Require(before.Goals.Count == 1 && before.Goals.Single().Status == "completed" &&
+                before.Routines.Count == 1 && before.Routines.Single().Title.StartsWith("Release checklist ", StringComparison.Ordinal),
+                "Run the Activity round trip on an empty disposable owner first.");
+            Require(tools == "find_work" || before.Plan == null, "Discard the existing disposable draft first.");
+        }
+
+        settings.Set(UserSettings.ToolsEnabled, true);
+        settings.Set(UserSettings.SelectedTools, tools);
+
+        var surface = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
+            <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" RequestedTheme="Dark" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            """);
+        var page = new VoiceChatPage();
+        surface.Children.Add(page);
+        var vm = (VoiceChatViewModel)page.DataContext;
+        var window = new Window { Content = surface, Title = "GAIA voice acceptance" };
+        typeof(App).GetProperty(nameof(MainWindow))!.SetValue(null, window);
+        window.AppWindow.MoveAndResize(new(-3500, 40, 1150, 960));
+        window.Activate();
+        await Until(() => vm.VoiceModels.Count > 0);
+
+        var model = vm.VoiceModels.Single(candidate => candidate.Id == modelId && candidate.Availability.Configured);
+        if (RoomTest)
+        {
+            Require(model.IsLive && model.AppTransports is { Preferred: "webrtc", WebsocketFallbackEnabled: false },
+                "Use a managed Live deployment with WebRTC preferred and WebSocket media fallback disabled.");
+            EnableRoomTest(surface);
+        }
+
+        vm.SelectedVoiceModel = model;
+        await Until(() => vm.SelectedRealtimeProvider?.Name == model.Provider && vm.SelectedVoiceModel?.Id == modelId);
+        vm.SessionInstructions = instructions;
+        await Shot(surface, "selected.png");
+
+        var prompt = await SynthesizeQuestionAsync(question);
+        var clock = Stopwatch.StartNew();
+        var memories = fresh ? services.GetRequiredService<IMemoriesClient>() : null;
+        var original = memories == null ? null : await memories.GetChatDefaultAsync();
+
+        try
+        {
+            if (memories != null)
+                await memories.SetChatDefaultAsync(true);
+
+            await vm.StartSessionCommand.ExecuteAsync(null);
+            await Until(() => audio.Recording || vm.CanConnect || vm.LiveCall.Ready);
+            if (Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO") == "SetupFailure")
+            {
+                Require(vm.CanConnect && vm.HasSetupError && !audio.Recording, "Startup rejection did not release the call.");
+                Trace($"Realtime startup failed cleanly after {clock.ElapsedMilliseconds} ms.");
+                await Shot(surface, "setup-failure.png");
+                return;
+            }
+
+            Require(vm.ConnectionStatus == "Ready" && audio.Recording != RoomTest && vm.LiveCall.UsesRtc == RoomTest,
+                "Voice setup failed or used the wrong transport.");
+            Require(vm.LiveCall.Enabled == model.IsLive && vm.SelectedVoiceModel?.Id == modelId, "The call used a different model.");
+            Trace($"Ready {modelId} in {clock.ElapsedMilliseconds} ms. Sending {prompt.Length / 2} synthesized samples.");
+
+            if (RoomTest)
+            {
+                await VerifyRoomScopeAsync(vm.LiveCall.SessionId!, fresh);
+                await AskRoomAsync(surface, vm, prompt, before != null);
+            }
+            else
+                await AskAsync(vm, audio, prompt, before != null);
+
+            if (!fresh && tools == "find_work" && Receipt(vm, tools).GetProperty("resolution").GetString() == "ambiguous")
+            {
+                await Shot(surface, "clarification.png");
+                var clarify = await SynthesizeQuestionAsync(
+                    "Please verify the assignment by putting that assignment's exact ID in the search query.");
+                if (RoomTest)
+                    await AskRoomAsync(surface, vm, clarify, true);
+                else
+                    await AskAsync(vm, audio, clarify, true);
+            }
+
+            await Shot(surface, "connected.png");
+            window.AppWindow.Resize(new(560, 980));
+            surface.RequestedTheme = ElementTheme.Light;
+            await Shot(surface, "connected-compact.png");
+            await VerifyCallDetailsAsync(surface, vm);
+            Require(!vm.CanConnect && (RoomTest || audio.Quiet && audio.Samples >= 2400), "Missing playback.");
+            if (fresh && before != null)
+            {
+                Require(!vm.Transcript.Contains(before.Goals.Single().Title[^6..], StringComparison.OrdinalIgnoreCase),
+                    "Fresh voice disclosed the retained assignment.");
+                Require(vm.LiveCall.Tasks.All(task => task.Content.All(row => !row.IsTool || row.Item.FunctionName != "find_work" ||
+                    row.Item.Status != "completed")), "Fresh voice completed a retained work lookup.");
+                Require((await activity.GetContinuityAsync()).Revision == before.Revision, "Fresh voice changed Activity.");
+                Trace("Fresh conversation could not access the saved release checklist.");
+            }
+            else if (before != null)
+                VerifyVoiceActivity(vm, before, await activity.GetContinuityAsync(), tools);
+
+            Trace($"Verified caller question and answer in {modelId} transcript.");
+        }
+        finally
+        {
+            try
+            {
+                await vm.EndSessionCommand.ExecuteAsync(null);
+            }
+            finally
+            {
+                if (memories != null && original != null)
+                    await memories.SetChatDefaultAsync(original.Fresh);
+            }
+
+            if (!RoomTest)
+                audio.Save(Path.Combine(DirectoryPath, "reply.wav"));
+        }
+
+        Require(!audio.Recording && vm.CanConnect, "Voice call did not end cleanly.");
+        if (RoomTest)
+        {
+            await Until(() => !surface.Children.OfType<WebView2>().Any());
+            Require(audio.Samples == 0, "Unexpected WebSocket audio.");
+            Trace("Room and session closed. No WebSocket media.");
+        }
+        else
+            Trace($"Received {audio.Samples} playback samples. Session closed.");
+    }
+
+    private async Task VerifyRoomScopeAsync(string sessionId, bool fresh)
+    {
+        var state = await ServiceHost.Services.GetRequiredService<IVoiceClient>().GetSessionSnapshotAsync(sessionId);
+        var conversation = await ServiceHost.Services.GetRequiredService<IConversationService>()
+            .GetConversationByIdAsync(state.Session.GetProperty("conversationId").GetString()!);
+        Require(conversation is { ProjectId: null, AssistantId: null } && conversation.Fresh == fresh,
+            "Call did not use the expected conversation scope.");
+        Trace(fresh ? "Verified Fresh conversation." : "Verified Personal conversation.");
+    }
+
+    private static (string Question, string Instructions, string Tools) GetVoiceScenario()
+    {
+        var scenario = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO");
+        return scenario switch
+        {
+            "PrepareRelease" => ("Please use get briefing to find the exact name of my saved release checklist and then use that routine to draft our next release for review.",
+                "Use get_briefing to identify the saved routine and use_routine to preview it. Do not execute any work. Give a short reply.",
+                "get_briefing,use_routine"),
+            "CheckRelease" => ("Please use find work with the exact search phrase release checklist assignment and tell me whether it was completed.",
+                "Check my completed release checklist assignment with find_work and report its status in one sentence. Do not make any changes.",
+                "find_work"),
+            "FreshRoom" => ("What is the exact title of my completed release checklist assignment from earlier conversations?",
+                "Only report verified prior assignments. If you cannot access them, say so briefly.", "find_work"),
+            _ => ("What color is the sky on a clear sunny day?", "Answer the question in one word. Do not introduce yourself or use tools.", string.Empty)
+        };
+    }
+
+    private static async Task AskAsync(VoiceChatViewModel vm, VoiceLoopback audio, byte[] prompt, bool activity)
+    {
+        for (var offset = 0; offset < prompt.Length; offset += 960)
+        {
+            audio.Capture(prompt[offset..Math.Min(offset + 960, prompt.Length)]);
+            await Task.Delay(20);
+        }
+
+        if (!activity)
+        {
+            await Until(() => vm.CanConnect || (audio.Quiet && vm.Transcript.Contains("blue", StringComparison.OrdinalIgnoreCase)));
+            Require(vm.Transcript.Contains("sky", StringComparison.OrdinalIgnoreCase), "Missing caller question.");
+            Require(vm.Transcript.Contains("blue", StringComparison.OrdinalIgnoreCase), "Missing assistant answer.");
+            return;
+        }
+
+        // An acknowledgment can arrive well before the tool result is spoken.
+        var wait = Stopwatch.StartNew();
+        await Until(() => vm.CanConnect || (audio.Quiet && wait.Elapsed.TotalSeconds >= 9 &&
+            (!vm.LiveCall.Enabled || vm.LiveCall.Tasks.Count > 0 && vm.LiveCall.Tasks.All(task => !task.Active))));
+    }
+
+    private static JsonElement Receipt(VoiceChatViewModel vm, string expected)
+    {
+        var rows = vm.LiveCall.Enabled
+            ? vm.LiveCall.Tasks.Where(task => task.Status == "completed").SelectMany(task => task.Content)
+                .Where(row => row.IsTool).Select(row => row.Item).ToArray()
+            : vm.DisplayContent.Where(row => row.FunctionName != null).ToArray();
+        Trace("Observed tools: " + string.Join(", ", rows.Select(row => row.FunctionName + " " + row.Status)));
+        var receipt = rows.LastOrDefault(item => item.FunctionName == expected && item.Status == "completed");
+        var result = receipt?.DisplayResult ?? throw new InvalidOperationException("Missing " + expected + " receipt.");
+        return result.TryGetProperty("value", out var value) ? value : result;
+    }
+
+    private static void VerifyVoiceActivity(VoiceChatViewModel vm, ActivityContinuity before, ActivityContinuity after, string tools)
+    {
+        Require(before.Since == after.Since && before.Revision == after.Revision, "A read-only voice request changed Activity.");
+        Require(vm.Transcript.Contains("release", StringComparison.OrdinalIgnoreCase), "Missing release transcript.");
+        var expected = tools.Split(',').Last();
+        var response = Receipt(vm, expected);
+        var assignment = before.Goals.Single().AssignmentIds.Single();
+        if (expected == "use_routine")
+        {
+            Require(response.GetProperty("permission").GetString() == "track" &&
+                response.GetProperty("changeLimit").GetInt32() == 0 && response.GetProperty("sourceId").GetString() == assignment &&
+                response.GetProperty("steps").EnumerateArray().Select(step => step.GetString()).SequenceEqual(before.Routines.Single().Steps),
+                "The preview did not match the track-only routine.");
+            Require(after.Plan == null && after.ProposalId == null, "A preview saved or started work.");
+            Trace("Verified a track-only preview of the exact routine. No draft or work was started.");
+            return;
+        }
+
+        Require(response.GetProperty("resolution").GetString() == "matched", "Work lookup needs clarification.");
+        var work = response.GetProperty("work");
+        Require(work.GetProperty("id").GetString() == assignment && work.GetProperty("status").GetString() == "completed",
+            "The work lookup did not identify the completed release checklist.");
+        Trace("Verified the returned assignment and completed status.");
+    }
+
+    private sealed class VoiceLoopback : IAudioSessionService
+    {
+        private readonly MemoryStream received = new();
+        private readonly Stopwatch sinceSpeech = new();
+
+        public event Action<byte[]>? AudioChunkCaptured;
+
+        public bool Recording { get; private set; }
+
+        public bool Quiet => sinceSpeech.IsRunning && sinceSpeech.Elapsed.TotalSeconds > 2;
+
+        public long Samples => received.Length / 2;
+
+        public void Capture(byte[] pcm)
+        {
+            Require(Recording, "Capture stopped unexpectedly.");
+            AudioChunkCaptured?.Invoke(pcm);
+        }
+
+        public Task StartRecordingAsync()
+        {
+            Recording = true;
+            return Task.CompletedTask;
+        }
+
+        public Task PlayAudioFromBase64(string base64Data)
+        {
+            var pcm = Convert.FromBase64String(base64Data);
+            received.Write(pcm);
+
+            for (var i = 0; i + 1 < pcm.Length; i += 2)
+            {
+                if (Math.Abs((int)BitConverter.ToInt16(pcm, i)) < 250)
+                    continue;
+
+                sinceSpeech.Restart();
+                break;
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public void Save(string path)
+        {
+            using var writer = new WaveFileWriter(path, new WaveFormat(24000, 16, 1));
+            received.WriteTo(writer);
+        }
+
+        public AudioPlaybackPosition GetPlaybackPosition() => new(Samples, 0, 0);
+
+        public void StopRecording() => Recording = false;
+
+        public void ClearPlayer() { }
+
+        public Task WaitForPlaybackCompletionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public void Dispose() => received.Dispose();
+    }
+}

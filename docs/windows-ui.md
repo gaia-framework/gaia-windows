@@ -4,6 +4,26 @@ The desktop app uses WinUI controls, theme resources and the existing view model
 Keep layout decisions in XAML or presentation code; backend and provider contracts
 belong in the shared services and SDK.
 
+## Activity and goal review
+
+Use **Activity → Briefing** to plan in the selected destination. **Planning options** controls
+suggested steps, revision suggestions and the per-plan limit. A suggested revision opens
+an editable draft. The existing proposal and start confirmations remain separate.
+**New objective** can link an available Insights goal in the same destination.
+
+Under **Saved routines**, use values for one preview or choose **Edit routine** to change
+the name, availability and saved defaults. Each input accepts one line of up to 160
+characters. Include seconds and the UTC offset for a date, as in `2027-03-21T10:00:00Z`
+or `2027-03-21T06:00:00-04:00`. **Recent assignments** opens up to five recent
+uses, with the version used and current status for each. Open an assignment to review its
+evidence. In **Versions**, expand **Saved defaults** to check values before restoring an
+earlier configuration as a new version. Older servers may omit this information.
+Changing a routine can clear a related draft. It leaves existing assignments alone. If a second device edits a plan first, refresh and review the latest version.
+
+In **Insights → Goals**, choose the relationship to the goal before confirming evidence.
+Changed evidence prompts a new review. Older servers still support their existing link
+actions. The relationship picker requires a returned item revision.
+
 ## Pages and navigation
 
 Use `PageTitleStyle` and `PageDescriptionStyle` from `Styles/Layout.xaml` for page

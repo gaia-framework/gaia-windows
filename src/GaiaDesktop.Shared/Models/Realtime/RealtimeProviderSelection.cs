@@ -1,9 +1,55 @@
 using Gaia.Sdk.Contracts.Dto.Realtime;
+using Gaia.Sdk.Contracts.Dto.Voice;
 
 namespace GaiaDesktop.Shared.Models.Realtime
 {
     public static class RealtimeProviderSelection
     {
+        // A configured Live deployment can exist without a legacy Realtime endpoint.
+        // Keep legacy providers first and use their defaults when both runtimes exist.
+        public static IReadOnlyList<RealtimeProviderInfoDto> ForCalls(
+            RealtimeProvidersResponseDto? legacy,
+            IEnumerable<VoiceModelDto> models)
+        {
+            var providers = legacy?.Providers.Where(provider => provider.Enabled).ToList() ?? [];
+            var configured = models.Where(model => model.Availability.Configured &&
+                (model.Runtime == "realtime" || model.IsLive) && !string.IsNullOrWhiteSpace(model.Provider));
+            foreach (var group in configured.GroupBy(model => model.Provider, StringComparer.OrdinalIgnoreCase))
+            {
+                if (providers.Any(item => string.Equals(item.Name, group.Key, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var primary = group.FirstOrDefault(model => model.Runtime == "realtime" && model.IsDefault)
+                    ?? group.FirstOrDefault(model => model.Runtime == "realtime")
+                    ?? group.FirstOrDefault(model => model.IsDefault)
+                    ?? group.First();
+                providers.Add(new()
+                {
+                    Name = group.Key,
+                    Enabled = true,
+                    DefaultModel = primary.ProviderModel,
+                    DefaultVoice = primary.DefaultVoice,
+                    Voices = primary.Voices
+                });
+            }
+
+            return providers;
+        }
+
+        public static VoiceModelDto? SelectModel(IEnumerable<VoiceModelDto> models, RealtimeProviderInfoDto? provider)
+        {
+            if (provider == null)
+                return null;
+
+            var available = models.Where(model => model.Availability.Configured &&
+                string.Equals(model.Provider, provider.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            return available.FirstOrDefault(model => model.ProviderModel == provider.DefaultModel)
+                ?? available.FirstOrDefault(model => model.Runtime == "realtime")
+                ?? available.FirstOrDefault(model => model.IsDefault)
+                ?? available.FirstOrDefault();
+        }
+
         public static RealtimeProviderInfoDto? SelectProvider(
             IEnumerable<RealtimeProviderInfoDto> providers,
             string? savedProvider)

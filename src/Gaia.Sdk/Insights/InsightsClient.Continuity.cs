@@ -37,8 +37,20 @@ public sealed partial class InsightsClient
 
     /// <summary>Confirm a connection, exclude it from this goal or restore it for consideration.</summary>
     public Task<InsightContinuity> ReviewSituationLinkAsync(int revision, string id, string itemId, string decision,
-        InsightScope? scope = null, CancellationToken token = default)
+        InsightScope? scope = null, CancellationToken token = default) =>
+        ReviewSituationEvidenceAsync(revision, id, itemId, decision, null, null, scope, token);
+
+    /// <summary>Review the current evidence before attaching a relationship to a goal.</summary>
+    public Task<InsightContinuity> ReviewSituationEvidenceAsync(int revision, string id, string itemId, string decision,
+        int? itemRevision, string? relation, InsightScope? scope = null, CancellationToken token = default)
     {
+        if (itemRevision.HasValue)
+            ArgumentOutOfRangeException.ThrowIfNegative(itemRevision.Value);
+
+        if (relation != null && (decision != "confirm" || itemRevision == null ||
+            relation is not ("relatesTo" or "dependsOn" or "blocks" or "supports" or "verifies" or "supersedes" or "fulfills")))
+            throw new ArgumentException("Confirm a supported relationship against the reviewed insight.", nameof(relation));
+
         if (!Guid.TryParseExact(id, "D", out _))
             throw new ArgumentException("Choose a valid goal ID.", nameof(id));
         if (!Guid.TryParseExact(itemId, "D", out _))
@@ -48,7 +60,7 @@ public sealed partial class InsightsClient
 
         return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, new
         {
-            revision, scope?.ProjectId, scope?.AssistantId, action = "situation_link", id, itemId, decision
+            revision, scope?.ProjectId, scope?.AssistantId, action = "situation_link", id, itemId, decision, itemRevision, relation
         }, token);
     }
 
