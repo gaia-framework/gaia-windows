@@ -140,6 +140,10 @@ public sealed partial class InsightsTests
             StartDate = now.AddDays(1),
             StartTime = TimeSpan.FromHours(13)
         };
+        Assert.NotEmpty(budget.Validate("minutes", double.NaN, null, null, now));
+        Assert.NotEmpty(budget.Validate("minutes", Math.BitIncrement(1), null, null, now));
+        Assert.Empty(budget.Validate("minutes", 1440, null, null, now));
+        Assert.Equal(1440, budget.Minutes);
         Assert.Empty(budget.Validate("until", 0, null, null, now));
         Assert.Equal(now.AddDays(1), budget.Until);
         budget.StartTime += TimeSpan.FromMinutes(1);

@@ -80,7 +80,7 @@ public sealed class InsightPlanningEditor
 
         if (mode is "effort" or "minutes")
         {
-            if (minutes is not (>= 1 and <= 1440) || minutes != Math.Truncate(minutes))
+            if (minutes is not (>= 1 and <= 1440) || !double.IsInteger(minutes))
                 return "Choose a whole number of minutes from 1 to 1,440.";
 
             if (mode == "minutes")
