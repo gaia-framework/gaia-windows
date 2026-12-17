@@ -23,9 +23,9 @@ public sealed partial class ActivityPage
         PlaceholderText = "Check the release notes\nReview the test results"
     };
 
-    private static TextBlock ValidationNote()
+    private TextBlock ValidationNote()
     {
-        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var note = new TextBlock { Style = (Style)Resources["ValidationError"], Visibility = Visibility.Collapsed };
         AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Assertive);
         return note;
     }

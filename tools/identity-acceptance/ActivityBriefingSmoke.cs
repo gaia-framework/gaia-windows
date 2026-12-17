@@ -8,6 +8,7 @@ using GaiaDesktop.Shared.ViewModels.Insights;
 using GaiaDesktop.WinUI.Views.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GaiaDesktop.WinUI.Acceptance;
@@ -107,6 +108,15 @@ internal sealed partial class IdentityPageSmoke
         }
 
         static void Accept(ContentDialog dialog) => Invoke(Desc<Button>(dialog).First(button => button.Name == "PrimaryButton"));
+        static void CheckErrorVisible(ContentDialog dialog, TextBox input)
+        {
+            var viewport = (ScrollViewer)dialog.Content;
+            var error = Desc<TextBlock>(input.Parent).First(text => text.Text == AutomationProperties.GetHelpText(input));
+            var y = error.TransformToVisual(viewport).TransformPoint(default).Y;
+            Require(error.ActualHeight > 0 && y >= -1 && y + error.ActualHeight <= viewport.ActualHeight + 1,
+                $"The invalid field's explanation was outside the visible dialog ({y}, {error.ActualHeight}, {viewport.ActualHeight}).");
+        }
+
         async Task Ready(Func<bool> done)
         {
             // A previous conflict message can still be visible between closing and submitting a fresh review.
@@ -132,33 +142,66 @@ internal sealed partial class IdentityPageSmoke
             {
                 Invoke(await Find(routines, "Edit routine", context => context is RoutineRow row && row.Routine.Id == routineId));
                 var editor = await Prompt("Edit routine");
-                var invalidField = Desc<TextBox>(editor).First(box => box.Header is TextBlock);
+                var invalidField = Desc<TextBox>(editor).First(box => box.AcceptsReturn);
+                var originalValue = invalidField.Text;
                 invalidField.Text = new string('x', 161);
+                await Task.Yield();
                 Accept(editor);
                 await Until(() => OpenDialog(frame) == editor && invalidField.Text.Length == 161 &&
-                    Desc<TextBlock>(editor).Any(text => text.Text.Contains("160 characters", StringComparison.Ordinal) &&
-                        text.Visibility == Visibility.Visible));
+                    AutomationProperties.GetHelpText(invalidField).Contains("160 characters", StringComparison.Ordinal));
                 invalidField.Text = "invalid\tinput";
+                await Until(() => string.IsNullOrEmpty(AutomationProperties.GetHelpText(invalidField)));
                 Accept(editor);
-                await Until(() => OpenDialog(frame) == editor && Desc<TextBlock>(editor).Any(text =>
-                    text.Text.Contains("without tabs", StringComparison.Ordinal) && text.Visibility == Visibility.Visible));
+                await Until(() => OpenDialog(frame) == editor && invalidField.FocusState != FocusState.Unfocused &&
+                    Desc<TextBlock>(invalidField.Parent).Any(text =>
+                        text.Text.Contains("without tabs", StringComparison.Ordinal) && text.Visibility == Visibility.Visible));
                 await Shot(editor, "invalid-routine.png");
+                CheckErrorVisible(editor, invalidField);
+                invalidField.Text = originalValue;
+                await Until(() => string.IsNullOrEmpty(AutomationProperties.GetHelpText(invalidField)));
                 editor.Hide();
                 await Ready(() => vm.Briefing != null);
                 Trace("Invalid routine input was caught in the editor without writing a version.");
+
+                if (target.CanPlan && target.Routine.Parameters[^1].Kind == "date")
+                {
+                    Invoke(await Find(routines, "Use routine", context => context is RoutineRow row && row.Routine.Id == routineId));
+                    var preview = await Prompt("Use routine");
+                    preview.RequestedTheme = ElementTheme.Light;
+                    var date = Desc<TextBox>(preview).Last(box => box.AcceptsReturn);
+                    date.Text = "2027-02-30T01:02:03Z";
+                    await Task.Yield();
+                    Accept(preview);
+                    await Until(() => OpenDialog(frame) == preview && date.FocusState != FocusState.Unfocused &&
+                        AutomationProperties.GetHelpText(date).Contains("valid date", StringComparison.Ordinal));
+                    await Shot(preview, "invalid-date.png");
+                    CheckErrorVisible(preview, date);
+                    preview.Hide();
+                    await Ready(() => vm.Briefing != null);
+                    Trace("Invalid calendar day was caught before creating a draft.");
+                }
             }
             Invoke(await Find(routines, "Versions", context => context is RoutineRow row && row.Routine.Id == routineId));
             var versions = await Prompt("Routine versions");
             var section = Desc<Expander>(versions).First(block =>
-                Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(block) == new RoutineRevisionRow(snapshot).Caption);
+                AutomationProperties.GetHelpText(block) == new RoutineRevisionRow(snapshot).Caption);
             section.IsExpanded = true;
             Require(!versions.IsPrimaryButtonEnabled, "Restore enabled without a selected version.");
             await Until(() => Desc<TextBlock>(section).Any(text => text.Text == field.Value));
             await Shot(versions, "saved-defaults.png");
             versions.Hide();
             await Ready(() => vm.Briefing != null);
-            var history = Desc<Expander>(routines).Single(block =>
-                block.DataContext is RoutineRow row && row.Routine.Id == routineId);
+            Expander Section(string header) => Desc<Expander>(routines).Single(block =>
+                block.Header as string == header && block.DataContext is RoutineRow row && row.Routine.Id == routineId);
+            if (target.LongPreview)
+            {
+                var steps = Section(target.StepsTitle);
+                Require(!steps.IsExpanded, "A long outline hid the routine controls.");
+                steps.IsExpanded = true;
+                await Until(() => Desc<TextBlock>(steps).Any(text => text.Text == target.Steps));
+                steps.IsExpanded = false;
+            }
+            var history = Section("Recent assignments");
             history.IsExpanded = true;
             var link = await FindExecution();
             link.StartBringIntoView();

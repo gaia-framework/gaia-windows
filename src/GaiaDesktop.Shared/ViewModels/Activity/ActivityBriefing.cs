@@ -164,13 +164,13 @@ public sealed record RoutineRow(ActivityRoutine Routine, bool CanPlan)
     public static string InputError(ActivityRoutineParameter field, string value)
     {
         if (value.Length > 160)
-            return $"{field.Label} must be 160 characters or fewer.";
+            return "Use 160 characters or fewer.";
 
         if (value.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
-            return $"{field.Label} must be one line without tabs or control characters.";
+            return "Use one line without tabs or control characters.";
 
         if (field.Kind == "date" && !string.IsNullOrWhiteSpace(value) && !IsTimestamp(value.Trim()))
-            return $"{field.Label} needs a valid date, seconds and a UTC offset. For example, 2027-03-21T10:00:00Z.";
+            return "Enter a valid date and time with seconds and Z or a UTC offset, such as 2027-03-21T10:00:00Z.";
 
         return "";
     }
@@ -217,6 +217,12 @@ public sealed record RoutineRow(ActivityRoutine Routine, bool CanPlan)
         });
 
     public string Steps => string.Join(Environment.NewLine, Routine.Steps.Select((step, index) => $"{index + 1}. {step}"));
+
+    public bool LongPreview => Routine.Steps.Count > 3 || Steps.Length > 180;
+
+    public string ShortPreview => LongPreview ? "" : Steps;
+
+    public string StepsTitle => $"Routine steps ({Routine.Steps.Count})";
 }
 
 public sealed record RoutineExecutionRow(ActivityRoutineExecution Execution)

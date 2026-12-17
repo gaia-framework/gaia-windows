@@ -101,9 +101,11 @@ public sealed partial class ActivityPage
         _ => "Leave blank for manual review"
     };
 
-    private static Dictionary<string, TextBox> ParameterFields(StackPanel panel, ActivityRoutine routine)
+    private sealed record RoutineField(ActivityRoutineParameter Parameter, TextBox Input, TextBlock Error);
+
+    private List<RoutineField> ParameterFields(StackPanel panel, ActivityRoutine routine)
     {
-        var fields = new Dictionary<string, TextBox>(StringComparer.Ordinal);
+        var fields = new List<RoutineField>();
         foreach (var parameter in routine.Parameters ?? [])
         {
             var box = new TextBox
@@ -118,26 +120,52 @@ public sealed partial class ActivityPage
                 MaxHeight = 104
             };
             AutomationProperties.SetName(box, parameter.Label);
-            fields.Add(parameter.Key, box);
-            panel.Children.Add(box);
+            var error = ValidationNote();
+            box.TextChanged += (_, _) =>
+            {
+                if (error.Visibility == Visibility.Collapsed || error.Text == RoutineRow.InputError(parameter, box.Text))
+                    return;
+
+                AutomationProperties.SetHelpText(box, "");
+                Valid(error, "");
+            };
+            fields.Add(new(parameter, box, error));
+            panel.Children.Add(new StackPanel { Spacing = 4, Children = { box, error } });
         }
 
         return fields;
     }
 
-    private static Dictionary<string, string> ReadFields(Dictionary<string, TextBox> fields) =>
-        fields.ToDictionary(entry => entry.Key, entry => entry.Value.Text.Trim(), StringComparer.Ordinal);
+    private static Dictionary<string, string> ReadFields(List<RoutineField> fields) =>
+        fields.ToDictionary(field => field.Parameter.Key, field => field.Input.Text.Trim(), StringComparer.Ordinal);
 
-    private static string ParameterError(ActivityRoutine routine, Dictionary<string, TextBox> fields)
+    private bool ValidateFields(List<RoutineField> fields)
     {
-        foreach (var parameter in routine.Parameters ?? [])
+        foreach (var field in fields)
         {
-            var error = RoutineRow.InputError(parameter, fields[parameter.Key].Text);
-            if (error.Length > 0)
-                return error;
+            var error = RoutineRow.InputError(field.Parameter, field.Input.Text);
+            if (error.Length == 0)
+                continue;
+
+            AutomationProperties.SetHelpText(field.Input, error);
+            field.Error.Text = error;
+            field.Error.Visibility = Visibility.Visible;
+            field.Input.Focus(FocusState.Programmatic);
+            // Wait for the focus scroll and new error row before revealing the complete field.
+            field.Input.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (field.Input.IsLoaded && field.Error.Visibility == Visibility.Visible &&
+                    dialog?.Content is ScrollViewer { Content: FrameworkElement form } viewport)
+                {
+                    var y = field.Input.TransformToVisual(form).TransformPoint(default).Y;
+                    viewport.ChangeView(null, Math.Clamp(y, 0, viewport.ScrollableHeight), null, true);
+                }
+            });
+
+            return false;
         }
 
-        return "";
+        return true;
     }
 
     private async Task PreviewRoutineAsync(ActivityBriefing reviewed, RoutineRow row)
@@ -153,9 +181,7 @@ public sealed partial class ActivityPage
         panel.Children.Add(Note(routine.Title, true));
         panel.Children.Add(Note("Check each value before creating a draft. If any value is blank, you’ll get a manual checklist. Saved defaults stay unchanged."));
         var fields = ParameterFields(panel, routine);
-        var note = ValidationNote();
-        panel.Children.Add(note);
-        if (await ShowAsync("Use routine", panel, "Create draft", "Cancel", () => Valid(note, ParameterError(routine, fields))))
+        if (await ShowAsync("Use routine", panel, "Create draft", "Cancel", () => ValidateFields(fields)))
             await CreateDraftAsync(reviewed, ActivityChange.UseRoutine(routine.Id, ReadFields(fields)));
     }
 
@@ -170,6 +196,8 @@ public sealed partial class ActivityPage
         var title = new TextBox { Header = "Routine name", MaxLength = 200, Text = routine.Title };
         var enabled = Option("Available for new plans", routine.Enabled != false);
         panel.Children.Add(title);
+        var nameError = ValidationNote();
+        panel.Children.Add(nameError);
         panel.Children.Add(enabled);
         if (routine.Parameters?.Count > 0)
         {
@@ -178,11 +206,9 @@ public sealed partial class ActivityPage
         }
 
         var fields = ParameterFields(panel, routine);
-        var note = ValidationNote();
-        panel.Children.Add(note);
         panel.Children.Add(Note("Changes create a new version and clear any draft based on this routine. Existing assignments keep their settings."));
         if (!await ShowAsync("Edit routine", panel, "Save version", "Cancel",
-            () => Valid(note, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : ParameterError(routine, fields))))
+            () => Valid(nameError, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : "") && ValidateFields(fields)))
             return;
 
         var defaults = ReadFields(fields);

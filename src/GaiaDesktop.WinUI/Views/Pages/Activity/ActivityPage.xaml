@@ -11,6 +11,10 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
         </Style>
+        <Style x:Key="ValidationError" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}"/>
+        </Style>
         <Style x:Key="Title" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
@@ -270,7 +274,13 @@
                                                 <StackPanel Spacing="6" Margin="0,0,0,12">
                                                     <TextBlock Text="{Binding Routine.Title}" Style="{StaticResource Title}" AutomationProperties.HeadingLevel="Level3"/>
                                                     <TextBlock Text="{Binding Uses}" Style="{StaticResource Note}"/>
-                                                    <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                                    <TextBlock Text="{Binding ShortPreview}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                                               Visibility="{Binding ShortPreview, Converter={StaticResource TextVisible}}"/>
+                                                    <Expander Header="{Binding StepsTitle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                              AutomationProperties.HelpText="{Binding Routine.Title}"
+                                                              Visibility="{Binding LongPreview, Converter={StaticResource Show}}">
+                                                        <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                                    </Expander>
                                                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                                                         <Button Content="Use routine" Click="UseRoutine" AutomationProperties.HelpText="{Binding Routine.Title}"
                                                                 Visibility="{Binding CanPlan, Converter={StaticResource Show}}"/>

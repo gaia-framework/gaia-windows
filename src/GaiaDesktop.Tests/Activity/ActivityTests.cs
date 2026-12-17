@@ -716,6 +716,21 @@ public sealed class ActivityTests
     }
 
     [Fact]
+    public void LongRoutinesKeepAllStepsAvailableWithoutPushingActionsOffScreen()
+    {
+        var original = new ActivityRoutine("id", "Release", ["Check release"], 1);
+        var shortRow = new RoutineRow(original, true);
+        Assert.False(shortRow.LongPreview);
+        Assert.Equal("1. Check release", shortRow.ShortPreview);
+        var steps = Enumerable.Range(1, 12).Select(i => $"Confirm milestone {i}").ToArray();
+        var row = new RoutineRow(original with { Steps = steps }, true);
+        Assert.True(row.LongPreview);
+        Assert.Empty(row.ShortPreview);
+        Assert.Equal("Routine steps (12)", row.StepsTitle);
+        Assert.EndsWith("12. Confirm milestone 12", row.Steps);
+    }
+
+    [Fact]
     public void AVersionOnlyShowsItsOwnSavedValuesAndRecentAssignmentsUseTheRecordedVersion()
     {
         var original = new ActivityRoutineVersion(1, "Original")

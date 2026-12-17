@@ -4,7 +4,7 @@
 
 - Review planning recommendations, adjust automatic revisions, connect objectives to Insights goals and see verified outcomes separately from confirmations in Activity → Briefing.
 - Customize saved routines, open recent assignments and check saved defaults before restoring a previous version. Review the relationship when evidence for an Insights goal changes.
-- Routine editors keep the full pasted value visible and explain how to fix overlong values or incomplete timestamps before saving.
+- Long routine outlines expand on demand. The editor keeps pasted values intact, focuses the first invalid field and explains how to fix it there.
 - Select managed Live models even when the provider has no Realtime deployment. The model picker makes more room for provider names and shows the full selection on hover when names overlap.
 - Realtime calls now release the session and show how to recover if the provider rejects setup in chat or Voice chat.
 - Voice chat clears stale model choices when loading fails and lets you retry from the same page.
