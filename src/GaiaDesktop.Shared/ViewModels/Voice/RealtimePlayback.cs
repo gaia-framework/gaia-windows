@@ -16,6 +16,7 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
     private bool receivedAudio;
     private bool queuedAudio;
     private bool completedTool;
+    private bool completedResponse;
     private CancellationTokenSource? pending;
     private int generation;
 
@@ -30,6 +31,7 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
             receivedAudio = false;
             queuedAudio = false;
             completedTool = false;
+            completedResponse = false;
             continuations.Clear();
             retired.Clear();
         }
@@ -38,11 +40,14 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
     public void Interrupt()
     {
         lock (gate)
-        {
-            Retire();
-            queuedAudio = false;
-            interrupted = true;
-        }
+            InterruptOutput();
+    }
+
+    private void InterruptOutput()
+    {
+        Retire();
+        queuedAudio = false;
+        interrupted = true;
     }
 
     public bool Accept(string? type, JsonElement data) => Accept(type, data, out _);
@@ -54,13 +59,6 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
             "response.output_audio_transcript.delta" or "input_audio_buffer.speech_started" or
             "realtime.response.continuation.waiting_for_playback"))
             return true;
-
-        if (type == "input_audio_buffer.speech_started")
-        {
-            Interrupt();
-            clearOutput = true;
-            return true;
-        }
 
         var id = Read(data, "response_id") ?? Read(data, "responseId");
         if (data.TryGetProperty("response", out var nested) && nested.ValueKind == JsonValueKind.Object)
@@ -74,34 +72,19 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
             if (type == "realtime.response.continuation.waiting_for_playback")
                 return CanWait(data);
 
-            if (type == "response.done")
+            if (type == "input_audio_buffer.speech_started")
             {
-                if (interrupted || id != null && response != null && response != id)
+                if (id != null && response != null && id != response)
                     return false;
-                if (nested.ValueKind == JsonValueKind.Object && Read(nested, "status") is "cancelled" or "failed")
-                {
-                    response ??= id;
-                    Retire();
-                    queuedAudio = false;
-                    clearOutput = true;
-                    interrupted = true;
-                    return false;
-                }
 
-                // A tool-only response has no device callback. Require a witnessed successful
-                // response and its matching ID before allowing that silent turn to continue.
-                if (id != null && nested.ValueKind == JsonValueKind.Object)
-                {
-                    response ??= id;
-                    completedTool = Read(nested, "status") == "completed" &&
-                        nested.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array &&
-                        output.GetArrayLength() > 0 && output.EnumerateArray().All(item =>
-                            item.ValueKind == JsonValueKind.Object && Read(item, "type") == "function_call" &&
-                            Read(item, "status") == "completed");
-                }
-
+                response ??= id;
+                InterruptOutput();
+                clearOutput = true;
                 return true;
             }
+
+            if (type == "response.done")
+                return FinishResponse(id, nested, out clearOutput);
 
             if (type == "response.created" || id != null && response != null && id != response)
             {
@@ -124,6 +107,43 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
             return true;
         }
     }
+
+    private bool FinishResponse(string? id, JsonElement data, out bool clearOutput)
+    {
+        clearOutput = false;
+        if (interrupted)
+            return false;
+
+        var status = data.ValueKind == JsonValueKind.Object ? Read(data, "status") : null;
+        var toolOnly = id != null && status == "completed" && IsToolOnly(data);
+        if (id != null && response != null && response != id)
+        {
+            // Some providers omit response.created for a silent tool response. It
+            // may follow a completed reply but cannot replace an active waiter.
+            if (!completedResponse || !toolOnly || pending != null)
+                return false;
+
+            Retire();
+        }
+
+        response ??= id;
+        if (status is "cancelled" or "failed")
+        {
+            InterruptOutput();
+            clearOutput = true;
+            return false;
+        }
+
+        completedResponse = status == "completed";
+        completedTool = toolOnly;
+        return true;
+    }
+
+    private static bool IsToolOnly(JsonElement response) =>
+        response.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array &&
+        output.GetArrayLength() > 0 && output.EnumerateArray().All(item =>
+            item.ValueKind == JsonValueKind.Object && Read(item, "type") == "function_call" &&
+            Read(item, "status") == "completed");
 
     private bool CanWait(JsonElement data)
     {
@@ -250,6 +270,7 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
         response = null;
         receivedAudio = false;
         completedTool = false;
+        completedResponse = false;
     }
 
     private static string? Read(JsonElement data, string key) =>

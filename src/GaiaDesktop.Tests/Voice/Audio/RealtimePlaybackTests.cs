@@ -13,9 +13,10 @@ public sealed class RealtimePlaybackTests
     private const string Waiting = "realtime.response.continuation.waiting_for_playback";
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SpeechDuringPlaybackDoesNotBlockTheReceiveLoopOrReleaseTheContinuation(bool supported)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task SpeechDuringPlaybackDoesNotBlockTheReceiveLoopOrReleaseTheContinuation(bool supported, bool tagged)
     {
         var call = new Call();
         var player = new RealtimePlayback();
@@ -23,7 +24,8 @@ public sealed class RealtimePlaybackTests
         var wait = call.WaitAsync(player, "a", supported);
         await call.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(wait.IsCompleted);
-        Assert.True(player.Accept("input_audio_buffer.speech_started", JsonSerializer.SerializeToElement(new { })));
+        Assert.True(player.Accept("input_audio_buffer.speech_started", tagged ? Delta("a") : JsonSerializer.SerializeToElement(new { }), out var cleared));
+        Assert.True(cleared);
         await wait.WaitAsync(TimeSpan.FromSeconds(3));
         call.Drained.SetResult();
         Assert.False(player.Accept("response.output_audio.delta", Delta("a")));
@@ -71,6 +73,47 @@ public sealed class RealtimePlaybackTests
         await wait.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(["tool"], call.Completed);
         Assert.Equal(0, call.OtherSends);
+    }
+
+    [Theory]
+    [InlineData("old")]
+    [InlineData("unrelated")]
+    public async Task LateTaggedSpeechCannotClearTheNewerResponse(string owner)
+    {
+        var call = new Call();
+        var player = new RealtimePlayback();
+        player.Accept("response.output_audio.delta", Delta("old"));
+        player.Accept("response.output_audio.delta", Delta("new"));
+        var wait = call.WaitAsync(player, "new", true);
+        await call.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var accepted = player.Accept("input_audio_buffer.speech_started", Delta(owner), out var cleared);
+        call.Drained.SetResult();
+        await wait.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(cleared);
+        Assert.False(accepted);
+        Assert.Equal(["new"], call.Completed);
+        Assert.Empty(call.Cancelled);
+    }
+
+    [Fact]
+    public async Task UnannouncedToolCannotDisplaceAnActiveReplyOrPendingReceipt()
+    {
+        var call = new Call();
+        var player = new RealtimePlayback();
+        player.Accept("response.output_audio.delta", Delta("spoken"));
+        Assert.False(player.Accept("response.done", ToolResult("tool")));
+        Assert.True(player.Accept("response.done", JsonSerializer.SerializeToElement(
+            new { response = new { id = "spoken", status = "completed" } })));
+        Assert.False(player.Accept("response.done", ToolResult("tool", "failed")));
+        var wait = call.WaitAsync(player, "spoken", true);
+        await call.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(player.Accept("response.done", ToolResult("tool")));
+        Assert.False(player.Accept(Waiting, JsonSerializer.SerializeToElement(new
+            { responseId = "tool", reason = "tool_outputs_ready" })));
+        call.Drained.SetResult();
+        await wait.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(["spoken"], call.Completed);
+        Assert.Empty(call.Cancelled);
     }
 
     [Fact]

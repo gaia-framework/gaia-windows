@@ -231,9 +231,11 @@ public sealed class VoiceCaptureSendOwnershipTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SilentToolResponseReleasesExactlyItsOwnContinuationWithoutAudioOrReplay(bool dedicated)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SilentToolResponseReleasesExactlyItsOwnContinuationAfterAnyQueuedAudio(bool dedicated, bool previousAudio)
     {
         using var fixture = new Fixture(dedicated);
         await fixture.InstallAsync(fixture.LegacySession());
@@ -243,6 +245,13 @@ public sealed class VoiceCaptureSendOwnershipTests
         Task Receive(object payload) =>
             ((Task)handler.Invoke(fixture.Page, [JsonSerializer.Serialize(payload)])!).WaitAsync(limit);
 
+        if (previousAudio)
+        {
+            await Receive(new { type = "response.output_audio.delta", response_id = "prior", delta = "AQI=" });
+            await Receive(new { type = "response.done", response = new { id = "prior", status = "completed" } });
+        }
+
+        // Some providers send no response.created for the next tool-only response.
         await Receive(new
         {
             type = "response.done",
@@ -258,8 +267,15 @@ public sealed class VoiceCaptureSendOwnershipTests
             type = "realtime.response.continuation.waiting_for_playback",
             reason = "tool_outputs_ready", responseId = "result", continuationId = "ready", playbackCancellation = true
         });
+        if (previousAudio)
+        {
+            await fixture.Waiting.Task.WaitAsync(limit);
+            Assert.False(fixture.Completed.Task.IsCompleted);
+            fixture.Drained.SetResult();
+        }
+
         Assert.Equal("ready", await fixture.Completed.Task.WaitAsync(limit));
-        Assert.False(fixture.Waiting.Task.IsCompleted);
+        Assert.Equal(previousAudio, fixture.Waiting.Task.IsCompleted);
         Assert.False(fixture.Cancelled.Task.IsCompleted);
         Assert.Equal(0, fixture.Replays);
     }
