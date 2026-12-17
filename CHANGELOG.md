@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.13.0 - 2026-12-17
+
 - Review planning recommendations, adjust automatic revisions, connect objectives to Insights goals and see verified outcomes separately from confirmations in Activity → Briefing.
 - Customize saved routines, open recent assignments and check saved defaults before restoring a previous version. Review the relationship when evidence for an Insights goal changes.
 - Long routine outlines expand on demand. The editor keeps pasted values intact, focuses the first invalid field and explains how to fix it there.
