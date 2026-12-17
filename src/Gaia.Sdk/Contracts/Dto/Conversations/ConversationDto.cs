@@ -33,7 +33,19 @@ namespace Gaia.Sdk.Contracts.Dto.Conversations
         public long? SummaryVersion { get; set; }
         public long? LastReadMessageSequence { get; set; }
         public long? LatestMessageSequence { get; set; }
-        public bool HasUnread { get; set; }
+        public bool HasUnread
+        {
+            get;
+            set
+            {
+                field = value;
+                HasUnreadSpecified = true;
+            }
+        }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool HasUnreadSpecified { get; private set; }
+
         public string Model { get; set; } = string.Empty;
         private string? _projectId;
 

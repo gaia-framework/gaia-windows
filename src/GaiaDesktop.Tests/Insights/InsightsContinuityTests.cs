@@ -14,7 +14,7 @@ public sealed partial class InsightsTests
 
         public bool? Planning { get; init; }
 
-        public bool AllStepsDone { get; init; }
+        public bool AllStepsDone { get; set; }
 
         public const string GoalId = "d278104a-5265-4132-bf2c-7ffbee745356";
 

@@ -67,15 +67,22 @@ public sealed class InsightNextCard(InsightNextAction data, InsightContinuityPan
 
     private static string Duration(int minutes) => minutes == 1 ? "1 minute" : $"{minutes:N0} minutes";
 
-    public string Focus { get; } = panel.Goals.FirstOrDefault(item => item.Data.Id == goalId)?.Title ?? "";
+    private readonly string selectedGoal = panel.Goals.FirstOrDefault(item => item.Data.Id == goalId)?.Title ?? "";
+
+    public string Focus
+    {
+        get
+        {
+            var goal = action?.Step is { Length: > 0 } ? action.Title : selectedGoal;
+            return goal == Title ? "" : goal;
+        }
+    }
 
     public string Summary => (data.Status == "uncertain" ? "Available time is uncertain" :
         $"{Duration(data.AvailableMinutes)} available") + $" · As of {TimeZoneInfo.ConvertTime(data.AsOf, zone):g} ({zone.Id})";
 
-    public string Title => action?.Title ?? (data.Status == "no_fit"
+    public string Title => action?.Step is { Length: > 0 } step ? step : action?.Title ?? (data.Status == "no_fit"
         ? "No outstanding step clearly fits this window." : "There isn’t enough evidence to recommend a step.");
-
-    public string Step => action?.Step == Title ? "" : action?.Step ?? "";
 
     public string Estimate => action == null ? "" : $"About {Duration(action.EstimatedMinutes)} · " +
         (action.EstimateSource switch

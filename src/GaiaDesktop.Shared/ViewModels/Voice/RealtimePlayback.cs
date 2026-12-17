@@ -25,13 +25,9 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
         lock (gate)
         {
             generation++;
-            pending?.Cancel();
-            response = null;
+            Retire();
             interrupted = false;
-            receivedAudio = false;
             queuedAudio = false;
-            completedTool = false;
-            completedResponse = false;
             continuations.Clear();
             retired.Clear();
         }

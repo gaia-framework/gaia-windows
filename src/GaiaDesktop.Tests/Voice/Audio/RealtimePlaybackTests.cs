@@ -167,6 +167,35 @@ public sealed class RealtimePlaybackTests
     }
 
     [Fact]
+    public async Task AResetDetachesEvenAReceiptThatIsStillSending()
+    {
+        var sending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var old = new Call { Sending = sending };
+        var player = new RealtimePlayback();
+        var wait = old.WaitAsync(player, "cue", true, "approval_decision_cue");
+        await old.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        try
+        {
+            player.Reset();
+            Assert.True(player.Accept("response.output_audio.delta", Delta("spoken")));
+            Assert.True(player.Accept("response.done", JsonSerializer.SerializeToElement(
+                new { response = new { id = "spoken", status = "completed" } })));
+            Assert.True(player.Accept("response.done", ToolResult("tool")));
+        }
+        finally
+        {
+            sending.SetResult();
+            await wait.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+
+        var current = new Call();
+        current.Drained.SetResult();
+        await current.WaitAsync(player, "tool", true, "tool_outputs_ready");
+        Assert.Equal(["tool"], current.Completed);
+        Assert.Empty(current.Cancelled);
+    }
+
+    [Fact]
     public async Task ANewCallCannotInheritPlaybackOrSendReceiptsFromTheOldSession()
     {
         var call = new Call();
@@ -206,6 +235,8 @@ public sealed class RealtimePlaybackTests
 
         public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public TaskCompletionSource? Sending { get; init; }
+
         public List<string> Completed { get; } = [];
 
         public List<string> Cancelled { get; } = [];
@@ -234,7 +265,9 @@ public sealed class RealtimePlaybackTests
                         return Drained.Task;
                     case "SendPlaybackCompletedAsync":
                         Completed.Add((string)args![0]!);
-                        return Task.CompletedTask;
+                        if (Sending != null)
+                            Started.TrySetResult();
+                        return Sending?.Task ?? Task.CompletedTask;
                     case "SendPlaybackCancelledAsync":
                         Cancelled.Add((string)args![0]!);
                         return Task.CompletedTask;

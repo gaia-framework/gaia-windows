@@ -350,9 +350,13 @@ namespace GaiaDesktop.Shared.ViewModels
                 LatestMessageSequence = Math.Max(LatestMessageSequence ?? 0, dto.LatestMessageSequence.Value);
             }
 
-            HasUnread = LatestMessageSequence.HasValue
-                ? LatestMessageSequence.Value > (LastReadMessageSequence ?? 0)
-                : dto.HasUnread;
+            if (dto.HasUnreadSpecified || dto.LatestMessageSequence.HasValue || dto.LastReadMessageSequence.HasValue)
+            {
+                if (LatestMessageSequence.HasValue)
+                    HasUnread = LatestMessageSequence.Value > (LastReadMessageSequence ?? 0);
+                else if (dto.HasUnreadSpecified)
+                    HasUnread = dto.HasUnread;
+            }
 
             if (dto.Instructions != null)
             {

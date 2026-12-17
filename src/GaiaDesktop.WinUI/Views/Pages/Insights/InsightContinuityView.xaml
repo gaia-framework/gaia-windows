@@ -171,7 +171,6 @@
                         <TextBlock Text="{Binding Summary}" Style="{StaticResource Note}"/>
                         <TextBlock Text="{Binding Focus}" Style="{StaticResource Title}" Visibility="{Binding Focus, Converter={StaticResource ShowText}}"/>
                         <TextBlock x:Name="NextTitle" Text="{Binding Title}" Style="{StaticResource PreviewTitle}"/>
-                        <TextBlock Text="{Binding Step}" TextWrapping="Wrap" Visibility="{Binding Step, Converter={StaticResource ShowText}}"/>
                         <TextBlock Text="{Binding Estimate}" TextWrapping="Wrap" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                    Visibility="{Binding Estimate, Converter={StaticResource ShowText}}"/>
                         <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" Visibility="{Binding Reason, Converter={StaticResource ShowText}}"/>

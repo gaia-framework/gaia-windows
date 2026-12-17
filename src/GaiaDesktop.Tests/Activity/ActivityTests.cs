@@ -86,6 +86,12 @@ public sealed class ActivityTests
         Assert.Equal(valid ? check : null, vm.SuggestedCheck(reviewed, advice, "after none: " + line));
         Assert.Null(vm.SuggestedCheck(reviewed, advice, "Review"));
         Assert.Null(vm.SuggestedCheck(reviewed, advice, line.Replace("demo/app", "demo/other")));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, line.Replace("demo/app", "demo/app#wrong")));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, $"merged demo/app {new string('a', 40)} main {commit}"));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, $"merged demo/app#bad {new string('a', 40)} main {commit}"));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, "after review: " + line));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, "after 1: " + line));
+        Assert.Equal(valid ? check : null, vm.SuggestedCheck(reviewed, advice, "Review\nafter 1: " + line));
         var older = line.Replace("0123", "abcd");
         Assert.Null(vm.SuggestedCheck(reviewed, advice, older));
         Assert.Null(vm.SuggestedCheck(reviewed, advice, line + "\n" + older));

@@ -3509,6 +3509,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (CurrentConversation != null && CurrentConversation.Id == e.Conversation.Id)
             {
+                if (CurrentConversation.SummaryVersion > e.Conversation.SummaryVersion)
+                    return;
+
                 if ((e.Conversation.FreshChanged || e.Conversation.WorkUpdatesChanged ||
                     (e.Conversation.Fresh.HasValue && e.Conversation.Fresh != CurrentConversation.Fresh) ||
                     (e.Conversation.WorkUpdates != null && e.Conversation.WorkUpdates != CurrentConversation.WorkUpdates)) &&
@@ -3630,14 +3633,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // The editor refreshes the catalog even if the user cancels.
             NotifyModelInputChanged();
             if (edit == null) return;
-            var updatedConversation = edit.Conversation;
 
             // A Media Library or instant-chat draft has no server conversation yet.
             // Keep its text and selected references in this session; never create a Run
             // (or try to PATCH a null ID) just to choose an editing-capable chat model.
             if (string.IsNullOrWhiteSpace(CurrentConversation.Id))
             {
-                CurrentConversation.UpdateFromDto(updatedConversation);
+                CurrentConversation.UpdateFromDto(edit.Conversation);
                 edit.ApplyModelOptions?.Invoke();
                 OnPropertyChanged(nameof(CurrentConversation));
                 NotifyModelInputChanged();
@@ -3647,16 +3649,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams
-            {
-                Id = updatedConversation.Id,
-                Instructions = updatedConversation.Instructions,
-                Title = updatedConversation.Title,
-                Model = updatedConversation.Model,
-                Fresh = updatedConversation.FreshChanged ? updatedConversation.Fresh : null,
-                WorkUpdates = updatedConversation.WorkUpdatesChanged ? updatedConversation.WorkUpdates : null,
-                Delegation = updatedConversation.Delegation
-            });
+            var update = edit.ToUpdate();
+            var updated = await _conversationService.UpdateConversationAsync(update);
 
             if (!SameSession() || (_isDisposed && _chatAuthorization == null))
                 return;
@@ -3669,6 +3663,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            var updatedConversation = ChatSettingsResult.SavedChanges(update);
             if (StillEditing())
             {
                 if (updatedConversation.Fresh == true || updatedConversation.WorkUpdates == "on_request")

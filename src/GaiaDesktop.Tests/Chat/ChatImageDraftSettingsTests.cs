@@ -168,6 +168,86 @@ public sealed class ChatImageDraftSettingsTests
         Assert.False(other.Fresh);
     }
 
+    [Fact]
+    public void LiveChatUpdatesRespectPrivacySettingsAndIgnoreOlderSummaries()
+    {
+        EventHandler<ChatUpdatedEvent>? updated = null;
+        using var page = CreateViewModel((method, args) =>
+        {
+            if (method.Name == "add_ChatUpdated")
+                updated = (EventHandler<ChatUpdatedEvent>)args![0]!;
+            return InterfaceStub.Empty(method.ReturnType);
+        });
+        var originalDate = DateTime.UtcNow.AddDays(-1);
+        page.CurrentConversation = new() { Id = "chat", Fresh = false, WorkUpdates = "inherit", CreatedAt = originalDate };
+        void Push(string json)
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            var summary = GaiaDesktop.Services.Session.UserSessionService.MapConversationSummary(document.RootElement);
+            updated!(null, new() { Conversation = summary });
+        }
+
+        Push("""{"id":"chat","summaryVersion":4,"fresh":true,"workUpdates":"on_request","hasUnread":true}""");
+        Push("""{"id":"chat","summaryVersion":5,"title":"Changed"}""");
+        Push("""{"id":"chat","summaryVersion":3,"fresh":false,"workUpdates":"inherit"}""");
+        Assert.Equal("Changed", page.CurrentConversation.Title);
+        Assert.True(page.CurrentConversation.HasUnread);
+        Assert.True(page.CurrentConversation.Fresh);
+        Assert.Equal("on_request", page.CurrentConversation.WorkUpdates);
+
+        Push("""{"id":"chat","summaryVersion":6,"fresh":false,"workUpdates":"inherit","hasUnread":false}""");
+        Assert.False(page.CurrentConversation.HasUnread);
+        Assert.Equal("Changed", page.CurrentConversation.Title);
+        Assert.Equal(originalDate, page.CurrentConversation.CreatedAt);
+        Assert.False(page.CurrentConversation.Fresh);
+        Assert.Equal("inherit", page.CurrentConversation.WorkUpdates);
+    }
+
+    [Fact]
+    public async Task SavingATitleCannotRestoreOlderPrivacySettings()
+    {
+        var saving = new TaskCompletionSource<bool>();
+        ConversationDto? published = null;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            if (method.Name == "ShowEditChatDialogAsync")
+            {
+                var edited = (ConversationDto)args![0]!;
+                edited.Title = "New title";
+                return Task.FromResult<ChatSettingsResult?>(new(edited));
+            }
+
+            if (method.Name == "UpdateConversationAsync")
+                return saving.Task;
+            if (method.Name == "PublishChatUpdated")
+                published = ((ChatUpdatedEvent)args![0]!).Conversation;
+
+            return InterfaceStub.Empty(method.ReturnType);
+        }
+
+        using var page = CreateViewModel(Handle);
+        page.CurrentConversation = new() { Id = "chat", Fresh = false, WorkUpdates = "inherit", SummaryVersion = 1 };
+        var pending = page.EditChat();
+        page.CurrentConversation.UpdateFromDto(new() { Id = "chat", Fresh = true, WorkUpdates = "on_request", SummaryVersion = 2 });
+        saving.SetResult(true);
+        await pending;
+
+        Assert.Equal("New title", page.CurrentConversation.Title);
+        Assert.True(page.CurrentConversation.Fresh);
+        Assert.Equal("on_request", page.CurrentConversation.WorkUpdates);
+        Assert.Equal(2, page.CurrentConversation.SummaryVersion);
+        Assert.NotNull(published);
+        Assert.Null(published.Fresh);
+        Assert.Null(published.WorkUpdates);
+        Assert.Null(published.SummaryVersion);
+
+        var row = new ConversationViewModel { Id = "chat", HasUnread = true, ProjectId = "active", AssistantId = "assistant" };
+        row.UpdateFromDto(published);
+        Assert.True(row.HasUnread);
+        Assert.Equal("active", row.ProjectId);
+        Assert.Equal("assistant", row.AssistantId);
+    }
+
     [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]

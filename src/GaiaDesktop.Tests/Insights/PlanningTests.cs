@@ -58,6 +58,35 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public async Task RecommendationsHighlightTheStepAndExpireWhenMilestonesChangeAtTheSameRevision()
+    {
+        using var api = new Fixture { ContinuityEnabled = true, Planning = true, ReviewEnabled = true };
+        var vm = api.ViewModel();
+        await vm.LoadAsync(InsightTab.Continuity, new("project"), default);
+        var panel = vm.Continuity!;
+        var goal = Assert.Single(panel.Goals);
+        var recommended = new InsightNextAction(panel.Revision, vm.Now, 20, "recommended",
+            new(goal.Title, 12, "owner", "Keep the release on time.", goal.Data.Id, Step: "Write notes"), []);
+        foreach (var focus in new[] { null, goal.Data.Id })
+        {
+            var card = new InsightNextCard(recommended, panel, focus);
+            Assert.Equal(goal.Title, card.Focus);
+            Assert.Equal("Write notes", card.Title);
+        }
+
+        await vm.RecommendAsync(panel, 20, null, goal.Data.Id, default);
+        Assert.True(panel.Planning!.HasResult);
+        api.AllStepsDone = true;
+        await vm.LoadAsync(InsightTab.Continuity, new("project"), default);
+        Assert.Equal(panel.Revision, vm.Continuity!.Revision);
+        Assert.False(vm.Continuity.Planning!.HasResult);
+        await vm.RecommendAsync(panel, 20, null, goal.Data.Id, default);
+        await vm.CompareAsync(panel, goal, new InsightScenario.Effort(1, 30), default);
+        Assert.Equal(1, api.PlanningReads);
+        Assert.False(vm.Continuity.Planning.HasResult);
+    }
+
+    [Fact]
     public async Task FullyCheckedGoalsAreExcludedButOtherWorkCanStillBeRequested()
     {
         using var api = new Fixture { ContinuityEnabled = true, Planning = true, AllStepsDone = true, ReviewEnabled = true };

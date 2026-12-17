@@ -124,7 +124,7 @@ internal sealed partial class IdentityPageSmoke
                         Situations = (InsightSituation[])[new(goal, "Framework release", "One milestone remains.", now, [], []) { Outlook = outlook }]
                     },
                 "/api/v1/me/insights/planning/next" => new InsightNextAction(4, now, 19, "recommended",
-                    new("Review SDK changes", 12, "owner", "The review unblocks the Framework release.", goal),
+                    new("Framework release", 12, "owner", "The review unblocks the Framework release.", goal, Step: "Review SDK changes"),
                     (string[])["Calendar coverage ends after your next meeting."]),
                 "/api/v1/me/insights/planning/scenario" => new InsightComparison(4, now,
                     "Move the Framework release to tomorrow.", outlook, outlook with
@@ -210,6 +210,10 @@ internal sealed partial class IdentityPageSmoke
         Require(next.DefaultButton == ContentDialogButton.Primary, "The time preview needs a keyboard default.");
         Invoke(ButtonFor(next, "Find a step"));
         await Until(() => !vm.Busy && vm.Continuity?.Planning?.HasNext == true);
+        if (synthetic)
+            Require(vm.Continuity?.Planning?.Next is { Focus: "Framework release", Title: "Review SDK changes" },
+                "The step must be the heading, with its goal shown once.");
+
         await Shot(surface, "time-fit.png");
         Trace(synthetic ? "Requested 20 minutes and displayed a 12-minute action inside 19 minutes." :
             "Received and displayed a server decision for a 20-minute window.");
@@ -338,15 +342,17 @@ internal sealed partial class IdentityPageSmoke
         var choices = Desc<ComboBox>(create).Single(box => box.Header as string == "Work updates");
         var memoryChoice = Desc<ComboBox>(create).Single(box => box.Header as string == "Memory");
         Require(!choices.IsEnabled && memoryChoice.SelectedIndex == 0, "Account Fresh default did not win.");
+        await Until(() => Desc<TextBlock>(create).Any(text => text.Text.Contains("Fresh chats by default")));
         memoryChoice.StartBringIntoView();
         await Shot(create, "new-chat-default.png");
         memoryChoice.SelectedIndex = 2;
-        await Until(() => choices.IsEnabled);
+        await Until(() => choices.IsEnabled && Desc<TextBlock>(create).Any(text => text.Text.Contains("keeps your memory settings")));
         choices.SelectedIndex = 1;
         await Until(() => create.ViewModel.WorkUpdatesIndex == 1);
         await Shot(create, "new-chat-quiet.png");
         memoryChoice.SelectedIndex = 1;
-        await Until(() => !choices.IsEnabled);
+        await Until(() => !choices.IsEnabled && Desc<TextBlock>(create).Any(text => text.Text.Contains("Fresh chats skip")));
+        await Shot(create, "new-chat-fresh.png");
         create.Hide();
         await creating;
         Require(server.Writes == 0, "Chat previews should never create a conversation.");

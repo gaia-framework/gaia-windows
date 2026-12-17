@@ -84,7 +84,10 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             set
             {
                 if (SetProperty(ref memoryModeIndex, value))
+                {
                     OnPropertyChanged(nameof(CanChooseWorkUpdates));
+                    OnPropertyChanged(nameof(WorkUpdatesHelp));
+                }
             }
         }
 
@@ -92,6 +95,13 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
         public bool CanChooseWorkUpdates => SupportsWorkUpdates &&
             (MemoryModeIndex == 2 || (MemoryModeIndex == 0 && !freshDefault));
+
+        public string WorkUpdatesHelp => MemoryModeIndex switch
+        {
+            0 when freshDefault => "Your account starts Fresh chats by default. Choose “Use memory” to allow work updates.",
+            1 => "Fresh chats skip work updates, recall and background learning.",
+            _ => "“Only when I ask” pauses automatic work updates and keeps your memory settings."
+        };
 
         public int WorkUpdatesIndex { get; set; }
 
@@ -111,6 +121,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
             OnPropertyChanged(nameof(SupportsWorkUpdates));
             OnPropertyChanged(nameof(CanChooseWorkUpdates));
+            OnPropertyChanged(nameof(WorkUpdatesHelp));
         }
 
         public bool DelegationEnabled { get => _delegationEnabled; set => SetProperty(ref _delegationEnabled, value); }
