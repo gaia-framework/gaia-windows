@@ -112,7 +112,10 @@ public sealed partial class ActivityPage
                 Text = parameter.Value ?? "",
                 PlaceholderText = ParameterExample(parameter.Kind),
                 IsSpellCheckEnabled = false,
-                MaxLength = 160
+                // Keep the entire paste visible so an invalid target cannot be silently shortened.
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 104
             };
             AutomationProperties.SetName(box, parameter.Label);
             fields.Add(parameter.Key, box);
@@ -125,10 +128,17 @@ public sealed partial class ActivityPage
     private static Dictionary<string, string> ReadFields(Dictionary<string, TextBox> fields) =>
         fields.ToDictionary(entry => entry.Key, entry => entry.Value.Text.Trim(), StringComparer.Ordinal);
 
-    private static string ParameterError(Dictionary<string, TextBox> fields) =>
-        fields.Values.Any(field => field.Text.Length > 160 || field.Text.Any(char.IsControl))
-            ? "Enter each value on one line without tabs or control characters."
-            : "";
+    private static string ParameterError(ActivityRoutine routine, Dictionary<string, TextBox> fields)
+    {
+        foreach (var parameter in routine.Parameters ?? [])
+        {
+            var error = RoutineRow.InputError(parameter, fields[parameter.Key].Text);
+            if (error.Length > 0)
+                return error;
+        }
+
+        return "";
+    }
 
     private async Task PreviewRoutineAsync(ActivityBriefing reviewed, RoutineRow row)
     {
@@ -145,7 +155,7 @@ public sealed partial class ActivityPage
         var fields = ParameterFields(panel, routine);
         var note = ValidationNote();
         panel.Children.Add(note);
-        if (await ShowAsync("Use routine", panel, "Create draft", "Cancel", () => Valid(note, ParameterError(fields))))
+        if (await ShowAsync("Use routine", panel, "Create draft", "Cancel", () => Valid(note, ParameterError(routine, fields))))
             await CreateDraftAsync(reviewed, ActivityChange.UseRoutine(routine.Id, ReadFields(fields)));
     }
 
@@ -172,7 +182,7 @@ public sealed partial class ActivityPage
         panel.Children.Add(note);
         panel.Children.Add(Note("Changes create a new version and clear any draft based on this routine. Existing assignments keep their settings."));
         if (!await ShowAsync("Edit routine", panel, "Save version", "Cancel",
-            () => Valid(note, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : ParameterError(fields))))
+            () => Valid(note, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : ParameterError(routine, fields))))
             return;
 
         var defaults = ReadFields(fields);

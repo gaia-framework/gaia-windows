@@ -465,7 +465,13 @@
                         </Grid>
                         <InfoBar Severity="Error" IsClosable="False"
                             IsOpen="{x:Bind ViewModel.HasSetupError, Mode=OneWay}"
-                            Message="{x:Bind ViewModel.SetupError, Mode=OneWay}" />
+                            Message="{x:Bind ViewModel.SetupError, Mode=OneWay}">
+                            <InfoBar.ActionButton>
+                                <Button Content="Reload voice models"
+                                    Command="{x:Bind ViewModel.RefreshVoiceModelsCommand}"
+                                    Visibility="{x:Bind ViewModel.CatalogUnavailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
                         <voiceControls:LiveVoicePanel ViewModel="{x:Bind ViewModel.LiveCall, Mode=OneWay}" />
                     </StackPanel>
                 </Border>

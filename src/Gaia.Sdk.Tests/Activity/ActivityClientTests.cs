@@ -220,6 +220,24 @@ public sealed class ActivityClientTests
     }
 
     [Fact]
+    public async Task LargeRoutineParameterKeysSurvivePreviewAndEditing()
+    {
+        using var backend = new Server();
+        using var http = new HttpClient(backend);
+        var client = new ActivityClient(http, backend, backend, backend);
+        var id = Guid.NewGuid().ToString();
+        var values = new Dictionary<string, string> { ["p100"] = "owner/repo", ["p999"] = "v2" };
+
+        await client.UpdateContinuityAsync(42, ActivityChange.UseRoutine(id, values));
+        Assert.Equal("owner/repo", backend.Body.GetProperty("inputs").GetProperty("p100").GetString());
+        await client.UpdateContinuityAsync(43, ActivityChange.EditRoutine(id, 3, "Release", values, true));
+        Assert.Equal("v2", backend.Body.GetProperty("defaults").GetProperty("p999").GetString());
+
+        Assert.Throws<ArgumentException>(() => ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["p1000"] = "v2" }));
+        Assert.Throws<ArgumentException>(() => ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["p010"] = "v2" }));
+    }
+
+    [Fact]
     public void InvalidBriefingChangesCannotBecomeAssignments()
     {
         var id = Guid.NewGuid().ToString();

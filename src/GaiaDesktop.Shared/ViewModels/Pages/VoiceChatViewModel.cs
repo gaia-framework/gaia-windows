@@ -69,6 +69,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private string _connectionStatus = "Disconnected";
         private string _setupError = string.Empty;
+        private bool _catalogUnavailable;
+        private int _catalogRequest;
         private string _platform = "openai";
         private string _transcript = "";
         private string _messageText = "";
@@ -95,6 +97,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private bool _disposed;
 
         public IAsyncRelayCommand StartSessionCommand { get; }
+
+        public IAsyncRelayCommand RefreshVoiceModelsCommand { get; }
 
         public IAsyncRelayCommand EndSessionCommand { get; }
 
@@ -123,6 +127,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public bool HasSetupError => SetupError.Length > 0;
+
+        public bool CatalogUnavailable
+        {
+            get => _catalogUnavailable;
+            private set
+            {
+                if (SetVoiceProperty(ref _catalogUnavailable, value))
+                    _ = UpdatePropertiesAsync(nameof(CanConnect));
+            }
+        }
 
         public string Platform
         {
@@ -246,7 +260,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             set => SetVoiceProperty(ref _backgroundModeEnabled, value);
         }
 
-        public bool CanConnect => !_disposed && !_ending && !_isBusy && ConnectionStatus == "Disconnected";
+        public bool CanConnect => !_disposed && !_ending && !_isBusy && !CatalogUnavailable && ConnectionStatus == "Disconnected";
 
         public bool CanDisconnect => ConnectionStatus != "Disconnected";
 
@@ -343,6 +357,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _platform = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
             _audioSession.AudioChunkCaptured += OnAudioChunkCaptured;
             StartSessionCommand = new AsyncRelayCommand(StartSessionAsync, () => CanConnect);
+            RefreshVoiceModelsCommand = new AsyncRelayCommand(LoadRealtimeProvidersAsync);
             EndSessionCommand = new AsyncRelayCommand(EndSessionAsync, () => CanDisconnect);
             SendMessageCommand = new AsyncRelayCommand(SendCurrentMessageAsync, () => CanSendMessage);
             CopyMessagesCommand = new RelayCommand(CopyMessages, () => Messages.Count > 0);
@@ -363,35 +378,52 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public async Task LoadRealtimeProvidersAsync()
         {
-            if (IsSessionActive)
+            if (_disposed || IsSessionActive)
                 return;
 
-            var response = await _realtimeProviderService.GetProvidersAsync();
-            var catalog = await _realtimeProviderService.GetVoiceModelsAsync();
+            var request = Interlocked.Increment(ref _catalogRequest);
+            RealtimeProvidersResponseDto? response;
+            VoiceCatalogDto catalog;
+            try
+            {
+                response = await _realtimeProviderService.GetProvidersAsync();
+                catalog = await _realtimeProviderService.GetVoiceModelsAsync();
+            }
+            catch (Exception error)
+            {
+                _voiceDiagnostics.Report(VoiceFailureComponent.Startup, error);
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (!_disposed && !IsSessionActive && request == _catalogRequest)
+                        ClearCatalog("Voice models couldn’t load. Check your connection and try again.");
+                });
+                return;
+            }
+
             var providers = RealtimeProviderSelection.ForCalls(response, catalog.Models);
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                // A call may have started while the catalog was loading.
-                if (IsSessionActive)
+                // Navigation, sign-out or a call can supersede a pending catalog request.
+                if (_disposed || IsSessionActive || request != _catalogRequest)
                     return;
+
+                var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? Platform;
+                var provider = RealtimeProviderSelection.SelectProvider(providers, savedProvider);
+                if (provider == null)
+                {
+                    ClearCatalog("No voice providers are available. Check the server’s voice configuration.");
+                    return;
+                }
 
                 var previousId = SelectedVoiceModel?.Id;
                 var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
+                CatalogUnavailable = false;
+                SetupError = string.Empty;
                 RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
                 VoiceModels.Clear();
 
                 foreach (var model in catalog.Models.Where(model => model.Availability.Configured))
                     VoiceModels.Add(model);
-
-                var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? Platform;
-                var provider = RealtimeProviderSelection.SelectProvider(providers, savedProvider);
-
-                if (provider == null)
-                {
-                    SelectedVoiceModel = null;
-                    SelectedRealtimeProvider = null;
-                    return;
-                }
 
                 _selectedRealtimeProvider = provider;
                 _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
@@ -399,6 +431,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var previous = VoiceModels.FirstOrDefault(model => model.Id == previousId && model.Provider == provider.Name);
                 ApplyProvider(provider, previous, savedVoice);
             });
+        }
+
+        private void ClearCatalog(string message)
+        {
+            CatalogUnavailable = true;
+            VoiceModels.Clear();
+            RealtimeProviders.Clear();
+            SelectedVoiceModel = null;
+            SelectedRealtimeProvider = null;
+            SetupError = message;
         }
 
         public async void StartSession() => await StartSessionAsync();
@@ -675,6 +717,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void OnLogout(object? sender, LogoutRequestedEvent args)
         {
+            Interlocked.Increment(ref _catalogRequest);
             _cts?.Cancel();
             _ = CloseAsync("Signed out");
             LiveCall.Begin(null);

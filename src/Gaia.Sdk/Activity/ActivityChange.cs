@@ -116,7 +116,7 @@ public sealed class ActivityChange
         ArgumentNullException.ThrowIfNull(values);
         foreach (var (key, value) in values)
         {
-            if (key.Length is < 2 or > 3 || key[0] != 'p' || key[1] == '0' || !key[1..].All(char.IsAsciiDigit))
+            if (key.Length is < 2 or > 4 || key[0] != 'p' || key[1] == '0' || !key[1..].All(char.IsAsciiDigit))
                 throw new ArgumentException("Use the routine’s parameter keys.", nameof(values));
 
             if (value == null || value.Length > 160 || value.Any(char.IsControl))

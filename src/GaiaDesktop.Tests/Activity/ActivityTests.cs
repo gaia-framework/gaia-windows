@@ -11,6 +11,35 @@ namespace GaiaDesktop.Tests.Activity;
 
 public sealed class ActivityTests
 {
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("2028-02-29T10:00:00Z", true)]
+    [InlineData("2028-02-29T10:00:00.123456789+05:30", true)]
+    [InlineData("2028-02-29T10:00:00-04:00", true)]
+    [InlineData("2027-02-29T10:00:00Z", false)]
+    [InlineData("2028-02-30T10:00:00Z", false)]
+    [InlineData("2028-02-29T10:00Z", false)]
+    [InlineData("2028-02-29T10:00:00", false)]
+    [InlineData("2028-02-29T10:00:00+0530", false)]
+    [InlineData("2028-02-29T10:00:00+24:59", false)]
+    [InlineData("2028-02-29T24:00:00Z", false)]
+    [InlineData("2028-02-29T10:00:00.Z", false)]
+    [InlineData("2028-02-29T10:00:00.aZ", false)]
+    public void RoutineTimesRequireRealCalendarDaysSecondsAndAnExplicitOffset(string input, bool valid)
+    {
+        var error = RoutineRow.InputError(new("p1", "Wait until", "date"), input);
+        Assert.Equal(valid, error.Length == 0);
+    }
+
+    [Fact]
+    public void LongOrMultilineRoutineTargetsCannotBeSilentlyShortened()
+    {
+        var field = new ActivityRoutineParameter("p1", "Repository", "repository");
+        Assert.Empty(RoutineRow.InputError(field, new string('a', 160)));
+        Assert.Contains("160", RoutineRow.InputError(field, new string('a', 161)));
+        Assert.Contains("one line", RoutineRow.InputError(field, "owner/repo\r\nother/repo"));
+    }
+
     [Fact]
     public async Task HistoryAdvancesOpaqueCursorAndStopsOnRepeatedPage()
     {

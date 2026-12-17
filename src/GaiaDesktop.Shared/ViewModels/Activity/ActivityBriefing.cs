@@ -161,6 +161,40 @@ public sealed record LinkedAssignment(string Id, int Number)
 
 public sealed record RoutineRow(ActivityRoutine Routine, bool CanPlan)
 {
+    public static string InputError(ActivityRoutineParameter field, string value)
+    {
+        if (value.Length > 160)
+            return $"{field.Label} must be 160 characters or fewer.";
+
+        if (value.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+            return $"{field.Label} must be one line without tabs or control characters.";
+
+        if (field.Kind == "date" && !string.IsNullOrWhiteSpace(value) && !IsTimestamp(value.Trim()))
+            return $"{field.Label} needs a valid date, seconds and a UTC offset. For example, 2027-03-21T10:00:00Z.";
+
+        return "";
+    }
+
+    // Validate without converting the instant. Preserve the caller's offset and fractional precision.
+    private static bool IsTimestamp(ReadOnlySpan<char> text)
+    {
+        const int seconds = 19;
+        if (text.Length <= seconds || !DateTime.TryParseExact(text[..seconds], "yyyy-MM-dd'T'HH:mm:ss",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return false;
+
+        if (text[^1] == 'Z')
+            text = text[..^1];
+        else if (text[^6] is '+' or '-' && TimeOnly.TryParseExact(text[^5..], "HH:mm",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            text = text[..^6];
+        else
+            return false;
+
+        return text.Length == seconds || text.Length > seconds + 1 && text[seconds] == '.' &&
+            !text[(seconds + 1)..].ContainsAnyExceptInRange('0', '9');
+    }
+
     public bool CanEdit { get; init; }
 
     public bool CanRestore => CanEdit && Routine.History?.Any(entry => entry.Version != Routine.Version) == true;

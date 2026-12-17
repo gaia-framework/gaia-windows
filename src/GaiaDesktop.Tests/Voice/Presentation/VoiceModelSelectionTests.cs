@@ -56,6 +56,50 @@ public sealed class VoiceModelSelectionTests
     }
 
     [Fact]
+    public async Task FailedCatalogRefreshClearsOldOptionsAndCanRetryWithoutStartingACall()
+    {
+        var queue = new Queue<Action>();
+        var catalog = new VoiceCatalogDto { Models = [ManagedAzure()] };
+        var loads = new Queue<Task<VoiceCatalogDto>>();
+        loads.Enqueue(Task.FromResult(catalog));
+        loads.Enqueue(Task.FromException<VoiceCatalogDto>(new HttpRequestException("PRIVATE_PROVIDER_DETAIL")));
+        loads.Enqueue(Task.FromResult(new VoiceCatalogDto()));
+        loads.Enqueue(Task.FromResult(catalog));
+        using var page = Create(queue, load: loads.Dequeue);
+
+        async Task RefreshAsync()
+        {
+            var pending = page.RefreshVoiceModelsCommand.ExecuteAsync(null);
+            Drain(queue);
+            await pending.WaitAsync(TimeSpan.FromSeconds(2));
+            Drain(queue);
+        }
+
+        await RefreshAsync();
+        Assert.Same(catalog.Models[0], page.SelectedVoiceModel);
+
+        await RefreshAsync();
+        Assert.True(page.CatalogUnavailable);
+        Assert.DoesNotContain("PRIVATE_PROVIDER_DETAIL", page.SetupError);
+        Assert.Null(page.SelectedVoiceModel);
+        Assert.Null(page.SelectedRealtimeVoice);
+        Assert.Empty(page.VoiceModels);
+        Assert.False(page.StartSessionCommand.CanExecute(null));
+
+        await RefreshAsync();
+        Assert.True(page.CatalogUnavailable);
+        Assert.Contains("No voice providers", page.SetupError);
+        Assert.False(page.CanConnect);
+
+        await RefreshAsync();
+        Assert.False(page.CatalogUnavailable);
+        Assert.False(page.HasSetupError);
+        Assert.True(page.CanConnect);
+        Assert.Same(catalog.Models[0], page.SelectedVoiceModel);
+        Assert.False(page.IsSessionActive);
+    }
+
+    [Fact]
     public void MixedCatalogKeepsEnabledRealtimeDefaultsAndIgnoresUnusableModels()
     {
         var live = ManagedAzure();
@@ -172,13 +216,17 @@ public sealed class VoiceModelSelectionTests
         Voices = [voice]
     };
 
-    private static VoiceChatViewModel Create(Queue<Action> queue, VoiceCatalogDto? catalog = null)
+    private static VoiceChatViewModel Create(Queue<Action> queue, VoiceCatalogDto? catalog = null,
+        Func<Task<VoiceCatalogDto>>? load = null)
     {
         object Stub(Type contract)
         {
             var proxy = DispatchProxy.Create(contract, typeof(ChatImageDraftSettingsTests.InterfaceStub));
             ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
             {
+                if (method.Name == "GetVoiceModelsAsync" && load != null)
+                    return load();
+
                 if (method.Name == "GetVoiceModelsAsync" && catalog != null)
                     return Task.FromResult(catalog);
 

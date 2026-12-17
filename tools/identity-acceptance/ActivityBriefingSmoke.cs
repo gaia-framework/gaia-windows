@@ -133,6 +133,11 @@ internal sealed partial class IdentityPageSmoke
                 Invoke(await Find(routines, "Edit routine", context => context is RoutineRow row && row.Routine.Id == routineId));
                 var editor = await Prompt("Edit routine");
                 var invalidField = Desc<TextBox>(editor).First(box => box.Header is TextBlock);
+                invalidField.Text = new string('x', 161);
+                Accept(editor);
+                await Until(() => OpenDialog(frame) == editor && invalidField.Text.Length == 161 &&
+                    Desc<TextBlock>(editor).Any(text => text.Text.Contains("160 characters", StringComparison.Ordinal) &&
+                        text.Visibility == Visibility.Visible));
                 invalidField.Text = "invalid\tinput";
                 Accept(editor);
                 await Until(() => OpenDialog(frame) == editor && Desc<TextBlock>(editor).Any(text =>

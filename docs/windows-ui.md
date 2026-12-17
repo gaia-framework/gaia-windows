@@ -12,7 +12,9 @@ an editable draft. The existing proposal and start confirmations remain separate
 **New objective** can link an available Insights goal in the same destination.
 
 Under **Saved routines**, use values for one preview or choose **Edit routine** to change
-the name, availability and saved defaults. **Recent assignments** opens up to five recent
+the name, availability and saved defaults. Each input accepts one line of up to 160
+characters. Include seconds and the UTC offset for a date, as in `2027-03-21T10:00:00Z`
+or `2027-03-21T06:00:00-04:00`. **Recent assignments** opens up to five recent
 uses, with the version used and current status for each. Open an assignment to review its
 evidence. In **Versions**, expand **Saved defaults** to check values before restoring an
 earlier configuration as a new version. Older servers may omit this information.
