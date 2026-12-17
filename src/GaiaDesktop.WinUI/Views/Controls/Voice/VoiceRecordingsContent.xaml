@@ -8,7 +8,9 @@
   <converters:BooleanToVisibilityConverter x:Key="Visible" />
  </UserControl.Resources>
  <StackPanel Spacing="12" Padding="0,0,0,8">
- <TextBlock Text="{x:Bind ViewModel.RecordingStatus, Mode=OneWay}" TextWrapping="Wrap" />
+ <TextBlock TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+  <Run Text="Recording" FontWeight="SemiBold"/> &#x00B7; <Run Text="{x:Bind ViewModel.RecordingStatus, Mode=OneWay}"/>
+ </TextBlock>
  <Grid Visibility="{x:Bind ShowError, Mode=OneWay, Converter={StaticResource Visible}}">
   <TextBlock Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
  </Grid>

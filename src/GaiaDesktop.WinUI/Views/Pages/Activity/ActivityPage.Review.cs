@@ -20,7 +20,8 @@ public sealed partial class ActivityPage
     };
 
     private async Task<bool> ShowAsync(string title, FrameworkElement content, string primary = "",
-        string close = "Close", Func<bool>? validate = null, Action? edit = null, string secondary = "Discard and edit")
+        string close = "Close", Func<bool>? validate = null, Action? edit = null, string secondary = "Discard and edit",
+        bool defaultToClose = false)
     {
         if (disposed || !vm.Current || dialog != null || XamlRoot == null)
             return false;
@@ -32,7 +33,8 @@ public sealed partial class ActivityPage
             PrimaryButtonText = primary,
             CloseButtonText = close,
             SecondaryButtonText = edit == null ? "" : secondary,
-            DefaultButton = validate == null ? ContentDialogButton.None : ContentDialogButton.Primary,
+            DefaultButton = defaultToClose ? ContentDialogButton.Close :
+                validate == null ? ContentDialogButton.None : ContentDialogButton.Primary,
             RequestedTheme = ActualTheme,
             Content = new ScrollViewer
             {
@@ -68,7 +70,7 @@ public sealed partial class ActivityPage
         var warning = reviewed.Frozen
             ? "Allow new changes to be approved for this account again. Each change still needs your review."
             : "Block new approvals on every device and revoke pending reminder and release permissions. Monitoring and checks will continue. Already dispatched work may still finish.";
-        if (await ShowAsync(vm.PolicyAction, Note(warning), vm.PolicyAction, "Cancel"))
+        if (await ShowAsync(vm.PolicyAction, Note(warning), vm.PolicyAction, "Cancel", defaultToClose: true))
         {
             await vm.SetFrozenAsync(reviewed, token);
             Render();
@@ -132,7 +134,7 @@ public sealed partial class ActivityPage
                 _ => "Start"
             };
             if (await ShowAsync("Review assignment", Review(plan), label, "Review later",
-                edit: plan.Actions.Contains("stop") ? () => revise = true : null))
+                edit: plan.Actions.Contains("stop") ? () => revise = true : null, defaultToClose: true))
             {
                 await SubmitAsync(plan, action);
                 return;
@@ -480,8 +482,10 @@ public sealed partial class ActivityPage
             content.Children.Add(Note(step.Evidence));
 
         if (step.Operation is { } operation)
-        {
             content.Children.Add(Note(operation.Effect));
+
+        if (step.Target.Length > 0)
+        {
             var target = Note(step.Target);
             target.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas");
             content.Children.Add(target);
@@ -513,7 +517,7 @@ public sealed partial class ActivityPage
                 "approve" => "Approve this change",
                 _ => choice.Label
             };
-            if (!await ShowAsync(choice.Label, panel, confirm, "Cancel"))
+            if (!await ShowAsync(choice.Label, panel, confirm, "Cancel", defaultToClose: true))
                 return;
         }
 

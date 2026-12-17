@@ -43,6 +43,23 @@ public sealed class InsightsClientTests
             Assert.Equal(7, change.GetProperty("revision").GetInt32());
         }
 
+        await client.ReviewSituationLinkAsync(view.Revision, situation.Id, link.ItemId, "confirm", default, default);
+        using var legacy = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.False(legacy.RootElement.TryGetProperty("itemRevision", out _));
+        Assert.False(legacy.RootElement.TryGetProperty("relation", out _));
+
+        await client.ReviewSituationEvidenceAsync(view.Revision, situation.Id, link.ItemId, "confirm", 3, "blocks", scope);
+        using var evidence = JsonDocument.Parse(handler.Bodies[^1]!);
+        Assert.Equal("blocks", evidence.RootElement.GetProperty("relation").GetString());
+        Assert.Equal(3, evidence.RootElement.GetProperty("itemRevision").GetInt32());
+        Assert.Equal("project", evidence.RootElement.GetProperty("projectId").GetString());
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.ReviewSituationEvidenceAsync(7, situation.Id, link.ItemId, "confirm", 3, "unknown"));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.ReviewSituationEvidenceAsync(7, situation.Id, link.ItemId, "exclude", 3, "blocks"));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.ReviewSituationEvidenceAsync(7, situation.Id, link.ItemId, "confirm", -1, "blocks"));
+
         await client.UpdateLearningAsync(9, new() { InvestigationLimit = 0 });
         using var settings = JsonDocument.Parse(handler.Bodies[^1]!);
         Assert.Equal(3, settings.RootElement.EnumerateObject().Count());

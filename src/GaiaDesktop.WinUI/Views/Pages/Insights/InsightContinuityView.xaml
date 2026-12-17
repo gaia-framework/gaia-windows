@@ -31,6 +31,11 @@
                 <TextBlock Text="{Binding Data.Title}" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
                 <TextBlock Text="{Binding Reason}" Style="{StaticResource Note}" IsTextSelectionEnabled="True"
                            Visibility="{Binding Reason, Converter={StaticResource ShowText}}"/>
+                <TextBlock Text="{Binding ReviewNotice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                           Visibility="{Binding ReviewNotice, Converter={StaticResource ShowText}}"/>
+                <ComboBox Header="Relationship to goal" ItemsSource="{Binding Relations}" DisplayMemberPath="Label"
+                          SelectedItem="{Binding Selection, Mode=TwoWay}" AutomationProperties.HelpText="{Binding Data.Title}"
+                          HorizontalAlignment="Stretch" Visibility="{Binding CanChoose, Converter={StaticResource Show}}"/>
                 <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
                     <HyperlinkButton DataContext="{Binding Link}" Content="{Binding Label}" AutomationProperties.Name="{Binding AccessibleName}"
                                      Padding="0,4,8,4" Click="Follow"/>

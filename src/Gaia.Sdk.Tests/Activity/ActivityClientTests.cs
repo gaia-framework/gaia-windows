@@ -166,6 +166,11 @@ public sealed class ActivityClientTests
         var personal = await client.GetContinuityAsync();
         Assert.Equal("GET /api/v1/me/activity/continuity", backend.Path);
         Assert.Equal("Waiting", Assert.Single(personal.Items).Reason);
+        var routine = Assert.Single(personal.Routines);
+        var previous = Assert.Single(routine.History!);
+        Assert.False(previous.Enabled);
+        Assert.Equal("owner/app", Assert.Single(previous.Parameters!).Value);
+        Assert.Equal("a", Assert.Single(routine.Executions!).AssignmentId);
         await client.UpdateContinuityAsync(personal.Revision, ActivityChange.MarkReviewed(personal));
         Assert.Equal("POST /api/v1/me/activity/continuity", backend.Path);
         Assert.Equal(3, backend.Body.EnumerateObject().Count());
@@ -188,6 +193,11 @@ public sealed class ActivityClientTests
             (ActivityChange.PlanNextSteps("Launch"), "plan", "objective"),
             (ActivityChange.PlanNextSteps("Launch", ["Check"]), "plan", "objective milestones"),
             (ActivityChange.PlanObjective(id), "plan", "goalId"),
+            (ActivityChange.CreateLinkedObjective("Release", ["Read checks"], id), "objective", "insightGoalId title milestones"),
+            (ActivityChange.Planning(true, true, false, 2), "planning", "suggestPlans autoReplan suggestRoutines maxReplans"),
+            (ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["p1"] = "owner/repo" }), "plan", "routineId inputs"),
+            (ActivityChange.EditRoutine(id, 2, "Release", new Dictionary<string, string>(), false), "editRoutine", "routineId version title defaults enabled"),
+            (ActivityChange.RestoreRoutine(id, 2, 1), "restoreRoutine", "routineId version restoreVersion"),
             (ActivityChange.UseRoutine(id), "plan", "routineId"),
             (ActivityChange.Replan(new(id, 8)), "plan", "assignmentId assignmentRevision"),
             (ActivityChange.ProposePlan(id, "Review", ["Check"]), "propose", "planId title steps"),
@@ -210,10 +220,32 @@ public sealed class ActivityClientTests
     }
 
     [Fact]
+    public async Task LargeRoutineParameterKeysSurvivePreviewAndEditing()
+    {
+        using var backend = new Server();
+        using var http = new HttpClient(backend);
+        var client = new ActivityClient(http, backend, backend, backend);
+        var id = Guid.NewGuid().ToString();
+        var values = new Dictionary<string, string> { ["p100"] = "owner/repo", ["p999"] = "v2" };
+
+        await client.UpdateContinuityAsync(42, ActivityChange.UseRoutine(id, values));
+        Assert.Equal("owner/repo", backend.Body.GetProperty("inputs").GetProperty("p100").GetString());
+        await client.UpdateContinuityAsync(43, ActivityChange.EditRoutine(id, 3, "Release", values, true));
+        Assert.Equal("v2", backend.Body.GetProperty("defaults").GetProperty("p999").GetString());
+
+        Assert.Throws<ArgumentException>(() => ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["p1000"] = "v2" }));
+        Assert.Throws<ArgumentException>(() => ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["p010"] = "v2" }));
+    }
+
+    [Fact]
     public void InvalidBriefingChangesCannotBecomeAssignments()
     {
         var id = Guid.NewGuid().ToString();
         Assert.Throws<ArgumentException>(() => ActivityChange.Settings("everything", true));
+        Assert.Throws<ArgumentException>(() => ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["p1"] = "a\nb" }));
+        Assert.Throws<ArgumentException>(() => ActivityChange.UseRoutine(id, new Dictionary<string, string> { ["id"] = id }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActivityChange.RestoreRoutine(id, 0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ActivityChange.Planning(true, true, true, 11));
         Assert.Throws<ArgumentException>(() => ActivityChange.CreateObjective("Launch", []));
         Assert.Throws<ArgumentException>(() => ActivityChange.UpdateObjective(id, "start"));
         Assert.Throws<ArgumentException>(() => ActivityChange.ProposePlan(id, "Launch", ["one\ntwo"]));
@@ -298,7 +330,15 @@ public sealed class ActivityClientTests
                 "summary" => new { needsYou = 1, active = 2, asOf = DateTimeOffset.UnixEpoch },
                 "continuity" => new ActivityContinuity(42, new DateTimeOffset(2026, 12, 31, 19, 0, 0, 123, TimeSpan.FromHours(-5)),
                     [], 1, [new() { Id = "1", Source = "delegation", SourceId = "a", Title = "Review", Status = "review", Reason = "Waiting" }],
-                    "inbox", false, [], [], [], []),
+                    "inbox", false, [], [new ActivityRoutine("r", "Release", ["Check release"], 1)
+                    {
+                        History = [new ActivityRoutineVersion(1, "Release")
+                        {
+                            Enabled = false,
+                            Parameters = [new("p1", "Repository", "repository", "owner/app")]
+                        }],
+                        Executions = [new("a", 2, "Check release", "completed", DateTimeOffset.UnixEpoch)]
+                    }], [], []),
                 "activity" => new { items = new[] { new { id = "id", sourceId = "id", source = "future-source", title = "Title", status = "pending" } } },
                 "handoffs" => new { code = "ABCDEF", expiresAt = DateTimeOffset.UnixEpoch },
                 "revoke" => new { revoked = true },

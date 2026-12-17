@@ -1,5 +1,32 @@
 # GPT-Live on Windows
 
+## Selecting a managed model
+
+Open **Voice chat** and choose the provider, model and voice. You can also select the
+model in a conversation. When providers use the same model name, the provider label
+distinguishes them. A server with only a managed Live deployment can offer calls without
+configuring its older Realtime endpoint. An existing Realtime configuration keeps its
+default when both runtimes are available.
+
+For example, a configured `azure:gpt-live-1.1` model with runtime `live`, protocol version
+1 and route `/live` uses GAIA's managed session. The app sends the full ID to GAIA.
+Azure deployment names and credentials belong on the server. If the model is missing,
+check the signed-in account's voice catalog and server availability before changing
+the selected voice.
+
+## Checking assignments from a new call
+
+When your server offers `find_work`, ask about a named assignment in a normal private call
+in the same personal, project or assistant scope. Include “completed” to check recent history.
+GAIA can ask which one you mean when several items match. A new call can read current status
+without restarting the previous task. Fresh calls cannot retrieve this context.
+A routine preview never starts work. In a managed chat or GPT-Live call, select
+`get_briefing`, `use_routine` and `propose_routine` if using a custom tool list.
+Preview the saved defaults before asking GAIA to save a draft. Verify the title and
+version in the approval. Open **Activity** for a separate review before starting it.
+A provider Realtime call can perform an authorized lookup or preview. Use **Activity →
+Briefing** to create the draft in that case. Fresh calls exclude these tools.
+
 ## AI Companion
 
 When enabled for text chats, the companion occupies the run status position above the first visible part of the reply. After completion, the usual status and duration return there if run status is enabled. Long replies can scroll the companion out of view along with the start of the answer.

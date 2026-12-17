@@ -1624,7 +1624,7 @@
                         <Flyout>
                             <StackPanel Spacing="10" MinWidth="260">
                                 <TextBlock Text="Voice conversation" FontWeight="SemiBold" />
-                                <ComboBox Header="Model" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceModels}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ChatViewModel.SelectedVoiceModel, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
+                                <ComboBox Header="Model" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceModels}" DisplayMemberPath="DisplayLabel" SelectedItem="{x:Bind ChatViewModel.SelectedVoiceModel, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
                                 <ComboBox Header="Voice" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceChoices}" DisplayMemberPath="DisplayLabel" SelectedItem="{x:Bind ChatViewModel.SelectedVoice, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
                                 <Button Content="Start Call" Command="{x:Bind ChatViewModel.StartRealtimeCallCommand}" />
                                 <Expander Header="Call history" HorizontalAlignment="Stretch">

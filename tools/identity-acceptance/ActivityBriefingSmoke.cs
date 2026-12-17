@@ -8,6 +8,7 @@ using GaiaDesktop.Shared.ViewModels.Insights;
 using GaiaDesktop.WinUI.Views.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GaiaDesktop.WinUI.Acceptance;
@@ -18,7 +19,12 @@ internal sealed partial class IdentityPageSmoke
     {
         var api = ServiceHost.Services.GetRequiredService<ActivityClient>();
         var initial = await api.GetContinuityAsync();
-        Require(initial.Plan == null, "Remove any outstanding draft on the disposable owner first.");
+        var inspect = Environment.GetEnvironmentVariable("GAIA_ACTIVITY_INSPECT_ID");
+        var inspectOnly = Environment.GetEnvironmentVariable("GAIA_ACTIVITY_INSPECT_ONLY") == "true";
+        if (inspect != null)
+            Require(Guid.TryParseExact(inspect, "D", out _), "Use one exact assignment id.");
+        else if (!inspectOnly)
+            Require(initial.Plan == null, "Remove any outstanding draft on the disposable owner first.");
         var frame = new Frame();
         navigation.MainFrame = frame;
         var surface = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
@@ -29,10 +35,41 @@ internal sealed partial class IdentityPageSmoke
         typeof(App).GetProperty(nameof(MainWindow))!.SetValue(null, window);
         window.AppWindow.MoveAndResize(new(-3500, 30, 1280, 960));
         window.Activate();
-        frame.Navigate(typeof(ActivityPage));
+        frame.Navigate(typeof(ActivityPage), inspect);
         await Until(() => frame.Content is ActivityPage { IsLoaded: true });
         var page = (ActivityPage)frame.Content;
         var vm = (ActivityViewModel)page.DataContext;
+        if (inspect != null)
+        {
+            await Until(() => !vm.Busy && vm.Selected?.Assignment?.SourceId == inspect);
+            var assignment = vm.Selected!.Assignment!;
+            var verified = await api.GetAsync(inspect);
+            Require(assignment.Revision == verified.Revision && assignment.Status == verified.Status,
+                "The assignment changed while opening the page.");
+            await Shot(page, "assignment-detail.png");
+            var decision = assignment.Status switch { "review" => "approve", "completed" => "audit", _ => null };
+            if (decision != null && vm.CanAct && Desc<Button>(page).FirstOrDefault(button =>
+                button.IsEnabled && button.IsLoaded && button.DataContext is ActivityDecision { Warning: not null } choice &&
+                choice.Command == decision) is { } review)
+            {
+                Invoke(review);
+                var preview = await Prompt(decision == "approve" ? "Review change" : "Check daily");
+                Require(preview.PrimaryButtonText == (decision == "approve" ? "Approve this change" : "Check daily"),
+                    "Missing explicit confirmation.");
+                Require(preview.DefaultButton == ContentDialogButton.Close, "Approval must be an explicit choice.");
+                await Shot(preview, decision == "approve" ? "review-change.png" : "review-audit.png");
+                preview.Hide();
+                await Until(() => OpenDialog(frame) == null);
+                Trace("Viewed the exact confirmation and closed its review without approving.");
+            }
+
+            window.AppWindow.Resize(new(470, 850));
+            surface.RequestedTheme = ElementTheme.Light;
+            await Shot(page, "assignment-compact.png");
+            Trace($"Verified assignment {inspect}, revision {verified.Revision}, status {verified.Status}.");
+            return;
+        }
+
         var tabs = (SelectorBar)page.FindName("Tabs");
         var pane = (ScrollViewer)page.FindName("BriefingPane");
         await Until(() => !vm.Busy && vm.SupportsBriefing);
@@ -40,6 +77,16 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => !vm.Busy && pane.Visibility == Visibility.Visible);
         await Shot(page, "briefing-initial.png");
         Require((await api.GetContinuityAsync()).Since == initial.Since, "Viewing the briefing advanced the checkpoint.");
+
+        if (inspectOnly)
+        {
+            Require(vm.Briefing != null, "Missing briefing.");
+            window.AppWindow.Resize(new(470, 850));
+            surface.RequestedTheme = ElementTheme.Light;
+            await Shot(page, "briefing-compact.png");
+            Trace("Verified current Activity briefing without changing any assignments.");
+            return;
+        }
 
         // A realtime refresh can temporarily disable or replace a button after a dialog closes.
         // Resolve the enabled control just before invoking it, including the exact source on repeated cards.
@@ -61,6 +108,15 @@ internal sealed partial class IdentityPageSmoke
         }
 
         static void Accept(ContentDialog dialog) => Invoke(Desc<Button>(dialog).First(button => button.Name == "PrimaryButton"));
+        static void CheckErrorVisible(ContentDialog dialog, TextBox input)
+        {
+            var viewport = (ScrollViewer)dialog.Content;
+            var error = Desc<TextBlock>(input.Parent).First(text => text.Text == AutomationProperties.GetHelpText(input));
+            var y = error.TransformToVisual(viewport).TransformPoint(default).Y;
+            Require(error.ActualHeight > 0 && y >= -1 && y + error.ActualHeight <= viewport.ActualHeight + 1,
+                $"The invalid field's explanation was outside the visible dialog ({y}, {error.ActualHeight}, {viewport.ActualHeight}).");
+        }
+
         async Task Ready(Func<bool> done)
         {
             // A previous conflict message can still be visible between closing and submitting a fresh review.
@@ -73,6 +129,107 @@ internal sealed partial class IdentityPageSmoke
         var routine = "Release checklist " + title[^6..];
         var objectives = (Expander)page.FindName("Objectives");
         var routines = (Expander)page.FindName("SavedRoutines");
+        if (Environment.GetEnvironmentVariable("GAIA_ACTIVITY_INSPECT_ROUTINE") is { } routineId)
+        {
+            Require(Guid.TryParseExact(routineId, "D", out _), "Use one exact routine ID.");
+            routines.IsExpanded = true;
+            var target = vm.Briefing!.Routines.Single(row => row.Routine.Id == routineId);
+            var recent = target.Recent[0];
+            var snapshot = target.Routine.History!.First(entry => entry.Parameters?.Any(field =>
+                !string.IsNullOrWhiteSpace(field.Value)) == true);
+            var field = snapshot.Parameters!.First(item => !string.IsNullOrWhiteSpace(item.Value));
+            if (target.Routine.Parameters is { Count: > 0 })
+            {
+                Invoke(await Find(routines, "Edit routine", context => context is RoutineRow row && row.Routine.Id == routineId));
+                var editor = await Prompt("Edit routine");
+                var invalidField = Desc<TextBox>(editor).First(box => box.AcceptsReturn);
+                var originalValue = invalidField.Text;
+                invalidField.Text = new string('x', 161);
+                await Task.Yield();
+                Accept(editor);
+                await Until(() => OpenDialog(frame) == editor && invalidField.Text.Length == 161 &&
+                    AutomationProperties.GetHelpText(invalidField).Contains("160 characters", StringComparison.Ordinal));
+                invalidField.Text = "invalid\tinput";
+                await Until(() => string.IsNullOrEmpty(AutomationProperties.GetHelpText(invalidField)));
+                Accept(editor);
+                await Until(() => OpenDialog(frame) == editor && invalidField.FocusState != FocusState.Unfocused &&
+                    Desc<TextBlock>(invalidField.Parent).Any(text =>
+                        text.Text.Contains("without tabs", StringComparison.Ordinal) && text.Visibility == Visibility.Visible));
+                await Shot(editor, "invalid-routine.png");
+                CheckErrorVisible(editor, invalidField);
+                invalidField.Text = originalValue;
+                await Until(() => string.IsNullOrEmpty(AutomationProperties.GetHelpText(invalidField)));
+                editor.Hide();
+                await Ready(() => vm.Briefing != null);
+                Trace("Invalid routine input was caught in the editor without writing a version.");
+
+                if (target.CanPlan && target.Routine.Parameters[^1].Kind == "date")
+                {
+                    Invoke(await Find(routines, "Use routine", context => context is RoutineRow row && row.Routine.Id == routineId));
+                    var preview = await Prompt("Use routine");
+                    preview.RequestedTheme = ElementTheme.Light;
+                    var date = Desc<TextBox>(preview).Last(box => box.AcceptsReturn);
+                    date.Text = "2027-02-30T01:02:03Z";
+                    await Task.Yield();
+                    Accept(preview);
+                    await Until(() => OpenDialog(frame) == preview && date.FocusState != FocusState.Unfocused &&
+                        AutomationProperties.GetHelpText(date).Contains("valid date", StringComparison.Ordinal));
+                    await Shot(preview, "invalid-date.png");
+                    CheckErrorVisible(preview, date);
+                    preview.Hide();
+                    await Ready(() => vm.Briefing != null);
+                    Trace("Invalid calendar day was caught before creating a draft.");
+                }
+            }
+            Invoke(await Find(routines, "Versions", context => context is RoutineRow row && row.Routine.Id == routineId));
+            var versions = await Prompt("Routine versions");
+            var section = Desc<Expander>(versions).First(block =>
+                AutomationProperties.GetHelpText(block) == new RoutineRevisionRow(snapshot).Caption);
+            section.IsExpanded = true;
+            Require(!versions.IsPrimaryButtonEnabled, "Restore enabled without a selected version.");
+            await Until(() => Desc<TextBlock>(section).Any(text => text.Text == field.Value));
+            await Shot(versions, "saved-defaults.png");
+            versions.Hide();
+            await Ready(() => vm.Briefing != null);
+            Expander Section(string header) => Desc<Expander>(routines).Single(block =>
+                block.Header as string == header && block.DataContext is RoutineRow row && row.Routine.Id == routineId);
+            if (target.LongPreview)
+            {
+                var steps = Section(target.StepsTitle);
+                Require(!steps.IsExpanded, "A long outline hid the routine controls.");
+                steps.IsExpanded = true;
+                await Until(() => Desc<TextBlock>(steps).Any(text => text.Text == target.Steps));
+                steps.IsExpanded = false;
+            }
+            var history = Section("Recent assignments");
+            history.IsExpanded = true;
+            var link = await FindExecution();
+            link.StartBringIntoView();
+            await Task.Delay(500);
+            await Shot(page, "recent-assignments.png");
+            window.AppWindow.Resize(new(470, 850));
+            surface.RequestedTheme = ElementTheme.Light;
+            await Task.Delay(400);
+            link.StartBringIntoView();
+            await Task.Delay(500);
+            await Shot(page, "recent-compact.png");
+            Invoke(link);
+            await Ready(() => vm.Selected?.Assignment?.SourceId == recent.Execution.AssignmentId);
+            Require(vm.Selected!.Assignment!.Status == recent.Execution.Status, "Opened the wrong status.");
+            Require((await api.GetContinuityAsync()).Revision == initial.Revision, "Inspection changed the routine.");
+            await Shot(page, "linked-execution.png");
+            Trace("Verified version defaults and navigated to a recent assignment without changing it.");
+            return;
+
+            async Task<Button> FindExecution()
+            {
+                Button? execution = null;
+                await Until(() => (execution = Desc<Button>(history).FirstOrDefault(button =>
+                    button.DataContext is RoutineExecutionRow item && item == recent && button.IsLoaded)) != null);
+                return execution!;
+            }
+        }
+
         Invoke(await Find(pane, "Alerts & learning"));
         var settings = await Prompt("Alerts & learning");
         Desc<ComboBox>(settings).Single().SelectedIndex = 2;
@@ -81,6 +238,19 @@ internal sealed partial class IdentityPageSmoke
         Accept(settings);
         await Ready(() => vm.Briefing?.State is { Learning: true, Alerts: "all" });
         Require(await api.GetContinuityAsync() is { Learning: true, Alerts: "all" }, "Settings were not saved.");
+
+        if (initial.Planning != null)
+        {
+            Invoke(await Find(pane, "Planning options"));
+            var planning = await Prompt("Planning options");
+            var suggestion = Desc<ToggleSwitch>(planning).First(box => box.Header as string == "Suggest steps for new plans");
+            suggestion.IsOn = !initial.Planning.SuggestPlans;
+            await Shot(planning, "planning-options.png");
+            Accept(planning);
+            await Ready(() => vm.Briefing?.State.Planning?.SuggestPlans == !initial.Planning.SuggestPlans);
+            Require((await api.GetContinuityAsync()).Planning?.SuggestPlans == !initial.Planning.SuggestPlans,
+                "Planning options were not saved.");
+        }
 
         Invoke(await Find(pane, "New objective"));
         var goalEditor = await Prompt("New objective");
@@ -167,6 +337,26 @@ internal sealed partial class IdentityPageSmoke
         await Ready(() => vm.Briefing!.State.Routines.Any(r => r.Title == routine));
         Require(routines.IsExpanded && !objectives.IsExpanded, "The saved routine was hidden below the objective list.");
         await Shot(page, "saved-routine.png");
+        if (initial.Planning != null)
+        {
+            Invoke(await Find(routines, "Edit routine", context => context is RoutineRow row && row.Routine.Title == routine));
+            var edit = await Prompt("Edit routine");
+            var updatedTitle = routine + " updated";
+            Desc<TextBox>(edit).Single(box => box.Header as string == "Routine name").Text = updatedTitle;
+            Desc<ToggleSwitch>(edit).Single().IsOn = false;
+            await Shot(edit, "edit-routine.png");
+            Accept(edit);
+            await Ready(() => vm.Briefing!.Routines.Any(row => row.Routine.Title == updatedTitle && !row.CanPlan && row.CanRestore));
+            Invoke(await Find(routines, "Versions", context => context is RoutineRow row && row.Routine.Title == updatedTitle));
+            var versions = await Prompt("Routine versions");
+            Desc<RadioButton>(versions).First().IsChecked = true;
+            Require(versions.IsPrimaryButtonEnabled, "Restore unavailable after choosing a version.");
+            await Shot(versions, "routine-history.png");
+            Accept(versions);
+            await Ready(() => vm.Briefing!.Routines.Any(row => row.Routine.Title == routine && row.CanPlan && row.Routine.Version == 3));
+            Trace("Edited, disabled and restored one routine. Existing assignments remained unchanged.");
+        }
+
         Invoke(await Find(routines, "Use routine", context => context is RoutineRow item && item.Routine.Title == routine));
         var reuse = await Prompt("Edit draft");
         Require(vm.Briefing?.State.Plan?.SourceId == id && vm.Briefing.State.Plan.Permission == "track",

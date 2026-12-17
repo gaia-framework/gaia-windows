@@ -15,6 +15,7 @@ using GaiaDesktop.Shared.ViewModels.Settings;
 using GaiaDesktop.WinUI.Services;
 using GaiaDesktop.WinUI.Views.Pages;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -112,7 +113,11 @@ internal sealed partial class IdentityPageSmoke : App
     {
         public void Debug(string message) { }
         public void Info(string message) { }
-        public void Warn(string message) { }
+        public void Warn(string message)
+        {
+            if (RoomTest && message.StartsWith("Live RTC ", StringComparison.Ordinal))
+                Trace(message);
+        }
         public void Error(string message) { }
         public void Error(Exception ex, string message) => Trace("Diagnostic: " + ex.GetType().Name);
         public void Fatal(string message) { }
@@ -154,6 +159,7 @@ internal sealed partial class IdentityPageSmoke : App
     {
         var syntheticActivation = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVATION") == "true";
         var access = syntheticActivation ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
+        var voiceModel = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_MODEL");
         ServiceHost.Dispose();
         ServiceHost = ServiceConfiguration.BuildServiceHost(services =>
         {
@@ -164,6 +170,14 @@ internal sealed partial class IdentityPageSmoke : App
             services.AddSingleton<IGaiaEndpointProvider>(access);
             services.AddSingleton<IGaiaTokenProvider>(access);
             services.AddSingleton<IGaiaAuthRefreshHandler>(access);
+            if (TestInsights && !string.IsNullOrWhiteSpace(voiceModel))
+            {
+                if (!RoomTest)
+                    services.RemoveAll<GaiaDesktop.Shared.Services.Voice.IVoiceRoomAudioFactory>();
+
+                services.AddSingleton<GaiaDesktop.Shared.Services.Audio.IAudioSessionService>(new VoiceLoopback());
+            }
+
             if (syntheticActivation)
                 ConfigureSyntheticActivation(services, access);
         });
@@ -175,6 +189,12 @@ internal sealed partial class IdentityPageSmoke : App
         }
         if (TestInsights)
         {
+            if (!string.IsNullOrWhiteSpace(voiceModel))
+            {
+                await VerifyVoiceModelAsync(voiceModel);
+                return;
+            }
+
             if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVITY_VOICE") == "true")
             {
                 await VerifyActivityVoiceAsync();

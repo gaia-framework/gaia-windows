@@ -31,6 +31,13 @@ public sealed record InsightOutlook(
 public sealed record InsightPlannedMilestone(string Label, int Minutes, DateTimeOffset? StartAt, DateTimeOffset? FinishAt);
 
 /// <summary>Only verified and owner-confirmed records are established connections.</summary>
-public sealed record InsightSituationLink(string ItemId, string Title, string Reason, string Relationship);
+public sealed record InsightSituationLink(string ItemId, string Title, string Reason, string Relationship)
+{
+    public string? Relation { get; init; }
+
+    public int? ItemRevision { get; init; }
+
+    public bool NeedsReview { get; init; }
+}
 
 public sealed record InsightSituationEvent(DateTimeOffset At, string Detail);

@@ -50,6 +50,8 @@ public sealed class VoiceInputViewModel(IVoiceSessionDataService? data, IImageFi
 
     public ObservableCollection<VoiceInputImage> Images { get; } = [];
 
+    public bool HasImages => Images.Count > 0;
+
     private AsyncRelayCommand? attach;
     private AsyncRelayCommand? paste;
     private AsyncRelayCommand? send;
@@ -77,7 +79,7 @@ public sealed class VoiceInputViewModel(IVoiceSessionDataService? data, IImageFi
             Images.Remove(image);
             RefreshCommands();
         }
-    }, _ => !Busy);
+    }, image => image != null && !Busy);
 
     public void Bind(ILiveVoiceSession? current, string? id, bool isReady)
     {
@@ -250,6 +252,7 @@ public sealed class VoiceInputViewModel(IVoiceSessionDataService? data, IImageFi
 
     private void RefreshCommands()
     {
+        OnPropertyChanged(nameof(HasImages));
         attach?.NotifyCanExecuteChanged();
         paste?.NotifyCanExecuteChanged();
         send?.NotifyCanExecuteChanged();

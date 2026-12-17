@@ -446,6 +446,10 @@ public sealed partial class LiveCallViewModelTests
         Assert.False(model.RecordingCommand.CanExecute(null));
         await model.ApplyAsync(Event(new { type = "voice.session.ready", sessionId = "s", recording = new { allowed = true } }));
 
+        Assert.True(model.ShowRecordingControl);
+        Assert.False(model.ShowSavedAudio);
+        Assert.False(model.Input.HasImages);
+        Assert.False(model.Input.RemoveCommand.CanExecute(null));
         Assert.Equal("Record full call", model.RecordingLabel);
         session.Mute = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -467,6 +471,8 @@ public sealed partial class LiveCallViewModelTests
 
         model.Begin(null);
         Assert.True(session.RecordingToken.IsCancellationRequested);
+        Assert.False(model.ShowRecordingControl);
+        Assert.True(model.ShowSavedAudio);
     }
 
     [Theory]
