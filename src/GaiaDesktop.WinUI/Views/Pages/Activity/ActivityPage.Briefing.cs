@@ -71,6 +71,8 @@ public sealed partial class ActivityPage
         {
             LinkedAssignment link when reviewed.State.Goals.Any(goal => goal.AssignmentIds.Contains(link.Id)) => link.Id,
             ActivityLesson lesson when reviewed.State.Lessons.Contains(lesson) => lesson.AssignmentId,
+            RoutineExecutionRow row when reviewed.Routines.Any(routine => routine.Recent.Contains(row)) =>
+                row.Execution.AssignmentId,
             _ => null
         };
 
@@ -156,11 +158,15 @@ public sealed partial class ActivityPage
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(Note($"Save one template for this assignment in {destination.Label}. Using it opens a new draft. Permissions and approvals never carry over."));
         panel.Children.Add(title);
-        var error = Note("");
+        var error = ValidationNote();
         panel.Children.Add(error);
         panel.Children.Add(Note("Source steps", true));
         foreach (var step in vm.Selected!.Evidence)
-            panel.Children.Add(Note(step.Title));
+        {
+            panel.Children.Add(Note(step.Title, true));
+            if (step.Target.Length > 0)
+                panel.Children.Add(Note(step.Target));
+        }
 
         if (!await ShowAsync("Save routine", panel, "Save", "Cancel",
             () => Valid(error, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : "")))

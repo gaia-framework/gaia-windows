@@ -45,6 +45,14 @@ internal sealed partial class IdentityPageSmoke
             var button = Desc<Button>(pane).First(b => b.DataContext is InsightSituationConnection row &&
                 row.Data.ItemId == item && row.Situation.Id == goal && b.Tag as string == decision &&
                 b.Visibility == Visibility.Visible);
+            var versioned = decision == "confirm" && button.DataContext is InsightSituationConnection { CanChoose: true };
+            if (versioned)
+            {
+                var picker = Desc<ComboBox>(pane).First(box => ReferenceEquals(box.DataContext, button.DataContext));
+                picker.SelectedItem = ((InsightSituationConnection)button.DataContext).Relations.Single(choice => choice.Value == "blocks");
+                await Shot(surface, "situation-relationship.png");
+            }
+
             Invoke(button);
             if (decision == "exclude")
             {
@@ -58,6 +66,9 @@ internal sealed partial class IdentityPageSmoke
             var row = updated.Situations!.Single(s => s.Id == goal).Links.Single(link => link.ItemId == item);
             Require(expected == null ? row.Relationship is "available" or "suggested" : row.Relationship == expected,
                 "Unexpected link state after " + decision);
+            if (versioned)
+                Require(row.Relation == "blocks", "The reviewed relationship was not retained.");
+
             Trace($"Verified {decision} via Windows and a second SDK read at revision {updated.Revision}.");
         }
 

@@ -73,6 +73,10 @@ public sealed partial class InsightsViewModel
         if (!link.Allows(decision) || !panel.Situations.Any(situation => situation.Includes(link)))
             return Task.CompletedTask;
 
+        var relation = link.CanChoose && decision == "confirm" ? link.Selection?.Value : null;
+        if (link.CanChoose && decision == "confirm" && !link.Relations.Any(item => item.Value == relation))
+            return Task.CompletedTask;
+
         var message = decision switch
         {
             "confirm" => "Insight linked to this goal.",
@@ -80,7 +84,8 @@ public sealed partial class InsightsViewModel
             _ => "Insight available for consideration again."
         };
         return ApplyContinuityAsync(panel,
-            () => client.ReviewSituationLinkAsync(panel.Revision, link.Situation.Id, link.Data.ItemId, decision, Scope, token),
+            () => client.ReviewSituationEvidenceAsync(panel.Revision, link.Situation.Id, link.Data.ItemId, decision,
+                link.Data.ItemRevision, relation, Scope, token),
             message, token);
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Gaia.Sdk.Activity;
 
 namespace GaiaDesktop.Shared.ViewModels.Activity;
@@ -39,6 +40,18 @@ public sealed class ActivityBriefing(ActivityDestination destination, ActivityCo
 
     public bool CanPlan => enabled;
 
+    public bool CanConfigure => state.Planning != null;
+
+    public IReadOnlyList<ActivityRecommendation> Recommendations =>
+        CanConfigure && CanPlan ? state.Recommendations ?? [] : [];
+
+    public bool HasRecommendations => Recommendations.Count > 0;
+
+    public string Reliability => CanConfigure && state.Reliability is { } report
+        ? $"Recent outcomes · {report.Verified} verified · {report.Confirmed} owner-confirmed · {report.Uncertain} uncertain" +
+            $" · {report.Failed} failed · {report.Corrected} corrected · {report.Reversed} changed"
+        : "";
+
     public bool CanMark => state.Partial.Count == 0;
 
     public string ReviewNote =>
@@ -72,13 +85,19 @@ public sealed class ActivityBriefing(ActivityDestination destination, ActivityCo
             ProjectId = destination.ProjectId, AssistantId = destination.AssistantId
         }, destination.Label), item.Reason)).ToList();
 
-    public IReadOnlyList<ObjectiveRow> Objectives { get; } = state.Goals.Select(goal => new ObjectiveRow(goal, enabled)).ToList();
+    public IReadOnlyList<ObjectiveRow> Objectives { get; } = state.Goals.Select(goal => new ObjectiveRow(goal, enabled)
+    {
+        LinkedGoal = state.LinkableGoals?.FirstOrDefault(link => link.Id == goal.InsightGoalId)?.Title
+    }).ToList();
 
     public string ObjectivesTitle => $"Objectives ({state.Goals.Count})";
 
     public bool EmptyObjectives => state.Goals.Count == 0;
 
-    public IReadOnlyList<RoutineRow> Routines { get; } = state.Routines.Select(routine => new RoutineRow(routine, enabled)).ToList();
+    public IReadOnlyList<RoutineRow> Routines { get; } = state.Routines.Select(routine => new RoutineRow(routine, enabled && routine.Enabled != false)
+    {
+        CanEdit = state.Planning != null && routine.Version is > 0
+    }).ToList();
 
     public string RoutinesTitle => $"Saved routines ({state.Routines.Count})";
 
@@ -110,6 +129,11 @@ public sealed record BriefingRow(ActivityRow Row, string Reason)
 
 public sealed record ObjectiveRow(ActivityObjective Goal, bool Enabled)
 {
+    public string? LinkedGoal { get; init; }
+
+    public string Link => Goal.InsightGoalId == null ? "" : LinkedGoal == null
+        ? "Linked Insights goal · review its availability" : $"Insights goal · {LinkedGoal}";
+
     public string Progress => $"{ActivityRow.Label(Goal.Status)}  ·  {Goal.Completed} of {Goal.Milestones.Count} " +
         (Goal.Milestones.Count == 1 ? "milestone" : "milestones") +
         (Goal.TargetAt is { } target ? $"  ·  Target {target.LocalDateTime:g}" : "");
@@ -137,9 +161,52 @@ public sealed record LinkedAssignment(string Id, int Number)
 
 public sealed record RoutineRow(ActivityRoutine Routine, bool CanPlan)
 {
-    public string Uses => Routine.Uses == 1 ? "Used once" : $"Used {Routine.Uses} times";
+    public bool CanEdit { get; init; }
+
+    public bool CanRestore => CanEdit && Routine.History?.Any(entry => entry.Version != Routine.Version) == true;
+
+    public IReadOnlyList<RoutineExecutionRow> Recent { get; } = (Routine.Executions ?? [])
+        .OrderByDescending(row => row.UpdatedAt)
+        .Take(5)
+        .Select(row => new RoutineExecutionRow(row))
+        .ToList();
+
+    public bool HasRecent => Recent.Count > 0;
+
+    public string Uses => (Routine.Enabled == false ? "Off  ·  " : "") +
+        (Routine.Version is int version ? $"Version {version}  ·  " : "") +
+        (Routine.Uses switch
+        {
+            0 => "Not used yet",
+            1 => "Used once",
+            _ => $"Used {Routine.Uses} times"
+        });
 
     public string Steps => string.Join(Environment.NewLine, Routine.Steps.Select((step, index) => $"{index + 1}. {step}"));
+}
+
+public sealed record RoutineExecutionRow(ActivityRoutineExecution Execution)
+{
+    public string Caption => $"Version {Execution.Version}  ·  {ActivityRow.Label(Execution.Status)}  ·  {Execution.UpdatedAt.LocalDateTime:g}";
+
+    public string OpenName => $"Open assignment · {Execution.Title} · {Caption}";
+}
+
+public sealed record RoutineRevisionRow(ActivityRoutineVersion Entry)
+{
+    public string Caption => $"Version {Entry.Version} · {Entry.Title}" + (Entry.Enabled switch
+    {
+        true => " · On",
+        false => " · Off",
+        null => ""
+    });
+
+    public IReadOnlyList<ActivityRoutineParameter> Defaults { get; } =
+        (Entry.Parameters ?? []).Where(field => !string.IsNullOrWhiteSpace(field.Value)).ToList();
+
+    public string DefaultsLabel => Defaults.Count == 0
+        ? Entry.Parameters == null ? "Defaults unavailable for this version" : "No saved defaults"
+        : $"Saved defaults ({Defaults.Count})";
 }
 
 /// <summary>Retain unsent edits while the same plan remains current in the same destination.</summary>
@@ -148,6 +215,19 @@ public sealed class ActivityPlanEditor(ActivityPlan plan)
     public string Title { get; set; } = plan.Title;
 
     public string Steps { get; set; } = string.Join(Environment.NewLine, plan.Steps);
+
+    public IReadOnlyList<string> Evidence { get; } = plan.Preserved.Select(FormatEvidence).ToList();
+
+    private static string FormatEvidence(string entry)
+    {
+        const string separator = " · ";
+        var index = entry.LastIndexOf(separator, StringComparison.Ordinal);
+        if (index < 0 || !DateTimeOffset.TryParseExact(entry.AsSpan(index + separator.Length),
+            "yyyy-MM-dd'T'HH:mm:ss.FFF'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time))
+            return entry;
+
+        return $"{entry[..index]}{separator}{time.LocalDateTime:g}";
+    }
 
     public static string[] Lines(string text) =>
         text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

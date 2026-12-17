@@ -89,6 +89,8 @@ Provide `IGaiaAuthorizationNotifications` on your token provider when supporting
 
 Use `CreateObjective` and `UpdateObjective` to track milestones. `PlanObjective`, `Replan` and `UseRoutine` create editable previews. Show preserved receipts, removed steps, dependencies and permission. `ProposePlan` returns a `ProposalId` for an independent `GetAsync` and explicit review before starting. `DiscardPlan` removes the preview. Use `SaveRoutine` with a completed assignment revision to save a template, or `DeleteRoutine` to remove one.
 
+Use `UseRoutine(routine.Id, inputs)` for one draft. Key values by the current parameter keys, such as `p1`, and keep them to a single line of 160 characters or fewer. Check the resulting steps and permission. Missing values can produce a manual checklist. `EditRoutine(id, version, title, defaults, enabled)` creates a new version. Keep secrets out of saved defaults. Review the historical parameters before calling `RestoreRoutine(id, version, restoreVersion)`. The optional `Executions` list links to recent assignments by ID and records which version each used.
+
 `Settings` requires both the alert mode (`inbox`, `important`, `all`) and the outcome learning choice. Preserve the other value when changing one setting. Learning is opt-in for future outcomes. `ForgetLesson` removes a learned outcome. Disabling learning clears learned suggestions and keeps saved routines.
 
 ## Private Insights inbox
@@ -147,6 +149,10 @@ An item’s optional `Investigation` contains read-only context for its evidence
 When `Situations` is present, show each goal’s current summary, optional plan, investigation and history.
 Only `verified` and `confirmed` links are established connections. Let the owner review `suggested`
 and `available` records with `ReviewSituationLinkAsync(revision, id, itemId, "confirm", scope)`.
+When the link includes `ItemRevision`, use
+`ReviewSituationEvidenceAsync(revision, id, itemId, "confirm", link.ItemRevision, "blocks", scope)`
+to confirm the chosen relationship against that exact evidence. Reopen the insight if
+`NeedsReview` is true. Refresh on conflict and ask again before saving.
 Use `"exclude"` for verified, confirmed or suggested links and `"restore"` for excluded records.
 Always use the original project and assistant with the current revision. Keep evidence private.
 When `InvestigationLimit` is present, pass an `InsightLearningUpdate` with that property set to 0–12

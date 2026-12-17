@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Review planning recommendations, adjust automatic revisions, connect objectives to Insights goals and see verified outcomes separately from confirmations in Activity → Briefing.
+- Customize saved routines, open recent assignments and check saved defaults before restoring a previous version. Review the relationship when evidence for an Insights goal changes.
+- Select managed Live models even when the provider has no Realtime deployment. The model picker makes more room for provider names and shows the full selection on hover when names overlap.
+- Realtime calls now release the session and show how to recover if the provider rejects setup in chat or Voice chat.
+- Unpackaged desktop builds can now connect to managed LiveKit audio rooms without requiring a Windows package identity.
+- Active calls put End call, mute and recording controls near the top. Open Call details to review settings and instructions. A roomier transcript separates each speaker turn, and saved audio remains available through Recordings.
+- Planning shows prior evidence times in your local time zone, keeps linking examples under How to link steps and hides unused change counters for track-only plans.
+- Gaia.Sdk 4.6.0 adds optional planning and evidence fields and version-checked commands. Existing callers retain their current APIs.
+
 ## v1.12.0 - 2026-12-16
 
 - Review the top three changes in Activity → Briefing, plan milestones across assignments, and turn completed work into reusable routines. Configure assignment alerts and optional outcome learning in Activity or Insights.

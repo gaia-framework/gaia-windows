@@ -176,6 +176,10 @@
                 </VisualState>
                 <VisualState x:Name="CompactLayout">
                     <VisualState.Setters>
+                        <Setter Target="CallSummary.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="ActiveCallActions.(Grid.Row)" Value="1" />
+                        <Setter Target="ActiveCallActions.(Grid.Column)" Value="0" />
+                        <Setter Target="ActiveCallActions.(Grid.ColumnSpan)" Value="2" />
                         <Setter Target="LayoutRoot.Padding" Value="18,16,18,28" />
 
                         <Setter Target="HeaderStatusCard.(Grid.Row)" Value="1" />
@@ -285,7 +289,7 @@
                                     Text="{x:Bind ViewModel.ConnectionStatus, Mode=OneWay}" />
                                 <TextBlock
                                     Style="{StaticResource VoiceMutedTextStyle}"
-                                    Text="{x:Bind ViewModel.SelectedVoiceModel.DisplayName, Mode=OneWay}" />
+                                    Text="{x:Bind ViewModel.SelectedVoiceModel.DisplayLabel, Mode=OneWay}" />
                             </StackPanel>
                         </Border>
                         <companion:CompanionStage x:Name="LiveHeader" Role="Full" Grid.ColumnSpan="2"
@@ -294,122 +298,176 @@
                 </Border>
 
                 <Border Grid.Row="1" Style="{StaticResource VoiceCardStyle}">
-                    <Grid x:Name="SessionSetupGrid" ColumnSpacing="18" RowSpacing="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition x:Name="SessionDetailsColumn" Width="2*" />
-                            <ColumnDefinition x:Name="SessionActionsColumn" Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="4">
-                            <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Session setup" />
-                            <TextBlock
-                                Style="{StaticResource VoiceMutedTextStyle}"
-                                Text="Choose a provider, model and voice before connecting. Select a Live model to use AI Companion." />
-                        </StackPanel>
-
-                        <Grid x:Name="SessionFieldsGrid" Grid.Row="1" Grid.Column="0" ColumnSpacing="12" RowSpacing="12">
+                    <StackPanel Spacing="14">
+                        <Grid x:Name="SessionSetupGrid" ColumnSpacing="18" RowSpacing="16"
+                            Visibility="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.1*" />
-                                <ColumnDefinition Width="1.4*" />
-                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition x:Name="SessionDetailsColumn" Width="2*" />
+                                <ColumnDefinition x:Name="SessionActionsColumn" Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel x:Name="ProviderField" Grid.Row="0" Grid.Column="0" Spacing="6">
-                                <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Provider" />
-                                <ComboBox
-                                    MinWidth="160"
-                                    HorizontalAlignment="Stretch"
-                                    DisplayMemberPath="DisplayName"
-                                    IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                    ItemsSource="{x:Bind ViewModel.RealtimeProviders, Mode=OneWay}"
-                                    SelectedItem="{x:Bind ViewModel.SelectedRealtimeProvider, Mode=TwoWay}" />
+                            <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Spacing="4">
+                                <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Session setup" />
+                                <TextBlock
+                                    Style="{StaticResource VoiceMutedTextStyle}"
+                                    Text="Choose a provider, model and voice before connecting. Select a Live model to use AI Companion." />
                             </StackPanel>
 
-                            <StackPanel x:Name="ModelField" Grid.Row="0" Grid.Column="1" Spacing="6">
-                                <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Model" />
-                                <ComboBox
-                                    MinWidth="0"
-                                    HorizontalAlignment="Stretch"
-                                    DisplayMemberPath="DisplayName"
-                                    IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                    ItemsSource="{x:Bind ViewModel.VoiceModels}"
-                                    SelectedItem="{x:Bind ViewModel.SelectedVoiceModel, Mode=TwoWay}" />
-                            </StackPanel>
+                            <Grid x:Name="SessionFieldsGrid" Grid.Row="1" Grid.Column="0" ColumnSpacing="12" RowSpacing="12">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="1.8*" />
+                                    <ColumnDefinition Width="1.5*" />
+                                </Grid.ColumnDefinitions>
 
-                            <StackPanel x:Name="VoiceField" Grid.Row="0" Grid.Column="2" Spacing="6">
-                                <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Voice" />
-                                <ComboBox
-                                    MinWidth="0"
-                                    HorizontalAlignment="Stretch"
-                                    DisplayMemberPath="DisplayLabel"
-                                    IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                    ItemsSource="{x:Bind ViewModel.RealtimeVoices, Mode=OneWay}"
-                                    SelectedItem="{x:Bind ViewModel.SelectedRealtimeVoice, Mode=TwoWay}" />
-                            </StackPanel>
-
-                            <StackPanel x:Name="InstructionsField" Grid.Row="1" Grid.ColumnSpan="3" Spacing="6">
-                                <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Call instructions" />
-                                <TextBox
-                                    AcceptsReturn="True"
-                                    MinHeight="104"
-                                    IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                    PlaceholderText="Optional voice guidance. GPT-Live tasks use your separate assistant settings."
-                                    Text="{x:Bind ViewModel.SessionInstructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Grid>
-
-                        <Border x:Name="SessionActionsPanel" Grid.Row="1" Grid.Column="1" Style="{StaticResource VoiceNestedPanelStyle}">
-                            <StackPanel Spacing="12">
-                                <StackPanel Spacing="4">
-                                    <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="BACKGROUND MODE" />
-                                    <TextBlock
-                                        Style="{StaticResource VoiceMutedTextStyle}"
-                                        Text="{x:Bind ViewModel.BackgroundModeSummary, Mode=OneWay}" />
+                                <StackPanel x:Name="ProviderField" Grid.Row="0" Grid.Column="0" Spacing="6">
+                                    <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Provider" />
+                                    <ComboBox
+                                        MinWidth="160"
+                                        HorizontalAlignment="Stretch"
+                                        DisplayMemberPath="DisplayName"
+                                        IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
+                                        AutomationProperties.Name="Voice provider"
+                                        ItemsSource="{x:Bind ViewModel.RealtimeProviders, Mode=OneWay}"
+                                        SelectedItem="{x:Bind ViewModel.SelectedRealtimeProvider, Mode=TwoWay}" />
                                 </StackPanel>
 
-                                <controls:WrapPanel HorizontalSpacing="10" VerticalSpacing="10">
-                                    <Button
-                                        Style="{StaticResource AccentButtonStyle}"
-                                        Command="{x:Bind ViewModel.StartSessionCommand, Mode=OneWay}"
-                                        IsEnabled="{x:Bind ViewModel.CanConnect, Mode=OneWay}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="&#xE768;" />
-                                            <TextBlock Text="Connect" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button
-                                        Command="{x:Bind ViewModel.EndSessionCommand, Mode=OneWay}"
-                                        IsEnabled="{x:Bind ViewModel.CanDisconnect, Mode=OneWay}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="&#xE71A;" />
-                                            <TextBlock Text="End call" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Click="OpenCompanionButton_Click" ToolTipService.ToolTip="Open call controls in a separate window">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon Glyph="&#xE8A7;" />
-                                            <TextBlock Text="Pop out" />
-                                        </StackPanel>
-                                    </Button>
-                                </controls:WrapPanel>
+                                <StackPanel x:Name="ModelField" Grid.Row="0" Grid.Column="1" Spacing="6">
+                                    <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Model" />
+                                    <ComboBox
+                                        MinWidth="0"
+                                        HorizontalAlignment="Stretch"
+                                        DisplayMemberPath="DisplayLabel"
+                                        AutomationProperties.Name="Voice model"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.SelectedVoiceModel.DisplayLabel, Mode=OneWay}"
+                                        IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
+                                        ItemsSource="{x:Bind ViewModel.VoiceModels}"
+                                        SelectedItem="{x:Bind ViewModel.SelectedVoiceModel, Mode=TwoWay}" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="VoiceField" Grid.Row="0" Grid.Column="2" Spacing="6">
+                                    <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Voice" />
+                                    <ComboBox
+                                        MinWidth="0"
+                                        HorizontalAlignment="Stretch"
+                                        DisplayMemberPath="DisplayLabel"
+                                        IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
+                                        AutomationProperties.Name="Voice"
+                                        ItemsSource="{x:Bind ViewModel.RealtimeVoices, Mode=OneWay}"
+                                        SelectedItem="{x:Bind ViewModel.SelectedRealtimeVoice, Mode=TwoWay}" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="InstructionsField" Grid.Row="1" Grid.ColumnSpan="3" Spacing="6">
+                                    <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Call instructions" />
+                                    <TextBox
+                                        AcceptsReturn="True"
+                                        MinHeight="104"
+                                        IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
+                                        PlaceholderText="Optional voice guidance. GPT-Live tasks use your separate assistant settings."
+                                        Text="{x:Bind ViewModel.SessionInstructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Border x:Name="SessionActionsPanel" Grid.Row="1" Grid.Column="1" Style="{StaticResource VoiceNestedPanelStyle}">
+                                <StackPanel Spacing="12">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="BACKGROUND MODE" />
+                                        <TextBlock
+                                            Style="{StaticResource VoiceMutedTextStyle}"
+                                            Text="{x:Bind ViewModel.BackgroundModeSummary, Mode=OneWay}" />
+                                    </StackPanel>
+
+                                    <controls:WrapPanel HorizontalSpacing="10" VerticalSpacing="10">
+                                        <Button
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Command="{x:Bind ViewModel.StartSessionCommand, Mode=OneWay}"
+                                            IsEnabled="{x:Bind ViewModel.CanConnect, Mode=OneWay}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xE768;" />
+                                                <TextBlock Text="Connect" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Click="OpenCompanionButton_Click" ToolTipService.ToolTip="Open call controls in a separate window">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xE8A7;" />
+                                                <TextBlock Text="Pop out" />
+                                            </StackPanel>
+                                        </Button>
+                                    </controls:WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Grid ColumnSpacing="16" RowSpacing="10"
+                            Visibility="{x:Bind ViewModel.IsSessionActive, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel x:Name="CallSummary" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="Call controls" Style="{StaticResource VoiceSectionTitleStyle}" />
+                                <TextBlock Text="{x:Bind ViewModel.BackgroundModeSummary, Mode=OneWay}"
+                                    Style="{StaticResource VoiceMutedTextStyle}" />
                             </StackPanel>
-                        </Border>
-                        <voiceControls:LiveVoicePanel Grid.Row="3" Grid.ColumnSpan="2"
-                            ViewModel="{x:Bind ViewModel.LiveCall, Mode=OneWay}" />
-                    </Grid>
+                            <controls:WrapPanel x:Name="ActiveCallActions" Grid.Column="1" VerticalAlignment="Center"
+                                HorizontalSpacing="8" VerticalSpacing="8">
+                                <Button Content="Call details">
+                                    <Button.Flyout>
+                                        <Flyout Placement="Bottom">
+                                            <StackPanel MaxWidth="340" Spacing="6">
+                                                <TextBlock Text="Model" Style="{StaticResource VoiceLabelStyle}" />
+                                                <TextBlock Text="{x:Bind ViewModel.SelectedVoiceModel.DisplayLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                                                <TextBlock Text="Voice" Style="{StaticResource VoiceLabelStyle}" />
+                                                <TextBlock Text="{x:Bind ViewModel.SelectedRealtimeVoice.DisplayLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                                                <TextBlock Text="Call instructions" Style="{StaticResource VoiceLabelStyle}" />
+                                                <ScrollViewer MaxHeight="180" Padding="0,0,16,0" HorizontalScrollBarVisibility="Disabled">
+                                                    <TextBlock Text="{x:Bind ViewModel.CallInstructionsSummary, Mode=OneWay}"
+                                                        IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                                </ScrollViewer>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Button Click="OpenCompanionButton_Click" ToolTipService.ToolTip="Open call controls in a separate window">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+                                        <TextBlock Text="Pop out" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Command="{x:Bind ViewModel.EndSessionCommand, Mode=OneWay}"
+                                    IsEnabled="{x:Bind ViewModel.CanDisconnect, Mode=OneWay}"
+                                    Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    BorderBrush="{ThemeResource SystemFillColorCriticalBrush}"
+                                    AutomationProperties.Name="End call">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Viewbox Width="16" Height="16"><SymbolIcon Symbol="HangUp" /></Viewbox>
+                                        <TextBlock Text="End call" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+                            </controls:WrapPanel>
+                        </Grid>
+                        <InfoBar Severity="Error" IsClosable="False"
+                            IsOpen="{x:Bind ViewModel.HasSetupError, Mode=OneWay}"
+                            Message="{x:Bind ViewModel.SetupError, Mode=OneWay}" />
+                        <voiceControls:LiveVoicePanel ViewModel="{x:Bind ViewModel.LiveCall, Mode=OneWay}" />
+                    </StackPanel>
                 </Border>
 
                 <Grid x:Name="RealtimeOutputGrid" Grid.Row="2" ColumnSpacing="18" RowSpacing="18"

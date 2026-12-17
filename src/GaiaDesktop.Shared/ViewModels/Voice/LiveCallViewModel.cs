@@ -72,11 +72,22 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         private set
         {
             SetProperty(ref history, value);
-            OnPropertyChanged(nameof(ShowCallControls));
+            NotifyCallControls();
         }
     }
 
     public bool ShowCallControls => !History && Status != "Disconnected";
+
+    public bool ShowSavedAudio => !ShowCallControls;
+
+    public bool ShowRecordingControl => ShowCallControls && (recordingAllowed || recording);
+
+    private void NotifyCallControls()
+    {
+        OnPropertyChanged(nameof(ShowCallControls));
+        OnPropertyChanged(nameof(ShowSavedAudio));
+        OnPropertyChanged(nameof(ShowRecordingControl));
+    }
 
     public bool Enabled
     {
@@ -105,7 +116,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         private set
         {
             SetProperty(ref status, value);
-            OnPropertyChanged(nameof(ShowCallControls));
+            NotifyCallControls();
         }
     }
 
@@ -617,6 +628,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(RecordingLabel));
                 OnPropertyChanged(nameof(RecordingStatus));
                 recordingAllowed = payload.GetProperty("recording").GetProperty("allowed").GetBoolean();
+                OnPropertyChanged(nameof(ShowRecordingControl));
                 if (UsesRtc)
                     UpdateRtcReadiness();
                 else
@@ -632,6 +644,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                 if (payload.TryGetProperty("fullCallActive", out var active))
                     recording = Ready && active.GetBoolean();
                 RecordingStatus = payload.TryGetProperty("status", out var state) ? state.GetString() ?? "Unknown" : recording ? "Recording" : "Off";
+                OnPropertyChanged(nameof(ShowRecordingControl));
                 OnPropertyChanged(nameof(RecordingStatus));
                 OnPropertyChanged(nameof(RecordingLabel));
                 break;
@@ -1285,6 +1298,13 @@ public sealed class VoiceCaptionViewModel(string id, string speaker) : Observabl
     public string Id { get; } = id;
 
     public string Speaker { get; } = speaker;
+
+    public string SpeakerLabel => Speaker switch
+    {
+        "user" => "You",
+        "assistant" => "Assistant",
+        _ => Speaker
+    };
 
     public string Text
     {

@@ -208,6 +208,41 @@ public sealed class VoiceCaptureSendOwnershipTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task RealtimeProviderErrorReleasesOnlyAnUnconfiguredCall(bool dedicated, bool configuring)
+    {
+        using var fixture = new Fixture(dedicated);
+        var session = fixture.LegacySession();
+        await fixture.InstallAsync(session);
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var field = dedicated ? "_connectionStatus" : "_realtimeCallStatus";
+        fixture.PageType.GetField(field, flags)!.SetValue(fixture.Page, configuring ? "Configuring" : "Ready");
+        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
+        var payload = """{"type":"error","data":"OperationNotSupported PRIVATE_PROVIDER_DETAIL"}""";
+        var handler = fixture.PageType.GetMethod(name, flags)!;
+
+        await ((Task)handler.Invoke(fixture.Page, [payload])!).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(configuring ? 1 : 0, fixture.OldCloses);
+        Assert.Equal(configuring ? 1 : 0, fixture.OldDisposes);
+        Assert.Equal(!configuring, fixture.Coordinator.IsActive);
+        if (fixture.Page is VoiceChatViewModel page)
+        {
+            Assert.Equal(configuring, page.HasSetupError);
+            Assert.Equal(configuring, page.CanConnect);
+            if (configuring)
+            {
+                Assert.Contains("another model", page.SetupError);
+                Assert.DoesNotContain("PRIVATE_PROVIDER_DETAIL", page.SetupError);
+                Assert.DoesNotContain("PRIVATE_PROVIDER_DETAIL", page.CombinedMessagesText);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task BlockedFinalReportHasIndependentDeadlineAndStillAttemptsClose(bool dedicated)

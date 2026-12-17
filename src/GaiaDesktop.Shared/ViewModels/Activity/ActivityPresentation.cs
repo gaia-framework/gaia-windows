@@ -47,11 +47,13 @@ public sealed record ActivityEvidence(DelegationStep Step, int Number)
         var numbers => $"After {(numbers.Count == 1 ? "step" : "steps")} {string.Join(", ", numbers)}"
     };
 
+    private string? OperationTitle => Operation?.Title ?? ReleaseStep.Caption(Step.Kind);
+
     public string Title
     {
         get
         {
-            var caption = $"{Number}. {Operation?.Title ?? Step.Label}";
+            var caption = $"{Number}. {OperationTitle ?? Step.Label}";
             if (Step.Kind == "appointment" &&
                 DateTimeOffset.TryParse(Step.Label.Split(' ')[^1], CultureInfo.InvariantCulture, DateTimeStyles.None, out var starts))
                 return $"{Number}. Calendar check · {starts.LocalDateTime:g} local time";
@@ -80,7 +82,7 @@ public sealed record ActivityEvidence(DelegationStep Step, int Number)
 
     public ReleaseOperation? Operation => Step.Kind == "provenance" ? ReleaseOperation.Provenance : ReleaseOperation.Find(Step.Kind);
 
-    public string Target => Operation == null ? "" : Step.Label + Result;
+    public string Target => OperationTitle == null ? "" : Step.Label + Result;
 
     private string Result => Step is { Status: "verified", ExecutionId.Length: > 0 and <= 160 } &&
         !Step.ExecutionId.Any(char.IsControl) ? $"\nVerified result · {Step.ExecutionId}" : "";
@@ -132,11 +134,22 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
 
     public Assignment? Assignment => Item as Assignment;
 
-    private string ChangeUsage => Item.ChangeLimit is { } limit
-        ? $"\nChanges used · {Item.ChangesUsed ?? 0} of {limit}" +
-          (Assignment?.Steps.Count(step => step.Kind is "workflow" or "remind" || ReleaseOperation.Find(step.Kind) != null) > limit
-            ? " · Further changes will pause at this limit." : "")
-        : "";
+    private string ChangeUsage
+    {
+        get
+        {
+            if (Item.ChangeLimit is not { } limit ||
+                Assignment is { Permission: "track", ChangeLimit: 0, ChangesUsed: null or 0 })
+            {
+                return "";
+            }
+
+            var changes = Assignment?.Steps.Count(step =>
+                step.Kind is "workflow" or "remind" || ReleaseOperation.Find(step.Kind) != null);
+            var warning = changes > limit ? " · Further changes will pause at this limit." : "";
+            return $"\nChanges used · {Item.ChangesUsed ?? 0} of {limit}{warning}";
+        }
+    }
 
     public string Terms => Assignment is { } plan
         ? $"{TermsLabel(plan)}  ·  Expires {plan.ExpiresAt.LocalDateTime:g}  ·  Revision {plan.Revision}{ChangeUsage}"

@@ -1492,6 +1492,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 case "conversation.item.input_audio_transcription.completed":
                     await ApplyRealtimeUserTranscriptCompletedAsync(jsonData);
                     break;
+                case "error" when RealtimeCallStatus == "Configuring" && !voiceEnding && _realtimeVoiceSession is { } session:
+                    _inAppNotificationService.Display(RealtimeSetupFailure.Describe(jsonData));
+                    await CloseRealtimeVoiceSessionAsync("Realtime setup failed", session);
+                    break;
                 case "error":
                     _inAppNotificationService.Display(GetRealtimeErrorMessage(jsonData));
                     break;

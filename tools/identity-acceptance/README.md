@@ -12,13 +12,55 @@ On Windows with the desktop development prerequisites installed, run from the re
 
 The login file must contain `email` and `password`. Keep it outside source control. The default API is `http://127.0.0.1:3001/api/v1`; override it with `-Api` for a different local backend. The indicated directory receives rendered screenshots and a receipt. Each run replaces these evidence files. Inspect its contents before sharing screenshots because the journal and chat can include private text.
 
+## Voice model checks
+
+Run `-Insights -VoiceModel azure:gpt-realtime-2.1` and `-Insights -VoiceModel azure:gpt-live-1.1`
+separately with distinct evidence directories. Supply a disposable loopback login and configure
+the desired model and its worker on the backend. Each run opens the production Voice Chat page,
+selects the exact catalog entry and asks a synthesized question using the app's session commands.
+A test audio device supplies 24 kHz mono PCM and records the assistant's returned audio to
+`reply.wav`. No physical microphone or speaker is used. Check the recording as well as the
+automated transcript, playback and disconnect checks. Each call can incur provider charges and
+leaves a conversation in the test account.
+
+To exercise work continuity, first run the Activity round trip below on an empty test owner.
+Then use the same account and a separate evidence directory for each voice command.
+
+- Add `-VoiceScenario PrepareRelease` with a managed Live model to hear a preview of the saved
+  release checklist. The check verifies the assignment, steps and track-only permission, and
+  that the preview leaves the review checkpoint and Activity revision unchanged.
+- Add `-VoiceScenario CheckRelease` in a new call to ask about the completed assignment.
+  If the similarly named objective also matches, the caller clarifies the selection.
+  The check requires a matching work lookup receipt and verifies its status.
+- To test a provider that rejects Realtime setup, add `-VoiceScenario SetupFailure` using
+  a deliberately incompatible deployment on an isolated backend. The test expects a visible
+  error, no microphone capture and an available reconnect command.
+
+### Managed LiveKit audio
+
+Add `-VoiceRoom` to a managed Live check. The isolated deployment must prefer WebRTC and
+disable WebSocket media fallback. The acceptance build loads a synthetic microphone ahead
+of the packaged WebView2 bridge, mutes physical output and saves the assistant's remote
+track to `reply.webm`. Listen to that recording alongside the receipt and transcript.
+The check verifies the native mute controls against the media tracks, checks the conversation
+scope and confirms the WebView closed without playing WebSocket audio.
+
+Use `-RecoverRoom` to interrupt the test room's signaling socket before the question. The
+test requires a new open socket and the original session before sending speech. It does
+not simulate a loss of the whole network.
+
+Use `-VoiceScenario FreshRoom` after the Activity round trip to check a Fresh voice call on
+the same disposable account. The test temporarily changes the account default and restores
+it on exit. Review the response for disclosure of the earlier assignment. Follow with
+`-VoiceScenario CheckRelease` to verify that a regular call can still retrieve the work.
+
 ## Insights review
 
 Use `-Insights -RoundTripActivity` on a disposable loopback owner with Activity and Insights enabled and no pending drafts. This drives the native briefing, assignment preferences, an ongoing objective, an edited proposal, one manual assignment, replanning, learning, a routine and the explicit review checkpoint. It captures wide and compact layouts and restores the assignment preferences through Insights. The owner retains test activity, an objective, a routine and review history.
 
 The same test simulates another device by sending separate SDK requests while the draft and milestone dialogs remain open. It replaces the draft and advances the first milestone. Confirming the stale dialogs must leave the replacement unsubmitted and the second milestone untouched until a fresh review.
 
-Run `-Insights -LiveActivityVoice` separately with an authorized Live provider and a disposable account on a loopback deployment. This creates a personal voice conversation and sends a question synthesized by Windows through the SDK. It checks the three Activity functions in the catalog, a completed `get_briefing` call, received audio and an unchanged review checkpoint. The test uses the WinUI call panel with a silent audio sink. It never opens the microphone. The provider can charge for the call and the account retains the conversation.
+Run `-Insights -LiveActivityVoice` separately with an authorized Live provider and a disposable account on a loopback deployment. This creates a personal voice conversation and sends a question synthesized by Windows through the SDK. Enable delegation planning outside shadow mode. The test requires `get_briefing`, `plan_next_steps`, `use_routine`, `find_work` and `propose_routine` to be discoverable. It checks a completed `get_briefing` call, received audio and an unchanged review checkpoint. The test uses the WinUI call panel with a silent audio sink. It never opens the microphone. The provider can charge for the call and the account retains the conversation.
 
 Use `-Insights -RoundTripHorizon` separately with a disposable owner on a loopback server.
 Enable Insights and planning. This creates a two-step goal, verifies timing,
@@ -67,6 +109,31 @@ Start with personalization, notifications, voice and scheduled briefings off. Th
 snoozes three items, opens delivery settings, applies and restores a scoped briefing
 preference, dismisses the suggestion and forgets the learned signals. It restores the
 owner’s original preferences. The three items stay snoozed on the disposable owner.
+
+For a read-only Activity overview, set `$env:GAIA_ACTIVITY_INSPECT_ONLY = 'true'`
+and run `-Insights -RoundTripActivity`. The test opens the desktop and compact briefings
+and verifies that viewing the page leaves the review checkpoint unchanged.
+
+To inspect an existing assignment without changing it, set `$env:GAIA_ACTIVITY_INSPECT_ID`
+to the assignment UUID and run `-Insights -RoundTripActivity`. This opens the assignment
+using the normal deep link and compares its status and revision with a second SDK read.
+For a pending change or an available daily check, the test opens the confirmation and closes it
+without approval. It captures desktop and compact views. Remove the variable before
+running the full, state-changing round trip.
+
+For a read-only routine review, set `$env:GAIA_ACTIVITY_INSPECT_ROUTINE` to a disposable routine
+UUID that has at least one recent assignment and a historical saved default. Run
+`-Insights -RoundTripActivity`. The test expands the old values, captures desktop and compact
+layouts and opens the recent assignment. Only use synthetic data. Clear the variable afterward.
+
+To select an exact managed Live model, set `$env:GAIA_ACTIVITY_VOICE_MODEL = 'azure:gpt-live-1.1'`
+before running `-Insights -LiveActivityVoice`. The test requires that configured ID in the
+Windows voice picker, captures dark and light layouts and connects via the selected model.
+Clear the variable to use the first configured Live model.
+
+To exercise voice lookup after the Activity round trip, set `$env:GAIA_ACTIVITY_VOICE_LOOKUP = 'true'`
+and run `-Insights -LiveActivityVoice` on the same disposable owner. This asks about the completed
+release checklist. Remove the variable to run the ordinary briefing check.
 
 Use `-Insights -RoundTripSituations` separately on an isolated owner with an active Personal goal
 and a suggested or available insight. The smoke opens evidence, confirms a link, excludes and

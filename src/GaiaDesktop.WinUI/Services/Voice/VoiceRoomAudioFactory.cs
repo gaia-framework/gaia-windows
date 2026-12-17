@@ -71,7 +71,7 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
                     host.Children.Add(view);
                     startupStage = "webview-initialize";
 
-                    var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(Windows.Storage.ApplicationData.Current.LocalCacheFolder.Path, "VoiceAudioWebView"), null);
+                    var environment = await CoreWebView2Environment.CreateWithOptionsAsync(null, AudioCacheDirectory(), null);
                     var options = environment.CreateCoreWebView2ControllerOptions();
                     options.ProfileName = "GaiaVoiceAudio";
                     options.IsInPrivateModeEnabled = true;
@@ -129,6 +129,21 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
             {
                 logger.Warn($"Live RTC startup failed: stage={startupStage}; exception={error.GetType().Name}; hresult={error.HResult}");
                 throw;
+            }
+        }
+
+        private static string AudioCacheDirectory()
+        {
+            const int noPackage = unchecked((int)0x80073D54);
+            try
+            {
+                return Path.Combine(Windows.Storage.ApplicationData.Current.LocalCacheFolder.Path, "VoiceAudioWebView");
+            }
+            catch (InvalidOperationException error) when (error.HResult == noPackage)
+            {
+                // Unpackaged desktop builds have no Windows application data container.
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "GaiaFramework", "Desktop", "VoiceAudioWebView");
             }
         }
 

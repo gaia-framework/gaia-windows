@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using Gaia.Sdk.Activity;
 using GaiaDesktop.Shared.ViewModels.Activity;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
@@ -21,9 +23,17 @@ public sealed partial class ActivityPage
         PlaceholderText = "Check the release notes\nReview the test results"
     };
 
+    private static TextBlock ValidationNote()
+    {
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        AutomationProperties.SetLiveSetting(note, AutomationLiveSetting.Assertive);
+        return note;
+    }
+
     private static bool Valid(TextBlock note, string error)
     {
         note.Text = error;
+        note.Visibility = Show(error.Length > 0);
         if (error.Length > 0)
             note.StartBringIntoView();
 
@@ -46,9 +56,10 @@ public sealed partial class ActivityPage
         var clear = new Button { Content = "Clear target", Visibility = Visibility.Collapsed };
         date.DateChanged += (_, _) => clock.Visibility = clear.Visibility = Show(date.Date.HasValue);
         clear.Click += (_, _) => date.Date = null;
-        var error = Note("");
+        var error = ValidationNote();
         panel.Children.Add(Note($"Track progress across assignments in {reviewed.Destination.Label}. Each plan covers up to 16 milestones."));
         panel.Children.Add(title);
+        var link = ObjectiveLink(panel, reviewed);
         panel.Children.Add(milestones);
         panel.Children.Add(Note("Use plain text for manual steps or a supported check such as pr owner/repo#123."));
         panel.Children.Add(date);
@@ -80,11 +91,16 @@ public sealed partial class ActivityPage
             return Valid(error, ActivityPlanEditor.ValidateLines(milestones.Text, 50));
         }
 
-        if (await ShowAsync("New objective", panel, "Create objective", "Cancel", Validate) &&
-            await ChangeAsync(reviewed, ActivityChange.CreateObjective(title.Text, ActivityPlanEditor.Lines(milestones.Text), target)))
-        {
+        if (!await ShowAsync("New objective", panel, "Create objective", "Cancel", Validate))
+            return;
+
+        var lines = ActivityPlanEditor.Lines(milestones.Text);
+        var change = link?.SelectedItem is ActivityGoalLink { Id.Length: > 0 } selected
+            ? ActivityChange.CreateLinkedObjective(title.Text, lines, selected.Id, target)
+            : ActivityChange.CreateObjective(title.Text, lines, target);
+
+        if (await ChangeAsync(reviewed, change))
             ShowLibrarySection(Objectives);
-        }
     }
 
     private async void PlanNext(object sender, RoutedEventArgs args)
@@ -99,7 +115,7 @@ public sealed partial class ActivityPage
         };
         var milestones = StepLines("Known steps · optional, one per line");
         var panel = new StackPanel { Spacing = 10 };
-        var error = Note("");
+        var error = ValidationNote();
         panel.Children.Add(Note($"Create an editable draft in {reviewed.Destination.Label}. Leave the steps blank for a suggested outline."));
         panel.Children.Add(objective);
         panel.Children.Add(milestones);
@@ -126,7 +142,7 @@ public sealed partial class ActivityPage
     {
         if (sender is FrameworkElement { DataContext: RoutineRow { CanPlan: true } row } &&
             vm.Briefing is { } reviewed && reviewed.Routines.Contains(row))
-            await CreateDraftAsync(reviewed, ActivityChange.UseRoutine(row.Routine.Id));
+            await PreviewRoutineAsync(reviewed, row);
     }
 
     private async void PlanRemaining(object sender, RoutedEventArgs args)
@@ -179,8 +195,9 @@ public sealed partial class ActivityPage
         var panel = new StackPanel { Spacing = 10 };
         var title = new TextBox { Header = "Title", Text = editor.Title, MaxLength = 200 };
         var steps = StepLines("Steps · one per line", editor.Steps);
-        var error = Note("");
-        var limit = plan.ChangeLimit is { } maximum ? $"  ·  Change limit {maximum}" : "";
+        var error = ValidationNote();
+        var limit = plan.ChangeLimit is { } maximum && (maximum > 0 || plan.Permission != "track")
+            ? $"  ·  Change limit {maximum}" : "";
         panel.Children.Add(Note($"{reviewed.Destination.Label}  ·  {ActivityRow.PermissionLabel(plan.Permission)}{limit}", true));
         foreach (var note in plan.Explanation)
             panel.Children.Add(Note(note));
@@ -188,7 +205,7 @@ public sealed partial class ActivityPage
         if (plan.Preserved.Count > 0)
         {
             panel.Children.Add(Note("Evidence from earlier work", true));
-            panel.Children.Add(Note(string.Join(Environment.NewLine, plan.Preserved)));
+            panel.Children.Add(Note(string.Join(Environment.NewLine, editor.Evidence)));
         }
 
         if (plan.Removed.Count > 0)
@@ -199,8 +216,13 @@ public sealed partial class ActivityPage
 
         panel.Children.Add(title);
         panel.Children.Add(steps);
-        panel.Children.Add(Note("For checks and private preparations, use “after 1,2: ” to require both earlier steps or “after none: ” for an independent check."));
-        panel.Children.Add(Note("Creating a proposal sends these edits for your review. You decide separately whether to start. Unsent edits stay on this page until the draft changes or you leave Activity."));
+        panel.Children.Add(new Expander
+        {
+            Header = "How to link steps",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = Note("For a check or private preparation, start the line with “after 1,2: ” to wait for both earlier steps. Use “after none: ” to run independently.")
+        });
+        panel.Children.Add(Note("You’ll review the proposal before work starts. Unsent edits stay here until the draft changes or you leave Activity."));
         panel.Children.Add(error);
         var allowed = ActivityDraft.Permissions(vm.Capabilities).Contains(plan.Permission);
         if (!allowed)

@@ -30,6 +30,28 @@ public sealed class LiveVoiceSessionTests
         Assert.Equal("saved-call", payload.GetProperty("recoverSessionId").GetString());
     }
 
+    [Fact]
+    public async Task ManagedAzurePreservesCanonicalModelAndToolSelectionOnTheLiveSocket()
+    {
+        const string model = "azure:gpt-live-1.1";
+        using var socket = new Socket();
+        await using var session = new LiveVoiceSession(socket, model, "conversation", null);
+        await session.ConfigureAsync(new()
+        {
+            Voice = "marin",
+            Tools = [new() { Name = "find_work" }, new() { Name = "propose_routine" }]
+        });
+        using var sent = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
+        var payload = sent.RootElement.GetProperty("payload");
+        Assert.Equal("voice.session.configure", sent.RootElement.GetProperty("type").GetString());
+        Assert.Equal(model, payload.GetProperty("modelId").GetString());
+        Assert.Equal(["find_work", "propose_routine"],
+            payload.GetProperty("tools").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        socket.Ready(model: model);
+        var response = await session.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("voice.session.ready", response.LiveEvent?.GetProperty("type").GetString());
+    }
+
     private static readonly JsonSerializerOptions FragmentJsonOptions = new()
     {
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping

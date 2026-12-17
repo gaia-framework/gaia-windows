@@ -14,7 +14,7 @@ public sealed class InsightSituationCard
             .Select(link => new InsightSituationConnection(data, link))
             .ToList();
         Evidence = links.Where(link => link.Data.Relationship is "verified" or "confirmed" or "suggested")
-            .OrderBy(link => link.CanConfirm).ToList();
+            .OrderBy(link => link.Data.Relationship == "suggested").ToList();
         Options = links.Where(link => link.Data.Relationship is "available" or "excluded")
             .OrderByDescending(link => link.CanRestore).ToList();
         History = data.History.OrderByDescending(entry => entry.At).Select(entry => new InsightHistoryRow(entry)).ToList();
@@ -61,17 +61,45 @@ public sealed record InsightHistoryRow(InsightSituationEvent Data)
     public string When => $"{Data.At.ToLocalTime():g}";
 }
 
+public sealed record InsightRelation(string Value, string Label);
+
 public sealed record InsightSituationConnection(InsightSituation Situation, InsightSituationLink Data)
 {
     public InsightRelatedItem Link { get; } = new(Data.ItemId, "Open insight", $"Open {Data.Title} for {Situation.Title}");
 
-    public bool CanConfirm => Data.Relationship is "suggested" or "available";
+    private static readonly InsightRelation[] Choices =
+    [
+        new("relatesTo", "Related to this goal"),
+        new("dependsOn", "Goal depends on this insight"),
+        new("blocks", "Blocks this goal"),
+        new("supports", "Supports this goal"),
+        new("verifies", "Verifies a result"),
+        new("supersedes", "Replaces a result"),
+        new("fulfills", "Fulfills a commitment")
+    ];
+
+    public IReadOnlyList<InsightRelation> Relations { get; } = Choices;
+
+    public InsightRelation Selection { get; set; } = Choices.FirstOrDefault(option => option.Value == Data.Relation) ?? Choices[0];
+
+    public bool CanChoose => Data.ItemRevision is >= 0 && Data.Relationship is "suggested" or "available" or "verified" or "confirmed";
+
+    public bool CanConfirm => CanChoose ||
+        (!Data.NeedsReview && Data.ItemRevision == null && Data.Relationship is "suggested" or "available");
+
+    public string ReviewNotice => Data.NeedsReview ? "Evidence changed. Review the insight before confirming this link again." : "";
 
     public bool CanExclude => Data.Relationship is "verified" or "confirmed" or "suggested";
 
     public bool CanRestore => Data.Relationship == "excluded";
 
-    public string ConfirmLabel => Data.Relationship == "suggested" ? "Confirm link" : "Link";
+    public string ConfirmLabel => Data.Relationship switch
+    {
+        _ when Data.NeedsReview => "Confirm again",
+        "confirmed" or "verified" => "Save relationship",
+        "suggested" => "Confirm link",
+        _ => "Link"
+    };
 
     public string ExcludeLabel => Data.Relationship == "suggested" ? "Not related" : "Unlink";
 

@@ -18,9 +18,25 @@ param(
     [switch] $RoundTripHorizon,
     [switch] $RoundTripActivity,
     [switch] $LiveActivityVoice,
-    [switch] $ConfirmTestReminder
+    [switch] $ConfirmTestReminder,
+    [string] $VoiceModel,
+    [switch] $VoiceRoom,
+    [switch] $RecoverRoom,
+    [ValidateSet("Question", "PrepareRelease", "CheckRelease", "SetupFailure", "FreshRoom")]
+    [string] $VoiceScenario = "Question"
 )
 $ErrorActionPreference = 'Stop'
+if ($VoiceModel -and (!$Insights -or $LiveActivityVoice -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }) -or $ReviewSetup -or $MarkReviewed)) {
+    throw 'Run -VoiceModel separately with -Insights on a disposable owner.'
+}
+if (!$VoiceModel -and $VoiceScenario -ne 'Question') { throw 'Supply -VoiceModel for a voice scenario.' }
+if ($VoiceRoom -and (!$VoiceModel -or $VoiceScenario -eq 'SetupFailure')) { throw 'Supply a managed Live model for -VoiceRoom.' }
+if ($RecoverRoom -and !$VoiceRoom) { throw 'Use -RecoverRoom with -VoiceRoom.' }
+if ($VoiceScenario -eq 'FreshRoom' -and !$VoiceRoom) { throw 'Use -VoiceScenario FreshRoom with -VoiceRoom.' }
+$env:GAIA_VOICE_TEST_ROOM = if ($VoiceRoom) { 'true' } else { 'false' }
+$env:GAIA_VOICE_RECOVER_ROOM = if ($RecoverRoom) { 'true' } else { 'false' }
+$env:GAIA_VOICE_TEST_MODEL = $VoiceModel
+$env:GAIA_VOICE_TEST_SCENARIO = $VoiceScenario
 if ($RoundTripActivity -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' -and $_ -ne 'RoundTripActivity' }) -or $ReviewSetup -or $MarkReviewed)) {
     throw 'Run -RoundTripActivity separately with -Insights and a disposable owner.'
 }
@@ -81,7 +97,24 @@ $output = Join-Path $root 'src/GaiaDesktop.WinUI/bin/x64/IdentityAcceptance/net1
 dotnet build "$root/src/GaiaDesktop.WinUI/GaiaDesktop.WinUI.csproj" -c IdentityAcceptance -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsPackageType=None -p:AppxPackageSigningEnabled=false -p:PublishReadyToRun=false "-p:CustomAfterMicrosoftCommonTargets=$tests" -warnaserror --verbosity quiet
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $exe = Join-Path $output 'GaiaDesktop.WinUI.exe'
-$p = Start-Process -FilePath $exe -WorkingDirectory $output -WindowStyle Hidden -PassThru
-if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'Local identity acceptance did not finish.' }
+if ($VoiceRoom) {
+    # The acceptance build has a private output directory. Keep the production bridge unchanged.
+    $asset = Join-Path $output 'VoiceAudio/index.html'
+    $page = Get-Content -LiteralPath "$root/src/GaiaDesktop.WinUI/Assets/VoiceAudio/index.html" -Raw
+    if (!$page.Contains('<script src="audio.js">')) { throw 'Unexpected audio bridge.' }
+    Copy-Item -LiteralPath "$PSScriptRoot/RoomDevice.js" -Destination (Join-Path $output 'VoiceAudio/RoomDevice.js')
+    $page.Replace('<script src="audio.js">', '<script src="RoomDevice.js"></script><script src="audio.js">') |
+        Set-Content -LiteralPath $asset -Encoding utf8
+}
+try {
+    $p = Start-Process -FilePath $exe -WorkingDirectory $output -WindowStyle Hidden -PassThru
+    if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'Local identity acceptance did not finish.' }
+}
+finally {
+    if ($VoiceRoom) {
+        Copy-Item -LiteralPath "$root/src/GaiaDesktop.WinUI/Assets/VoiceAudio/index.html" -Destination $asset
+        Remove-Item -LiteralPath (Join-Path $output 'VoiceAudio/RoomDevice.js')
+    }
+}
 Get-Content (Join-Path $env:GAIA_IDENTITY_CAPTURE_DIR 'receipt.txt') -Tail 12
 exit $p.ExitCode

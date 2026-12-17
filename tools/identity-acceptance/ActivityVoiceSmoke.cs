@@ -12,6 +12,8 @@ using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.Services.Tools;
 using GaiaDesktop.Shared.Services.Voice;
 using GaiaDesktop.Shared.ViewModels.Voice;
+using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.WinUI.Views.Pages;
 using GaiaDesktop.WinUI.Views.Controls.Voice;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -27,14 +29,16 @@ internal sealed partial class IdentityPageSmoke
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
-        var voice = ServiceHost.Services.GetRequiredService<IVoiceClient>();
+        var voice = ServiceHost.Services.GetRequiredService<IRealtimeVoiceSessionService>();
         var api = ServiceHost.Services.GetRequiredService<ActivityClient>();
         var before = await api.GetContinuityAsync(token: token);
-        var model = (await voice.GetModelsAsync(token)).Models.First(item => item.IsLive && item.Availability.Configured);
-        string[] names = ["get_briefing", "plan_next_steps", "use_routine"];
+        var modelId = Environment.GetEnvironmentVariable("GAIA_ACTIVITY_VOICE_MODEL");
+        var lookup = Environment.GetEnvironmentVariable("GAIA_ACTIVITY_VOICE_LOOKUP") == "true";
+        var expected = lookup ? "find_work" : "get_briefing";
+        string[] names = ["get_briefing", "plan_next_steps", "use_routine", "find_work", "propose_routine"];
         var tools = await ServiceHost.Services.GetRequiredService<IToolService>().ListToolsAsync();
         Require(tools != null && names.All(name => tools.Tools.SelectMany(tool => tool.Functions).Any(fn => fn.Name == name)),
-            "The Windows catalog does not expose all three Activity functions.");
+            "The Windows catalog does not expose all expected Activity functions.");
         var selected = names.Select(name => new ToolReference { Name = name }).ToArray();
         var conversation = await ServiceHost.Services.GetRequiredService<IConversationService>().CreateConversationAsync(new()
         {
@@ -49,20 +53,39 @@ internal sealed partial class IdentityPageSmoke
         var surface = (Grid)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
             <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" RequestedTheme="Dark" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
             """);
-        surface.Children.Add(live);
+        var page = new VoiceChatPage();
+        surface.Children.Add(page);
+        var picker = (VoiceChatViewModel)page.DataContext;
         var window = new Window { Content = surface, Title = "GAIA Activity Live acceptance" };
         typeof(App).GetProperty(nameof(MainWindow))!.SetValue(null, window);
-        window.AppWindow.MoveAndResize(new(-3500, 40, 790, 550));
+        window.AppWindow.MoveAndResize(new(-3500, 40, 1200, 910));
         window.Activate();
-        var prompt = await SynthesizeActivityQuestionAsync();
-        await using var session = await voice.ConnectAsync(model, conversation.Id, cancellationToken: token);
+        await Until(() => picker.VoiceModels.Count > 0);
+        var model = picker.VoiceModels.First(item => item.IsLive && item.Availability.Configured &&
+            (string.IsNullOrEmpty(modelId) || item.Id == modelId));
+        picker.SelectedVoiceModel = model;
+        await Until(() => picker.SelectedRealtimeProvider?.Name == model.Provider &&
+            picker.SelectedVoiceModel?.Id == model.Id && picker.RealtimeVoices.Contains(picker.SelectedRealtimeVoice!));
+        await Shot(page, "voice-picker.png");
+        window.AppWindow.Resize(new(580, 920));
+        surface.RequestedTheme = ElementTheme.Light;
+        await Shot(page, "voice-picker-compact.png");
+        surface.Children.Remove(page);
+        surface.Children.Add(live);
+        surface.RequestedTheme = ElementTheme.Dark;
+        window.AppWindow.Resize(new(790, 690));
+
+        var prompt = await SynthesizeActivityQuestionAsync(lookup);
+        await using var connected = await voice.ConnectVoiceAsync(model, conversation.Id, cancellationToken: token);
+        var session = connected as ILiveVoiceSession ?? throw new InvalidOperationException("Expected managed Live.");
         vm.Begin(session, conversation.Id);
         await session.ConfigureAsync(new()
         {
             Voice = model.DefaultVoice, Tools = selected, ClientTransports = ["websocket"],
-            VoiceInstructions = "Use get_briefing to answer questions about my assignments. Keep the answer brief. Do not make any changes."
+            VoiceInstructions = $"Use {expected} to answer questions about my assignments. Keep the answer brief. Do not make any changes."
         }, token);
         var frames = 0;
+        var quiet = System.Diagnostics.Stopwatch.StartNew();
         async Task ReceiveAsync()
         {
             while (session.IsOpen && !token.IsCancellationRequested)
@@ -74,7 +97,10 @@ internal sealed partial class IdentityPageSmoke
                 await vm.ApplyAsync(value);
                 var type = value.GetProperty("type").GetString();
                 if (type == "voice.audio.delta")
+                {
                     frames++;
+                    quiet.Restart();
+                }
                 else if (type is "voice.session.ready" or "voice.error" or "voice.task.associated" or "voice.task.result")
                     Trace(type + " " + vm.Error);
             }
@@ -85,7 +111,7 @@ internal sealed partial class IdentityPageSmoke
         {
             await Until(() => vm.Ready || vm.Error.Length > 0 || receive.IsCompleted);
             Require(vm.Ready, "Live did not become ready. " + vm.Error);
-            Trace($"Connected {model.Id} with three discovered Activity functions. Sending {prompt.Length / 2} synthesized samples.");
+            Trace($"Connected {model.Id} with {names.Length} discovered Activity functions. Sending {prompt.Length / 2} synthesized samples.");
             for (var i = 0; i < prompt.Length; i += 1920)
             {
                 await session.SendAudioAsync(prompt[i..Math.Min(i + 1920, prompt.Length)], token);
@@ -94,12 +120,16 @@ internal sealed partial class IdentityPageSmoke
 
             await Until(() => frames > 0 && vm.Tasks.Any(task => task.Status == "completed") || receive.IsCompleted ||
                 vm.Tasks.Any(task => task.Status == "failed") || vm.Error.Length > 0);
-            await Task.Delay(8000, token);
+            // The Run can finish before GAIA starts speaking its result. Allow the
+            // actual answer to finish instead of capturing the first acknowledgment.
+            var afterRun = System.Diagnostics.Stopwatch.StartNew();
+            await Until(() => receive.IsCompleted || vm.Error.Length > 0 ||
+                (afterRun.Elapsed.TotalSeconds >= 8 && quiet.Elapsed.TotalSeconds >= 2.5));
             var observed = vm.Tasks.SelectMany(task => task.Content).Where(row => row.IsTool)
                 .Select(row => row.Item.FunctionName + " " + row.Item.Status).ToArray();
             Trace($"Received {frames} audio frames. Tools · {string.Join(", ", observed)}");
             Require(frames > 0 && vm.Tasks.Any(task => task.Status == "completed" &&
-                task.Content.Any(row => row.Item.FunctionName == "get_briefing")), "Missing completed briefing call. " + vm.Error);
+                task.Content.Any(row => row.Item.FunctionName == expected)), $"Missing completed {expected} call. " + vm.Error);
             await Shot(surface, "voice-briefing.png");
             var after = await api.GetContinuityAsync(token: token);
             Require(after.Revision == before.Revision && after.Since == before.Since, "Voice moved the review checkpoint.");
@@ -123,11 +153,15 @@ internal sealed partial class IdentityPageSmoke
         }
     }
 
-    private static async Task<byte[]> SynthesizeActivityQuestionAsync()
+    private static Task<byte[]> SynthesizeActivityQuestionAsync(bool lookup) =>
+        SynthesizeQuestionAsync(lookup
+            ? "Please use your find work tool to look up my completed release checklist assignment and tell me the status."
+            : "Please check my personal activity now. Use your get briefing tool and tell me what changed in my assignments since my last review.");
+
+    private static async Task<byte[]> SynthesizeQuestionAsync(string question)
     {
         using var synth = new SpeechSynthesizer();
-        using var speech = await synth.SynthesizeTextToStreamAsync(
-            "Please check my personal activity now. Use your get briefing tool and tell me what changed in my assignments since my last review.");
+        using var speech = await synth.SynthesizeTextToStreamAsync(question);
         using var reader = new WaveFileReader(speech.AsStreamForRead());
         using var resampler = new MediaFoundationResampler(reader, new WaveFormat(24000, 16, 1));
         using var pcm = new MemoryStream();
