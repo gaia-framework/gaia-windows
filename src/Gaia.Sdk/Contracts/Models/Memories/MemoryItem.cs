@@ -32,7 +32,10 @@ public sealed class ClearMemoriesResult
     public int DeletedCount { get; set; }
 }
 
-public sealed record FreshChatDefault(bool Fresh);
+public sealed record FreshChatDefault(bool Fresh)
+{
+    public bool? WorkUpdatesSupported { get; init; }
+}
 public sealed record OrganizeMemoryReceipt(int Queued);
 public sealed record MemoryLearningPreference(bool Enabled, bool Available);
 public sealed record LearnedMemory(string Id, string Kind, string State, string Quote, string Verification,

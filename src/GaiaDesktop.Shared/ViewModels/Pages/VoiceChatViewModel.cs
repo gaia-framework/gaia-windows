@@ -42,6 +42,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private readonly IEventAggregator? _events;
         private readonly SemaphoreSlim _closeGate = new(1, 1);
         private bool _ending;
+        private Conversation? _voiceConversation;
 
         public LiveCallViewModel LiveCall { get; }
 
@@ -82,7 +83,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private RealtimeProviderInfoDto? _selectedRealtimeProvider;
         private RealtimeVoiceInfoDto? _selectedRealtimeVoice;
         private readonly RealtimeTranscript _realtimeTranscript = new();
-        private readonly HashSet<string> _acknowledgedContinuationIds = new();
+        private readonly Voice.RealtimePlayback _playback = new();
 
         public ObservableCollection<string> Messages { get; } = new();
 
@@ -340,7 +341,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _events = events;
 
             if (_events != null)
+            {
                 _events.LogoutRequested += OnLogout;
+                _events.ChatUpdated += OnChatUpdated;
+            }
 
             LiveCall = new(dispatcherService, audioSessionService, voiceSessionData, callCoordinator, imageFiles, roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory);
             LiveCall.PropertyChanged += (_, change) =>
@@ -522,7 +526,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (_callCoordinator != null)
                     await _callCoordinator.AcquireAsync(this, () => CloseAsync("Another voice call started"), lifetime.Token);
 
-                _acknowledgedContinuationIds.Clear();
+                _playback.Reset();
 
                 if (SelectedVoiceModel?.IsLive != true)
                 {
@@ -539,7 +543,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 {
                     var conversation = await _conversationService.CreateConversationAsync(new CreateConversationParams { Title = "Voice conversation", Model = _userSettingsService.Get<string>(UserSettings.ChatModel), Instructions = await ResolveRealtimeInstructionsAsync(SelectedVoiceModel?.IsLive != true), Tools = SelectedVoiceModel?.IsLive == true ? BuildSelectedTools() : null, });
                     conversationId = conversation?.Id ?? throw new InvalidOperationException("The voice conversation could not be created.");
-                    if (conversation is { Fresh: false, ProjectId: null } && string.IsNullOrEmpty(conversation.AssistantId))
+                    _voiceConversation = conversation;
+                    if (conversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } && string.IsNullOrEmpty(conversation.AssistantId))
                         insightConversationId = conversationId;
                 }
 
@@ -606,6 +611,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
 
             _ending = true;
+            _playback.Reset();
             _audioSession.SetMicrophoneMuted(true);
             _audioSession.StopRecording();
             _audioSession.ClearPlayer();
@@ -617,8 +623,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (!OwnsCapturedCall())
                     return;
-
-                _acknowledgedContinuationIds.Clear();
 
                 if (session == null)
                     cts?.Cancel();
@@ -686,6 +690,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     {
                         _realtimeSession = null;
                         _cts = null;
+                        _voiceConversation = null;
                         await _dispatcherService.RunOnUIThreadAsync(() =>
                         {
                             if (_realtimeSession != null || _cts != null)
@@ -715,6 +720,18 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
+        private void OnChatUpdated(object? sender, ChatUpdatedEvent args)
+        {
+            if (_voiceConversation is { } chat && chat.Id == args.Conversation.Id && !_ending &&
+                (args.Conversation.FreshChanged || args.Conversation.WorkUpdatesChanged ||
+                    args.Conversation.Fresh.HasValue && args.Conversation.Fresh != chat.Fresh ||
+                    args.Conversation.WorkUpdates != null && args.Conversation.WorkUpdates != chat.WorkUpdates))
+            {
+                _callCoordinator?.CancelInsightOffer();
+                _ = CloseAsync("Chat privacy changed. Reconnect to use the new settings.");
+            }
+        }
+
         private void OnLogout(object? sender, LogoutRequestedEvent args)
         {
             Interlocked.Increment(ref _catalogRequest);
@@ -739,7 +756,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _disposed = true;
 
             if (_events != null)
+            {
                 _events.LogoutRequested -= OnLogout;
+                _events.ChatUpdated -= OnChatUpdated;
+            }
 
             var cts = Interlocked.Exchange(ref _cts, null);
             cts?.Cancel();
@@ -915,7 +935,22 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                await AppendMessageAsync($"{type}\n{data}", "received");
+                if (_ending)
+                    return;
+
+                var accepted = _playback.Accept(type, jsonData, out var clearOutput);
+                if (clearOutput)
+                {
+                    _audioSession.ClearPlayer();
+                    _realtimeTranscript.FinishPreview();
+                }
+                if (!accepted)
+                    return;
+
+                var owner = _realtimeSession;
+                await AppendMessageAsync($"{type}\n{data}", "received", owner);
+                if (_ending || !ReferenceEquals(owner, _realtimeSession))
+                    return;
 
                 if (type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
                     or "conversation.entry.completed" or "conversation.message.persisted")
@@ -960,18 +995,29 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                             if (!string.IsNullOrWhiteSpace(audioBase64))
                             {
-                                await _audioSession.PlayAudioFromBase64(audioBase64);
+                                try
+                                {
+                                    await _audioSession.PlayAudioFromBase64(audioBase64);
+                                }
+                                catch (Exception error)
+                                {
+                                    if (ReferenceEquals(owner, _realtimeSession))
+                                    {
+                                        _playback.Interrupt();
+                                        _audioSession.ClearPlayer();
+                                        _voiceDiagnostics.Report(VoiceFailureComponent.Playback, error);
+                                    }
+                                }
                             }
                         }
 
                         break;
                     case "realtime.response.continuation.waiting_for_playback":
-                        await AcknowledgePlaybackContinuationAsync(jsonData);
+                        if (_realtimeSession is { } active && _cts is { } call)
+                            _ = _playback.WaitAsync(jsonData, active, _audioSession, _voiceDiagnostics, call.Token);
                         break;
                     case "input_audio_buffer.speech_started":
                         await AppendAudioMessageAsync("<< Speech Started >>", "info");
-                        _realtimeTranscript.FinishPreview();
-                        _audioSession.ClearPlayer();
                         break;
                     case "response.done":
                         _realtimeTranscript.FinishPreview();
@@ -1001,27 +1047,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 await AppendMessageAsync($"Received invalid JSON: {data}. Error: {ex.Message}", "error");
             }
-        }
-
-        private async Task AcknowledgePlaybackContinuationAsync(JsonElement jsonData)
-        {
-            var continuationId = TryGetStringProperty(jsonData, "continuationId");
-
-            if (string.IsNullOrWhiteSpace(continuationId) || !_acknowledgedContinuationIds.Add(continuationId))
-            {
-                return;
-            }
-
-            var session = _realtimeSession;
-
-            if (session == null || !session.IsOpen)
-            {
-                return;
-            }
-
-            var cancellationToken = _cts?.Token ?? CancellationToken.None;
-            await _audioSession.WaitForPlaybackCompletionAsync(cancellationToken);
-            await session.SendPlaybackCompletedAsync(continuationId, cancellationToken);
         }
 
         private async Task ApplyMessageDeltaAsync(JsonElement jsonData)

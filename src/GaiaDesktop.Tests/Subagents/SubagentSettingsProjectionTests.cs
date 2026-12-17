@@ -47,6 +47,70 @@ public sealed class SubagentSettingsProjectionTests
         Assert.Equal(!initial, vm.CurrentChat.Fresh);
     }
 
+    [Theory]
+    [InlineData(true, true, 0, null)]
+    [InlineData(true, false, 1, null)]
+    [InlineData(false, false, 0, null)]
+    [InlineData(true, false, 0, "on_request")]
+    [InlineData(true, true, 2, "on_request")]
+    public async Task QuietChatHonorsTheServerCapabilityAndEffectiveFreshChoice(bool support, bool fresh, int mode, string? expected)
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        vm.Title = "Movies";
+        vm.SelectedModel = "model";
+        vm.Instructions = "Keep it brief.";
+        vm.MemoryModeIndex = mode;
+        vm.WorkUpdatesIndex = 1;
+        Assert.False(vm.CanChooseWorkUpdates);
+        var memory = DispatchProxy.Create<Gaia.Sdk.Memories.IMemoriesClient, ChatImageDraftSettingsTests.InterfaceStub>();
+        ((ChatImageDraftSettingsTests.InterfaceStub)memory).Handler = (_, _) =>
+            Task.FromResult(new Gaia.Sdk.Contracts.Models.Memories.FreshChatDefault(fresh) { WorkUpdatesSupported = support });
+        await vm.LoadChatDefaultAsync(memory);
+        Assert.True(await vm.CreateChat());
+        Assert.Equal(expected, fixture.LastCreate!.WorkUpdates);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstantChatCanChooseQuietWithoutChangingInheritedFresh(bool fresh)
+    {
+        var vm = new Fixture().Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new();
+        var memory = DispatchProxy.Create<Gaia.Sdk.Memories.IMemoriesClient, ChatImageDraftSettingsTests.InterfaceStub>();
+        ((ChatImageDraftSettingsTests.InterfaceStub)memory).Handler = (_, _) =>
+            Task.FromResult(new Gaia.Sdk.Contracts.Models.Memories.FreshChatDefault(fresh) { WorkUpdatesSupported = true });
+        await vm.LoadDraftDefaultsAsync(memory);
+        Assert.Equal(fresh, vm.Fresh);
+        Assert.Equal(!fresh, vm.CanChooseWorkUpdates);
+        Assert.Null(vm.CurrentChat.Fresh);
+        Assert.False(vm.CurrentChat.FreshChanged);
+        Assert.Null(vm.CurrentChat.WorkUpdates);
+        vm.Fresh = false;
+        vm.WorkUpdatesIndex = 1;
+        Assert.Equal("on_request", vm.CurrentChat.WorkUpdates);
+        Assert.Equal(fresh, vm.CurrentChat.FreshChanged);
+    }
+
+    [Fact]
+    public void QuietChatPreferenceSurvivesPartialUpdatesAndFreshToggling()
+    {
+        var chat = ConversationViewModel.FromDto(new() { Id = "chat", Fresh = false, WorkUpdates = "on_request" });
+        chat.UpdateFromDto(new() { Title = "Movies" });
+        var vm = new Fixture().Create<EditChatDialogViewModel>();
+        vm.CurrentChat = chat.ToDto();
+        Assert.Equal(1, vm.WorkUpdatesIndex);
+        vm.Fresh = true;
+        vm.WorkUpdatesIndex = 0;
+        Assert.False(vm.CurrentChat.WorkUpdatesChanged);
+        vm.Fresh = false;
+        Assert.Equal(1, vm.WorkUpdatesIndex);
+        vm.WorkUpdatesIndex = 0;
+        Assert.True(vm.CurrentChat.WorkUpdatesChanged);
+        Assert.Equal("inherit", vm.CurrentChat.WorkUpdates);
+    }
+
     [Fact]
     public async Task NewChatNavigationKeepsTheCreatedDelegationSetting()
     {

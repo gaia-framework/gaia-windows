@@ -28,6 +28,9 @@ public interface IRealtimeVoiceSession : IAsyncDisposable
 
     Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default);
 
+    Task SendPlaybackCancelledAsync(string continuationId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     Task SendAudioAsync(byte[] audio, CancellationToken cancellationToken = default);
 
     Task<RealtimeVoiceSessionMessage> ReceiveAsync(CancellationToken cancellationToken = default);

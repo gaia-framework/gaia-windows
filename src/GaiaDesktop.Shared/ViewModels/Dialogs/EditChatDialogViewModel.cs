@@ -148,9 +148,14 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             get => _currentChat;
             set
             {
+                defaultFresh = null;
+                draftSupportsWorkUpdates = false;
                 SetProperty(ref _currentChat, value);
                 LoadModelOptions();
                 OnPropertyChanged(nameof(Fresh));
+                OnPropertyChanged(nameof(SupportsWorkUpdates));
+                OnPropertyChanged(nameof(CanChooseWorkUpdates));
+                OnPropertyChanged(nameof(WorkUpdatesIndex));
                 OnPropertyChanged(nameof(HasProject));
                 ProjectName = HasProject ? "Loading project name…" : string.Empty;
                 _inheritedDelegationEnabled = false;
@@ -159,10 +164,65 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 _ = LoadAssistantNameAsync();
             }
         }
+        private bool? defaultFresh;
+        private bool draftSupportsWorkUpdates;
+
+        public async Task LoadDraftDefaultsAsync(Gaia.Sdk.Memories.IMemoriesClient memory)
+        {
+            var draft = CurrentChat;
+            if (draft == null || !string.IsNullOrWhiteSpace(draft.Id))
+                return;
+
+            try
+            {
+                var defaults = await memory.GetChatDefaultAsync();
+                if (!ReferenceEquals(draft, CurrentChat))
+                    return;
+
+                defaultFresh = defaults.Fresh;
+                draftSupportsWorkUpdates = defaults.WorkUpdatesSupported == true;
+                OnPropertyChanged(nameof(Fresh));
+                OnPropertyChanged(nameof(SupportsWorkUpdates));
+                OnPropertyChanged(nameof(CanChooseWorkUpdates));
+            }
+            catch (Exception)
+            {
+                // Keep the inherited settings if the account default is unavailable.
+            }
+        }
+
         public bool Fresh
         {
-            get => CurrentChat?.Fresh == true;
-            set { if (CurrentChat is not null && (CurrentChat.Fresh == true) != value) { CurrentChat.Fresh = value; CurrentChat.FreshChanged = true; } OnPropertyChanged(); }
+            get => CurrentChat?.Fresh ?? defaultFresh ?? false;
+            set
+            {
+                if (CurrentChat is not null && Fresh != value)
+                {
+                    CurrentChat.Fresh = value;
+                    CurrentChat.FreshChanged = true;
+                }
+
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanChooseWorkUpdates));
+            }
+        }
+
+        public bool SupportsWorkUpdates => draftSupportsWorkUpdates || CurrentChat?.WorkUpdates is "inherit" or "on_request";
+
+        public bool CanChooseWorkUpdates => SupportsWorkUpdates && (CurrentChat?.Fresh ?? defaultFresh) == false;
+
+        public int WorkUpdatesIndex
+        {
+            get => CurrentChat?.WorkUpdates == "on_request" ? 1 : 0;
+            set
+            {
+                if (!CanChooseWorkUpdates || value is not (0 or 1) || value == WorkUpdatesIndex)
+                    return;
+
+                CurrentChat!.WorkUpdates = value == 1 ? "on_request" : "inherit";
+                CurrentChat.WorkUpdatesChanged = true;
+                OnPropertyChanged();
+            }
         }
         public bool HasProject => !string.IsNullOrWhiteSpace(CurrentChat?.ProjectId);
         private string _projectName = string.Empty;

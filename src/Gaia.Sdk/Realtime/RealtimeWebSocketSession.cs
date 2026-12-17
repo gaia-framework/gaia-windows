@@ -40,6 +40,9 @@ internal sealed class RealtimeWebSocketSession : IRealtimeSession
         return SendJsonAsync(new { type = "realtime.tool_approval_decision", approvalRequestId, decision, }, cancellationToken);
     }
 
+    public Task SendPlaybackCancelledAsync(string continuationId, CancellationToken cancellationToken = default) =>
+        SendJsonAsync(new { type = "realtime.response.continuation.playback_cancelled", continuationId }, cancellationToken);
+
     public Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default)
     {
         return SendJsonAsync(new { type = "realtime.response.continuation.playback_completed", continuationId, }, cancellationToken);

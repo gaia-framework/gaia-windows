@@ -216,6 +216,7 @@ public sealed partial class ActivityPage
 
         panel.Children.Add(title);
         panel.Children.Add(steps);
+        AddAdvice(panel, reviewed, next => reviewed = next, steps);
         panel.Children.Add(new Expander
         {
             Header = "How to link steps",

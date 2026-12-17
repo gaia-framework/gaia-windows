@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gaia.Sdk\Gaia.Sdk.csproj" />
+    <InternalsVisibleTo Include="GaiaDesktop.Tests" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>

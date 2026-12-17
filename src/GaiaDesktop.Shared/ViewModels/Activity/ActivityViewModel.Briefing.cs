@@ -8,12 +8,13 @@ namespace GaiaDesktop.Shared.ViewModels.Activity;
 
 public sealed partial class ActivityViewModel
 {
-    private readonly Dictionary<ActivityScope, (string PlanId, ActivityPlanEditor Editor)> editors = [];
+    private readonly Dictionary<ActivityScope, ActivityPlanEditor> editors = [];
 
     public ActivityDestination DraftDestination(bool showingBriefing) =>
         showingBriefing && Briefing != null ? Briefing.Destination : Filter ?? Destinations[0];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReviewAdvice))]
     public partial ActivityBriefing? Briefing { get; private set; }
 
     [ObservableProperty]
@@ -40,6 +41,7 @@ public sealed partial class ActivityViewModel
     {
         OnPropertyChanged(nameof(CanOpenBriefing));
         OnPropertyChanged(nameof(CanReplan));
+        OnPropertyChanged(nameof(CanReviewAdvice));
         OnPropertyChanged(nameof(CanSaveRoutine));
     }
 
@@ -88,10 +90,10 @@ public sealed partial class ActivityViewModel
         var scope = destination.Scope;
         if (state.Plan == null)
             editors.Remove(scope);
-        else if (editors.TryGetValue(scope, out var saved) && saved.PlanId == state.Plan.Id)
-            next.Editor = saved.Editor;
+        else if (editors.TryGetValue(scope, out var saved) && saved.Matches(state.Plan))
+            next.Editor = saved;
         else
-            editors[scope] = (state.Plan.Id, next.Editor!);
+            editors[scope] = next.Editor!;
 
         Briefing = next;
         SupportsBriefing = true;

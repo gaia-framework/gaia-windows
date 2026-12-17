@@ -133,6 +133,17 @@
                         <ComboBox HorizontalAlignment="Stretch" Header="Memory" SelectedIndex="{x:Bind ViewModel.MemoryModeIndex, Mode=TwoWay}">
                             <x:String>Use account default</x:String><x:String>Fresh chat</x:String><x:String>Use memory</x:String>
                         </ComboBox>
+                        <ComboBox Header="Work updates" HorizontalAlignment="Stretch" Margin="0,12,0,0"
+                            AutomationProperties.HelpText="Only when I ask keeps your memory settings. Fresh chats skip work updates."
+                            Visibility="{x:Bind ViewModel.SupportsWorkUpdates, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            IsEnabled="{x:Bind ViewModel.CanChooseWorkUpdates, Mode=OneWay}"
+                            SelectedIndex="{x:Bind ViewModel.WorkUpdatesIndex, Mode=TwoWay}">
+                            <x:String>Follow my settings</x:String>
+                            <x:String>Only when I ask</x:String>
+                        </ComboBox>
+                        <TextBlock Text="“Only when I ask” keeps your memory settings. Fresh chats skip work updates."
+                            Style="{StaticResource DetailCaptionStyle}" TextWrapping="Wrap" Margin="0,4,0,0"
+                            Visibility="{x:Bind ViewModel.SupportsWorkUpdates, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <ToggleSwitch Margin="0,12,0,0" Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}"
                             Visibility="{x:Bind ViewModel.IsStandardConversation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <TextBlock Text="Subagent permission is inherited from the selected assistant."

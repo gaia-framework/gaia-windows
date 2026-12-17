@@ -28,6 +28,8 @@ namespace GaiaDesktop.Shared.ViewModels
         private string _assistantId = string.Empty;
 
         public bool? Fresh { get; set; }
+
+        public string? WorkUpdates { get; set; }
         private Gaia.Sdk.Contracts.DelegationSettings? _delegation;
         public Gaia.Sdk.Contracts.DelegationSettings? Delegation
         {
@@ -177,6 +179,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 Title = conversation.Title,
                 Model = conversation.Model,
                 Fresh = conversation.Fresh,
+                WorkUpdates = conversation.WorkUpdates,
                 Delegation = conversation.Delegation,
                 Instructions = conversation.Instructions ?? string.Empty,
                 CreatedAt = conversation.Timestamp,
@@ -206,6 +209,7 @@ namespace GaiaDesktop.Shared.ViewModels
             Title = conversation.Title;
             Model = conversation.Model;
             Fresh = conversation.Fresh;
+            WorkUpdates = conversation.WorkUpdates;
             Delegation = conversation.Delegation;
             Instructions = conversation.Instructions ?? string.Empty;
             CreatedAt = conversation.Timestamp;
@@ -262,6 +266,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 HasUnread = this.HasUnread,
                 Model = this.Model,
                 Fresh = this.Fresh,
+                WorkUpdates = this.WorkUpdates,
                 Delegation = this.Delegation,
                 Instructions = this.Instructions,
                 AssistantId = this.AssistantId,
@@ -287,6 +292,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 Instructions = dto.Instructions ?? string.Empty,
                 Model = dto.Model ?? string.Empty,
                 Fresh = dto.Fresh,
+                WorkUpdates = dto.WorkUpdates,
                 Delegation = dto.Delegation,
                 AssistantId = dto.AssistantId ?? string.Empty,
                 Source = dto.Source ?? string.Empty,
@@ -300,6 +306,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 ProjectId = dto.ProjectId;
 
             if (dto.Fresh.HasValue) Fresh = dto.Fresh;
+            if (dto.WorkUpdates != null) WorkUpdates = dto.WorkUpdates;
             if (dto.HasDelegation) Delegation = dto.Delegation;
             if (!string.IsNullOrWhiteSpace(dto.Id))
             {

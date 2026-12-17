@@ -781,6 +781,9 @@ public sealed partial class InsightsTests
                 Actions = ["draft", "create_reminder"], ExpiresAt = now.AddHours(1), ConfirmedDueAt = now.AddHours(1)
             };
             var path = request.RequestUri!.Segments[^1];
+            if (path is "next" or "scenario")
+                return await PlanAsync(path, request, cancellationToken);
+
             if (path == "continuity")
                 return await ContinuityAsync(request, cancellationToken);
             if (Situations?.Any(situation => situation.Links.Any(link => link.ItemId == path)) == true)

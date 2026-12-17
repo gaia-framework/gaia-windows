@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Choose **Only when I ask** in chat settings to keep memory while silencing unsolicited work updates. Fresh still takes precedence.
+- Find a step that fits your available time or compare a hypothetical schedule in **Insights → Goals & learning**. Review past outcomes in Activity and optionally add a build check to an editable draft.
+- Realtime calls can process interruptions while waiting for playback. A cleared, timed-out or superseded turn no longer counts as completed audio.
+- Gaia.Sdk 4.7.0 adds optional work-update preferences, scoped planning previews and advice, and opt-in Realtime playback cancellation.
+
 ## v1.13.0 - 2026-12-17
 
 - Review planning recommendations, adjust automatic revisions, connect objectives to Insights goals and see verified outcomes separately from confirmations in Activity → Briefing.

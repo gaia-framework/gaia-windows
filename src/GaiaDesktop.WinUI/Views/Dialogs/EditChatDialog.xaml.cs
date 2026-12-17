@@ -30,7 +30,9 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
         private async void ContentDialog_Loaded(object sender, RoutedEventArgs e)
         {
             var projects = App.Current.ServiceHost.Services.GetRequiredService<ProjectsClient>();
-            await System.Threading.Tasks.Task.WhenAll(ViewModel.RefreshModelsAsync(), ViewModel.LoadProjectNameAsync(projects));
+            var memory = App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Memories.IMemoryService>();
+            await System.Threading.Tasks.Task.WhenAll(ViewModel.RefreshModelsAsync(), ViewModel.LoadProjectNameAsync(projects),
+                ViewModel.LoadDraftDefaultsAsync(memory));
         }
 
     }

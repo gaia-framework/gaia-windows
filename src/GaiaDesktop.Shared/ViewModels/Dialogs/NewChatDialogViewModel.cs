@@ -75,7 +75,44 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public ICommand LoadedCommand { get; private set; }
 
         private bool _delegationEnabled;
-        public int MemoryModeIndex { get; set; }
+        private int memoryModeIndex;
+        private bool freshDefault;
+
+        public int MemoryModeIndex
+        {
+            get => memoryModeIndex;
+            set
+            {
+                if (SetProperty(ref memoryModeIndex, value))
+                    OnPropertyChanged(nameof(CanChooseWorkUpdates));
+            }
+        }
+
+        public bool SupportsWorkUpdates { get; private set; }
+
+        public bool CanChooseWorkUpdates => SupportsWorkUpdates &&
+            (MemoryModeIndex == 2 || (MemoryModeIndex == 0 && !freshDefault));
+
+        public int WorkUpdatesIndex { get; set; }
+
+        public async Task LoadChatDefaultAsync(Gaia.Sdk.Memories.IMemoriesClient memory)
+        {
+            try
+            {
+                var settings = await memory.GetChatDefaultAsync();
+                freshDefault = settings.Fresh;
+                SupportsWorkUpdates = settings.WorkUpdatesSupported == true;
+            }
+            catch (Exception)
+            {
+                // Creating a chat must still work if the server cannot report this capability.
+                SupportsWorkUpdates = false;
+            }
+
+            OnPropertyChanged(nameof(SupportsWorkUpdates));
+            OnPropertyChanged(nameof(CanChooseWorkUpdates));
+        }
+
         public bool DelegationEnabled { get => _delegationEnabled; set => SetProperty(ref _delegationEnabled, value); }
 
         private static readonly ChatProjectOption NoProject = new(null, "No project");
@@ -207,6 +244,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                     Model = SelectedModel,
                     Instructions = instructions,
                     Fresh = MemoryModeIndex == 0 ? null : MemoryModeIndex == 1,
+                    WorkUpdates = CanChooseWorkUpdates && WorkUpdatesIndex == 1 ? "on_request" : null,
                     Delegation = IsStandardConversation ? new() { Enabled = DelegationEnabled } : null,
                     AssistantId = SelectedAssistant?.Id
                 });
