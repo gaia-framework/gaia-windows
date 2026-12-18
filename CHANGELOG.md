@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.14.0 - 2026-12-18
+
 - Choose Meta Muse Realtime Voice on supported servers. Follow live captions for both speakers in Voice Chat and conversation calls. Switch between GAIA and provider tool handling when the Live model offers both.
 - Choose **Only when I ask** in chat settings to keep memory while silencing unsolicited work updates. Fresh still takes precedence.
 - Find a step that fits your available time or compare a hypothetical schedule in **Insights → Goals & learning**. Review past outcomes in Activity and optionally add a build check to an editable draft.
