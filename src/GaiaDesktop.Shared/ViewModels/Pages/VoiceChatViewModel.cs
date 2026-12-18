@@ -48,6 +48,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public ObservableCollection<VoiceModelDto> VoiceModels { get; } = new();
 
+        public List<VoiceModelDto> AvailableVoiceModels =>
+            VoiceModels.Where(model => string.Equals(model.Provider, SelectedRealtimeProvider?.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+
         private VoiceModelDto? _selectedVoiceModel;
 
         public VoiceModelDto? SelectedVoiceModel
@@ -56,12 +59,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             set
             {
+                // ComboBox clears its selection while replacing the provider's models.
+                if (value == null && SelectedRealtimeProvider != null && AvailableVoiceModels.Count > 0)
+                    return;
+
                 if (!SetVoiceProperty(ref _selectedVoiceModel, value) || value == null)
                     return;
 
                 SetupError = string.Empty;
                 Platform = value.Provider;
-                _selectedRealtimeProvider = RealtimeProviders.FirstOrDefault(provider => provider.Name == value.Provider);
+                _userSettingsService.Set(UserSettings.RealtimeModel, value.Id);
+                _selectedRealtimeProvider = RealtimeProviders.FirstOrDefault(provider => string.Equals(provider.Name, value.Provider, StringComparison.OrdinalIgnoreCase));
                 RealtimeVoices = new(value.Voices);
                 SelectedRealtimeVoice = value.Voices.FirstOrDefault(voice => voice.Id == value.DefaultVoice) ?? value.Voices.FirstOrDefault();
                 _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
@@ -182,9 +190,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (value == null)
                 {
+                    SelectedVoiceModel = null;
                     RealtimeVoices = new ObservableCollection<RealtimeVoiceInfoDto>();
                     SelectedRealtimeVoice = null;
-                    _ = UpdatePropertiesAsync(nameof(SelectedRealtimeModel));
+                    _ = UpdatePropertiesAsync(nameof(AvailableVoiceModels), nameof(SelectedRealtimeModel));
 
                     return;
                 }
@@ -195,11 +204,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        private void ApplyProvider(RealtimeProviderInfoDto provider, VoiceModelDto? previous, string? savedVoice)
+        private void ApplyProvider(RealtimeProviderInfoDto provider, string? savedModel, string? savedVoice)
         {
-            SelectedVoiceModel = previous ?? RealtimeProviderSelection.SelectModel(VoiceModels, provider);
+            _ = UpdatePropertiesAsync(nameof(AvailableVoiceModels));
+            SelectedVoiceModel = RealtimeProviderSelection.SelectModel(VoiceModels, provider, savedModel);
 
-            if (SelectedVoiceModel?.IsLive == true)
+            if (SelectedVoiceModel != null && (SelectedVoiceModel.IsLive || SelectedVoiceModel.Voices.Count > 0))
             {
                 SelectedRealtimeVoice = RealtimeVoices.FirstOrDefault(voice => voice.Id == savedVoice)
                     ?? SelectedRealtimeVoice;
@@ -233,6 +243,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool ShowRealtimeDetails => SelectedVoiceModel?.IsLive != true;
 
+        public string ModelGuidance => SelectedVoiceModel?.Capabilities switch
+        {
+            { ContinuousVideo: true, TextContext: true } => "Speak, type or attach images. You can also share a camera during the call.",
+            { ContinuousVideo: true } => "Speak naturally, even while GAIA is talking. Camera sharing is optional. Typing is unavailable.",
+            { TextContext: false, DelegatedWork: true } => "Speak naturally, even while GAIA is talking. Typing is unavailable.",
+            _ => "Choose a provider, model and voice before connecting."
+        };
+
         public string MessageText
         {
             get => _messageText;
@@ -265,7 +283,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool CanDisconnect => ConnectionStatus != "Disconnected";
 
-        public bool CanSendMessage => ConnectionStatus == "Ready" && !string.IsNullOrWhiteSpace(MessageText);
+        public bool CanSendMessage => ConnectionStatus == "Ready" && (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
 
         public bool CanEditSessionConfiguration => ConnectionStatus == "Disconnected";
 
@@ -326,7 +344,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IVoiceRoomAudioFactory? roomAudioFactory = null,
             ILoggerService? loggerService = null,
             GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null,
-            GaiaDesktop.Shared.Factories.Interfaces.IChatMessageViewModelFactory? chatMessageViewModelFactory = null)
+            GaiaDesktop.Shared.Factories.Interfaces.IChatMessageViewModelFactory? chatMessageViewModelFactory = null,
+            ILiveCamera? liveCamera = null)
         {
             _dispatcherService = dispatcherService ?? throw new ArgumentNullException(nameof(dispatcherService));
             _audioSession = audioSessionService;
@@ -346,7 +365,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _events.ChatUpdated += OnChatUpdated;
             }
 
-            LiveCall = new(dispatcherService, audioSessionService, voiceSessionData, callCoordinator, imageFiles, roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory);
+            LiveCall = new(dispatcherService, audioSessionService, voiceSessionData, callCoordinator, imageFiles, roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory, liveCamera);
             LiveCall.PropertyChanged += (_, change) =>
             {
                 if (change.PropertyName == nameof(LiveCall.CaptionText))
@@ -371,6 +390,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public async Task HandlePageNavigatedFromAsync()
         {
+            LiveCall.StopCamera();
+
             if (BackgroundModeEnabled || ConnectionStatus == "Disconnected")
             {
                 return;
@@ -419,21 +440,20 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                var previousId = SelectedVoiceModel?.Id;
+                var savedModel = SelectedVoiceModel?.Id ?? _userSettingsService.Get<string>(UserSettings.RealtimeModel);
                 var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
                 CatalogUnavailable = false;
                 SetupError = string.Empty;
                 RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
                 VoiceModels.Clear();
 
-                foreach (var model in catalog.Models.Where(model => model.Availability.Configured))
+                foreach (var model in RealtimeProviderSelection.AvailableModels(catalog))
                     VoiceModels.Add(model);
 
                 _selectedRealtimeProvider = provider;
                 _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
                 Platform = provider.Name;
-                var previous = VoiceModels.FirstOrDefault(model => model.Id == previousId && model.Provider == provider.Name);
-                ApplyProvider(provider, previous, savedVoice);
+                ApplyProvider(provider, savedModel, savedVoice);
             });
         }
 
@@ -793,6 +813,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 UseAudio = true,
                 ClientTransports = LiveCall.ClientTransports,
+                DelegationMode = RealtimeProviderSelection.DelegationMode(SelectedVoiceModel),
                 SupportsSubagents = LiveCall.SupportsSubagents,
                 Instructions = instructions,
                 VoiceInstructions = SelectedVoiceModel?.IsLive == true && !string.IsNullOrWhiteSpace(SessionInstructions) ? SessionInstructions.Trim() : null,
@@ -1474,7 +1495,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             else if (propertyName == nameof(SelectedVoiceModel))
             {
-                _ = UpdatePropertiesAsync(nameof(ShowRealtimeDetails));
+                _ = UpdatePropertiesAsync(nameof(ShowRealtimeDetails), nameof(ModelGuidance));
             }
             else if (propertyName == nameof(SessionInstructions))
             {

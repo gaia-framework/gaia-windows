@@ -110,6 +110,7 @@ namespace GaiaDesktop.WinUI.Services
                 private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
         {
             services.AddSingleton<VoiceRoomAudioFactory>();
+            services.AddTransient<ILiveCamera, LiveCamera>();
             services.AddSingleton<IVoiceRoomAudioFactory>(provider => provider.GetRequiredService<VoiceRoomAudioFactory>());
             services.AddSingleton<ILoggerService, NLogService>();
             services.AddSingleton<IAppNotificationService, AppNotificationService>();

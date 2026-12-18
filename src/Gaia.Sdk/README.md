@@ -314,6 +314,15 @@ The domain clients also accept an HTTP client, endpoint provider and, where need
 
 SDK data types live in `Gaia.Sdk.Contracts`. Desktop view models, navigation and presentation remain in the desktop projects.
 
+### Live voice input
+
+Use `IVoiceClient.GetModelsAsync` to choose a configured model, its default voice and allowed delegation
+mode. On `voice.session.ready`, offer typed messages and still images only when the model supports
+`textContext`. Offer camera sharing only for `continuousVideo` and after an explicit user action.
+Use `ILiveVoiceSession.SendVideoFrameAsync` for raw JPEG bytes up to 128 KiB and 768 pixels on the
+longer edge, no more than once per second. Frames are best effort and have no acknowledgment.
+Cancel capture on hangup, reconnection or backgrounding. Keep audio independent of camera access.
+
 ## Adaptive Identity
 
 Resolve `Gaia.Sdk.Identity.IdentityClient` from `AddGaiaSdk` to manage the signed-in user's built-in GAIA or a specific named assistant. Pass `null` for built-in GAIA. The same named assistant ID selects its journal across devices and models. The personal memory client manages a separate collection.

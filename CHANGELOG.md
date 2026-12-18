@@ -5,7 +5,8 @@
 - Choose **Only when I ask** in chat settings to keep memory while silencing unsolicited work updates. Fresh still takes precedence.
 - Find a step that fits your available time or compare a hypothetical schedule in **Insights → Goals & learning**. Review past outcomes in Activity and optionally add a build check to an editable draft.
 - Realtime calls can process interruptions while waiting for playback. A cleared, timed-out or superseded turn no longer counts as completed audio.
-- Gaia.Sdk 4.7.0 adds optional work-update preferences, scoped planning previews and advice, and opt-in Realtime playback cancellation.
+- Use Gemini Live 1 and Gemini Live Duplex 1 in Voice Chat or a conversation. Start audio-only, then optionally share your camera at one frame per second. Leaving the call view or reconnecting turns sharing off.
+- Gaia.Sdk 4.7.0 adds optional work-update preferences, scoped planning previews and advice, opt-in Realtime playback cancellation, Live camera frames and catalog delegation settings.
 
 ## v1.13.0 - 2026-12-17
 

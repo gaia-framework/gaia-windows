@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto;
 using Gaia.Sdk.Contracts.Dto.Conversations;
 using Gaia.Sdk.Contracts.Dto.Realtime;
+using Gaia.Sdk.Contracts.Dto.Voice;
 using Gaia.Sdk.Contracts.Dto.Auth;
 using Gaia.Sdk.Contracts.Dto.Users;
 using GaiaDesktop.Shared.Enums;
@@ -482,6 +483,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private ObservableCollection<RealtimeProviderInfoDto> _realtimeProviders = new();
         private ObservableCollection<RealtimeVoiceInfoDto> _realtimeVoices = new();
         private RealtimeProviderInfoDto? _selectedRealtimeProvider;
+        private List<VoiceModelDto> _voiceModels = [];
+        private VoiceModelDto? _selectedVoiceModel;
         private RealtimeVoiceInfoDto? _selectedRealtimeVoice;
 
         private ObservableCollection<ApiPrompt> _prompts = new();
@@ -1667,17 +1670,54 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (value == null)
                 {
+                    OnPropertyChanged(nameof(AvailableVoiceModels));
+                    SelectedVoiceModel = null;
                     RealtimeVoices = new ObservableCollection<RealtimeVoiceInfoDto>();
                     SelectedRealtimeVoice = null;
-                    OnPropertyChanged(nameof(SelectedRealtimeModel));
                     return;
                 }
 
                 _userSettingsService.Set(UserSettings.RealtimeProvider, value.Name);
-                RealtimeVoices = new ObservableCollection<RealtimeVoiceInfoDto>(value.Voices);
-                SelectedRealtimeVoice = RealtimeProviderSelection.SelectVoice(value, savedVoice: null);
+                SetVoiceDefaults(value, null, null);
+            }
+        }
+
+        public List<VoiceModelDto> AvailableVoiceModels =>
+            _voiceModels.Where(model => string.Equals(model.Provider, SelectedRealtimeProvider?.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        public VoiceModelDto? SelectedVoiceModel
+        {
+            get => _selectedVoiceModel;
+            set
+            {
+                // Rebinding the model picker briefly clears its selection.
+                if (value == null && SelectedRealtimeProvider != null && AvailableVoiceModels.Count > 0)
+                    return;
+
+                if (!SetProperty(ref _selectedVoiceModel, value) || value == null)
+                    return;
+
+                _userSettingsService.Set(UserSettings.RealtimeModel, value.Id);
+                RealtimeVoices = new(value.Voices);
+                SelectedRealtimeVoice = value.Voices.FirstOrDefault(voice => voice.Id == value.DefaultVoice) ?? value.Voices.FirstOrDefault();
                 OnPropertyChanged(nameof(SelectedRealtimeModel));
             }
+        }
+
+        private void SetVoiceDefaults(RealtimeProviderInfoDto provider, string? savedModel, string? savedVoice)
+        {
+            OnPropertyChanged(nameof(AvailableVoiceModels));
+            SelectedVoiceModel = RealtimeProviderSelection.SelectModel(_voiceModels, provider, savedModel);
+
+            if (SelectedVoiceModel == null || (!SelectedVoiceModel.IsLive && SelectedVoiceModel.Voices.Count == 0))
+            {
+                RealtimeVoices = new(provider.Voices);
+                SelectedRealtimeVoice = RealtimeProviderSelection.SelectVoice(provider, savedVoice);
+                OnPropertyChanged(nameof(SelectedRealtimeModel));
+                return;
+            }
+
+            SelectedRealtimeVoice = RealtimeVoices.FirstOrDefault(voice => voice.Id == savedVoice) ?? SelectedRealtimeVoice;
         }
 
         public RealtimeVoiceInfoDto? SelectedRealtimeVoice
@@ -1694,7 +1734,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public string SelectedRealtimeModel => SelectedRealtimeProvider?.DefaultModel ?? string.Empty;
+        public string SelectedRealtimeModel => SelectedVoiceModel?.ProviderModel ?? SelectedRealtimeProvider?.DefaultModel ?? string.Empty;
 
         public bool IsStreamingEnabled
         {
@@ -4084,7 +4124,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             try
             {
                 var response = await _realtimeProviderService.GetProvidersAsync();
-                if (response == null)
+                var models = RealtimeProviderSelection.AvailableModels(await _realtimeProviderService.GetVoiceModelsAsync());
+                if (response == null && models.Count == 0)
                 {
                     await _dispatcherService.RunOnUIThreadAsync(() =>
                     {
@@ -4095,15 +4136,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                var providers = response.Providers
-                    .Where(provider => provider.Enabled)
-                    .ToList();
+                var providers = RealtimeProviderSelection.ForCalls(response, models);
                 var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider);
                 var provider = RealtimeProviderSelection.SelectProvider(providers, savedProvider);
+                var savedModel = _userSettingsService.Get<string>(UserSettings.RealtimeModel);
                 var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
 
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
+                    _voiceModels = models;
                     RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
                     if (provider == null)
                     {
@@ -4117,8 +4158,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     OnPropertyChanged(nameof(SelectedRealtimeModel));
                     _userSettingsService.Set(UserSettings.RealtimeProvider, provider.Name);
 
-                    RealtimeVoices = new ObservableCollection<RealtimeVoiceInfoDto>(provider.Voices);
-                    SelectedRealtimeVoice = RealtimeProviderSelection.SelectVoice(provider, savedVoice);
+                    SetVoiceDefaults(provider, savedModel, savedVoice);
                     if (SelectedRealtimeVoice == null)
                     {
                         RealtimeProviderStatusMessage = $"{provider.DisplayName} does not currently provide a realtime voice.";

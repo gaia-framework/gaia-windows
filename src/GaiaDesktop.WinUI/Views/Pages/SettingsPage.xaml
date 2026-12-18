@@ -1171,7 +1171,7 @@
                     <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="Realtime Voice" />
                     <TextBlock
                         Style="{StaticResource SettingsSectionSubTextStyle}"
-                        Text="Default provider and voice for live calls. Read aloud uses the speech settings above." />
+                        Text="Default provider, model and voice for calls. Read aloud uses the speech settings above." />
 
                     <InfoBar
                         IsClosable="False"
@@ -1203,16 +1203,18 @@
                             SelectedItem="{Binding SelectedRealtimeProvider, Mode=TwoWay}" />
                     </controls:SettingsCard>
 
-                    <controls:SettingsCard Description="Read-only default model for the selected provider" Header="Model">
-                        <TextBox
+                    <controls:SettingsCard Description="Default model for new calls" Header="Model">
+                        <ComboBox
                             MinWidth="240"
                             HorizontalAlignment="Right"
                             IsEnabled="{Binding AreRealtimeProviderControlsEnabled}"
-                            IsReadOnly="True"
-                            Text="{Binding SelectedRealtimeModel, Mode=OneWay}" />
+                            DisplayMemberPath="DisplayLabel"
+                            ToolTipService.ToolTip="{Binding SelectedVoiceModel.DisplayLabel}"
+                            ItemsSource="{Binding AvailableVoiceModels}"
+                            SelectedItem="{Binding SelectedVoiceModel, Mode=TwoWay}" />
                     </controls:SettingsCard>
 
-                    <controls:SettingsCard Description="Provider-scoped realtime session voice" Header="Voice">
+                    <controls:SettingsCard Description="Voice for the selected model" Header="Voice">
                         <ComboBox
                             MinWidth="240"
                             HorizontalAlignment="Right"

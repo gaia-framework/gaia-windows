@@ -1193,6 +1193,15 @@ public sealed partial class LiveCallViewModelTests
 
     private class Session : ILiveVoiceSession
     {
+        public List<byte[]> CameraFrames { get; } = [];
+
+        public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CameraFrames.Add(jpeg.ToArray());
+            return Task.CompletedTask;
+        }
+
         public bool IsOpen => true;
 
         public string? SessionId => "s";

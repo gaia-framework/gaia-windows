@@ -1450,6 +1450,7 @@
         </StackPanel>
 
         <Border Grid.Row="4" Margin="8,0,8,8" Padding="10" CornerRadius="8"
+                Visibility="{x:Bind ChatViewModel.ShowTextComposer, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
         <ContentControl x:Name="ComposerHost" HorizontalContentAlignment="Stretch">

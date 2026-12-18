@@ -199,17 +199,18 @@ public partial class ChatPageViewModel
                     return;
 
                 var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
+                var savedModel = _userSettingsService.Get<string>(UserSettings.RealtimeModel);
                 var providers = RealtimeProviderSelection.ForCalls(legacy, catalog.Models);
                 var selected = providers.FirstOrDefault(provider =>
                     string.Equals(provider.Name, savedProvider, StringComparison.OrdinalIgnoreCase));
                 var previous = SelectedVoiceModel?.Id;
                 VoiceModels.Clear();
 
-                foreach (var model in catalog.Models.Where(model => model.Availability.Configured))
+                foreach (var model in RealtimeProviderSelection.AvailableModels(catalog))
                     VoiceModels.Add(model);
 
                 SelectedVoiceModel = VoiceModels.FirstOrDefault(model => model.Id == previous)
-                    ?? RealtimeProviderSelection.SelectModel(VoiceModels, selected)
+                    ?? RealtimeProviderSelection.SelectModel(VoiceModels, selected, savedModel)
                     ?? VoiceModels.FirstOrDefault(model => model.Runtime == "realtime")
                     ?? VoiceModels.FirstOrDefault(model => model.IsDefault)
                     ?? VoiceModels.FirstOrDefault();

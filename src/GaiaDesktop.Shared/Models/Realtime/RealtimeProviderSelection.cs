@@ -5,6 +5,13 @@ namespace GaiaDesktop.Shared.Models.Realtime
 {
     public static class RealtimeProviderSelection
     {
+        private static bool IsAvailable(VoiceModelDto model) =>
+            model.Availability.Configured && (model.IsLive || model.Runtime == "realtime")
+            && !string.IsNullOrWhiteSpace(model.Provider);
+
+        public static List<VoiceModelDto> AvailableModels(VoiceCatalogDto? catalog) =>
+            catalog?.Models.Where(IsAvailable).ToList() ?? [];
+
         // A configured Live deployment can exist without a legacy Realtime endpoint.
         // Keep legacy providers first and use their defaults when both runtimes exist.
         public static IReadOnlyList<RealtimeProviderInfoDto> ForCalls(
@@ -12,8 +19,8 @@ namespace GaiaDesktop.Shared.Models.Realtime
             IEnumerable<VoiceModelDto> models)
         {
             var providers = legacy?.Providers.Where(provider => provider.Enabled).ToList() ?? [];
-            var configured = models.Where(model => model.Availability.Configured &&
-                (model.Runtime == "realtime" || model.IsLive) && !string.IsNullOrWhiteSpace(model.Provider));
+            var configured = models.Where(IsAvailable);
+
             foreach (var group in configured.GroupBy(model => model.Provider, StringComparer.OrdinalIgnoreCase))
             {
                 if (providers.Any(item => string.Equals(item.Name, group.Key, StringComparison.OrdinalIgnoreCase)))
@@ -36,18 +43,36 @@ namespace GaiaDesktop.Shared.Models.Realtime
             return providers;
         }
 
-        public static VoiceModelDto? SelectModel(IEnumerable<VoiceModelDto> models, RealtimeProviderInfoDto? provider)
+        public static VoiceModelDto? SelectModel(
+            IEnumerable<VoiceModelDto> models,
+            RealtimeProviderInfoDto? provider,
+            string? savedModel = null)
         {
             if (provider == null)
                 return null;
 
-            var available = models.Where(model => model.Availability.Configured &&
+            var available = models.Where(model => IsAvailable(model) &&
                 string.Equals(model.Provider, provider.Name, StringComparison.OrdinalIgnoreCase)).ToList();
 
-            return available.FirstOrDefault(model => model.ProviderModel == provider.DefaultModel)
+            return available.FirstOrDefault(model => model.Id == savedModel)
+                ?? available.FirstOrDefault(model => model.ProviderModel == provider.DefaultModel)
                 ?? available.FirstOrDefault(model => model.Runtime == "realtime")
                 ?? available.FirstOrDefault(model => model.IsDefault)
                 ?? available.FirstOrDefault();
+        }
+
+        public static string? DelegationMode(VoiceModelDto? model)
+        {
+            if (model?.IsLive != true || !model.Capabilities.DelegatedWork)
+                return null;
+
+            var modes = model.Capabilities.DelegationModes;
+            var preferred = model.DefaultDelegationMode;
+
+            if (preferred is "client" or "responses" && (modes == null || modes.Contains(preferred)))
+                return preferred;
+
+            return modes?.FirstOrDefault(mode => mode is "client" or "responses");
         }
 
         public static RealtimeProviderInfoDto? SelectProvider(

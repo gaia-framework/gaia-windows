@@ -319,6 +319,9 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
     public Task SendTextAsync(string text, string platform, CancellationToken cancellationToken = default) => Current.SendTextAsync(text, platform, cancellationToken);
 
+    public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default) =>
+        Current.SendVideoFrameAsync(jpeg, cancellationToken);
+
     public Task SendInputAsync(string text, IReadOnlyList<string> imageMediaIds, CancellationToken cancellationToken = default) => Current.SendInputAsync(text, imageMediaIds, cancellationToken);
 
     public async Task SendAudioAsync(byte[] audio, CancellationToken cancellationToken = default)
