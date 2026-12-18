@@ -52,6 +52,7 @@ namespace GaiaDesktop.Shared.Models.Settings
 
         // Realtime Voice Settings
         public const string RealtimeProvider = "RealtimeProvider";
+        public const string RealtimeModel = "RealtimeModel";
         public const string RealtimeVoice = "RealtimeVoice";
 
         // Function Settings
@@ -100,6 +101,7 @@ namespace GaiaDesktop.Shared.Models.Settings
             { VoiceName, "alloy" },
             { SpeechToTextEnabled, false },
             { RealtimeProvider, "openai" },
+            { RealtimeModel, "" },
             { RealtimeVoice, "marin" },
             // Functions
             { ToolsEnabled, false },

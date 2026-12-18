@@ -1,14 +1,27 @@
 using System;
+using System.IO;
 using System.Linq;
 using GaiaDesktop.Shared.ViewModels.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace GaiaDesktop.WinUI.Views.Controls.Voice;
 
 public sealed partial class LiveVoicePanel : UserControl
 {
-    public static readonly DependencyProperty ViewModelProperty = DependencyProperty.Register(nameof(ViewModel), typeof(LiveCallViewModel), typeof(LiveVoicePanel), new PropertyMetadata(null));
+    public static readonly DependencyProperty ViewModelProperty = DependencyProperty.Register(
+        nameof(ViewModel), typeof(LiveCallViewModel), typeof(LiveVoicePanel),
+        new PropertyMetadata(null, (sender, args) =>
+        {
+            var panel = (LiveVoicePanel)sender;
+
+            if (panel.IsLoaded)
+            {
+                panel.DetachCamera(args.OldValue as LiveCallViewModel);
+                panel.AttachCamera(args.NewValue as LiveCallViewModel);
+            }
+        }));
 
     public LiveCallViewModel? ViewModel
     {
@@ -37,10 +50,95 @@ public sealed partial class LiveVoicePanel : UserControl
     public LiveVoicePanel()
     {
         InitializeComponent();
-        // The scroll viewer is shared by saved audio and the next call's editor.
+        Loaded += PanelLoaded;
+        Unloaded += PanelUnloaded;
+        // The scroll viewer is shared by saved audio and the next call's captions.
         // Reset only when switching modes, never on a caption or recording refresh.
         CallEditor.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
             CallDetails.ChangeView(null, 0, null, disableAnimation: true));
+    }
+
+    private void PanelLoaded(object sender, RoutedEventArgs args)
+    {
+        AttachCamera(ViewModel);
+
+        if (App.MainWindow != null)
+            App.MainWindow.Activated += WindowActivated;
+    }
+
+    private void PanelUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (App.MainWindow != null)
+            App.MainWindow.Activated -= WindowActivated;
+
+        DetachCamera(ViewModel);
+    }
+
+    private void WindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+            ViewModel?.StopCamera();
+    }
+
+    private void Draft_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
+    {
+        if (args.Key != global::Windows.System.VirtualKey.Enter || ViewModel?.Input.SendCommand.CanExecute(null) != true)
+            return;
+
+        args.Handled = true;
+        ViewModel.Input.SendCommand.Execute(null);
+    }
+
+    private void CaptionsChanged(object sender, SizeChangedEventArgs args)
+    {
+        // Follow new speech unless the user scrolled back to read or is composing a message.
+        var growth = args.NewSize.Height - args.PreviousSize.Height;
+
+        if (growth > 0 && Draft.FocusState == FocusState.Unfocused && ViewModel?.Ready == true
+            && CallDetails.ScrollableHeight - CallDetails.VerticalOffset <= growth + 16)
+            CallDetails.ChangeView(null, CallDetails.ScrollableHeight, null, disableAnimation: true);
+    }
+
+    private void AttachCamera(LiveCallViewModel? model)
+    {
+        if (model != null)
+            model.PropertyChanged += CameraUpdated;
+    }
+
+    private void DetachCamera(LiveCallViewModel? model)
+    {
+        if (model != null)
+        {
+            model.PropertyChanged -= CameraUpdated;
+            model.StopCamera();
+        }
+
+        Preview.Source = null;
+    }
+
+    private void CameraUpdated(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(LiveCallViewModel.ShowCameraPicker) && ViewModel?.ShowCameraPicker == true)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (IsLoaded && ViewModel?.ShowCameraPicker == true)
+                    CameraPicker.Focus(FocusState.Programmatic);
+            });
+
+        if (args.PropertyName != nameof(LiveCallViewModel.CameraPreview))
+            return;
+
+        if (ViewModel?.CameraPreview is not { } jpeg)
+        {
+            Preview.Source = null;
+            return;
+        }
+
+        using var stream = new MemoryStream(jpeg, writable: false);
+        using var source = stream.AsRandomAccessStream();
+        var image = new BitmapImage { DecodePixelWidth = 192 };
+        image.SetSource(source);
+        Preview.Source = image;
     }
 
     private async void Recordings_Click(object sender, RoutedEventArgs args)

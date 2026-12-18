@@ -13,7 +13,7 @@ To contribute, branch from `develop` and open your pull request against `develop
 
 On first launch, choose **Connect to a server** and enter the HTTPS website you use to open GAIA chat. Review and confirm the server, then sign in. See [Connect to a GAIA server](docs/self-hosted-server.md) for setup and browser returns.
 
-See [GPT-Live voice](docs/live-voice.md) for the shared call runtime, GAIA-owned recordings, transport selection and call recovery.
+See [Live voice](docs/live-voice.md) for Gemini Live camera sharing, GPT-Live, GAIA-owned recordings, transport selection and call recovery.
 
 See [Windows UI layout](docs/windows-ui.md) for page, dialog and accessibility conventions.
 

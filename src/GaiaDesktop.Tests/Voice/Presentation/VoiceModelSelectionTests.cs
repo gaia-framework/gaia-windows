@@ -1,9 +1,10 @@
 using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Realtime;
 using Gaia.Sdk.Contracts.Dto.Voice;
+using GaiaDesktop.Shared.Models.Realtime;
+using GaiaDesktop.Shared.Models.Settings;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.Shared.ViewModels.Voice;
-using GaiaDesktop.Shared.Models.Realtime;
 
 namespace GaiaDesktop.Tests;
 
@@ -128,6 +129,140 @@ public sealed class VoiceModelSelectionTests
     }
 
     [Fact]
+    public async Task MixedLiveCatalogKeepsManagedGptSelectionAndRecoversWhenItBecomesUnavailable()
+    {
+        var queue = new Queue<Action>();
+        var azure = ManagedAzure();
+        var openAi = ManagedAzure();
+        openAi.Id = "openai:gpt-live-1.1";
+        openAi.Provider = "openai";
+
+        var realtime = new VoiceModelDto
+        {
+            Id = "azure:gpt-realtime-2.1",
+            Provider = "azure",
+            ProviderModel = "gpt-realtime-2.1",
+            Availability = new() { Configured = true },
+            DefaultVoice = "alloy",
+            Voices = [new() { Id = "alloy" }]
+        };
+        var catalog = new VoiceCatalogDto { Models = [openAi, realtime, azure] };
+        string? savedModel = null;
+        using var page = Create(queue, catalog, savedModel: () => savedModel);
+
+        async Task RefreshAsync()
+        {
+            var pending = page.LoadRealtimeProvidersAsync();
+            Drain(queue);
+            await pending.WaitAsync(TimeSpan.FromSeconds(2));
+            Drain(queue);
+        }
+
+        await RefreshAsync();
+        Assert.Same(openAi, page.SelectedVoiceModel);
+        page.SelectedRealtimeProvider = page.RealtimeProviders.Single(provider => provider.Name == "azure");
+        Drain(queue);
+        Assert.Same(realtime, page.SelectedVoiceModel);
+        page.SelectedVoiceModel = azure;
+        Drain(queue);
+
+        await RefreshAsync();
+        Assert.Same(azure, page.SelectedVoiceModel);
+        Assert.Equal("marin", page.SelectedRealtimeVoice?.Id);
+        Assert.DoesNotContain(openAi, page.AvailableVoiceModels);
+
+        // The same Voice Chat instance is reused when returning from Settings.
+        savedModel = realtime.Id;
+        await RefreshAsync();
+        Assert.Same(realtime, page.SelectedVoiceModel);
+        Assert.Equal("alloy", page.SelectedRealtimeVoice?.Id);
+
+        savedModel = azure.Id;
+        await RefreshAsync();
+        Assert.Same(azure, page.SelectedVoiceModel);
+
+        azure.ProtocolVersion = 2;
+        await RefreshAsync();
+        Assert.Same(realtime, Assert.Single(page.AvailableVoiceModels));
+        Assert.Same(realtime, page.SelectedVoiceModel);
+        Assert.Equal("alloy", page.SelectedRealtimeVoice?.Id);
+    }
+
+    [Fact]
+    public void LiveOnlyProviderUsesModelScopedVoicesAndHonorsAllowedDelegation()
+    {
+        var live = new VoiceModelDto
+        {
+            Id = "google:gemini-live-1",
+            Provider = "google",
+            ProviderModel = "gemini-live-1",
+            Runtime = "live",
+            ProtocolVersion = 1,
+            WebsocketRoute = "/live",
+            DefaultVoice = "Kore",
+            Voices = [new() { Id = "Kore" }],
+            DefaultDelegationMode = "responses",
+            Capabilities = new() { DelegatedWork = true, DelegationModes = ["client"] },
+            Availability = new() { Configured = true }
+        };
+        var models = RealtimeProviderSelection.AvailableModels(new() { Models = [live, new() { Provider = "disabled" }] });
+        var provider = Assert.Single(RealtimeProviderSelection.ForCalls(null, models));
+
+        Assert.Same(live, RealtimeProviderSelection.SelectModel(models, provider, null));
+        Assert.Equal("Kore", RealtimeProviderSelection.SelectVoice(provider, "marin")?.Id);
+        Assert.Equal("client", RealtimeProviderSelection.DelegationMode(live));
+
+        live.Capabilities.DelegationModes = null;
+        Assert.Equal("responses", RealtimeProviderSelection.DelegationMode(live));
+        live.Capabilities.DelegatedWork = false;
+        Assert.Null(RealtimeProviderSelection.DelegationMode(live));
+
+        var legacy = new RealtimeProviderInfoDto { Name = "google", Enabled = true, DefaultModel = "legacy" };
+        var combined = RealtimeProviderSelection.ForCalls(new() { Providers = [legacy] }, models);
+        Assert.Same(legacy, Assert.Single(combined));
+        Assert.Same(live, RealtimeProviderSelection.SelectModel(models, legacy, live.Id));
+    }
+
+    [Fact]
+    public void SwitchingProvidersScopesThePickerAndReplacesTheModelAndVoice()
+    {
+        var queue = new Queue<Action>();
+        var page = Create(queue);
+        var legacy = Catalog(new RealtimeVoiceInfoDto { Id = "marin" });
+        var live = new VoiceModelDto
+        {
+            Id = "google:gemini-live-duplex-1",
+            ProviderModel = "gemini-live-duplex-1",
+            Provider = "google",
+            Runtime = "live",
+            ProtocolVersion = 1,
+            WebsocketRoute = "/live",
+            Availability = new() { Configured = true },
+            DefaultVoice = "Fola",
+            Voices = [new() { Id = "Fola" }]
+        };
+
+        page.VoiceModels.Add(legacy);
+        page.VoiceModels.Add(live);
+        page.RealtimeProviders = new(RealtimeProviderSelection.ForCalls(null, page.VoiceModels));
+        page.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(page.AvailableVoiceModels))
+                page.SelectedVoiceModel = null;
+        };
+
+        foreach (var model in new[] { legacy, live, legacy })
+        {
+            page.SelectedRealtimeProvider = page.RealtimeProviders.Single(provider => provider.Name == model.Provider);
+            Drain(queue);
+
+            Assert.Same(model, Assert.Single(page.AvailableVoiceModels));
+            Assert.Same(model, page.SelectedVoiceModel);
+            Assert.Equal(model.DefaultVoice, page.SelectedRealtimeVoice?.Id);
+        }
+    }
+
+    [Fact]
     public void ReplacingVoiceItemsCannotEraseTheNewModelsDefaultSelection()
     {
         var queue = new Queue<Action>();
@@ -212,18 +347,22 @@ public sealed class VoiceModelSelectionTests
     {
         Id = "live",
         Provider = "openai",
+        Availability = new() { Configured = true },
         DefaultVoice = voice.Id,
         Voices = [voice]
     };
 
     private static VoiceChatViewModel Create(Queue<Action> queue, VoiceCatalogDto? catalog = null,
-        Func<Task<VoiceCatalogDto>>? load = null)
+        Func<Task<VoiceCatalogDto>>? load = null, Func<string?>? savedModel = null)
     {
         object Stub(Type contract)
         {
             var proxy = DispatchProxy.Create(contract, typeof(ChatImageDraftSettingsTests.InterfaceStub));
             ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
             {
+                if (method.Name == "Get" && args?[0] is UserSettings.RealtimeModel)
+                    return savedModel?.Invoke();
+
                 if (method.Name == "GetVoiceModelsAsync" && load != null)
                     return load();
 

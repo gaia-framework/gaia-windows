@@ -36,6 +36,8 @@ public sealed class VoiceModelDto
 
     public bool IsDefault { get; set; }
 
+    public string? DefaultDelegationMode { get; set; }
+
     public VoiceAppTransportsDto? AppTransports { get; set; }
 
     public VoiceAudioFormatDto Audio { get; set; } = new();
@@ -60,7 +62,11 @@ public sealed class VoiceCapabilitiesDto
 {
     public bool ContinuousAudio { get; set; }
 
+    public bool ContinuousVideo { get; set; }
+
     public bool DelegatedWork { get; set; }
+
+    public string[]? DelegationModes { get; set; }
 
     public bool TextContext { get; set; }
 

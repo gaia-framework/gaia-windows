@@ -8,7 +8,7 @@ public sealed partial class LiveCallViewModel
 {
     private InsightBriefingRequest? pendingBriefing;
 
-    private bool CanHearBriefing => !outputMuted && !microphoneMuted && !recording && !History && Ready
+    private bool CanHearBriefing => AcceptsText && !outputMuted && !microphoneMuted && !recording && !History && Ready
         && !UsesRtc && conversationId != null && conversationId == insightConversationId;
 
     public bool HasBriefing => Volatile.Read(ref pendingBriefing) != null && CanHearBriefing;

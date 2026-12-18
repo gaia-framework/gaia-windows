@@ -17,6 +17,7 @@ using Gaia.Sdk.Contracts.Dto.Conversations;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Models.Prompts;
 using GaiaDesktop.Shared.Models.Settings;
+using GaiaDesktop.Shared.Models.Realtime;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
 using GaiaDesktop.Shared.Services.Files;
@@ -189,7 +190,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null,
             Gaia.Sdk.Images.IImagesClient? paintedImages = null,
             Gaia.Sdk.Core.IGaiaTokenProvider? tokens = null,
-            Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null)
+            Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
+            ILiveCamera? liveCamera = null)
         {
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
@@ -226,7 +228,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged += OnModelOptionsChanged;
             voiceCatalog = realtimeProviderService;
             voiceCallCoordinator = callCoordinator;
-            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory);
+            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera);
             LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
             CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
             {
@@ -240,6 +242,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 if (change.PropertyName is nameof(LiveCall.Enabled) or nameof(LiveCall.History))
                     UpdateRealtimeCallBindings();
+
+                if (change.PropertyName is nameof(LiveCall.AcceptsText))
+                    OnPropertyChanged(nameof(ShowTextComposer));
 
                 if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !voiceEnding && LiveCall.Enabled)
                     RealtimeCallStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
@@ -562,6 +567,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
+                OnPropertyChanged(nameof(ShowTextComposer));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
@@ -580,6 +586,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public bool IsRealtimeCallActive => RealtimeCallStatus != "Disconnected";
+
+        public bool ShowTextComposer => !IsRealtimeCallActive || SelectedVoiceModel?.IsLive != true
+            || (LiveCall.Ready ? LiveCall.AcceptsText : SelectedVoiceModel.Capabilities.TextContext);
 
         public bool IsRealtimeCallPanelVisible => IsRealtimeCallActive || LiveCall.Enabled;
 
@@ -1112,6 +1121,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (_realtimeVoiceSession is ILiveVoiceSession live)
             {
+                if (!LiveCall.AcceptsText)
+                {
+                    _inAppNotificationService.Display("Speak during this call. Your draft will be available when the call ends.");
+                    return;
+                }
+
                 if (HasPaintedArea)
                 {
                     _inAppNotificationService.Display("End the voice call or clear the painted selection before sending.");
@@ -1336,6 +1351,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 UseAudio = true,
                 ClientTransports = LiveCall.ClientTransports,
+                DelegationMode = RealtimeProviderSelection.DelegationMode(SelectedVoiceModel),
                 SupportsSubagents = LiveCall.SupportsSubagents,
                 Instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim(),
                 Tools = BuildRealtimeSelectedTools(),

@@ -1,4 +1,22 @@
-# GPT-Live on Windows
+# Live voice on Windows
+
+## Gemini Live 1 and Gemini Live Duplex 1
+
+Choose a model in **Voice Chat** or the call menu in a conversation. **Settings → Realtime Voice**
+sets the provider, model and voice for future calls. GAIA lists configured models and their available
+voices. Both Gemini Live models use the same call controls, rolling transcript, delegated tasks and
+approval flow. Gemini Live 1 also accepts typed messages and images. During a Duplex call, speak
+to GAIA and it can respond while you talk. An existing text draft stays available after the call.
+
+Calls start with the camera off. If the model and deployment allow it, choose **Share camera**,
+pick a built-in or external camera, then choose **Start sharing**. Select **Cancel** to leave
+the picker without starting capture. The preview shows the latest frame. Windows sends up to
+one JPEG per second over GAIA's authenticated call connection. These frames stay out of the
+Media Library. Muting the microphone keeps the camera on. Choose **Stop sharing**, switch away from the main
+window, leave the call view or end the call to turn the camera off. Reconnecting does not restart it.
+
+No camera is required. The audio call continues if a camera is unavailable.
+If access is denied, choose **Open camera settings** to review Windows permissions.
 
 ## Selecting a managed model
 
