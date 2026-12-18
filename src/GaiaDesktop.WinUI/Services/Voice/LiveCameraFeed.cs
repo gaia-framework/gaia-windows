@@ -66,11 +66,13 @@ internal sealed class LiveCameraFeed
             if (!token.IsCancellationRequested)
                 attach(new WinCameraPreview(device, active, surface));
         });
-        var sending = Task.Run(() => PublishAsync(sender, fps, rate, deadline.Token), deadline.Token);
+        var sending = Task.Run(() => fps > 0
+            ? StreamAsync(sender, fps, rate, deadline.Token)
+            : PublishSnapshotsAsync(sender, rate, deadline.Token), deadline.Token);
 
         try
         {
-            while (true)
+            while (!deadline.IsCancellationRequested)
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(5));
                 using var bitmap = await previews.Reader.ReadAsync(deadline.Token);
@@ -84,7 +86,7 @@ internal sealed class LiveCameraFeed
         }
         finally
         {
-            deadline.Cancel();
+            await deadline.CancelAsync();
             previews.Writer.TryComplete();
             samples.Writer.TryComplete();
             try
@@ -105,13 +107,12 @@ internal sealed class LiveCameraFeed
         }
     }
 
-    private async Task PublishAsync(LiveCameraSender sender, int fps, IProgress<int> rate, CancellationToken token)
+    private async Task PublishSnapshotsAsync(LiveCameraSender sender, IProgress<int> rate, CancellationToken token)
     {
-        if (fps > 0)
-            await StreamAsync(sender, fps, rate, token).ConfigureAwait(false);
-
+        token.ThrowIfCancellationRequested();
         rate.Report(0);
-        while (true)
+
+        while (!token.IsCancellationRequested)
         {
             using (var sample = await samples.Reader.ReadAsync(token).ConfigureAwait(false))
             {
@@ -121,7 +122,7 @@ internal sealed class LiveCameraFeed
                     jpeg = await EncodeJpegAsync(bitmap, 320, token).ConfigureAwait(false);
 
                 token.ThrowIfCancellationRequested();
-                await sender.SendJpeg(jpeg).ConfigureAwait(false);
+                await sender.Send(jpeg).ConfigureAwait(false);
             }
 
             await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
@@ -134,15 +135,16 @@ internal sealed class LiveCameraFeed
         byte[]? pixels = null;
         var period = (double)Stopwatch.Frequency / fps;
         var next = 0d;
+        var firstFrame = true;
 
         try
         {
-            while (true)
+            while (!token.IsCancellationRequested)
             {
                 using var sample = await samples.Reader.ReadAsync(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 if (sample.BitmapPixelFormat != BitmapPixelFormat.Nv12)
-                    return;
+                    throw new NotSupportedException("The camera cannot supply NV12 video.");
 
                 // Fractional deadlines tolerate clock jitter at 29.97 and 59.94 Hz, without catching up in bursts.
                 var now = Stopwatch.GetTimestamp();
@@ -150,28 +152,21 @@ internal sealed class LiveCameraFeed
                     continue;
 
                 next = Math.Max(next + period, now + period * 0.55);
-                byte[] unit;
-
-                try
+                if (encoder == null)
                 {
-                    if (encoder == null)
-                    {
-                        encoder = new LiveH264Encoder(sample.PixelWidth, sample.PixelHeight, fps);
-                        pixels = new byte[sample.PixelWidth * sample.PixelHeight * 3 / 2];
-                        rate.Report(fps);
-                    }
-
-                    sample.CopyToBuffer(pixels!.AsBuffer());
-                    unit = encoder.Encode(pixels!);
-                }
-                catch (Exception)
-                {
-                    // Missing Media Foundation codec or unsupported camera format. Fall back without losing audio.
-                    return;
+                    encoder = new LiveH264Encoder(sample.PixelWidth, sample.PixelHeight, fps);
+                    pixels = new byte[sample.PixelWidth * sample.PixelHeight * 3 / 2];
                 }
 
+                sample.CopyToBuffer(pixels!.AsBuffer());
+                var unit = encoder.Encode(pixels!);
                 token.ThrowIfCancellationRequested();
-                await sender.SendH264(unit).ConfigureAwait(false);
+                await sender.Send(unit).ConfigureAwait(false);
+                if (firstFrame)
+                {
+                    rate.Report(fps);
+                    firstFrame = false;
+                }
             }
         }
         finally

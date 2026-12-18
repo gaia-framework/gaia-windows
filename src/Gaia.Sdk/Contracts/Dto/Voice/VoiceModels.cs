@@ -47,6 +47,10 @@ public sealed class VoiceModelDto
     public VoiceAvailabilityDto Availability { get; set; } = new();
 
     public bool IsLive => Runtime == "live" && ProtocolVersion == 1 && WebsocketRoute == "/live";
+
+    // An older server can omit the stream rate, but GPT-Live 1.2 still does not accept JPEG frames.
+    public static bool RequiresH264(string modelId, int? streamFps) =>
+        modelId == "openai:gpt-live-1.2" || streamFps > 0;
 }
 
 public sealed class VoiceAudioFormatDto

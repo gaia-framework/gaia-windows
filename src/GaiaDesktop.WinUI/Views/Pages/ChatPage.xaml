@@ -1159,7 +1159,9 @@
                 </Button>
                 <StackPanel Grid.Row="1" Grid.ColumnSpan="4">
                     <companion:CompanionStage Role="Voice" />
-                    <voiceControls:LiveVoicePanel ShowInput="False" ShowDetails="False" Margin="0,10,0,0" ViewModel="{x:Bind ChatViewModel.LiveCall, Mode=OneWay}" />
+                    <voiceControls:LiveVoicePanel ShowInput="False" ShowDetails="False" Margin="0,10,0,0"
+                        ViewModel="{x:Bind ChatViewModel.LiveCall, Mode=OneWay}"
+                        EndCallCommand="{x:Bind ChatViewModel.EndRealtimeCallCommand, Mode=OneWay}" />
                 </StackPanel>
             </Grid>
         </Border>

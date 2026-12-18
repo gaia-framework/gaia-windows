@@ -136,11 +136,6 @@ internal sealed class LiveCamera : ILiveCamera
 
             return reader;
         }
-        catch (Exception error) when (stream && error is COMException or InvalidOperationException or ArgumentException)
-        {
-            reader?.Dispose();
-            return await StartReaderAsync(capture, source, size, false, token);
-        }
         catch
         {
             reader?.Dispose();

@@ -11,7 +11,7 @@ public sealed partial class LiveCallViewModelTests
     private static readonly string[] ClientAndProvider = ["client", "responses"];
     private const string CameraModelId = "openai:gpt-live-1.2";
 
-    private static VoiceModelDto CameraModel(bool enabled = true, int? fps = null) => new()
+    private static VoiceModelDto CameraModel(bool enabled = true, int? fps = 30) => new()
     {
         Id = CameraModelId,
         Runtime = "live",
@@ -49,7 +49,8 @@ public sealed partial class LiveCallViewModelTests
         Assert.Equal("usb", camera.Source?.Id);
         Assert.True(call.SharingCamera);
         Assert.Same(camera.Source, call.CameraPreview?.Camera);
-        Assert.Equal(camera.Jpeg, Assert.Single(session.CameraFrames));
+        Assert.Equal(camera.H264, Assert.Single(session.CameraVideo));
+        Assert.Empty(session.CameraFrames);
 
         await call.ApplyAsync(Event(new { type = "voice.playback.clear" }));
         Assert.Equal(1, audio.Clears);
@@ -83,12 +84,66 @@ public sealed partial class LiveCallViewModelTests
     }
 
     [Theory]
+    [InlineData(null, 30)]
+    [InlineData(60, null)]
+    [InlineData(60, 61)]
+    public async Task GptLive12RejectsMissingOrUnsupportedRatesWithoutOpeningCamera(int? advertised, int? ready)
+    {
+        using var audio = new Audio();
+        var camera = new Camera();
+        using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
+        call.Begin(new Session(), selectedModel: CameraModel(fps: advertised));
+        await call.ApplyAsync(CameraReady(true, videoStreamFps: ready));
+        call.ToggleCameraCommand.Execute(null);
+
+        Assert.False(call.ShowCamera);
+        Assert.Equal(0, camera.Opened);
+        Assert.Contains("unavailable", call.CameraStatus);
+        Assert.True(call.Ready);
+    }
+
+    [Fact]
+    public async Task EncoderFailureKeepsAudioActiveWithoutSwitchingToJpeg()
+    {
+        using var audio = new Audio();
+        var camera = new Camera { UnsupportedCodec = true };
+        var session = new Session();
+        using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
+        call.Begin(session, selectedModel: CameraModel());
+        await call.ApplyAsync(CameraReady(true));
+        call.ToggleCameraCommand.Execute(null);
+        call.StartCameraCommand.Execute(null);
+
+        Assert.False(call.SharingCamera);
+        Assert.Contains("H.264", call.CameraStatus);
+        Assert.Empty(session.CameraFrames);
+        Assert.Empty(session.CameraVideo);
+        Assert.True(call.Ready);
+    }
+
+    [Fact]
+    public async Task GeminiKeepsItsSnapshotTransport()
+    {
+        using var audio = new Audio();
+        var camera = new Camera();
+        var session = new Session();
+        using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
+        var model = CameraModel(fps: null);
+        model.Id = "google:gemini-live-1";
+        call.Begin(session, selectedModel: model);
+        await call.ApplyAsync(CameraReady(true, id: model.Id, videoStreamFps: null));
+        call.ToggleCameraCommand.Execute(null);
+        call.StartCameraCommand.Execute(null);
+
+        Assert.True(call.SharingCamera);
+        Assert.Equal(camera.Jpeg, Assert.Single(session.CameraFrames));
+        Assert.Empty(session.CameraVideo);
+    }
+
+    [Theory]
     [InlineData(30, 60, 30)]
     [InlineData(60, 30, 30)]
     [InlineData(60, 60, 60)]
-    [InlineData(null, 30, 0)]
-    [InlineData(60, null, 0)]
-    [InlineData(60, 61, 0)]
     public async Task CameraSwitchKeepsNegotiatedRateAndRequiresExplicitConsentAfterStop(
         int? advertised, int? ready, int expected)
     {
@@ -237,7 +292,7 @@ public sealed partial class LiveCallViewModelTests
     }
 
     private static JsonElement CameraReady(bool textContext, bool continuousVideo = true, bool providerTools = false,
-        string? id = CameraModelId, int? videoStreamFps = null) => Event(new
+        string? id = CameraModelId, int? videoStreamFps = 30) => Event(new
     {
         type = "voice.session.ready",
         model = new
@@ -260,6 +315,8 @@ public sealed partial class LiveCallViewModelTests
     {
         public bool Missing { get; init; }
 
+        public bool UnsupportedCodec { get; init; }
+
         public bool Denied { get; init; }
 
         public LiveCameraSource? Source { get; private set; }
@@ -271,6 +328,8 @@ public sealed partial class LiveCallViewModelTests
         public CancellationToken Token { get; private set; }
 
         public byte[] Jpeg { get; } = [0xff, 0xd8, 0xff, 0xd9];
+
+        public byte[] H264 { get; } = [0, 0, 1, 0x65, 1];
 
         public Task<IReadOnlyList<LiveCameraSource>> ListAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<LiveCameraSource>>(Missing ? [] : [new("front", "Built-in"), new("usb", "USB camera")]);
@@ -285,8 +344,11 @@ public sealed partial class LiveCallViewModelTests
             if (Denied)
                 throw new UnauthorizedAccessException();
 
+            if (UnsupportedCodec)
+                throw new NotSupportedException("Test encoder unavailable");
+
             attachPreview(new TestPreview(source, sender.StreamFps));
-            await sender.SendJpeg(Jpeg);
+            await sender.Send(sender.StreamFps > 0 ? H264 : Jpeg);
             if (Opened > 1)
                 Reopened.TrySetResult();
 

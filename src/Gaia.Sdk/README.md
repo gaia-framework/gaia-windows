@@ -319,13 +319,14 @@ SDK data types live in `Gaia.Sdk.Contracts`. Desktop view models, navigation and
 Use `IVoiceClient.GetModelsAsync` to choose a configured model, its default voice and allowed delegation
 mode. On `voice.session.ready`, offer typed messages and still images only when the model supports
 `textContext`. Offer camera sharing only for `continuousVideo` and after an explicit user action.
-Use `ILiveVoiceSession.SendVideoFrameAsync` for raw JPEG bytes up to 128 KiB and 768 pixels on the
-longer edge, no more than once per second. Frames are best effort and have no acknowledgment.
-When the selected model and the ready message also advertise a positive `videoStreamFps`,
-you can send a live H.264 stream instead. Call `SendVideoAccessUnitAsync` for each encoded
+Snapshot models such as Gemini Live use `ILiveVoiceSession.SendVideoFrameAsync` for raw JPEG
+bytes up to 128 KiB and 768 pixels on the longer edge, no more than once per second.
+GPT-Live 1.2 requires H.264. Check that the catalog and ready message both advertise
+`videoStreamFps` from 1 to 60. Use the lower rate. If either rate is missing or encoding
+fails, stop camera sharing and keep audio active. Call `SendVideoAccessUnitAsync` for each encoded
 Annex B access unit in order, up to 128 KiB each. Use constrained baseline, no B frames,
 and include SPS and PPS on every keyframe. The SDK supplies timestamps and sequence numbers.
-When a frame is dropped, the SDK waits for the next IDR. Existing JPEG callers work unchanged.
+When a frame is dropped, the SDK waits for the next IDR. The SDK rejects JPEG on streaming calls.
 Cancel capture on hangup, reconnection or backgrounding. Keep audio independent of camera access.
 
 ## Adaptive Identity

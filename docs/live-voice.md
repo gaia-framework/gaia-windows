@@ -24,19 +24,21 @@ to GAIA and it can respond while you talk. An existing text draft stays availabl
 
 Calls start with the camera off. If the model and deployment allow it, choose **Share camera**,
 pick a built-in or external camera, then choose **Start sharing**. Select **Cancel** to leave
-the picker without starting capture. With more than one device, choose **Switch to** followed
-by the other camera's name during the call.
+the picker without starting capture. The large preview keeps live captions, microphone,
+speaker and end-call controls in view. Choose **Switch camera** to cycle through available
+devices. Opening **Activity** stops camera sharing so you can review a task or approval.
 
 The live preview runs locally. The status beside it shows how often Windows can send video.
 When the selected model and the active session both allow streaming, Windows sends H.264 over
 GAIA's authenticated call connection. GPT-Live 1.2 defaults to 30 fps. Deployments can allow
 up to 60 fps. The actual rate depends on the camera, encoder and network. Windows prioritizes
-speech and drops late video frames. For Gemini Live, older servers or PCs without a compatible
-codec, Windows sends up to one JPEG per second while the local preview stays live.
+speech and drops late video frames. GPT-Live 1.2 requires H.264. If your server, camera or
+Windows codec cannot stream, Windows reports that video is unavailable and keeps the audio
+call connected. Gemini Live sends up to one JPEG per second while the local preview stays live.
 
 Frames stay out of the Media Library. Muting the microphone keeps the camera on. Choose
-**Stop sharing**, switch away from the main window, leave the call view or end the call
-to turn the camera off. Reconnecting does not restart it.
+**Stop sharing**, press **Esc**, switch away from the window, leave the call view or end
+the call to turn the camera off. Reconnecting does not restart it.
 
 No camera is required. The audio call continues if a camera is unavailable.
 If access is denied, choose **Open camera settings** to review Windows permissions.

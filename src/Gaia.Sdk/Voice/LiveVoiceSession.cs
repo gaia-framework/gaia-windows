@@ -208,6 +208,8 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
     public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default)
     {
         EnsureVideoAllowed(cancellationToken);
+        if (VoiceModelDto.RequiresH264(_modelId, _videoStreamFps))
+            throw new NotSupportedException("This call requires an H.264 stream.");
 
         if (jpeg.Length is < 5 or > 131_072 || jpeg.Span[0] != 0xff || jpeg.Span[1] != 0xd8 || jpeg.Span[2] != 0xff
             || jpeg.Span[^2] != 0xff || jpeg.Span[^1] != 0xd9)

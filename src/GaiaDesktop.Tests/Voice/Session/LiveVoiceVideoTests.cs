@@ -66,10 +66,26 @@ public sealed partial class LiveVoiceSessionTests
     }
 
     [Theory]
+    [InlineData("client", null)]
+    [InlineData("client", 30)]
+    [InlineData("responses", 60)]
+    public async Task GptLive12NeverSendsSnapshotsEvenOnOlderServers(string mode, int? rate)
+    {
+        using var socket = new Socket();
+        const string model = "openai:gpt-live-1.2";
+        await using var session = new LiveVoiceSession(socket, model, "conversation", null);
+        await ReadyWithCapabilitiesAsync(session, socket, model, "marin", mode, true, true, rate);
+
+        byte[] jpeg = [0xff, 0xd8, 0xff, 0xd9, 0xff, 0xd9];
+        await Assert.ThrowsAsync<NotSupportedException>(() => session.SendVideoFrameAsync(jpeg));
+        Assert.False(socket.Sent.Reader.TryRead(out _));
+        await session.SendAudioAsync(new byte[1920]);
+        Assert.True(socket.Sent.Reader.TryRead(out _));
+    }
+
+    [Theory]
     [InlineData("google:gemini-live-1", "Fola", "client", true)]
     [InlineData("google:gemini-live-duplex-1", "Fola", "client", false)]
-    [InlineData("openai:gpt-live-1.2", "marin", "client", true)]
-    [InlineData("openai:gpt-live-1.2", "marin", "responses", true)]
     public async Task SendsSingleBoundedFrameOnTheConfiguredVoiceConnection(
         string model, string voice, string delegationMode, bool textContext)
     {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Contracts.Dto.Voice;
 using Gaia.Sdk.Contracts.Services.Voice;
 using GaiaDesktop.Shared.Services.Voice;
 
@@ -32,7 +33,7 @@ public sealed partial class LiveCallViewModel
     public bool ShowVideoDelegationNotice { get; private set; }
 
     public string CameraGuidance => streamFps > 0
-        ? $"Share live video at up to {streamFps} fps. If streaming is unavailable, GAIA sends one frame per second. Muting keeps the camera on."
+        ? $"Share live video at up to {streamFps} fps. Muting the microphone keeps the camera on."
         : "GAIA sends up to one frame per second to your voice model. Muting the microphone keeps the camera on.";
 
     public bool SharingCamera => sharing != null;
@@ -100,6 +101,12 @@ public sealed partial class LiveCallViewModel
             if (videoAllowed && capabilities.TryGetProperty("videoStreamFps", out var rate)
                 && rate.ValueKind == JsonValueKind.Number && rate.TryGetInt32(out var fps) && fps is > 0 and <= 60)
                 streamFps = Math.Min(catalogStreamFps, fps);
+
+            if (videoAllowed && streamFps == 0 && VoiceModelDto.RequiresH264(cameraModelId!, catalogStreamFps))
+            {
+                videoAllowed = false;
+                CameraStatus = "Live video is unavailable for this call. Your audio call can continue.";
+            }
 
             ShowVideoDelegationNotice = videoAllowed
                 && capabilities.TryGetProperty("delegationModes", out var modes)
@@ -238,9 +245,9 @@ public sealed partial class LiveCallViewModel
             await previous;
             token.ThrowIfCancellationRequested();
 
-            var sender = new LiveCameraSender(streamFps,
-                jpeg => current.SendVideoFrameAsync(jpeg, token),
-                h264 => current.SendVideoAccessUnitAsync(h264, token));
+            var sender = new LiveCameraSender(streamFps, streamFps > 0
+                ? h264 => current.SendVideoAccessUnitAsync(h264, token)
+                : jpeg => current.SendVideoFrameAsync(jpeg, token));
 
             await capture.StreamAsync(source, preview =>
             {
@@ -267,6 +274,8 @@ public sealed partial class LiveCallViewModel
         catch (Exception)
         {
             // A camera failure must not disconnect an active audio call.
+            if (streamFps > 0)
+                failure = "Live video is unavailable. Check your camera and Windows H.264 support. Your audio call can continue.";
         }
         finally
         {
