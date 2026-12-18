@@ -12,7 +12,31 @@ On Windows with the desktop development prerequisites installed, run from the re
 
 The login file must contain `email` and `password`. Keep it outside source control. The default API is `http://127.0.0.1:3001/api/v1`; override it with `-Api` for a different local backend. The indicated directory receives rendered screenshots and a receipt. Each run replaces these evidence files. Inspect its contents before sharing screenshots because the journal and chat can include private text.
 
+## Contextual planning smoke test
+
+Run `./tools/identity-acceptance/Run.ps1 -SyntheticContext -EvidenceDirectory artifacts/context-ui`
+without a login. The unpackaged WinUI app renders the Insights, Activity, New chat and Edit chat controls
+against in-memory HTTP fixtures. It checks long goal names, invalid time budgets, wide and narrow forecast
+layouts in both themes, draft-only addition of a build check, and Fresh precedence. It also verifies the
+keyboard defaults for read-only previews and accessible names for goal actions. The receipt and PNG captures
+stay in the ignored output folder.
+This check does not exercise the backend planner, physical devices or a voice provider.
+
+Use `-Insights -LiveContext -LoginFile <disposable-login> -Api <loopback-api> -EvidenceDirectory artifacts/context-ui/live`
+to exercise the actual server decisions. The disposable account needs an active Personal goal and contextual planning
+enabled. This runs the time and target previews, compares their wide and narrow layouts, rereads the saved goals and
+revision to check for changes, and verifies support for the chat preference. The disposable fixture token can be used
+in place of an email and password. The smoke test does not create or approve a proposal.
+
 ## Voice model checks
+
+For a catalog that supports both delegation modes, pass `-VoiceModel meta:muse-realtime-voice-1.0`
+with `-VoiceToolHandling client` or `-VoiceToolHandling responses` to select that option on
+the page before connecting. Omit the option to inherit the server or assistant default.
+A disposable login may specify `web` for a loopback origin other than `http://localhost:3000`.
+Add `-VoiceScenario StreamingCaptions` for models that stream both speakers' transcripts.
+The smoke test verifies that the preview changes before each speaker's committed text
+and clears when both final captions arrive.
 
 Run `-Insights -VoiceModel azure:gpt-realtime-2.1` and `-Insights -VoiceModel azure:gpt-live-1.1`
 separately with distinct evidence directories. Supply a disposable loopback login and configure

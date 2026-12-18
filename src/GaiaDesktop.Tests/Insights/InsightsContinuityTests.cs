@@ -12,6 +12,12 @@ public sealed partial class InsightsTests
     {
         public bool? ContinuityEnabled { get; init; }
 
+        public bool? Planning { get; init; }
+
+        public bool AllStepsDone { get; set; }
+
+        public const string GoalId = "d278104a-5265-4132-bf2c-7ffbee745356";
+
         public int ContinuityReads { get; private set; }
 
         public bool Conflict { get; set; }
@@ -45,12 +51,13 @@ public sealed partial class InsightsTests
                 ContinuityReads++;
 
             var view = new InsightContinuity(7 + ContinuityWrites.Count, false, true, false, false,
-                [new("goal", Conflict ? "Other device" : "Ship", "active",
-                    [new("Write notes", false, ""), new("pr owner/repo#23", true, "Merged")], ["item"])],
+                [new(Planning == true ? GoalId : "goal", Conflict ? "Other device" : "Ship", "active",
+                    [new("Write notes", AllStepsDone, ""), new("pr owner/repo#23", true, "Merged")], ["item"])],
                 [new("signal", "meeting", "Less often", Clock.GetUtcNow().AddDays(1))],
                 [new("Upcoming", "Tomorrow", ["item"], false), new("Urgent", "Today", ["urgent"], true)],
                 ["Review meetings"])
             {
+                ContextualPlanning = Planning,
                 Suggestions = Suggestions,
                 Situations = Situations,
                 InvestigationLimit = InvestigationLimit,

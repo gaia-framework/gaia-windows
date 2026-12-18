@@ -100,7 +100,15 @@ internal sealed partial class IdentityPageSmoke : App
                 password = json.RootElement.GetProperty("password").GetString()
             })
         };
-        request.Headers.TryAddWithoutValidation("Origin", "http://localhost:3000");
+        var origin = "http://localhost:3000";
+        if (json.RootElement.TryGetProperty("web", out var web))
+        {
+            var url = new Uri(web.GetString() ?? string.Empty);
+            Require(url.IsLoopback && url.Scheme is "http" or "https", "The test website must be loopback.");
+            origin = url.GetLeftPart(UriPartial.Authority);
+        }
+
+        request.Headers.TryAddWithoutValidation("Origin", origin);
         request.Headers.TryAddWithoutValidation("x-gaia-client", "gaia-web");
         using var http = new HttpClient();
         using var response = await http.SendAsync(request);
@@ -158,7 +166,9 @@ internal sealed partial class IdentityPageSmoke : App
     private async Task VerifyAsync()
     {
         var syntheticActivation = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVATION") == "true";
-        var access = syntheticActivation ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
+        var context = Environment.GetEnvironmentVariable("GAIA_CONTEXT_SMOKE");
+        var syntheticContext = context == "true";
+        var access = syntheticActivation || syntheticContext ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
         var voiceModel = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_MODEL");
         ServiceHost.Dispose();
         ServiceHost = ServiceConfiguration.BuildServiceHost(services =>
@@ -180,8 +190,15 @@ internal sealed partial class IdentityPageSmoke : App
 
             if (syntheticActivation)
                 ConfigureSyntheticActivation(services, access);
+            if (syntheticContext)
+                ConfigureContext(services, access);
         });
         var navigation = ServiceHost.Services.GetRequiredService<INavigationService>();
+        if (syntheticContext || context == "live")
+        {
+            await VerifyContextAsync(navigation, access, syntheticContext);
+            return;
+        }
         if (syntheticActivation)
         {
             await VerifyActivationAsync(navigation, access);

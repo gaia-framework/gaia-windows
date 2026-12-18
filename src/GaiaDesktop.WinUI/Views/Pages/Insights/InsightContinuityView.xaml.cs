@@ -1,6 +1,7 @@
 using System;
 using GaiaDesktop.Shared.ViewModels.Insights;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
@@ -11,6 +12,7 @@ public sealed partial class InsightContinuityView : UserControl
 
     public InsightContinuityView() => InitializeComponent();
 
+    internal event Action<InsightGoalCard?>? PlanningRequested;
     internal event Action<InsightGoalCard?>? EditRequested;
     internal event Action<InsightGoalCard>? DelegateRequested;
     internal event Action<InsightGoalCard>? DeleteRequested;
@@ -62,8 +64,43 @@ public sealed partial class InsightContinuityView : UserControl
         Layout.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         Layout.ColumnSpacing = compact ? 0 : 18;
         Grid.SetColumn(Options, compact ? 0 : 1);
-        Grid.SetRow(Options, compact ? 1 : 0);
+        Grid.SetRow(Options, compact ? 2 : 1);
         Jump.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Plan(object sender, RoutedEventArgs args)
+    {
+        var context = (sender as FrameworkElement)?.DataContext;
+        PlanningRequested?.Invoke(context is InsightComparisonCard result ? result.Goal : context as InsightGoalCard);
+    }
+
+    internal void FocusPlan()
+    {
+        ScrollToTop();
+        if (DataContext is not InsightContinuityPanel { Planning: { HasResult: true } planning })
+        {
+            Recommend.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        ClosePlan.Focus(FocusState.Programmatic);
+        var title = planning.HasNext ? NextTitle : ComparisonTitle;
+        FrameworkElementAutomationPeer.FromElement(title)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private void ClearPlan(object sender, RoutedEventArgs args)
+    {
+        (DataContext as InsightContinuityPanel)?.Planning?.Clear();
+        Recommend.Focus(FocusState.Programmatic);
+    }
+
+    private void ResizeComparison(object sender, SizeChangedEventArgs args)
+    {
+        var compact = args.NewSize.Width < 690;
+        Comparison.ColumnDefinitions[1].Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        Comparison.ColumnSpacing = compact ? 0 : 24;
+        Grid.SetColumn(Hypothetical, compact ? 0 : 1);
+        Grid.SetRow(Hypothetical, compact ? 1 : 0);
     }
 
     private void JumpToOptions(object sender, RoutedEventArgs args)

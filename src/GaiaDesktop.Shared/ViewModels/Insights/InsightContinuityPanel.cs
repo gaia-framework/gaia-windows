@@ -42,6 +42,12 @@ public sealed record InsightGoalCard(InsightGoal Data, IReadOnlyList<InsightRela
 {
     public InsightSituationCard? Situation { get; init; }
 
+    public bool CanCompare { get; init; }
+
+    public string ExploreLabel => "Explore a change for " + Data.Title;
+
+    public string Title => Data.Title;
+
     public string Target { get; init; } = "";
 
     public bool HasSituation => Situation != null;
@@ -71,6 +77,8 @@ public sealed record InsightGoalCard(InsightGoal Data, IReadOnlyList<InsightRela
 
 public sealed record InsightStepRow(InsightGoal Goal, InsightMilestone Step, int Index, bool TrackingStopped)
 {
+    public string Label => Step.Label;
+
     public bool Automatic => InsightGoalEditor.IsTracker(Step.Label);
 
     public bool Inactive => Automatic && TrackingStopped;
@@ -140,7 +148,10 @@ public sealed class InsightContinuityPanel
         if (data.SpokenBriefings.HasValue)
             Briefings = new(data, saved, voiceAvailable);
 
-        if (data.SpokenBriefings.HasValue || data.WorkSchedule != null)
+        if (data.ContextualPlanning == true)
+            Planning = new();
+
+        if (Planning != null || data.SpokenBriefings.HasValue || data.WorkSchedule != null)
             PlanningZone = InsightTimeZoneEditor.Resolve(data.TimeZone ?? saved.TimeZone);
 
         if (data.WorkSchedule != null && (PlanningZone != null || data.TimeZone != null) &&
@@ -194,6 +205,10 @@ public sealed class InsightContinuityPanel
                 data.ReviewBehavior, data.ReviewBehavior || canReview, new(ReviewBehavior: !data.ReviewBehavior))
         ];
     }
+
+    public InsightPlanning? Planning { get; }
+
+    public bool CanPlan => Planning != null;
 
     public int Revision { get; }
 
@@ -271,7 +286,12 @@ public sealed class InsightContinuityPanel
         var links = Links(goal.Matches.Where(id => situation?.Contains(id) != true).ToList(), goal.Title);
         var target = goal.TargetAt is { } date && PlanningZone != null && situation?.Outlook == null
             ? $"Target · {TimeZoneInfo.ConvertTime(date, PlanningZone):g} ({PlanningZone.Id})" : "";
-        return new InsightGoalCard(goal, links, TrackingNote(goal, saved, background)) { Situation = situation, Target = target };
+        return new InsightGoalCard(goal, links, TrackingNote(goal, saved, background))
+        {
+            Situation = situation,
+            Target = target,
+            CanCompare = CanPlan && goal.State == "active" && goal.Steps.Any(step => !step.Done)
+        };
     }
 
     private static string TrackingNote(InsightGoal goal, InsightPreferences saved, bool background)

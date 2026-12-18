@@ -12,7 +12,7 @@ using System.Threading.Channels;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class LiveVoiceSessionTests
+public sealed partial class LiveVoiceSessionTests
 {
     [Theory]
     [InlineData(false)]

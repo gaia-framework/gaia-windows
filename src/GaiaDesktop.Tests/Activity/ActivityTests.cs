@@ -40,6 +40,68 @@ public sealed class ActivityTests
         Assert.Contains("one line", RoutineRow.InputError(field, "owner/repo\r\nother/repo"));
     }
 
+    [Theory]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK check", true)]
+    [InlineData("build demo/app @1 SDK check", false)]
+    [InlineData("build demo/app main SDK check", false)]
+    [InlineData("build demo/app 0123456789ABCDEF0123456789abcdef01234567 SDK check", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK  check", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK check ", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK\u2028check", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK\tcheck", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK\u00A0check", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567", false)]
+    [InlineData("build app 0123456789abcdef0123456789abcdef01234567 SDK check", false)]
+    [InlineData("release demo/app v1", false)]
+    [InlineData("build demo/app 0123456789abcdef0123456789abcdef01234567 SDK check\nworkflow other", false)]
+    [InlineData("dispatch demo/app 1 v1.0 0123456789abcdef0123456789abcdef01234567", false)]
+    public async Task AdviceCanOnlySuggestAnExactReadOnlyBuildAgainstTheReviewedDraft(string check, bool valid)
+    {
+        using var server = new TestServer();
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        var old = vm.Briefing!;
+        var advice = new ActivityAdvice("advice", "Check", "Review", [], check);
+        Assert.Null(vm.SuggestedCheck(old, advice, "Review"));
+        server.Snapshot = server.Snapshot with { ContextualAdvice = true, Learning = true };
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        Assert.Null(vm.SuggestedCheck(old, advice, "Review"));
+        var reviewed = vm.Briefing!;
+        var original = reviewed.Editor!.Steps;
+        const string line = "sync demo/app 0123456789abcdef0123456789abcdef01234567 main";
+        const string commit = "0123456789abcdef0123456789abcdef01234567";
+        string[] targets =
+        [
+            line,
+            $"build demo/app {commit} API compatibility",
+            $"published demo/app v1.0.0 {commit}",
+            $"provenance demo/app sdk@1.0.0 latest {commit}",
+            $"merged demo/app#2 {new string('a', 40)} main {commit}",
+            $"dependency demo/app {commit} packages/core sdk@1.0.0"
+        ];
+        foreach (var target in targets)
+            Assert.Equal(valid ? check : null, vm.SuggestedCheck(reviewed, advice, target));
+
+        Assert.Equal(valid ? check : null, vm.SuggestedCheck(reviewed, advice, "after none: " + line));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, "Review"));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, line.Replace("demo/app", "demo/other")));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, line.Replace("demo/app", "demo/app#wrong")));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, $"merged demo/app {new string('a', 40)} main {commit}"));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, $"merged demo/app#bad {new string('a', 40)} main {commit}"));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, "after review: " + line));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, "after 1: " + line));
+        Assert.Equal(valid ? check : null, vm.SuggestedCheck(reviewed, advice, "Review\nafter 1: " + line));
+        var older = line.Replace("0123", "abcd");
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, older));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, line + "\n" + older));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, line + "\nafter 1: " + check));
+        Assert.Null(vm.SuggestedCheck(reviewed, advice, check));
+        Assert.Equal(original, reviewed.Editor.Steps);
+        Assert.Equal(0, server.BriefingWrites);
+        Assert.Equal(0, server.Commands);
+    }
+
     [Fact]
     public async Task HistoryAdvancesOpaqueCursorAndStopsOnRepeatedPage()
     {
@@ -536,6 +598,24 @@ public sealed class ActivityTests
         Assert.True(vm.Briefing!.CanMark);
         Assert.Equal(0, server.BriefingWrites);
         Assert.DoesNotContain("?", server.BriefingPath);
+    }
+
+    [Fact]
+    public async Task ChangedAuthorityOnTheSamePlanCannotReuseTheReviewedEditor()
+    {
+        using var server = new TestServer();
+        var vm = server.Create();
+        await vm.RefreshAsync(default);
+        await vm.LoadBriefingAsync(vm.Destinations[0], default);
+        var prior = vm.Briefing!;
+        prior.Editor!.Steps = "Keep this in the original draft";
+        var plan = server.Snapshot.Plan!;
+        server.Snapshot = server.Snapshot with { Plan = plan with { ChangeLimit = (plan.ChangeLimit ?? 0) + 1 } };
+        await vm.LoadBriefingAsync(prior.Destination, default);
+        Assert.NotSame(prior.Editor, vm.Briefing!.Editor);
+        Assert.NotEqual(prior.Editor.Steps, vm.Briefing.Editor!.Steps);
+        Assert.False(await vm.ProposeBriefingPlanAsync(prior, default));
+        Assert.Equal(0, server.BriefingWrites);
     }
 
     [Fact]

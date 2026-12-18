@@ -721,19 +721,27 @@ namespace GaiaDesktop.Services.Session
             var conversation = new ConversationDto
             {
                 Id = summary.TryGetProperty("id", out var idProperty) ? idProperty.GetString() ?? string.Empty : string.Empty,
-                Title = summary.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() ?? "Chat" : "Chat",
-                CreatedAt = createdAt?.UtcDateTime ?? DateTime.UtcNow,
+                Title = summary.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() ?? string.Empty : string.Empty,
+                CreatedAt = createdAt?.UtcDateTime ?? default,
                 LastActivityAt = lastActivityAt?.UtcDateTime,
                 LastActivityType = summary.TryGetProperty("lastActivityType", out var lastActivityTypeProperty) ? lastActivityTypeProperty.GetString() : null,
                 SummaryVersion = summaryVersion,
                 LastReadMessageSequence = lastReadSequence,
                 LatestMessageSequence = latestMessageSequence,
-                HasUnread = summary.TryGetProperty("hasUnread", out var hasUnreadProperty) && hasUnreadProperty.ValueKind == JsonValueKind.True,
                 Model = summary.TryGetProperty("model", out var modelProperty) ? modelProperty.GetString() ?? string.Empty : string.Empty,
                 AssistantId = summary.TryGetProperty("assistantId", out var assistantProperty) ? assistantProperty.GetString() : null,
                 Source = summary.TryGetProperty("source", out var sourceProperty) ? sourceProperty.GetString() : null,
                 SourceConversationId = summary.TryGetProperty("sourceConversationId", out var sourceConversationIdProperty) ? sourceConversationIdProperty.GetString() : null,
             };
+
+            if (summary.TryGetProperty("hasUnread", out var unread) && unread.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                conversation.HasUnread = unread.GetBoolean();
+
+            if (summary.TryGetProperty("fresh", out var fresh) && fresh.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                conversation.Fresh = fresh.GetBoolean();
+
+            if (summary.TryGetProperty("workUpdates", out var updates) && updates.ValueKind == JsonValueKind.String)
+                conversation.WorkUpdates = updates.GetString();
 
             if (summary.TryGetProperty("projectId", out var project) && project.ValueKind is JsonValueKind.String or JsonValueKind.Null)
                 conversation.ProjectId = project.GetString();

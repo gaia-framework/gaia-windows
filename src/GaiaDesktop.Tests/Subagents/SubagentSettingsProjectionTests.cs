@@ -47,6 +47,75 @@ public sealed class SubagentSettingsProjectionTests
         Assert.Equal(!initial, vm.CurrentChat.Fresh);
     }
 
+    [Theory]
+    [InlineData(true, true, 0, null)]
+    [InlineData(true, false, 1, null)]
+    [InlineData(false, false, 0, null)]
+    [InlineData(true, false, 0, "on_request")]
+    [InlineData(true, true, 2, "on_request")]
+    public async Task QuietChatHonorsTheServerCapabilityAndEffectiveFreshChoice(bool support, bool fresh, int mode, string? expected)
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        vm.Title = "Movies";
+        vm.SelectedModel = "model";
+        vm.Instructions = "Keep it brief.";
+        vm.MemoryModeIndex = mode;
+        vm.WorkUpdatesIndex = 1;
+        Assert.False(vm.CanChooseWorkUpdates);
+        var memory = DispatchProxy.Create<Gaia.Sdk.Memories.IMemoriesClient, ChatImageDraftSettingsTests.InterfaceStub>();
+        ((ChatImageDraftSettingsTests.InterfaceStub)memory).Handler = (_, _) =>
+            Task.FromResult(new Gaia.Sdk.Contracts.Models.Memories.FreshChatDefault(fresh) { WorkUpdatesSupported = support });
+        await vm.LoadChatDefaultAsync(memory);
+        if (support)
+        {
+            var message = mode == 0 && fresh ? "by default" : mode == 1 ? "Fresh chats skip" : "Only when I ask";
+            Assert.Contains(message, vm.WorkUpdatesHelp);
+        }
+        Assert.True(await vm.CreateChat());
+        Assert.Equal(expected, fixture.LastCreate!.WorkUpdates);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstantChatCanChooseQuietWithoutChangingInheritedFresh(bool fresh)
+    {
+        var vm = new Fixture().Create<EditChatDialogViewModel>();
+        vm.CurrentChat = new();
+        var memory = DispatchProxy.Create<Gaia.Sdk.Memories.IMemoriesClient, ChatImageDraftSettingsTests.InterfaceStub>();
+        ((ChatImageDraftSettingsTests.InterfaceStub)memory).Handler = (_, _) =>
+            Task.FromResult(new Gaia.Sdk.Contracts.Models.Memories.FreshChatDefault(fresh) { WorkUpdatesSupported = true });
+        await vm.LoadDraftDefaultsAsync(memory);
+        Assert.Equal(fresh, vm.Fresh);
+        Assert.Equal(!fresh, vm.CanChooseWorkUpdates);
+        Assert.Null(vm.CurrentChat.Fresh);
+        Assert.False(vm.CurrentChat.FreshChanged);
+        Assert.Null(vm.CurrentChat.WorkUpdates);
+        vm.Fresh = false;
+        vm.WorkUpdatesIndex = 1;
+        Assert.Equal("on_request", vm.CurrentChat.WorkUpdates);
+        Assert.Equal(fresh, vm.CurrentChat.FreshChanged);
+    }
+
+    [Fact]
+    public void QuietChatPreferenceSurvivesPartialUpdatesAndFreshToggling()
+    {
+        var chat = ConversationViewModel.FromDto(new() { Id = "chat", Fresh = false, WorkUpdates = "on_request" });
+        chat.UpdateFromDto(new() { Title = "Movies" });
+        var vm = new Fixture().Create<EditChatDialogViewModel>();
+        vm.CurrentChat = chat.ToDto();
+        Assert.Equal(1, vm.WorkUpdatesIndex);
+        vm.Fresh = true;
+        vm.WorkUpdatesIndex = 0;
+        Assert.False(vm.CurrentChat.WorkUpdatesChanged);
+        vm.Fresh = false;
+        Assert.Equal(1, vm.WorkUpdatesIndex);
+        vm.WorkUpdatesIndex = 0;
+        Assert.True(vm.CurrentChat.WorkUpdatesChanged);
+        Assert.Equal("inherit", vm.CurrentChat.WorkUpdates);
+    }
+
     [Fact]
     public async Task NewChatNavigationKeepsTheCreatedDelegationSetting()
     {
@@ -124,6 +193,30 @@ public sealed class SubagentSettingsProjectionTests
         Assert.True(vm.CanEditDelegation);
         Assert.False(vm.IsDelegationUnavailable);
         Assert.Equal(enabled, vm.DelegationEnabled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChatListEditOnlyAppliesSavedSettingsToTheOriginalServer(bool switchServer)
+    {
+        var fixture = new Fixture();
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        var chat = new ConversationViewModel { Id = "chat", Title = "Before", Fresh = true, WorkUpdates = "on_request", HasUnread = true };
+        vm.Chats.Add(chat);
+        fixture.Edited = new() { Id = "chat", Title = "After", Fresh = false, WorkUpdates = "inherit" };
+        if (switchServer)
+            fixture.OnUpdate = () => fixture.Endpoint = "https://new.test/v1";
+
+        await ((IAsyncRelayCommand)vm.EditChatCommand).ExecuteAsync(chat);
+
+        Assert.NotNull(fixture.LastUpdate);
+        Assert.Null(fixture.LastUpdate.Fresh);
+        Assert.Null(fixture.LastUpdate.WorkUpdates);
+        Assert.Equal(switchServer ? "Before" : "After", chat.Title);
+        Assert.True(chat.HasUnread);
+        Assert.True(chat.Fresh);
+        Assert.Equal("on_request", chat.WorkUpdates);
     }
 
     [Fact]
@@ -306,6 +399,9 @@ public sealed class SubagentSettingsProjectionTests
         public string? ProjectId;
         public List<string?> MoveRequests { get; } = [];
         public HttpStatusCode ProjectStatus = HttpStatusCode.OK;
+        public string Endpoint = "https://gaia.test/v1";
+        public Action? OnUpdate;
+        public ConversationDto? Edited;
         public bool AssistantListFailure;
         public bool MissingAssistant;
         public string? Notification;
@@ -332,7 +428,7 @@ public sealed class SubagentSettingsProjectionTests
             var proxy = DispatchProxy.Create(contract, typeof(ChatImageDraftSettingsTests.InterfaceStub));
             ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
             {
-                if (method.Name == "get_ApiBaseUrl") return "https://gaia.test/v1";
+                if (method.Name == "get_ApiBaseUrl") return Endpoint;
                 if (method.Name == "GetAccessToken") return "fixture-token";
                 if (method.Name == "CreateConversationAsync")
                 {
@@ -347,8 +443,13 @@ public sealed class SubagentSettingsProjectionTests
                 if (method.Name == "GetConversationsAsync") return Task.FromResult(new List<Conversation> { new() { Id = "chat", Title = "Checklist", ProjectId = ProjectId, AssistantId = "assistant" } });
                 if (method.Name == "Display") { Notification = (string)args![0]!; return null; }
                 if (method.Name == "ShowEditChatDialogAsync")
-                    return Task.FromResult<ChatSettingsResult?>(new(new() { Id = "chat", Delegation = new() { Enabled = true } }));
-                if (method.Name == "UpdateConversationAsync") { LastUpdate = (UpdateConversationParams)args![0]!; return Task.FromResult(true); }
+                    return Task.FromResult<ChatSettingsResult?>(new(Edited ?? new() { Id = "chat", Delegation = new() { Enabled = true } }));
+                if (method.Name == "UpdateConversationAsync")
+                {
+                    LastUpdate = (UpdateConversationParams)args![0]!;
+                    OnUpdate?.Invoke();
+                    return Task.FromResult(true);
+                }
                 return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
             };
             return proxy;

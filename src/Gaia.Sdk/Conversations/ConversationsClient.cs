@@ -74,6 +74,7 @@ public sealed class ConversationsClient : GaiaApiClient, IConversationsClient
             parameters.Source,
             parameters.SourceConversationId,
             parameters.Fresh,
+            workUpdates = ValidateWorkUpdates(parameters.WorkUpdates),
             parameters.Delegation,
         }, GaiaJson.Options)!.AsObject();
         if (parameters.HasAssistantId && parameters.AssistantId != string.Empty)
@@ -96,11 +97,18 @@ public sealed class ConversationsClient : GaiaApiClient, IConversationsClient
         if (parameters.Model is not null) body["model"] = parameters.Model;
         if (parameters.HasInstructions) body["instructions"] = parameters.Instructions;
         if (parameters.Fresh is bool fresh) body["fresh"] = fresh;
+        if (ValidateWorkUpdates(parameters.WorkUpdates) is { } workUpdates)
+            body["workUpdates"] = workUpdates;
+
         if (parameters.HasDelegation) body["delegation"] = JsonSerializer.SerializeToNode(parameters.Delegation, GaiaJson.Options);
         await SendForSuccessAsync(HttpMethod.Put, $"/conversations/{Uri.EscapeDataString(parameters.Id)}", body, cancellationToken);
 
         return true;
     }
+
+    private static string? ValidateWorkUpdates(string? value) =>
+        value is null or "inherit" or "on_request" ? value :
+            throw new ArgumentException("Choose inherit or on_request for work updates.", nameof(value));
 
     public Task<Conversation?> GetConversationByIdAsync(string conversationId, CancellationToken cancellationToken = default)
     {

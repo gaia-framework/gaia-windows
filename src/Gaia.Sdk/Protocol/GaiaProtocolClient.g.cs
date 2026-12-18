@@ -339,6 +339,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CommandDelegationResponse> CommandDelegationAsync(string id, Wire.CommandDelegationBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CommandDelegationResponse>(() => ActivityRequests.CommandDelegation(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.ComparePlanningScenarioResponse> ComparePlanningScenarioAsync(Wire.ComparePlanningScenarioBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ComparePlanningScenarioResponse>(() => InsightsRequests.ComparePlanningScenario(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<Wire.Media> CompleteMediaUploadAsync(string uploadId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.Media>(() => MediaRequests.CompleteMediaUpload(uploadId), cancellationToken: cancellationToken);
 
@@ -597,6 +600,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.GetDelegationResponse> GetDelegationAsync(string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetDelegationResponse>(() => ActivityRequests.GetDelegation(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.GetDelegationAdviceResponse> GetDelegationAdviceAsync(Wire.GetDelegationAdviceBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetDelegationAdviceResponse>(() => ActivityRequests.GetDelegationAdvice(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.GetDelegationCapabilitiesResponse> GetDelegationCapabilitiesAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetDelegationCapabilitiesResponse>(() => ActivityRequests.GetDelegationCapabilities(), cancellationToken: cancellationToken);
@@ -1233,6 +1239,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<HttpResponseMessage> RecognizeSpeechAudioAliasAsync(Wire.RecognizeSpeechAudioAliasForm form, CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => SpeechRequests.RecognizeSpeechAudioAlias(form.ToContent()), cancellationToken: cancellationToken);
+
+    public Task<Wire.RecommendNextActionResponse> RecommendNextActionAsync(Wire.RecommendNextActionBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.RecommendNextActionResponse>(() => InsightsRequests.RecommendNextAction(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.ProactiveInsight> RecordInsightFeedbackAsync(string id, Wire.RecordInsightFeedbackBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ProactiveInsight>(() => InsightsRequests.RecordInsightFeedback(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);

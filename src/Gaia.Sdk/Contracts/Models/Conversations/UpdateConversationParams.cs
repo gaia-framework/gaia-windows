@@ -10,6 +10,8 @@ namespace Gaia.Sdk.Contracts.Models.Conversations
     {
         public bool? Fresh { get; set; }
 
+        public string? WorkUpdates { get; set; }
+
         internal bool HasDelegation { get; private set; }
 
         public DelegationSettings? Delegation

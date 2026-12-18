@@ -32,6 +32,22 @@ request a fresh playback link with `IMediaClient.GetMediaAsync` when reopening a
 Generation submits once and saves results to the Media Library. Canceling the local wait can leave
 a render in progress. Check the library and notifications before submitting again.
 
+## Conversation preferences and voice
+
+On servers reporting `WorkUpdatesSupported == true` in `GetChatDefaultAsync()`, set
+`CreateConversationParams.WorkUpdates` to `"on_request"` for a memory-enabled chat without unsolicited
+work updates. Omit it to inherit existing settings. On an existing conversation exposing `WorkUpdates`,
+send `"on_request"` or `"inherit"` via `UpdateConversationParams`. Omitting the field preserves the saved choice.
+Fresh always overrides this setting. Stop pending spoken offers and reconnect active calls after changing policy.
+
+For a Realtime continuation, keep receiving events while awaiting playback. Call `SendPlaybackCompletedAsync`
+after confirming that the player has finished all queued audio. A completed tool-only response matching
+`tool_outputs_ready` or a silent `approval_decision_cue` needs no device callback if the queue was already empty.
+An interrupted turn never counts as silent success. If the wait advertised `playbackCancellation: true`, send
+`SendPlaybackCancelledAsync` for the same continuation ID when interrupted or timed out. The Windows client
+uses a 30-second deadline. Discard pending waits on disconnect. Never resend a tool call, approval or user
+request to resume an explanation.
+
 ## Activity and delegated work
 
 The optional `DelegationProposal.ChangeLimit` accepts 0–16 writes over the lifetime of a plan. Omit it to use the number of planned writes. A plan with zero may still run read-only checks. Show the server’s `ChangeLimit` and `ChangesUsed` in the review, and check `DelegationCapabilities.Metrics` for account-level delivery and outcome counts. Older servers may omit these fields.
@@ -92,6 +108,13 @@ Use `CreateObjective` and `UpdateObjective` to track milestones. `PlanObjective`
 Use `UseRoutine(routine.Id, inputs)` for one draft. Key values by the current parameter keys, such as `p1`, and keep them to a single line of 160 characters or fewer. Check the resulting steps and permission. Missing values can produce a manual checklist. `EditRoutine(id, version, title, defaults, enabled)` creates a new version. Keep secrets out of saved defaults. Review the historical parameters before calling `RestoreRoutine(id, version, restoreVersion)`. The optional `Executions` list links to recent assignments by ID and records which version each used.
 
 `Settings` requires both the alert mode (`inbox`, `important`, `all`) and the outcome learning choice. Preserve the other value when changing one setting. Learning is opt-in for future outcomes. `ForgetLesson` removes a learned outcome. Disabling learning clears learned suggestions and keeps saved routines.
+
+When the current Activity view has `ContextualAdvice == true` and `Learning` enabled, use
+`GetAdviceAsync(view.Revision, scope, steps: draftSteps, planId: view.Plan?.Id, token: cancellationToken)` on request.
+Provide one subject using `steps`, `routineId` or `assignmentId`. An absent suggestion is a valid result.
+The examples refer to assignments in that destination. A suggested check may be copied to a draft
+after review. It grants no approval. For explicit dismissal use `UpdateContinuityAsync` with
+`ActivityChange.DismissAdvice(advice.Id)` against that same revision and scope.
 
 ## Private Insights inbox
 
@@ -222,6 +245,28 @@ for the owner’s response. Pass the same conversation, session and offer IDs to
 call state or playback changes. Never retry an uncertain decision or retain the returned
 speech in the transcript. Keep `RequestAnnouncementAsync` for generic offers.
 
+### Read-only planning
+
+Check `ContextualPlanning == true` on the current Insights continuity view and keep its scope and revision.
+Request a recommendation only when asked. Pass at most one of `availableMinutes` and `availableUntil`.
+A result may be uncertain or have no fit. Show limitations alongside the recommendation.
+
+```csharp
+var view = await insights.GetContinuityAsync(scope, cancellationToken);
+if (view.ContextualPlanning == true)
+{
+    var next = await insights.GetNextActionAsync(view.Revision, scope, availableMinutes: 20, goalId: goalId,
+        token: cancellationToken);
+    var preview = await insights.CompareForecastAsync(view.Revision, goalId,
+        new InsightScenario.Target(proposedDeadline), scope, cancellationToken);
+}
+```
+
+Use `DelayStart`, `Target`, `Busy`, `Effort` (one-based milestone), `Dependency` or `Prioritize` for a single
+hypothetical change. Dates use `DateTimeOffset` and are sent as UTC. Both forecasts come from the same
+snapshot. Reopen the goal and review its current revision before making any actual change. Discard
+results on an account, destination or revision change.
+
 ## Calling an endpoint
 
 For painted image edits, read `IImagesClient.GetEditingCapabilitiesAsync` and select a model with `SupportsMask`. Use `UploadEditMaskAsync` with the first source image’s media ID and an opaque grayscale PNG matching its oriented dimensions. White requests a change and black protects the region. Put the original image first in the Run content and set `CreateRunRequestDto.ImageEditSelection` with the model, returned mask ID and source ID. The existing Run approval flow handles the edit.
@@ -268,6 +313,15 @@ var assistant = result?.Assistant;
 The domain clients also accept an HTTP client, endpoint provider and, where needed, token and refresh providers. Desktop apps can use `AddGaiaSdk` with their own host services. Protocol builders are a lower-level alternative for the full versioned HTTP API. They create relative requests, accept standard `HttpContent` for bodies, and leave authentication, sending, cancellation and response handling to the caller. Use `JsonContent` for JSON, `MultipartFormDataContent` for uploads, and `HttpCompletionOption.ResponseHeadersRead` for streaming responses.
 
 SDK data types live in `Gaia.Sdk.Contracts`. Desktop view models, navigation and presentation remain in the desktop projects.
+
+### Live voice input
+
+Use `IVoiceClient.GetModelsAsync` to choose a configured model, its default voice and allowed delegation
+mode. On `voice.session.ready`, offer typed messages and still images only when the model supports
+`textContext`. Offer camera sharing only for `continuousVideo` and after an explicit user action.
+Use `ILiveVoiceSession.SendVideoFrameAsync` for raw JPEG bytes up to 128 KiB and 768 pixels on the
+longer edge, no more than once per second. Frames are best effort and have no acknowledgment.
+Cancel capture on hangup, reconnection or backgrounding. Keep audio independent of camera access.
 
 ## Adaptive Identity
 

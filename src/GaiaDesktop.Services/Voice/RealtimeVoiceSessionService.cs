@@ -75,6 +75,9 @@ public sealed class RealtimeVoiceSessionService : IRealtimeVoiceSessionService
             return _session.SendToolApprovalDecisionAsync(approvalRequestId, decision, cancellationToken);
         }
 
+        public Task SendPlaybackCancelledAsync(string continuationId, CancellationToken cancellationToken = default) =>
+            _session.SendPlaybackCancelledAsync(continuationId, cancellationToken);
+
         public Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default)
         {
             return _session.SendPlaybackCompletedAsync(continuationId, cancellationToken);

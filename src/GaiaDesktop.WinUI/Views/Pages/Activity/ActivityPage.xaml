@@ -403,6 +403,8 @@
                                 Visibility="{Binding CanReplan, Converter={StaticResource Show}}"/>
                         <Button Content="Save routine" Click="SaveRoutine"
                                 Visibility="{Binding CanSaveRoutine, Converter={StaticResource Show}}"/>
+                        <Button Content="Review past outcomes" Click="ReviewAssignmentAdvice" IsEnabled="{Binding CanAct}"
+                                Visibility="{Binding CanReviewAdvice, Converter={StaticResource Show}}"/>
                         <Button Content="Open briefing" Click="AssignmentBriefing"
                                 Visibility="{Binding CanOpenBriefing, Converter={StaticResource Show}}"/>
                         <Button Content="Use this plan" Click="UsePlan"

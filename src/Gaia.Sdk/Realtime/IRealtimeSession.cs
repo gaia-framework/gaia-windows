@@ -12,6 +12,9 @@ public interface IRealtimeSession : IAsyncDisposable
 
     Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default);
 
+    Task SendPlaybackCancelledAsync(string continuationId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     Task SendBinaryAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default);
 
     Task<RealtimeSessionMessage> ReceiveAsync(CancellationToken cancellationToken = default);

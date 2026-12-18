@@ -46,7 +46,6 @@ namespace GaiaDesktop.Services.Audio
         private volatile bool microphoneMuted;
         private ContinuousVoicePlayback? continuousPlayback;
         private double accumulatedBytes; // track how many bytes accumulated before starting playback
-        private DateTimeOffset? estimatedPlaybackCompleteAtUtc;
         private readonly object lockObj = new();
         // How many seconds to buffer before starting playback
         private double initialBufferSeconds = 1.0;
@@ -129,7 +128,6 @@ namespace GaiaDesktop.Services.Audio
                 streamingWaveProvider = null;
                 startedPlayback = false;
                 accumulatedBytes = 0;
-                estimatedPlaybackCompleteAtUtc = null;
             }
         }
 
@@ -170,7 +168,6 @@ namespace GaiaDesktop.Services.Audio
 
                 // Enqueue the converted audio data
                 streamingWaveProvider.Enqueue(floatBytes);
-                TrackEstimatedPlaybackCompletion(floatBytes.Length);
 
                 // If we haven't started playback yet, accumulate until threshold
                 if (!startedPlayback)
@@ -188,40 +185,35 @@ namespace GaiaDesktop.Services.Audio
 
         public async Task WaitForPlaybackCompletionAsync(CancellationToken cancellationToken = default)
         {
-            if (continuousVoice)
-                return;
-
-            TimeSpan remaining;
+            StreamingWaveProvider source;
             lock (lockObj)
             {
-                if (streamingWaveProvider != null && !startedPlayback && accumulatedBytes > 0)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (continuousVoice || streamingWaveProvider == null || accumulatedBytes == 0)
+                    throw new OperationCanceledException("No Realtime audio is queued.", cancellationToken);
+
+                source = streamingWaveProvider;
+                if (!startedPlayback)
                 {
                     StartPlayback();
                     startedPlayback = true;
                 }
+            }
 
-                if (!estimatedPlaybackCompleteAtUtc.HasValue)
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                lock (lockObj)
                 {
-                    return;
+                    if (!ReferenceEquals(source, streamingWaveProvider) || waveOut?.PlaybackState != PlaybackState.Playing)
+                        throw new OperationCanceledException("Playback stopped.", cancellationToken);
+
+                    if (source.PlayedThrough(waveOut.GetPosition()))
+                        return;
                 }
 
-                remaining = estimatedPlaybackCompleteAtUtc.Value - DateTimeOffset.UtcNow;
+                await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             }
-
-            if (remaining <= TimeSpan.Zero)
-            {
-                return;
-            }
-
-            await Task.Delay(remaining + TimeSpan.FromMilliseconds(250), cancellationToken);
-        }
-
-        private void TrackEstimatedPlaybackCompletion(int byteCount)
-        {
-            var duration = TimeSpan.FromSeconds(byteCount / (double)floatOutputFormat.AverageBytesPerSecond);
-            var now = DateTimeOffset.UtcNow;
-            var baseline = estimatedPlaybackCompleteAtUtc.HasValue && estimatedPlaybackCompleteAtUtc.Value > now ? estimatedPlaybackCompleteAtUtc.Value : now;
-            estimatedPlaybackCompleteAtUtc = baseline + duration;
         }
 
         private void StartPlayback()

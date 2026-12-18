@@ -1450,6 +1450,7 @@
         </StackPanel>
 
         <Border Grid.Row="4" Margin="8,0,8,8" Padding="10" CornerRadius="8"
+                Visibility="{x:Bind ChatViewModel.ShowTextComposer, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
         <ContentControl x:Name="ComposerHost" HorizontalContentAlignment="Stretch">
@@ -1625,7 +1626,21 @@
                             <StackPanel Spacing="10" MinWidth="260">
                                 <TextBlock Text="Voice conversation" FontWeight="SemiBold" />
                                 <ComboBox Header="Model" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceModels}" DisplayMemberPath="DisplayLabel" SelectedItem="{x:Bind ChatViewModel.SelectedVoiceModel, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
-                                <ComboBox Header="Voice" HorizontalAlignment="Stretch" ItemsSource="{x:Bind ChatViewModel.VoiceChoices}" DisplayMemberPath="DisplayLabel" SelectedItem="{x:Bind ChatViewModel.SelectedVoice, Mode=TwoWay}" IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Voice" />
+                                    <voiceControls:VoicePicker
+                                        Voices="{x:Bind ChatViewModel.VoiceChoices, Mode=OneWay}"
+                                        SelectedVoice="{x:Bind ChatViewModel.SelectedVoice, Mode=TwoWay}"
+                                        IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
+                                </StackPanel>
+                                <ComboBox
+                                    Header="Tool handling"
+                                    HorizontalAlignment="Stretch"
+                                    DisplayMemberPath="Label"
+                                    Visibility="{x:Bind ChatViewModel.LiveToolHandling.CanChoose, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    ItemsSource="{x:Bind ChatViewModel.LiveToolHandling.Options, Mode=OneWay}"
+                                    SelectedItem="{x:Bind ChatViewModel.LiveToolHandling.Selected, Mode=TwoWay}"
+                                    IsEnabled="{x:Bind ChatViewModel.CanStartRealtimeCall, Mode=OneWay}" />
                                 <Button Content="Start Call" Command="{x:Bind ChatViewModel.StartRealtimeCallCommand}" />
                                 <Expander Header="Call history" HorizontalAlignment="Stretch">
                                     <StackPanel Spacing="8" MinWidth="260">

@@ -13,6 +13,7 @@ using GaiaDesktop.Shared.Services.Audio;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Conversations;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.WinUI.Views.Controls.Voice;
 using GaiaDesktop.WinUI.Views.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -37,6 +38,37 @@ internal sealed partial class IdentityPageSmoke
             Require(labels.Contains(vm.SelectedRealtimeVoice!.DisplayLabel), "Missing voice in compact call details.");
             Require(labels.Contains(vm.CallInstructionsSummary), "Missing call instructions in compact call details.");
             Trace("Verified compact call details and instructions.");
+        }
+        finally
+        {
+            flyout.Hide();
+        }
+    }
+
+    private static async Task VerifyVoicePickerAsync(Grid surface, VoiceChatViewModel vm)
+    {
+        var picker = Desc<VoicePicker>(surface).Single();
+        await Until(() => picker.SelectedVoice != null && picker.SelectedVoice == vm.SelectedRealtimeVoice);
+
+        var button = Desc<DropDownButton>(picker).Single();
+        if (button.Visibility == Visibility.Collapsed)
+            return;
+
+        var flyout = (Flyout)button.Flyout;
+        flyout.ShowAt(button);
+        try
+        {
+            await Until(() => flyout.IsOpen && flyout.Content is FrameworkElement { ActualHeight: > 0 });
+            var search = Desc<TextBox>(flyout.Content).Single();
+            var matches = Desc<ListView>(flyout.Content).Single();
+            var candidate = vm.RealtimeVoices.Last();
+
+            var original = vm.SelectedRealtimeVoice;
+
+            search.Text = candidate.DisplayName.ToLowerInvariant();
+            await Until(() => matches.Items.Count < vm.RealtimeVoices.Count && matches.Items.Contains(candidate));
+            Require(picker.SelectedVoice == original && vm.SelectedRealtimeVoice == original, "Filtering changed the selected voice.");
+            Trace("Verified searchable voice catalog.");
         }
         finally
         {
@@ -85,10 +117,27 @@ internal sealed partial class IdentityPageSmoke
             EnableRoomTest(surface);
         }
 
-        vm.SelectedVoiceModel = model;
-        await Until(() => vm.SelectedRealtimeProvider?.Name == model.Provider && vm.SelectedVoiceModel?.Id == modelId);
+        ComboBox FindSelector(string name) => Desc<ComboBox>(surface).Single(box =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == name);
+
+        await Until(() => FindSelector("Voice model").SelectedItem != null && FindSelector("Voice provider").SelectedItem != null);
+        FindSelector("Voice provider").SelectedItem = vm.RealtimeProviders.Single(provider => provider.Name == model.Provider);
+        await Until(() => vm.SelectedRealtimeProvider?.Name == model.Provider && vm.AvailableVoiceModels.Contains(model));
+        await Until(() => FindSelector("Voice model").Items.Contains(model));
+        FindSelector("Voice model").SelectedItem = model;
+        await Until(() => vm.SelectedVoiceModel?.Id == modelId);
+        if (Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_HANDLING") is { Length: > 0 } mode)
+        {
+            var selector = FindSelector("Tool handling");
+            Require(vm.LiveToolHandling.CanChoose && selector.IsEnabled, "The selected model must offer both modes.");
+            selector.SelectedItem = vm.LiveToolHandling.Options.Single(option => option.Mode == mode);
+            await Until(() => vm.LiveToolHandling.Mode == mode);
+        }
+
+        await VerifyVoicePickerAsync(surface, vm);
         vm.SessionInstructions = instructions;
         await Shot(surface, "selected.png");
+        Require(vm.SelectedVoiceModel?.Id == modelId, "Voice selection changed during setup.");
 
         var prompt = await SynthesizeQuestionAsync(question);
         var clock = Stopwatch.StartNew();
@@ -115,7 +164,9 @@ internal sealed partial class IdentityPageSmoke
             Require(vm.LiveCall.Enabled == model.IsLive && vm.SelectedVoiceModel?.Id == modelId, "The call used a different model.");
             Trace($"Ready {modelId} in {clock.ElapsedMilliseconds} ms. Sending {prompt.Length / 2} synthesized samples.");
 
-            if (RoomTest)
+            if (Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO") == "StreamingCaptions")
+                await CheckStreamingCaptionsAsync(surface, vm, audio, prompt);
+            else if (RoomTest)
             {
                 await VerifyRoomScopeAsync(vm.LiveCall.SessionId!, fresh);
                 await AskRoomAsync(surface, vm, prompt, before != null);
@@ -196,6 +247,8 @@ internal sealed partial class IdentityPageSmoke
         var scenario = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO");
         return scenario switch
         {
+            "StreamingCaptions" => ("What color is the sky on a clear sunny day, and why does it look that way?",
+                "Give the color and explain the science in two sentences. Do not introduce yourself or use tools.", string.Empty),
             "PrepareRelease" => ("Please use get briefing to find the exact name of my saved release checklist and then use that routine to draft our next release for review.",
                 "Use get_briefing to identify the saved routine and use_routine to preview it. Do not execute any work. Give a short reply.",
                 "get_briefing,use_routine"),
@@ -206,6 +259,46 @@ internal sealed partial class IdentityPageSmoke
                 "Only report verified prior assignments. If you cannot access them, say so briefly.", "find_work"),
             _ => ("What color is the sky on a clear sunny day?", "Answer the question in one word. Do not introduce yourself or use tools.", string.Empty)
         };
+    }
+
+    private static async Task CheckStreamingCaptionsAsync(Grid surface, VoiceChatViewModel vm, VoiceLoopback audio, byte[] prompt)
+    {
+        var panel = Desc<LiveVoicePanel>(surface).Single();
+        var preview = (TextBlock)panel.FindName("LiveCaptionPreview");
+        var userUpdates = 0;
+        var assistantUpdates = 0;
+        Task? previewCapture = null;
+
+        var callback = preview.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+        {
+            if (preview.Text.Contains("You: ", StringComparison.Ordinal) && !vm.LiveCall.Captions.Any(row => row.Speaker == "user"))
+                userUpdates++;
+
+            if (preview.Text.Contains("Assistant: ", StringComparison.Ordinal) && !vm.LiveCall.Captions.Any(row => row.Speaker == "assistant"))
+            {
+                assistantUpdates++;
+                previewCapture ??= Shot(surface, "streaming-captions.png");
+            }
+        });
+
+        try
+        {
+            if (RoomTest)
+                await AskRoomAsync(surface, vm, prompt, false);
+            else
+                await AskAsync(vm, audio, prompt, false);
+
+            Trace($"Before final captions, received {userUpdates} caller and {assistantUpdates} assistant updates.");
+            Require(userUpdates > 0 && assistantUpdates > 1, "Missing streaming captions.");
+            Require(string.IsNullOrEmpty(preview.Text), "The preview remained after the transcript was committed.");
+
+            if (previewCapture != null)
+                await previewCapture;
+        }
+        finally
+        {
+            preview.UnregisterPropertyChangedCallback(TextBlock.TextProperty, callback);
+        }
     }
 
     private static async Task AskAsync(VoiceChatViewModel vm, VoiceLoopback audio, byte[] prompt, bool activity)

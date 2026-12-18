@@ -6,6 +6,8 @@ param(
     [switch] $Insights,
     [switch] $ReviewSetup,
     [switch] $SyntheticInsightActivation,
+    [switch] $SyntheticContext,
+    [switch] $LiveContext,
     [switch] $MarkReviewed,
     [switch] $RoundTripDateQuestions,
     [switch] $RoundTripInsightControls,
@@ -20,9 +22,11 @@ param(
     [switch] $LiveActivityVoice,
     [switch] $ConfirmTestReminder,
     [string] $VoiceModel,
+    [ValidateSet("client", "responses")]
+    [string] $VoiceToolHandling,
     [switch] $VoiceRoom,
     [switch] $RecoverRoom,
-    [ValidateSet("Question", "PrepareRelease", "CheckRelease", "SetupFailure", "FreshRoom")]
+    [ValidateSet("Question", "StreamingCaptions", "PrepareRelease", "CheckRelease", "SetupFailure", "FreshRoom")]
     [string] $VoiceScenario = "Question"
 )
 $ErrorActionPreference = 'Stop'
@@ -36,6 +40,7 @@ if ($VoiceScenario -eq 'FreshRoom' -and !$VoiceRoom) { throw 'Use -VoiceScenario
 $env:GAIA_VOICE_TEST_ROOM = if ($VoiceRoom) { 'true' } else { 'false' }
 $env:GAIA_VOICE_RECOVER_ROOM = if ($RecoverRoom) { 'true' } else { 'false' }
 $env:GAIA_VOICE_TEST_MODEL = $VoiceModel
+$env:GAIA_VOICE_TEST_HANDLING = $VoiceToolHandling
 $env:GAIA_VOICE_TEST_SCENARIO = $VoiceScenario
 if ($RoundTripActivity -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' -and $_ -ne 'RoundTripActivity' }) -or $ReviewSetup -or $MarkReviewed)) {
     throw 'Run -RoundTripActivity separately with -Insights and a disposable owner.'
@@ -53,8 +58,13 @@ if ($ReviewSetup -and (!$Insights -or $MarkReviewed -or $RoundTripDateQuestions 
     throw 'Use -ReviewSetup separately with -Insights on a disposable owner with Insights off.'
 }
 $env:GAIA_INSIGHTS_SMOKE_SETUP = if ($ReviewSetup) { 'true' } else { 'false' }
+if ($SyntheticContext -and ($Insights -or $LoginFile -or $SyntheticInsightActivation)) { throw 'Run -SyntheticContext alone without a login.' }
+if ($LiveContext -and (!$Insights -or !$LoginFile -or $VoiceModel -or $LiveActivityVoice -or $MarkReviewed -or $ReviewSetup -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }))) {
+    throw 'Use -LiveContext separately with -Insights and a disposable login.'
+}
+$env:GAIA_CONTEXT_SMOKE = if ($SyntheticContext) { 'true' } elseif ($LiveContext) { 'live' } else { 'false' }
 if ($SyntheticInsightActivation -and ($Insights -or $LoginFile)) { throw 'Run the synthetic notification check separately without a login.' }
-if (!$SyntheticInsightActivation -and !$LoginFile) { throw 'Supply a disposable login file.' }
+if (!$SyntheticInsightActivation -and !$SyntheticContext -and !$LoginFile) { throw 'Supply a disposable login file.' }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVATION = if ($SyntheticInsightActivation) { 'true' } else { 'false' }
 if (($RoundTripReliability -or $RoundTripRanking) -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or ($RoundTripRanking -and $RoundTripReliability))) {
     throw 'Use -RoundTripReliability or -RoundTripRanking separately with -Insights and a disposable owner.'

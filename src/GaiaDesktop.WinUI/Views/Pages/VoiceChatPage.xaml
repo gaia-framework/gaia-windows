@@ -315,7 +315,7 @@
                                 <TextBlock Style="{StaticResource VoiceSectionTitleStyle}" Text="Session setup" />
                                 <TextBlock
                                     Style="{StaticResource VoiceMutedTextStyle}"
-                                    Text="Choose a provider, model and voice before connecting. Select a Live model to use AI Companion." />
+                                    Text="{x:Bind ViewModel.ModelGuidance, Mode=OneWay}" />
                             </StackPanel>
 
                             <Grid x:Name="SessionFieldsGrid" Grid.Row="1" Grid.Column="0" ColumnSpacing="12" RowSpacing="12">
@@ -352,29 +352,39 @@
                                         AutomationProperties.Name="Voice model"
                                         ToolTipService.ToolTip="{x:Bind ViewModel.SelectedVoiceModel.DisplayLabel, Mode=OneWay}"
                                         IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                        ItemsSource="{x:Bind ViewModel.VoiceModels}"
+                                        ItemsSource="{x:Bind ViewModel.AvailableVoiceModels, Mode=OneWay}"
                                         SelectedItem="{x:Bind ViewModel.SelectedVoiceModel, Mode=TwoWay}" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="VoiceField" Grid.Row="0" Grid.Column="2" Spacing="6">
                                     <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Voice" />
-                                    <ComboBox
-                                        MinWidth="0"
-                                        HorizontalAlignment="Stretch"
-                                        DisplayMemberPath="DisplayLabel"
+                                    <voiceControls:VoicePicker
                                         IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                        AutomationProperties.Name="Voice"
-                                        ItemsSource="{x:Bind ViewModel.RealtimeVoices, Mode=OneWay}"
-                                        SelectedItem="{x:Bind ViewModel.SelectedRealtimeVoice, Mode=TwoWay}" />
+                                        Voices="{x:Bind ViewModel.RealtimeVoices, Mode=OneWay}"
+                                        SelectedVoice="{x:Bind ViewModel.SelectedRealtimeVoice, Mode=TwoWay}" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="InstructionsField" Grid.Row="1" Grid.ColumnSpan="3" Spacing="6">
+                                    <StackPanel
+                                        Spacing="6"
+                                        Margin="0,0,0,6"
+                                        Visibility="{x:Bind ViewModel.LiveToolHandling.CanChoose, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Tool handling" />
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            DisplayMemberPath="Label"
+                                            AutomationProperties.Name="Tool handling"
+                                            IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
+                                            ItemsSource="{x:Bind ViewModel.LiveToolHandling.Options, Mode=OneWay}"
+                                            SelectedItem="{x:Bind ViewModel.LiveToolHandling.Selected, Mode=TwoWay}" />
+                                    </StackPanel>
                                     <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Call instructions" />
                                     <TextBox
                                         AcceptsReturn="True"
+                                        AutomationProperties.Name="Call instructions"
                                         MinHeight="104"
                                         IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                        PlaceholderText="Optional voice guidance. GPT-Live tasks use your separate assistant settings."
+                                        PlaceholderText="Optional voice guidance. Delegated tasks use your assistant settings."
                                         Text="{x:Bind ViewModel.SessionInstructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
@@ -391,6 +401,7 @@
 
                                     <controls:WrapPanel HorizontalSpacing="10" VerticalSpacing="10">
                                         <Button
+                                            AutomationProperties.Name="Connect"
                                             Style="{StaticResource AccentButtonStyle}"
                                             Command="{x:Bind ViewModel.StartSessionCommand, Mode=OneWay}"
                                             IsEnabled="{x:Bind ViewModel.CanConnect, Mode=OneWay}">
@@ -399,7 +410,8 @@
                                                 <TextBlock Text="Connect" />
                                             </StackPanel>
                                         </Button>
-                                        <Button Click="OpenCompanionButton_Click" ToolTipService.ToolTip="Open call controls in a separate window">
+                                        <Button Click="OpenCompanionButton_Click" AutomationProperties.Name="Pop out call controls"
+                                            ToolTipService.ToolTip="Open call controls in a separate window">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <FontIcon Glyph="&#xE8A7;" />
                                                 <TextBlock Text="Pop out" />
@@ -444,7 +456,8 @@
                                         </Flyout>
                                     </Button.Flyout>
                                 </Button>
-                                <Button Click="OpenCompanionButton_Click" ToolTipService.ToolTip="Open call controls in a separate window">
+                                <Button Click="OpenCompanionButton_Click" AutomationProperties.Name="Pop out call controls"
+                                    ToolTipService.ToolTip="Open call controls in a separate window">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <FontIcon Glyph="&#xE8A7;" FontSize="14" />
                                         <TextBlock Text="Pop out" />

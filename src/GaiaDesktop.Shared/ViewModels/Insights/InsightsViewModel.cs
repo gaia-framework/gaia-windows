@@ -478,7 +478,7 @@ public sealed partial class InsightsViewModel(
             return "Paused · Resume in settings";
 
         if (saved.Sources.Length == 0)
-            return "Waiting for permission · Choose sources in settings";
+            return "Choose sources in settings for automatic updates";
 
         if (!service.Running)
             return "Worker unavailable · Updates may be delayed";

@@ -10,11 +10,25 @@
         <converters:BooleanToVisibilityConverter x:Key="Visible" />
         <converters:StringNullOrEmptyToVisibilityConverter x:Key="HasText" />
     </UserControl.Resources>
-    <Grid RowSpacing="10" Visibility="{x:Bind ViewModel.Enabled, Mode=OneWay, Converter={StaticResource Visible}}">
-        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+    <Grid Visibility="{x:Bind ViewModel.Enabled, Mode=OneWay, Converter={StaticResource Visible}}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
             <Button Content="{x:Bind ViewModel.MicrophoneLabel, Mode=OneWay}" Command="{x:Bind ViewModel.MicrophoneCommand, Mode=OneWay}" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}" />
             <Button Content="{x:Bind ViewModel.OutputLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OutputCommand, Mode=OneWay}" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}" />
+            <Button x:Name="CameraButton" Command="{x:Bind ViewModel.ToggleCameraCommand, Mode=OneWay}"
+                    Visibility="{x:Bind ViewModel.ShowCamera, Mode=OneWay, Converter={StaticResource Visible}}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.CameraLabel, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind ViewModel.CameraLabel, Mode=OneWay}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <SymbolIcon Symbol="Video"/>
+                    <TextBlock Text="{x:Bind ViewModel.CameraLabel, Mode=OneWay}" />
+                </StackPanel>
+            </Button>
             <Button Content="{x:Bind ViewModel.RecordingLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RecordingCommand, Mode=OneWay}" Visibility="{x:Bind ViewModel.ShowRecordingControl, Mode=OneWay, Converter={StaticResource Visible}}" />
             <Button x:Name="ActivityButton" Content="{x:Bind ViewModel.ActivityLabel, Mode=OneWay}" Click="Activity_Click"
                 Visibility="{x:Bind ViewModel.HasActivity, Mode=OneWay, Converter={StaticResource Visible}}" />
@@ -25,7 +39,41 @@
                 <Run Text="Recording" /> &#x00B7; <Run Text="{x:Bind ViewModel.RecordingStatus, Mode=OneWay}" />
             </TextBlock>
         </controls:WrapPanel>
-        <StackPanel Grid.Row="1" Spacing="8">
+        <StackPanel Grid.Row="1" Spacing="8" Margin="0,10,0,0">
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="12"
+                    Visibility="{x:Bind ViewModel.ShowCameraPicker, Mode=OneWay, Converter={StaticResource Visible}}">
+                <StackPanel Spacing="8">
+                    <ComboBox x:Name="CameraPicker" Header="Camera" HorizontalAlignment="Stretch"
+                              MinWidth="0" DisplayMemberPath="Name"
+                              ItemsSource="{x:Bind ViewModel.Cameras, Mode=OneWay}"
+                              SelectedItem="{x:Bind ViewModel.SelectedCamera, Mode=TwoWay}" />
+                    <TextBlock Text="Your voice model receives one frame each second. Muting the microphone keeps the camera on."
+                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button Content="Start sharing" Command="{x:Bind ViewModel.StartCameraCommand, Mode=OneWay}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                </StackPanel>
+            </Border>
+            <Grid ColumnSpacing="10" Visibility="{x:Bind ViewModel.CameraStatus, Mode=OneWay, Converter={StaticResource HasText}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border CornerRadius="6" Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                        Visibility="{x:Bind ViewModel.SharingCamera, Mode=OneWay, Converter={StaticResource Visible}}">
+                    <Image x:Name="Preview" Width="96" Height="60" Stretch="Uniform"
+                           AutomationProperties.Name="Camera preview" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{x:Bind ViewModel.CameraStatus, Mode=OneWay}" TextWrapping="Wrap"
+                               Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
+                    <HyperlinkButton Content="Open camera settings" NavigateUri="ms-settings:privacy-webcam"
+                                     Visibility="{x:Bind ViewModel.CameraAccessDenied, Mode=OneWay, Converter={StaticResource Visible}}" />
+                    <TextBlock Text="1 frame per second. Switching away stops sharing." TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="{x:Bind ViewModel.SharingCamera, Mode=OneWay, Converter={StaticResource Visible}}" />
+                </StackPanel>
+            </Grid>
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="12"
                     Visibility="{x:Bind ViewModel.HasBriefing, Mode=OneWay, Converter={StaticResource Visible}}">
@@ -41,32 +89,35 @@
                 </StackPanel>
             </Border>
             <TextBlock Text="{x:Bind ViewModel.Error, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind ViewModel.Error, Mode=OneWay, Converter={StaticResource HasText}}"/>
-        </StackPanel>
-        <ScrollViewer x:Name="CallDetails" Grid.Row="2" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,16,8" MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="10">
+            <StackPanel Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}">
                 <StackPanel Visibility="{x:Bind ShowInput, Mode=OneWay, Converter={StaticResource Visible}}">
-                    <StackPanel x:Name="CallEditor" Spacing="6" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}">
-                        <TextBox Text="{x:Bind ViewModel.Input.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    <StackPanel x:Name="CallEditor" Spacing="6" Visibility="{x:Bind ViewModel.ShowCallEditor, Mode=OneWay, Converter={StaticResource Visible}}">
+                        <TextBox x:Name="Draft" KeyDown="Draft_KeyDown" Text="{x:Bind ViewModel.Input.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                             PlaceholderText="Message, correction, or question about an image" AutomationProperties.Name="Voice message or correction" />
-                        <ListView x:Name="InputImages" ItemsSource="{x:Bind ViewModel.Input.Images, Mode=OneWay}" DisplayMemberPath="Name" MaxHeight="140" SelectionMode="Single"
-                            AutomationProperties.Name="Attached images" Visibility="{x:Bind ViewModel.Input.HasImages, Mode=OneWay, Converter={StaticResource Visible}}" />
+                        <ListView x:Name="InputImages" ItemsSource="{x:Bind ViewModel.Input.Images, Mode=OneWay}" DisplayMemberPath="Name"
+                                  MaxHeight="140" SelectionMode="Single" AutomationProperties.Name="Attached images"
+                                  Visibility="{x:Bind ViewModel.Input.HasImages, Mode=OneWay, Converter={StaticResource Visible}}" />
                         <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                             <Button Content="Attach images" Command="{x:Bind ViewModel.Input.AttachCommand, Mode=OneWay}" />
                             <Button Content="Paste image" Command="{x:Bind ViewModel.Input.PasteCommand, Mode=OneWay}" />
                             <Button Content="Remove selected image" Command="{x:Bind ViewModel.Input.RemoveCommand, Mode=OneWay}"
-                                Visibility="{x:Bind ViewModel.Input.HasImages, Mode=OneWay, Converter={StaticResource Visible}}"
-                                CommandParameter="{Binding SelectedItem, ElementName=InputImages}" />
-                            <Button Content="Send" Command="{x:Bind ViewModel.Input.SendCommand, Mode=OneWay}" />
+                                    Visibility="{x:Bind ViewModel.Input.HasImages, Mode=OneWay, Converter={StaticResource Visible}}"
+                                    CommandParameter="{Binding SelectedItem, ElementName=InputImages}" />
+                            <Button Content="Send" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.Input.SendCommand, Mode=OneWay}" />
                         </controls:WrapPanel>
                         <TextBlock Text="{x:Bind ViewModel.Input.Error, Mode=OneWay}" TextWrapping="Wrap"
-                            Visibility="{x:Bind ViewModel.Input.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
+                                   Visibility="{x:Bind ViewModel.Input.Error, Mode=OneWay, Converter={StaticResource HasText}}" />
                     </StackPanel>
                 </StackPanel>
+            </StackPanel>
+        </StackPanel>
+        <ScrollViewer x:Name="CallDetails" Grid.Row="2" Margin="0,10,0,0" Visibility="{x:Bind ShowDetails, Mode=OneWay, Converter={StaticResource Visible}}" Padding="0,0,16,8" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10">
                 <Button Content="Close saved session" Command="{x:Bind ViewModel.CloseHistoryCommand, Mode=OneWay}"
                     Visibility="{x:Bind ViewModel.History, Mode=OneWay, Converter={StaticResource Visible}}" />
                 <TextBlock Text="Transcript" FontWeight="SemiBold" FontSize="16" Margin="0,6,0,0"
                     Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}" />
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Captions, Mode=OneWay}" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}">
+                <ItemsControl SizeChanged="CaptionsChanged" AutomationProperties.Name="Live captions" ItemsSource="{x:Bind ViewModel.Captions, Mode=OneWay}" Visibility="{x:Bind ViewModel.ShowCallControls, Mode=OneWay, Converter={StaticResource Visible}}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="voice:VoiceCaptionViewModel">
                             <Border Margin="0,0,0,8" Padding="12,10" CornerRadius="8"
@@ -75,7 +126,7 @@
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="{x:Bind SpeakerLabel}" FontWeight="SemiBold"
                                         Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                    <TextBlock Text="{x:Bind Text, Mode=OneWay}" FontSize="15"
+                                    <TextBlock Text="{x:Bind Text, Mode=OneWay}" FontSize="15" AutomationProperties.LiveSetting="Polite"
                                         TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 </StackPanel>
                             </Border>
@@ -99,5 +150,15 @@
                     Visibility="{x:Bind ViewModel.ShowSavedAudio, Mode=OneWay, Converter={StaticResource Visible}}" />
             </StackPanel>
         </ScrollViewer>
+        <Border Grid.Row="3" Margin="0,8,0,0" Padding="12,8" CornerRadius="8" BorderThickness="1"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Visibility="{x:Bind ViewModel.CaptionPreview, Mode=OneWay, Converter={StaticResource HasText}}">
+            <ScrollViewer x:Name="PreviewScroller" MaxHeight="76" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" IsTabStop="False" Padding="0,0,12,0">
+                <TextBlock x:Name="LiveCaptionPreview" Text="{x:Bind ViewModel.CaptionPreview, Mode=OneWay}"
+                           TextWrapping="Wrap" FontSize="15" SizeChanged="PreviewTextChanged" />
+            </ScrollViewer>
+        </Border>
     </Grid>
 </UserControl>

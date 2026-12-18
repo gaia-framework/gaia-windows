@@ -17,6 +17,7 @@ using Gaia.Sdk.Contracts.Dto.Conversations;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Models.Prompts;
 using GaiaDesktop.Shared.Models.Settings;
+using GaiaDesktop.Shared.Models.Realtime;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
 using GaiaDesktop.Shared.Services.Files;
@@ -57,6 +58,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private readonly IMessageReadAloudService _messageReadAloudService;
         private readonly IInAppNotificationService _inAppNotificationService;
         private readonly IEventAggregator _eventAggregator;
+        private readonly Gaia.Sdk.Core.IGaiaAuthorizationNotifications? _chatAuthorization;
+        private readonly Gaia.Sdk.Core.IGaiaEndpointProvider? _chatEndpoint;
         private readonly IImageFileService _imageFileService;
         private readonly IDefaultPromptResolver _defaultPromptResolver;
         private readonly IChatMessageViewModelFactory _chatMessageViewModelFactory;
@@ -91,7 +94,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private CancellationTokenSource? _realtimeVoiceCts;
         private CancellationTokenSource? _realtimeDurationCts;
         private readonly HashSet<string> _realtimeUserTranscriptItemIds = new();
-        private readonly HashSet<string> _acknowledgedRealtimeContinuationIds = new();
+        private readonly Voice.RealtimePlayback _playback = new();
         private DateTimeOffset? _realtimeCallStartedAt;
         private string _realtimeCallStatus = "Disconnected";
         private string _realtimeCallDurationText = "00:00";
@@ -185,7 +188,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IVoiceCallCoordinator? callCoordinator = null,
             IVoiceRoomAudioFactory? roomAudioFactory = null,
             GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null,
-            Gaia.Sdk.Images.IImagesClient? paintedImages = null)
+            Gaia.Sdk.Images.IImagesClient? paintedImages = null,
+            Gaia.Sdk.Core.IGaiaTokenProvider? tokens = null,
+            Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
+            ILiveCamera? liveCamera = null)
         {
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
@@ -198,6 +204,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _messageReadAloudService = messageReadAloudService;
             _inAppNotificationService = inAppNotificationService;
             _eventAggregator = eventAggregator;
+            _chatAuthorization = tokens as Gaia.Sdk.Core.IGaiaAuthorizationNotifications;
+            _chatEndpoint = endpoint;
             _imageFileService = imageFileService;
             _defaultPromptResolver = defaultPromptResolver;
             _chatMessageViewModelFactory = chatMessageViewModelFactory;
@@ -220,7 +228,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged += OnModelOptionsChanged;
             voiceCatalog = realtimeProviderService;
             voiceCallCoordinator = callCoordinator;
-            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory);
+            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera);
             LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
             CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
             {
@@ -234,6 +242,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 if (change.PropertyName is nameof(LiveCall.Enabled) or nameof(LiveCall.History))
                     UpdateRealtimeCallBindings();
+
+                if (change.PropertyName is nameof(LiveCall.AcceptsText))
+                    OnPropertyChanged(nameof(ShowTextComposer));
 
                 if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !voiceEnding && LiveCall.Enabled)
                     RealtimeCallStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
@@ -556,6 +567,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
+                OnPropertyChanged(nameof(ShowTextComposer));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
@@ -574,6 +586,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public bool IsRealtimeCallActive => RealtimeCallStatus != "Disconnected";
+
+        public bool ShowTextComposer => !IsRealtimeCallActive || SelectedVoiceModel?.IsLive != true
+            || (LiveCall.Ready ? LiveCall.AcceptsText : SelectedVoiceModel.Capabilities.TextContext);
 
         public bool IsRealtimeCallPanelVisible => IsRealtimeCallActive || LiveCall.Enabled;
 
@@ -763,7 +778,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ReconcileLoadedToolInvocations();
             SetActiveRunAssistantMessage(null);
             _activeApprovalMessage = null;
-            _acknowledgedRealtimeContinuationIds.Clear();
             RestoreApprovalRecoveryContexts();
             UpdateRunStatusActivity();
             await MarkConversationReadIfNeededAsync(CurrentConversation?.LatestMessageSequence);
@@ -1107,6 +1121,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (_realtimeVoiceSession is ILiveVoiceSession live)
             {
+                if (!LiveCall.AcceptsText)
+                {
+                    _inAppNotificationService.Display("Speak during this call. Your draft will be available when the call ends.");
+                    return;
+                }
+
                 if (HasPaintedArea)
                 {
                     _inAppNotificationService.Display("End the voice call or clear the painted selection before sending.");
@@ -1264,7 +1284,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 lifetime.Token.ThrowIfCancellationRequested();
 
                 var platform = SelectedVoiceModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
-                _acknowledgedRealtimeContinuationIds.Clear();
+                _playback.Reset();
                 await SetRealtimeCallStatusAsync("Connecting");
 
                 var connected = SelectedVoiceModel != null ? await _realtimeVoiceSessionService.ConnectVoiceAsync(SelectedVoiceModel, CurrentConversation.Id, cancellationToken: lifetime.Token) : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, lifetime.Token);
@@ -1281,7 +1301,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 _realtimeVoiceSession = connected;
                 await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession,
-                    CurrentConversation is { Fresh: false, ProjectId: null } chat && string.IsNullOrEmpty(chat.AssistantId)
+                    CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
                         ? chat.Id : null));
 
                 if (_realtimeVoiceSession == null || !_realtimeVoiceSession.IsOpen)
@@ -1331,6 +1351,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 UseAudio = true,
                 ClientTransports = LiveCall.ClientTransports,
+                DelegationMode = LiveToolHandling.Mode,
                 SupportsSubagents = LiveCall.SupportsSubagents,
                 Instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim(),
                 Tools = BuildRealtimeSelectedTools(),
@@ -1450,6 +1471,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            if (voiceEnding)
+                return;
+
+            var accepted = _playback.Accept(type, jsonData, out var clearOutput);
+            if (clearOutput)
+                _realtimeAudioSession.ClearPlayer();
+            if (!accepted)
+                return;
+
             switch (type)
             {
                 case "realtime.configured":
@@ -1484,10 +1514,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     break;
                 case "realtime.response.continuation.waiting_for_playback":
-                    await AcknowledgeRealtimePlaybackContinuationAsync(jsonData);
-                    break;
-                case "input_audio_buffer.speech_started":
-                    _realtimeAudioSession.ClearPlayer();
+                    if (_realtimeVoiceSession is { } active && _realtimeVoiceCts is { } call)
+                        _ = _playback.WaitAsync(jsonData, active, _realtimeAudioSession, _voiceDiagnostics, call.Token);
                     break;
                 case "conversation.item.input_audio_transcription.completed":
                     await ApplyRealtimeUserTranscriptCompletedAsync(jsonData);
@@ -1500,27 +1528,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     _inAppNotificationService.Display(GetRealtimeErrorMessage(jsonData));
                     break;
             }
-        }
-
-        private async Task AcknowledgeRealtimePlaybackContinuationAsync(JsonElement jsonData)
-        {
-            var continuationId = TryGetStringProperty(jsonData, "continuationId");
-
-            if (string.IsNullOrWhiteSpace(continuationId) || !_acknowledgedRealtimeContinuationIds.Add(continuationId))
-            {
-                return;
-            }
-
-            var session = _realtimeVoiceSession;
-
-            if (session == null || !session.IsOpen)
-            {
-                return;
-            }
-
-            var cancellationToken = _realtimeVoiceCts?.Token ?? CancellationToken.None;
-            await _realtimeAudioSession.WaitForPlaybackCompletionAsync(cancellationToken);
-            await session.SendPlaybackCompletedAsync(continuationId, cancellationToken);
         }
 
         private async Task ApplyRealtimeUserTranscriptCompletedAsync(JsonElement jsonData)
@@ -1911,6 +1918,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
 
             voiceEnding = true;
+            _playback.Reset();
             _realtimeAudioSession.SetMicrophoneMuted(true);
             _realtimeAudioSession.StopRecording();
             _realtimeAudioSession.ClearPlayer();
@@ -1923,7 +1931,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!OwnsCapturedCall())
                     return;
 
-                _acknowledgedRealtimeContinuationIds.Clear();
                 StopRealtimeCallTimer();
 
                 if (session == null)
@@ -2154,7 +2161,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 // An explicit null prevents a project's default assistant from taking over.
                 AssistantId = discussion == null ? conversation.AssistantId : discussion.Scope.AssistantId,
                 ProjectId = discussion?.Scope.ProjectId,
-                Fresh = discussion == null ? null : false,
+                Fresh = discussion == null ? conversation.Fresh : false,
+                WorkUpdates = conversation.WorkUpdates,
                 Delegation = conversation.Delegation
             });
 
@@ -2174,6 +2182,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return false;
 
             conversation.Id = newConversation.Id;
+            conversation.Fresh = newConversation.Fresh;
+            conversation.WorkUpdates = newConversation.WorkUpdates;
+            OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
             conversation.Title = newConversation.Title;
             return true;
@@ -3514,8 +3525,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (CurrentConversation != null && CurrentConversation.Id == e.Conversation.Id)
             {
+                if (CurrentConversation.SummaryVersion > e.Conversation.SummaryVersion)
+                    return;
+
+                if ((e.Conversation.FreshChanged || e.Conversation.WorkUpdatesChanged ||
+                    (e.Conversation.Fresh.HasValue && e.Conversation.Fresh != CurrentConversation.Fresh) ||
+                    (e.Conversation.WorkUpdates != null && e.Conversation.WorkUpdates != CurrentConversation.WorkUpdates)) &&
+                    _realtimeVoiceCts != null && !voiceEnding)
+                {
+                    voiceCallCoordinator?.CancelInsightOffer();
+                    _ = CloseRealtimeVoiceSessionAsync("Chat privacy changed. Reconnect to use the new settings.");
+                }
+
                 CurrentConversation.UpdateFromDto(e.Conversation);
                 OnPropertyChanged(nameof(CurrentConversation));
+                OnPropertyChanged(nameof(CanDelegateInActivity));
                 NotifyModelInputChanged();
 
                 if (IsActiveViewModel)
@@ -3612,21 +3636,26 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public async Task EditChat()
         {
-            var conversationDto = CurrentConversation.ToDto();
-            var edit = await _dialogService.ShowEditChatDialogAsync(conversationDto);
-            if (_isDisposed) return;
+            var edited = CurrentConversation;
+            var originalId = edited.Id;
+            var generation = _chatAuthorization?.AuthorizationGeneration;
+            var endpoint = _chatEndpoint?.ApiBaseUrl;
+            bool SameSession() => generation == _chatAuthorization?.AuthorizationGeneration && endpoint == _chatEndpoint?.ApiBaseUrl;
+            bool StillEditing() => !_isDisposed && ReferenceEquals(edited, CurrentConversation) && edited.Id == originalId;
+
+            var edit = await _dialogService.ShowEditChatDialogAsync(edited.ToDto());
+            if (!SameSession() || !StillEditing()) return;
 
             // The editor refreshes the catalog even if the user cancels.
             NotifyModelInputChanged();
             if (edit == null) return;
-            var updatedConversation = edit.Conversation;
 
             // A Media Library or instant-chat draft has no server conversation yet.
             // Keep its text and selected references in this session; never create a Run
             // (or try to PATCH a null ID) just to choose an editing-capable chat model.
             if (string.IsNullOrWhiteSpace(CurrentConversation.Id))
             {
-                CurrentConversation.UpdateFromDto(updatedConversation);
+                CurrentConversation.UpdateFromDto(edit.Conversation);
                 edit.ApplyModelOptions?.Invoke();
                 OnPropertyChanged(nameof(CurrentConversation));
                 NotifyModelInputChanged();
@@ -3636,26 +3665,38 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = updatedConversation.Id, Instructions = updatedConversation.Instructions, Title = updatedConversation.Title, Model = updatedConversation.Model, Fresh = updatedConversation.FreshChanged ? updatedConversation.Fresh : null, Delegation = updatedConversation.Delegation });
+            var update = edit.ToUpdate();
+            var updated = await _conversationService.UpdateConversationAsync(update);
+
+            if (!SameSession() || (_isDisposed && _chatAuthorization == null))
+                return;
 
             if (!updated)
             {
-                _inAppNotificationService.Display("Chat could not be updated.");
+                if (StillEditing())
+                    _inAppNotificationService.Display("Chat could not be updated.");
 
                 return;
             }
 
-            if (updatedConversation.Fresh == true)
-                voiceCallCoordinator?.CancelInsightOffer();
+            var updatedConversation = ChatSettingsResult.SavedChanges(update);
+            if (StillEditing())
+            {
+                if (updatedConversation.Fresh == true || updatedConversation.WorkUpdates == "on_request")
+                    voiceCallCoordinator?.CancelInsightOffer();
 
-            CurrentConversation.UpdateFromDto(updatedConversation);
-            edit.ApplyModelOptions?.Invoke();
-            OnPropertyChanged(nameof(CurrentConversation));
-            OnPropertyChanged(nameof(CanDelegateInActivity));
-            OnPropertyChanged(nameof(ImageEditingGuidance));
-            NotifyPaintedAreaChanged();
+                CurrentConversation.UpdateFromDto(updatedConversation);
+                edit.ApplyModelOptions?.Invoke();
+                OnPropertyChanged(nameof(CurrentConversation));
+                OnPropertyChanged(nameof(CanDelegateInActivity));
+                OnPropertyChanged(nameof(ImageEditingGuidance));
+                NotifyPaintedAreaChanged();
+                _inAppNotificationService.Display("Chat updated successfully");
+            }
+
+            // The original chat's list row and voice session still need a successful
+            // privacy edit if the user navigated away while the save was pending.
             _eventAggregator.PublishChatUpdated(new Events.ChatUpdatedEvent { Conversation = updatedConversation });
-            _inAppNotificationService.Display("Chat updated successfully");
         }
     }
 }

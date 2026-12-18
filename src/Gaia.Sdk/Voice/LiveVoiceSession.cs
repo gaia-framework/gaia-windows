@@ -34,7 +34,8 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         long CaptureGeneration,
         long Created,
         TaskCompletionSource Completion,
-        CancellationToken Cancellation);
+        CancellationToken Cancellation,
+        bool Video = false);
 
     private readonly WebSocket _socket;
     private readonly WebSocketRenewalClient? _authorization;
@@ -54,6 +55,10 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
     private int _pendingCount;
     private bool _configured, _closing, _closeRequested, _microphoneMuted, _established, _rtcSupported;
     private int _mediaGeneration;
+    private bool _acceptsVideo;
+    private bool _acceptsText = true;
+    private int _videoPending;
+    private long _lastVideoSent;
     private VoiceSendException? _sendFailure;
 
     // ClientWebSocket.Abort can dispose the socket before the failing sender hands off to recovery.
@@ -141,6 +146,9 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         if (!_established)
             throw new IOException("Voice input is not ready.");
 
+        if (!_acceptsText)
+            throw new NotSupportedException("This call accepts spoken input only.");
+
         if (string.IsNullOrWhiteSpace(text) && imageMediaIds.Count == 0)
             throw new ArgumentException("Voice input cannot be empty.", nameof(text));
 
@@ -179,6 +187,49 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
     public Task SendToolApprovalDecisionAsync(string approvalRequestId, string decision, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Live approvals use the canonical GAIA Run approval endpoint.");
 
     public Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!_established || SessionId == null || _closing || _closeRequested || !IsOpen)
+            throw new IOException("Voice input is not ready.");
+
+        if (!_acceptsVideo)
+            throw new NotSupportedException("This call does not accept camera frames.");
+
+        if (jpeg.Length is < 5 or > 131_072 || jpeg.Span[0] != 0xff || jpeg.Span[1] != 0xd8 || jpeg.Span[2] != 0xff
+            || jpeg.Span[^2] != 0xff || jpeg.Span[^1] != 0xd9)
+            throw new ArgumentException("Use a JPEG up to 128 KiB.", nameof(jpeg));
+
+        // A frame can never displace queued speech or use the control command byte allowance.
+        var last = Interlocked.Read(ref _lastVideoSent);
+
+        if (Interlocked.Read(ref _queuedBytes) != 0 || (last != 0 && Stopwatch.GetElapsedTime(last) < TimeSpan.FromSeconds(1)))
+            return Task.CompletedTask;
+
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            version = 1,
+            id = Guid.NewGuid().ToString("N"),
+            type = "voice.input.video",
+            sessionId = SessionId,
+            epoch = _epoch,
+            generation = _generation,
+            payload = new { jpeg }
+        }, GaiaJson.Options);
+
+        if (Interlocked.CompareExchange(ref _videoPending, 1, 0) != 0)
+            return Task.CompletedTask;
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (_writes.Writer.TryWrite(new(bytes, false, 0, Stopwatch.GetTimestamp(), completion, cancellationToken, Video: true)))
+            return AwaitWriteAsync(completion.Task, cancellationToken);
+
+        Volatile.Write(ref _videoPending, 0);
+        return Task.CompletedTask;
+    }
 
     public async Task SendAudioAsync(byte[] audio, CancellationToken cancellationToken = default)
     {
@@ -250,7 +301,15 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
             {
                 try
                 {
-                    write.Cancellation.ThrowIfCancellationRequested();
+                    if (write.Video && SkipVideo(write))
+                    {
+                        write.Completion.TrySetResult();
+                        continue;
+                    }
+
+                    // Cancelling a WebSocket send in progress would tear down the whole audio call.
+                    var sendToken = write.Video ? CancellationToken.None : write.Cancellation;
+                    sendToken.ThrowIfCancellationRequested();
 
                     var bytes = write.Bytes;
 
@@ -268,8 +327,12 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                         _sampleOffset += write.Bytes.Length / 2;
                     }
 
-                    using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, write.Cancellation);
+                    using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, sendToken);
                     writeLifetime.CancelAfter(TimeSpan.FromSeconds(5));
+
+                    if (write.Video)
+                        Interlocked.Exchange(ref _lastVideoSent, Stopwatch.GetTimestamp());
+
                     await _socket.SendAsync(bytes, write.Audio ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true, writeLifetime.Token).ConfigureAwait(false);
                     write.Completion.TrySetResult();
                 }
@@ -280,7 +343,10 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                 }
                 finally
                 {
-                    Interlocked.Add(ref _queuedBytes, -write.Bytes.Length);
+                    if (write.Video)
+                        Volatile.Write(ref _videoPending, 0);
+                    else
+                        Interlocked.Add(ref _queuedBytes, -write.Bytes.Length);
                 }
             }
         }
@@ -299,10 +365,20 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
             while (_writes.Reader.TryRead(out var pending))
             {
-                Interlocked.Add(ref _queuedBytes, -pending.Bytes.Length);
+                if (!pending.Video)
+                    Interlocked.Add(ref _queuedBytes, -pending.Bytes.Length);
                 pending.Completion.TrySetException(failure ?? new IOException("Voice connection closed."));
             }
         }
+    }
+
+    private bool SkipVideo(Write write)
+    {
+        var last = Interlocked.Read(ref _lastVideoSent);
+
+        return write.Cancellation.IsCancellationRequested || _closeRequested || _closing
+            || Stopwatch.GetElapsedTime(write.Created).TotalMilliseconds > 200
+            || (last != 0 && Stopwatch.GetElapsedTime(last) < TimeSpan.FromSeconds(1));
     }
 
     public async Task<RealtimeVoiceSessionMessage> ReceiveAsync(CancellationToken cancellationToken = default)
@@ -470,6 +546,12 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
         if (!_configured || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty("sessionId").GetString()) || (_recoverSessionId != null && root.GetProperty("sessionId").GetString() != _recoverSessionId) || root.GetProperty("epoch").GetInt32() < 1 || root.GetProperty("generation").GetInt32() < 1 || model.GetProperty("id").GetString() != _modelId || model.GetProperty("runtime").GetString() != "live" || model.GetProperty("protocolVersion").GetInt32() != 1 || model.GetProperty("websocketRoute").GetString() != "/live" || audio.GetProperty("encoding").GetString() != "pcm16le" || audio.GetProperty("sampleRate").GetInt32() != 24000 || audio.GetProperty("channels").GetInt32() != 1 || (_voice != null && payload.GetProperty("voice").GetString() != _voice))
             throw new InvalidDataException("The effective voice session configuration is incompatible.");
+
+        if (model.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Object)
+        {
+            _acceptsVideo = capabilities.TryGetProperty("continuousVideo", out var video) && video.ValueKind == JsonValueKind.True;
+            _acceptsText = !capabilities.TryGetProperty("textContext", out var text) || text.ValueKind != JsonValueKind.False;
+        }
     }
 
     private void RejectPending()
