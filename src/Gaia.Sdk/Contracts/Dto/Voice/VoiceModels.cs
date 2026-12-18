@@ -64,6 +64,8 @@ public sealed class VoiceCapabilitiesDto
 
     public bool ContinuousVideo { get; set; }
 
+    public int? VideoStreamFps { get; set; }
+
     public bool DelegatedWork { get; set; }
 
     public string[]? DelegationModes { get; set; }

@@ -1,10 +1,9 @@
 using System;
-using System.IO;
 using System.Linq;
 using GaiaDesktop.Shared.ViewModels.Voice;
+using GaiaDesktop.WinUI.Services.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace GaiaDesktop.WinUI.Views.Controls.Voice;
 
@@ -131,20 +130,8 @@ public sealed partial class LiveVoicePanel : UserControl
                     CameraPicker.Focus(FocusState.Programmatic);
             });
 
-        if (args.PropertyName != nameof(LiveCallViewModel.CameraPreview))
-            return;
-
-        if (ViewModel?.CameraPreview is not { } jpeg)
-        {
-            Preview.Source = null;
-            return;
-        }
-
-        using var stream = new MemoryStream(jpeg, writable: false);
-        using var source = stream.AsRandomAccessStream();
-        var image = new BitmapImage { DecodePixelWidth = 192 };
-        image.SetSource(source);
-        Preview.Source = image;
+        if (args.PropertyName == nameof(LiveCallViewModel.CameraPreview))
+            Preview.Source = (ViewModel?.CameraPreview as WinCameraPreview)?.Surface;
     }
 
     private async void Recordings_Click(object sender, RoutedEventArgs args)

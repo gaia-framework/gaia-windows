@@ -5,14 +5,77 @@ namespace GaiaDesktop.Tests;
 
 public sealed partial class LiveVoiceSessionTests
 {
+    private static readonly byte[] VideoKey = [0, 0, 0, 1, 0x67, 66, 0, 31, 0, 0, 1, 0x68, 3, 0, 0, 1, 0x65, 1];
+    private static readonly byte[] VideoDelta = [0, 0, 1, 0x41, 1];
+
     [Theory]
-    [InlineData("google:gemini-live-1", true)]
-    [InlineData("google:gemini-live-duplex-1", false)]
-    public async Task SendsSingleBoundedFrameOnTheConfiguredVoiceConnection(string model, bool textContext)
+    [InlineData("client", 30)]
+    [InlineData("responses", 60)]
+    public async Task StreamDetectsFrameGapsAndResumesOnlyWithParameterSets(string mode, int fps)
+    {
+        using var socket = new Socket();
+        const string model = "openai:gpt-live-1.2";
+        await using var session = new LiveVoiceSession(socket, model, "conversation", null);
+        await ReadyWithCapabilitiesAsync(session, socket, model, "marin", mode, true, true, fps);
+
+        await session.SendVideoAccessUnitAsync(VideoDelta);
+        await session.SendVideoAccessUnitAsync(VideoKey);
+        using var first = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
+        Assert.Equal("voice.input.video", first.RootElement.GetProperty("type").GetString());
+        var payload = first.RootElement.GetProperty("payload");
+        Assert.Equal(1, payload.GetProperty("sequence").GetInt32());
+        Assert.Equal(VideoKey, payload.GetProperty("h264").GetBytesFromBase64());
+        Assert.False(payload.TryGetProperty("jpeg", out _));
+
+        await session.SendVideoAccessUnitAsync(new byte[131_073]);
+        await session.SendVideoAccessUnitAsync(VideoDelta);
+        Assert.False(socket.Sent.Reader.TryRead(out _));
+        await session.SendAudioAsync(new byte[1920]);
+        Assert.True(socket.Sent.Reader.TryRead(out _));
+
+        await Task.Delay(TimeSpan.FromMilliseconds(1000d / fps));
+        await session.SendVideoAccessUnitAsync(VideoKey);
+        using var resumed = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
+        var next = resumed.RootElement.GetProperty("payload");
+        Assert.Equal(4, next.GetProperty("sequence").GetInt32());
+        Assert.True(next.GetProperty("timestampMs").GetInt64() > payload.GetProperty("timestampMs").GetInt64());
+        Assert.Equal(VideoKey, next.GetProperty("h264").GetBytesFromBase64());
+
+        await Task.Delay(TimeSpan.FromMilliseconds(1000d / fps));
+        await session.SendVideoAccessUnitAsync(VideoDelta);
+        using var predicted = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
+        Assert.Equal(VideoDelta, predicted.RootElement.GetProperty("payload").GetProperty("h264").GetBytesFromBase64());
+        await Assert.ThrowsAsync<ArgumentException>(() => session.SendVideoAccessUnitAsync(new byte[] { 0, 0, 1, 0x65, 1 }));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0, true)]
+    [InlineData(61, true)]
+    [InlineData(30, false)]
+    public async Task StreamingRequiresTheReadyRateAndVideoPermission(int? rate, bool video)
+    {
+        using var socket = new Socket();
+        const string model = "openai:gpt-live-1.2";
+        await using var session = new LiveVoiceSession(socket, model, "conversation", null);
+        await ReadyWithCapabilitiesAsync(session, socket, model, "marin", "client", true, video, rate);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => session.SendVideoAccessUnitAsync(VideoKey));
+        Assert.False(socket.Sent.Reader.TryRead(out _));
+        Assert.True(session.IsOpen);
+    }
+
+    [Theory]
+    [InlineData("google:gemini-live-1", "Fola", "client", true)]
+    [InlineData("google:gemini-live-duplex-1", "Fola", "client", false)]
+    [InlineData("openai:gpt-live-1.2", "marin", "client", true)]
+    [InlineData("openai:gpt-live-1.2", "marin", "responses", true)]
+    public async Task SendsSingleBoundedFrameOnTheConfiguredVoiceConnection(
+        string model, string voice, string delegationMode, bool textContext)
     {
         using var socket = new Socket();
         await using var session = new LiveVoiceSession(socket, model, "conversation", null);
-        await ReadyWithCameraAsync(session, socket, model, textContext);
+        await ReadyWithCapabilitiesAsync(session, socket, model, voice, delegationMode, textContext, continuousVideo: true);
 
         var image = new byte[131_072];
         image[0] = image[2] = image[^2] = 0xff;
@@ -47,7 +110,7 @@ public sealed partial class LiveVoiceSessionTests
         using var socket = new Socket();
         const string model = "google:gemini-live-1";
         await using var session = new LiveVoiceSession(socket, model, "conversation", null);
-        await ReadyWithCameraAsync(session, socket, model, true);
+        await ReadyWithCapabilitiesAsync(session, socket, model, "Fola", "client", textContext: true, continuousVideo: true);
 
         using var camera = new CancellationTokenSource();
         socket.BlockNextSend = true;
@@ -86,18 +149,39 @@ public sealed partial class LiveVoiceSessionTests
         Assert.True(session.IsOpen);
     }
 
-    private static async Task ReadyWithCameraAsync(LiveVoiceSession session, Socket socket, string model, bool textContext)
+    [Theory]
+    [InlineData("openai:gpt-live-1.1")]
+    [InlineData("openai:gpt-live-1.2")]
+    [InlineData("azure:gpt-live-1.1")]
+    public async Task DisabledVideoRejectsFramesWhileKeepingTheCallOpen(string model)
     {
-        await session.ConfigureAsync(new() { Voice = "Fola", DelegationMode = "client" });
+        using var socket = new Socket();
+        await using var session = new LiveVoiceSession(socket, model, "conversation", null);
+        await ReadyWithCapabilitiesAsync(session, socket, model, "marin", "client", textContext: true, continuousVideo: false);
+
+        var jpeg = new byte[] { 0xff, 0xd8, 0xff, 0xd9, 0xff, 0xd9 };
+        await Assert.ThrowsAsync<NotSupportedException>(() => session.SendVideoFrameAsync(jpeg));
+        Assert.False(socket.Sent.Reader.TryRead(out _));
+
+        await session.SendAudioAsync(new byte[1920]);
+        Assert.True(socket.Sent.Reader.TryRead(out _));
+        Assert.True(session.IsOpen);
+    }
+
+    private static async Task ReadyWithCapabilitiesAsync(
+        LiveVoiceSession session, Socket socket, string model, string voice, string delegationMode, bool textContext,
+        bool continuousVideo, int? videoStreamFps = null)
+    {
+        await session.ConfigureAsync(new() { Voice = voice, DelegationMode = delegationMode });
         using var configuration = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
         var payload = configuration.RootElement.GetProperty("payload");
         Assert.Equal(model, payload.GetProperty("modelId").GetString());
-        Assert.Equal("client", payload.GetProperty("delegationMode").GetString());
-        Assert.Equal("Fola", payload.GetProperty("voice").GetString());
+        Assert.Equal(delegationMode, payload.GetProperty("delegationMode").GetString());
+        Assert.Equal(voice, payload.GetProperty("voice").GetString());
 
         socket.Event("voice.session.ready", 1, new
         {
-            voice = "Fola",
+            voice,
             model = new
             {
                 id = model,
@@ -105,7 +189,7 @@ public sealed partial class LiveVoiceSessionTests
                 protocolVersion = 1,
                 websocketRoute = "/live",
                 audio = new { encoding = "pcm16le", sampleRate = 24000, channels = 1 },
-                capabilities = new { continuousVideo = true, textContext }
+                capabilities = new { continuousVideo, textContext, videoStreamFps }
             }
         });
 

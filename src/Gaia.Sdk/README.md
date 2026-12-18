@@ -321,6 +321,11 @@ mode. On `voice.session.ready`, offer typed messages and still images only when 
 `textContext`. Offer camera sharing only for `continuousVideo` and after an explicit user action.
 Use `ILiveVoiceSession.SendVideoFrameAsync` for raw JPEG bytes up to 128 KiB and 768 pixels on the
 longer edge, no more than once per second. Frames are best effort and have no acknowledgment.
+When the selected model and the ready message also advertise a positive `videoStreamFps`,
+you can send a live H.264 stream instead. Call `SendVideoAccessUnitAsync` for each encoded
+Annex B access unit in order, up to 128 KiB each. Use constrained baseline, no B frames,
+and include SPS and PPS on every keyframe. The SDK supplies timestamps and sequence numbers.
+When a frame is dropped, the SDK waits for the next IDR. Existing JPEG callers work unchanged.
 Cancel capture on hangup, reconnection or backgrounding. Keep audio independent of camera access.
 
 ## Adaptive Identity

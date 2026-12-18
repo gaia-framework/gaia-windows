@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using GaiaDesktop.Shared.Services.Voice;
@@ -10,11 +11,10 @@ using Windows.Graphics.Imaging;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
-using Windows.Storage.Streams;
 
 namespace GaiaDesktop.WinUI.Services.Voice;
 
-/// <summary>Captures the latest color frame on demand. The call's microphone remains owned by its audio transport.</summary>
+/// <summary>Opens video only. Voice retains exclusive ownership of its microphone.</summary>
 internal sealed class LiveCamera : ILiveCamera
 {
     public async Task<IReadOnlyList<LiveCameraSource>> ListAsync(CancellationToken cancellationToken)
@@ -25,114 +25,126 @@ internal sealed class LiveCamera : ILiveCamera
             .ToArray();
     }
 
-    public async Task StreamAsync(LiveCameraSource device, Func<byte[], Task> send, CancellationToken cancellationToken)
+    public async Task StreamAsync(LiveCameraSource device, Action<LiveCameraPreview> attachPreview,
+        LiveCameraSender sender, CancellationToken cancellationToken)
     {
         // Initialize on the UI thread so Windows can present camera consent.
-        cancellationToken.ThrowIfCancellationRequested();
-        using var capture = new MediaCapture();
-
-        await capture.InitializeAsync(new MediaCaptureInitializationSettings
-        {
-            VideoDeviceId = device.Id,
-            StreamingCaptureMode = StreamingCaptureMode.Video,
-            MemoryPreference = MediaCaptureMemoryPreference.Cpu,
-            SharingMode = MediaCaptureSharingMode.SharedReadOnly
-        }).AsTask(cancellationToken).ConfigureAwait(false);
-
+        using var capture = await OpenAsync(device.Id, sender.StreamFps > 0, cancellationToken);
         var source = capture.FrameSources.Values
-            .Where(source => source.Info.SourceKind == MediaFrameSourceKind.Color)
-            .OrderByDescending(source => source.Info.MediaStreamType == MediaStreamType.VideoPreview)
+            .Where(item => item.Info.SourceKind == MediaFrameSourceKind.Color)
+            .OrderByDescending(item => item.Info.MediaStreamType == MediaStreamType.VideoPreview)
             .FirstOrDefault() ?? throw new InvalidOperationException("No color video stream.");
 
-        using var reader = await capture.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8)
-            .AsTask(cancellationToken).ConfigureAwait(false);
-        reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
-
-        if (await reader.StartAsync().AsTask(cancellationToken).ConfigureAwait(false) != MediaFrameReaderStartStatus.Success)
-            throw new InvalidOperationException("Could not start the camera.");
+        var fps = await SelectRateAsync(source, sender.StreamFps, cancellationToken);
+        var size = PreviewSize(source.CurrentFormat.VideoFormat);
+        using var reader = await StartReaderAsync(capture, source, size, fps > 0, cancellationToken);
+        var feed = new LiveCameraFeed();
+        reader.FrameArrived += feed.ReadFrame;
 
         try
         {
-            await PumpAsync(reader, send, cancellationToken).ConfigureAwait(false);
+            await feed.RunAsync(device, attachPreview, sender, fps, cancellationToken);
         }
         finally
         {
+            reader.FrameArrived -= feed.ReadFrame;
             await reader.StopAsync();
         }
     }
 
-    private static async Task PumpAsync(MediaFrameReader reader, Func<byte[], Task> send, CancellationToken token)
+    private static async Task<MediaCapture> OpenAsync(string id, bool configureRate, CancellationToken token)
     {
-        while (!token.IsCancellationRequested)
-        {
-            var jpeg = await ReadFrameAsync(reader, token).ConfigureAwait(false);
-
-            token.ThrowIfCancellationRequested();
-            await send(jpeg).ConfigureAwait(false);
-            await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
-        }
-    }
-
-    private static async Task<byte[]> ReadFrameAsync(MediaFrameReader reader, CancellationToken token)
-    {
-        // Subscribe only while awaiting a fresh sample. Keep neither the reader's buffers nor a queue
-        // during the delay between frames. A disconnected device times out independently of audio.
-        var next = new TaskCompletionSource<SoftwareBitmap>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
-        {
-            if (next.Task.IsCompleted)
-                return;
-
-            try
-            {
-                using var frame = sender.TryAcquireLatestFrame();
-                var sample = frame?.VideoMediaFrame?.SoftwareBitmap;
-
-                if (sample != null && !next.TrySetResult(sample))
-                    sample.Dispose();
-            }
-            catch (Exception error)
-            {
-                next.TrySetException(error);
-            }
-        }
-
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
-        using var cancellation = deadline.Token.Register(() => next.TrySetCanceled(deadline.Token));
-        reader.FrameArrived += OnFrameArrived;
+        token.ThrowIfCancellationRequested();
+        var capture = new MediaCapture();
 
         try
         {
-            using var bitmap = await next.Task.ConfigureAwait(false);
-            var jpeg = await EncodeAsync(bitmap, 640, token).ConfigureAwait(false);
-
-            // Keep the control socket responsive on busy scenes as well as for static feeds.
-            return jpeg.Length <= 48 * 1024 ? jpeg : await EncodeAsync(bitmap, 320, token).ConfigureAwait(false);
+            await capture.InitializeAsync(new MediaCaptureInitializationSettings
+            {
+                VideoDeviceId = id,
+                StreamingCaptureMode = StreamingCaptureMode.Video,
+                MemoryPreference = MediaCaptureMemoryPreference.Cpu,
+                SharingMode = configureRate ? MediaCaptureSharingMode.ExclusiveControl : MediaCaptureSharingMode.SharedReadOnly
+            }).AsTask(token);
+            return capture;
         }
-        finally
+        catch (COMException) when (configureRate && !token.IsCancellationRequested)
         {
-            reader.FrameArrived -= OnFrameArrived;
+            capture.Dispose();
+            return await OpenAsync(id, false, token);
+        }
+        catch
+        {
+            capture.Dispose();
+            throw;
         }
     }
 
-    private static async Task<byte[]> EncodeAsync(SoftwareBitmap bitmap, int maxEdge, CancellationToken token)
+    private static async Task<int> SelectRateAsync(MediaFrameSource source, int requested, CancellationToken token)
     {
-        using var stream = new InMemoryRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, stream).AsTask(token).ConfigureAwait(false);
+        if (requested <= 0)
+            return 0;
 
-        encoder.SetSoftwareBitmap(bitmap);
-        var scale = Math.Min(1, (double)maxEdge / Math.Max(bitmap.PixelWidth, bitmap.PixelHeight));
-        encoder.BitmapTransform.ScaledWidth = (uint)Math.Max(1, Math.Round(bitmap.PixelWidth * scale));
-        encoder.BitmapTransform.ScaledHeight = (uint)Math.Max(1, Math.Round(bitmap.PixelHeight * scale));
-        await encoder.FlushAsync().AsTask(token).ConfigureAwait(false);
+        var format = source.SupportedFormats
+            .Where(item => item.VideoFormat.Width >= 320 && item.VideoFormat.Height >= 240)
+            .OrderByDescending(item => Math.Min(requested, FrameRate(item)))
+            .ThenBy(item => Math.Abs(FrameRate(item) - requested))
+            .ThenBy(item => Math.Abs((long)item.VideoFormat.Width - 640) + Math.Abs((long)item.VideoFormat.Height - 360))
+            .FirstOrDefault();
 
-        stream.Seek(0);
-        var bytes = new byte[checked((int)stream.Size)];
-        using var input = stream.AsStreamForRead();
-        await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (format != null)
+        {
+            try
+            {
+                await source.SetFormatAsync(format).AsTask(token);
+            }
+            catch (Exception error) when (error is COMException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                // Shared cameras keep the rate chosen by the device owner.
+            }
+        }
 
-        return bytes;
+        var actual = FrameRate(source.CurrentFormat);
+        return actual > 0 ? Math.Min(requested, actual) : requested;
+    }
+
+    private static int FrameRate(MediaFrameFormat format) => format.FrameRate.Denominator == 0
+        ? 0 : (int)Math.Round((double)format.FrameRate.Numerator / format.FrameRate.Denominator);
+
+    private static BitmapSize PreviewSize(VideoMediaFrameFormat format)
+    {
+        var scale = Math.Min(1, 640d / Math.Max(format.Width, format.Height));
+        return new BitmapSize
+        {
+            Width = 2 * (uint)Math.Max(1, Math.Round(format.Width * scale / 2)),
+            Height = 2 * (uint)Math.Max(1, Math.Round(format.Height * scale / 2))
+        };
+    }
+
+    private static async Task<MediaFrameReader> StartReaderAsync(MediaCapture capture, MediaFrameSource source,
+        BitmapSize size, bool stream, CancellationToken token)
+    {
+        MediaFrameReader? reader = null;
+        try
+        {
+            var subtype = stream ? MediaEncodingSubtypes.Nv12 : MediaEncodingSubtypes.Bgra8;
+            reader = await capture.CreateFrameReaderAsync(source, subtype, size).AsTask(token);
+            reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
+
+            if (await reader.StartAsync().AsTask(token) != MediaFrameReaderStartStatus.Success)
+                throw new InvalidOperationException("Could not start the camera.");
+
+            return reader;
+        }
+        catch (Exception error) when (stream && error is COMException or InvalidOperationException or ArgumentException)
+        {
+            reader?.Dispose();
+            return await StartReaderAsync(capture, source, size, false, token);
+        }
+        catch
+        {
+            reader?.Dispose();
+            throw;
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gaia.Sdk.Contracts.Dto.Voice;
 using GaiaDesktop.Shared.Services.Voice;
 using GaiaDesktop.Shared.ViewModels.Voice;
 
@@ -6,6 +7,19 @@ namespace GaiaDesktop.Tests;
 
 public sealed partial class LiveCallViewModelTests
 {
+    private static readonly string[] ClientOnly = ["client"];
+    private static readonly string[] ClientAndProvider = ["client", "responses"];
+    private const string CameraModelId = "openai:gpt-live-1.2";
+
+    private static VoiceModelDto CameraModel(bool enabled = true, int? fps = null) => new()
+    {
+        Id = CameraModelId,
+        Runtime = "live",
+        WebsocketRoute = "/live",
+        ProtocolVersion = 1,
+        Capabilities = new() { ContinuousVideo = enabled, VideoStreamFps = fps }
+    };
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -15,7 +29,7 @@ public sealed partial class LiveCallViewModelTests
         var camera = new Camera();
         var session = new RecoveringSession();
         using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
-        call.Begin(session);
+        call.Begin(session, selectedModel: CameraModel());
         Assert.False(call.ShowCamera);
 
         await call.ApplyAsync(CameraReady(textContext));
@@ -34,7 +48,7 @@ public sealed partial class LiveCallViewModelTests
         call.StartCameraCommand.Execute(null);
         Assert.Equal("usb", camera.Source?.Id);
         Assert.True(call.SharingCamera);
-        Assert.Same(camera.Jpeg, call.CameraPreview);
+        Assert.Same(camera.Source, call.CameraPreview?.Camera);
         Assert.Equal(camera.Jpeg, Assert.Single(session.CameraFrames));
 
         await call.ApplyAsync(Event(new { type = "voice.playback.clear" }));
@@ -54,6 +68,7 @@ public sealed partial class LiveCallViewModelTests
 
         call.ToggleCameraCommand.Execute(null);
         call.StartCameraCommand.Execute(null);
+        await camera.Reopened.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(2, camera.Opened);
         call.StopCamera();
         Assert.False(call.SharingCamera);
@@ -67,13 +82,118 @@ public sealed partial class LiveCallViewModelTests
         Assert.Null(call.CameraPreview);
     }
 
+    [Theory]
+    [InlineData(30, 60, 30)]
+    [InlineData(60, 30, 30)]
+    [InlineData(60, 60, 60)]
+    [InlineData(null, 30, 0)]
+    [InlineData(60, null, 0)]
+    [InlineData(60, 61, 0)]
+    public async Task CameraSwitchKeepsNegotiatedRateAndRequiresExplicitConsentAfterStop(
+        int? advertised, int? ready, int expected)
+    {
+        using var audio = new Audio();
+        var camera = new Camera();
+        using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
+        call.Begin(new Session(), selectedModel: CameraModel(fps: advertised));
+        await call.ApplyAsync(CameraReady(true, videoStreamFps: ready));
+        Assert.False(call.CanSwitchCamera);
+        call.SwitchCameraCommand.Execute(null);
+        Assert.Equal(0, camera.Opened);
+
+        call.ToggleCameraCommand.Execute(null);
+        call.StartCameraCommand.Execute(null);
+        Assert.Equal(expected, call.CameraPreview?.StreamFps);
+        Assert.True(call.CanSwitchCamera);
+        Assert.False(call.ShowCameraPicker);
+        Assert.Equal("Switch to USB camera", call.SwitchCameraLabel);
+        var original = camera.Token;
+
+        call.SwitchCameraCommand.Execute(null);
+        await camera.Reopened.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(original.IsCancellationRequested);
+        Assert.Equal("usb", call.CameraPreview?.Camera.Id);
+        Assert.Equal(expected, call.CameraPreview?.StreamFps);
+        Assert.Equal("Switch to Built-in", call.SwitchCameraLabel);
+
+        call.StopCamera();
+        call.SwitchCameraCommand.Execute(null);
+        Assert.True(camera.Token.IsCancellationRequested);
+        Assert.Null(call.CameraPreview);
+        Assert.False(call.CanSwitchCamera);
+        Assert.True(call.Ready);
+        Assert.Equal(2, camera.Opened);
+    }
+
+    [Theory]
+    [InlineData(false, CameraModelId, true)]
+    [InlineData(true, CameraModelId, false)]
+    [InlineData(true, "openai:gpt-live-1.1", true)]
+    [InlineData(true, null, true)]
+    public async Task CameraRequiresMatchingCatalogAndReadyCapabilitiesAcrossRecovery(
+        bool catalogVideo, string? readyModel, bool readyVideo)
+    {
+        using var audio = new Audio();
+        var camera = new Camera();
+        var session = new RecoveringSession();
+        using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
+        call.Begin(session, selectedModel: CameraModel(catalogVideo));
+        await call.ApplyAsync(CameraReady(true));
+        Assert.Equal(catalogVideo, call.ShowCamera);
+
+        session.Recover();
+        await call.ApplyAsync(CameraReady(true, continuousVideo: readyVideo, id: readyModel));
+        call.ToggleCameraCommand.Execute(null);
+
+        Assert.True(call.Ready);
+        Assert.False(call.ShowCamera);
+        Assert.False(call.ShowCameraPicker);
+        Assert.Equal(0, camera.Opened);
+        Assert.Empty(session.CameraFrames);
+    }
+
+    [Fact]
+    public async Task SwitchingToAnAudioOnlyCallStopsCaptureAndReturningNeedsFreshConsent()
+    {
+        using var audio = new Audio();
+        var camera = new Camera();
+        using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
+        call.Begin(new Session(), selectedModel: CameraModel());
+        await call.ApplyAsync(CameraReady(true, providerTools: true));
+        Assert.True(call.ShowVideoDelegationNotice);
+        call.ToggleCameraCommand.Execute(null);
+        call.StartCameraCommand.Execute(null);
+        Assert.True(call.SharingCamera);
+
+        var audioOnly = new Session();
+        call.Begin(audioOnly);
+        await call.ApplyAsync(CameraReady(true, continuousVideo: false));
+
+        Assert.True(camera.Token.IsCancellationRequested);
+        Assert.Null(call.CameraPreview);
+        Assert.False(call.ShowCamera);
+        Assert.False(call.ShowVideoDelegationNotice);
+        Assert.False(call.SharingCamera);
+        call.ToggleCameraCommand.Execute(null);
+        Assert.False(call.ShowCameraPicker);
+        Assert.Empty(audioOnly.CameraFrames);
+        Assert.True(call.Ready);
+
+        call.Begin(new Session(), selectedModel: CameraModel());
+        await call.ApplyAsync(CameraReady(true));
+        Assert.True(call.ShowCamera);
+        Assert.False(call.ShowVideoDelegationNotice);
+        Assert.False(call.SharingCamera);
+        Assert.Equal(1, camera.Opened);
+    }
+
     [Fact]
     public async Task DismissingPickerAndDenyingCameraLeaveAudioActive()
     {
         using var audio = new Audio();
         var camera = new Camera { Denied = true };
         using var call = new LiveCallViewModel(new Dispatcher(), audio, null, camera: camera);
-        call.Begin(new Session());
+        call.Begin(new Session(), selectedModel: CameraModel());
         await call.ApplyAsync(CameraReady(true));
 
         call.ToggleCameraCommand.Execute(null);
@@ -103,7 +223,7 @@ public sealed partial class LiveCallViewModelTests
         call.ToggleCameraCommand.Execute(null);
         Assert.Equal(0, camera.Opened);
 
-        call.Begin(session);
+        call.Begin(session, selectedModel: CameraModel());
         await call.ApplyAsync(CameraReady(false));
         call.ToggleCameraCommand.Execute(null);
         Assert.Contains("No camera", call.CameraStatus);
@@ -116,12 +236,25 @@ public sealed partial class LiveCallViewModelTests
         Assert.Empty(call.Error);
     }
 
-    private static JsonElement CameraReady(bool textContext) => Event(new
+    private static JsonElement CameraReady(bool textContext, bool continuousVideo = true, bool providerTools = false,
+        string? id = CameraModelId, int? videoStreamFps = null) => Event(new
     {
         type = "voice.session.ready",
-        model = new { capabilities = new { continuousVideo = true, textContext } },
+        model = new
+        {
+            id,
+            capabilities = new
+            {
+                continuousVideo,
+                videoStreamFps,
+                textContext,
+                delegationModes = providerTools ? ClientAndProvider : ClientOnly
+            }
+        },
         recording = new { allowed = false }
     });
+
+    private sealed record TestPreview(LiveCameraSource Device, int Fps) : LiveCameraPreview(Device, Fps);
 
     private sealed class Camera : ILiveCamera
     {
@@ -133,6 +266,8 @@ public sealed partial class LiveCallViewModelTests
 
         public int Opened { get; private set; }
 
+        public TaskCompletionSource Reopened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public CancellationToken Token { get; private set; }
 
         public byte[] Jpeg { get; } = [0xff, 0xd8, 0xff, 0xd9];
@@ -140,7 +275,8 @@ public sealed partial class LiveCallViewModelTests
         public Task<IReadOnlyList<LiveCameraSource>> ListAsync(CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<LiveCameraSource>>(Missing ? [] : [new("front", "Built-in"), new("usb", "USB camera")]);
 
-        public async Task StreamAsync(LiveCameraSource source, Func<byte[], Task> send, CancellationToken cancellationToken)
+        public async Task StreamAsync(LiveCameraSource source, Action<LiveCameraPreview> attachPreview,
+            LiveCameraSender sender, CancellationToken cancellationToken)
         {
             Source = source;
             Opened++;
@@ -149,7 +285,11 @@ public sealed partial class LiveCallViewModelTests
             if (Denied)
                 throw new UnauthorizedAccessException();
 
-            await send(Jpeg);
+            attachPreview(new TestPreview(source, sender.StreamFps));
+            await sender.SendJpeg(Jpeg);
+            if (Opened > 1)
+                Reopened.TrySetResult();
+
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
     }

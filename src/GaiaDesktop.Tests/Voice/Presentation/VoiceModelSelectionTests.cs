@@ -10,11 +10,13 @@ namespace GaiaDesktop.Tests;
 
 public sealed class VoiceModelSelectionTests
 {
-    private static VoiceModelDto ManagedAzure() => new()
+    private static VoiceModelDto ManagedAzure() => ManagedLive("azure", "gpt-live-1.1");
+
+    private static VoiceModelDto ManagedLive(string provider, string modelName) => new()
     {
-        Id = "azure:gpt-live-1.1",
-        Provider = "azure",
-        ProviderModel = "gpt-live-1.1",
+        Id = $"{provider}:{modelName}",
+        Provider = provider,
+        ProviderModel = modelName,
         Runtime = "live",
         ProtocolVersion = 1,
         WebsocketRoute = "/live",
@@ -25,14 +27,12 @@ public sealed class VoiceModelSelectionTests
 
     [Theory]
     [InlineData("meta", "muse-realtime-voice-1.0")]
+    [InlineData("openai", "gpt-live-1.2")]
     [InlineData("openai", "gpt-live-1.1")]
     [InlineData("azure", "gpt-live-1.1")]
     public void LiveToolHandlingInheritsDefaultsAndSupportsExplicitOverrides(string provider, string modelName)
     {
-        var model = ManagedAzure();
-        model.Provider = provider;
-        model.ProviderModel = modelName;
-        model.Id = $"{provider}:{modelName}";
+        var model = ManagedLive(provider, modelName);
         model.DefaultDelegationMode = "client";
         model.Capabilities.DelegatedWork = true;
         model.Capabilities.DelegationModes = ["client", "responses"];
@@ -68,6 +68,34 @@ public sealed class VoiceModelSelectionTests
         var caption = new VoiceCaptionViewModel("entry", role);
         Assert.Equal(label, caption.SpeakerLabel);
         Assert.Equal(role, caption.Speaker);
+    }
+
+    [Fact]
+    public void CameraGuidanceFollowsTheSelectedLiveModelAndDeployment()
+    {
+        var queue = new Queue<Action>();
+        using var page = Create(queue);
+        var audio = ManagedLive("openai", "gpt-live-1.1");
+        audio.Capabilities = new() { TextContext = true, DelegatedWork = true };
+
+        var video = ManagedLive("openai", "gpt-live-1.2");
+        video.Capabilities = new() { TextContext = true, DelegatedWork = true, ContinuousVideo = true };
+
+        page.VoiceModels.Add(audio);
+        page.VoiceModels.Add(video);
+        page.RealtimeProviders = new(RealtimeProviderSelection.ForCalls(null, page.VoiceModels));
+
+        foreach (var model in new[] { video, audio, video })
+        {
+            page.SelectedVoiceModel = model;
+            Drain(queue);
+
+            Assert.Equal(model.ProviderModel, page.SelectedRealtimeModel);
+            Assert.Contains(model.Capabilities.ContinuousVideo ? "choose to share" : "unavailable", page.ModelGuidance);
+        }
+
+        video.Capabilities.ContinuousVideo = false;
+        Assert.Contains("unavailable", page.ModelGuidance);
     }
 
     [Fact]
@@ -137,9 +165,82 @@ public sealed class VoiceModelSelectionTests
     }
 
     [Fact]
+    public void OpenAiCallsRespectSavedModelsBeforeTheLiveDefaultAndLegacyRealtimeDefault()
+    {
+        var previous = ManagedLive("openai", "gpt-live-1.1");
+        var latest = ManagedLive("openai", "gpt-live-1.2");
+        var realtime = new VoiceModelDto
+        {
+            Id = "openai:gpt-realtime-2.1",
+            Provider = "openai",
+            ProviderModel = "gpt-realtime-2.1",
+            IsDefault = true,
+            Availability = new() { Configured = true }
+        };
+        var provider = new RealtimeProviderInfoDto
+        {
+            Name = "openai", Enabled = true, DefaultModel = realtime.ProviderModel
+        };
+        var models = new[] { realtime, previous, latest };
+
+        Assert.Same(latest, RealtimeProviderSelection.SelectModel(models, provider));
+        Assert.Equal(latest.ProviderModel, Assert.Single(RealtimeProviderSelection.ForCalls(null, models)).DefaultModel);
+
+        previous.IsDefault = true;
+        Assert.Same(previous, RealtimeProviderSelection.SelectModel(models, provider));
+
+        previous.IsDefault = false;
+        latest.IsDefault = true;
+        Assert.Same(latest, RealtimeProviderSelection.SelectModel(models, provider));
+        Assert.Same(previous, RealtimeProviderSelection.SelectModel(models, provider, previous.Id));
+        Assert.Same(realtime, RealtimeProviderSelection.SelectModel(models, provider, realtime.Id));
+
+        latest.Availability.Configured = false;
+        Assert.Same(realtime, RealtimeProviderSelection.SelectModel(models, provider));
+    }
+
+    [Fact]
+    public async Task OpenAiVoiceChatKeepsAnExplicitOlderModelAcrossCatalogRefresh()
+    {
+        var queue = new Queue<Action>();
+        var previous = ManagedLive("openai", "gpt-live-1.1");
+        var latest = ManagedLive("openai", "gpt-live-1.2");
+        latest.IsDefault = true;
+        string? saved = null;
+        using var page = Create(queue, new() { Models = [previous, latest] },
+            savedModel: () => saved, saveModel: value => saved = value);
+
+        async Task RefreshAsync()
+        {
+            var pending = page.LoadRealtimeProvidersAsync();
+            Drain(queue);
+            await pending.WaitAsync(TimeSpan.FromSeconds(2));
+            Drain(queue);
+        }
+
+        await RefreshAsync();
+        Assert.Same(latest, page.SelectedVoiceModel);
+        Assert.Null(saved);
+
+        page.SelectedVoiceModel = previous;
+        Drain(queue);
+        Assert.Equal(previous.Id, saved);
+
+        previous.Availability.Configured = false;
+        await RefreshAsync();
+        Assert.Same(latest, page.SelectedVoiceModel);
+        Assert.Equal(previous.Id, saved);
+
+        previous.Availability.Configured = true;
+        await RefreshAsync();
+        Assert.Same(previous, page.SelectedVoiceModel);
+    }
+
+    [Fact]
     public void MixedCatalogKeepsEnabledRealtimeDefaultsAndIgnoresUnusableModels()
     {
         var live = ManagedAzure();
+        live.IsDefault = true;
         var realtime = new VoiceModelDto
         {
             Id = "azure:gpt-realtime-2.1",
@@ -169,9 +270,7 @@ public sealed class VoiceModelSelectionTests
     {
         var queue = new Queue<Action>();
         var azure = ManagedAzure();
-        var openAi = ManagedAzure();
-        openAi.Id = "openai:gpt-live-1.1";
-        openAi.Provider = "openai";
+        var openAi = ManagedLive("openai", "gpt-live-1.1");
 
         var realtime = new VoiceModelDto
         {
@@ -389,7 +488,7 @@ public sealed class VoiceModelSelectionTests
     };
 
     private static VoiceChatViewModel Create(Queue<Action> queue, VoiceCatalogDto? catalog = null,
-        Func<Task<VoiceCatalogDto>>? load = null, Func<string?>? savedModel = null)
+        Func<Task<VoiceCatalogDto>>? load = null, Func<string?>? savedModel = null, Action<string>? saveModel = null)
     {
         object Stub(Type contract)
         {
@@ -398,6 +497,9 @@ public sealed class VoiceModelSelectionTests
             {
                 if (method.Name == "Get" && args?[0] is UserSettings.RealtimeModel)
                     return savedModel?.Invoke();
+
+                if (method.Name == "Set" && args?[0] is UserSettings.RealtimeModel && args[1] is string model)
+                    saveModel?.Invoke(model);
 
                 if (method.Name == "GetVoiceModelsAsync" && load != null)
                     return load();

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New OpenAI calls default to GPT-Live 1.2 when available. Saved models remain selected, including GPT-Live 1.1 and Realtime.
+- Share live video with GPT-Live 1.2 in Voice Chat and conversation calls. Preview and switch cameras while talking. Camera sharing starts off and requires fresh consent after reconnecting. GPT-Live 1.1 keeps its existing voice controls.
+- Gaia.Sdk adds negotiated H.264 video input and keeps JPEG camera frames available for existing callers.
+
 ## v1.14.0 - 2026-12-18
 
 - Choose Meta Muse Realtime Voice on supported servers. Follow live captions for both speakers in Voice Chat and conversation calls. Switch between GAIA and provider tool handling when the Live model offers both.
