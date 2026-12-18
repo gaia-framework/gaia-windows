@@ -6,6 +6,8 @@ using GaiaDesktop.WinUI.Helpers;
 using GaiaDesktop.WinUI.Services.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
 
 namespace GaiaDesktop.WinUI.Views.Dialogs;
 
@@ -105,6 +107,15 @@ public sealed partial class LiveCameraDialog : ContentDialog
         CaptionScroller.ChangeView(null, CaptionScroller.ScrollableHeight, null, disableAnimation: true);
 
     private void StopSharing_Click(object sender, RoutedEventArgs args) => Hide();
+
+    private void DialogKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Escape)
+            return;
+
+        args.Handled = true;
+        Hide();
+    }
 
     private void Activity_Click(object sender, RoutedEventArgs args)
     {

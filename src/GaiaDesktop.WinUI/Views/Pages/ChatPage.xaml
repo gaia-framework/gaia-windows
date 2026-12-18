@@ -1153,7 +1153,7 @@
                     CornerRadius="4"
                     IsEnabled="{x:Bind ChatViewModel.CanEndRealtimeCall, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE71A;" />
+                        <Viewbox Width="16" Height="16"><SymbolIcon Symbol="HangUp" /></Viewbox>
                         <TextBlock Text="End Call" />
                     </StackPanel>
                 </Button>
