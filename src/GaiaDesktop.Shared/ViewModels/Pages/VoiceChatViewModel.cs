@@ -440,7 +440,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                var savedModel = SelectedVoiceModel?.Id ?? _userSettingsService.Get<string>(UserSettings.RealtimeModel);
+                // Settings can change while this shared page model is away from the screen.
+                var savedModel = _userSettingsService.Get<string>(UserSettings.RealtimeModel);
+                if (string.IsNullOrWhiteSpace(savedModel))
+                    savedModel = SelectedVoiceModel?.Id;
+
                 var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
                 CatalogUnavailable = false;
                 SetupError = string.Empty;

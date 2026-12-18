@@ -2,6 +2,7 @@ using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Realtime;
 using Gaia.Sdk.Contracts.Dto.Voice;
 using GaiaDesktop.Shared.Models.Realtime;
+using GaiaDesktop.Shared.Models.Settings;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.Shared.ViewModels.Voice;
 
@@ -146,7 +147,8 @@ public sealed class VoiceModelSelectionTests
             Voices = [new() { Id = "alloy" }]
         };
         var catalog = new VoiceCatalogDto { Models = [openAi, realtime, azure] };
-        using var page = Create(queue, catalog);
+        string? savedModel = null;
+        using var page = Create(queue, catalog, savedModel: () => savedModel);
 
         async Task RefreshAsync()
         {
@@ -168,6 +170,16 @@ public sealed class VoiceModelSelectionTests
         Assert.Same(azure, page.SelectedVoiceModel);
         Assert.Equal("marin", page.SelectedRealtimeVoice?.Id);
         Assert.DoesNotContain(openAi, page.AvailableVoiceModels);
+
+        // The same Voice Chat instance is reused when returning from Settings.
+        savedModel = realtime.Id;
+        await RefreshAsync();
+        Assert.Same(realtime, page.SelectedVoiceModel);
+        Assert.Equal("alloy", page.SelectedRealtimeVoice?.Id);
+
+        savedModel = azure.Id;
+        await RefreshAsync();
+        Assert.Same(azure, page.SelectedVoiceModel);
 
         azure.ProtocolVersion = 2;
         await RefreshAsync();
@@ -341,13 +353,16 @@ public sealed class VoiceModelSelectionTests
     };
 
     private static VoiceChatViewModel Create(Queue<Action> queue, VoiceCatalogDto? catalog = null,
-        Func<Task<VoiceCatalogDto>>? load = null)
+        Func<Task<VoiceCatalogDto>>? load = null, Func<string?>? savedModel = null)
     {
         object Stub(Type contract)
         {
             var proxy = DispatchProxy.Create(contract, typeof(ChatImageDraftSettingsTests.InterfaceStub));
             ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
             {
+                if (method.Name == "Get" && args?[0] is UserSettings.RealtimeModel)
+                    return savedModel?.Invoke();
+
                 if (method.Name == "GetVoiceModelsAsync" && load != null)
                     return load();
 
