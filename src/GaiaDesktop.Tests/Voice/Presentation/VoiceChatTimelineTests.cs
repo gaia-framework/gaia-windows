@@ -37,8 +37,21 @@ public sealed class VoiceChatTimelineTests
                 content = new[] { new { type = "text", text = "Can we start again?" } } }
         }));
         Assert.Equal("… user: Can we start again?", page.TranscriptPreview);
+
+        JsonElement Preview(string text) => JsonSerializer.SerializeToElement(new
+        {
+            type = "voice.caption.preview", sessionId = "session", conversationId = "conversation",
+            payload = new { speaker = "assistant", id = "preview", text }
+        });
+
+        await Assert.PropertyChangedAsync(page, nameof(page.TranscriptPreview),
+            () => page.LiveCall.ApplyAsync(Preview("Of course")));
+        Assert.Equal("Assistant: Of course", page.TranscriptPreview);
         page.CopyTranscriptCommand.Execute(null);
         Assert.Equal($"assistant: {first}\nuser: Can we start again?", copied);
+
+        await page.LiveCall.ApplyAsync(Preview(""));
+        Assert.Equal("… user: Can we start again?", page.TranscriptPreview);
     }
 
     [Fact]

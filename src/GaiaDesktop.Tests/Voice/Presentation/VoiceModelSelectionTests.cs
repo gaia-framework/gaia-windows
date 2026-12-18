@@ -24,6 +24,42 @@ public sealed class VoiceModelSelectionTests
     };
 
     [Theory]
+    [InlineData("meta", "muse-realtime-voice-1.0")]
+    [InlineData("openai", "gpt-live-1.1")]
+    [InlineData("azure", "gpt-live-1.1")]
+    public void LiveToolHandlingInheritsDefaultsAndSupportsExplicitOverrides(string provider, string modelName)
+    {
+        var model = ManagedAzure();
+        model.Provider = provider;
+        model.ProviderModel = modelName;
+        model.Id = $"{provider}:{modelName}";
+        model.DefaultDelegationMode = "client";
+        model.Capabilities.DelegatedWork = true;
+        model.Capabilities.DelegationModes = ["client", "responses"];
+
+        var handling = new LiveToolHandlingViewModel(model);
+        Assert.True(handling.CanChoose);
+        Assert.Null(handling.Mode);
+
+        foreach (var option in handling.Options)
+        {
+            handling.Selected = option;
+            Assert.Equal(option.Mode, handling.Mode);
+        }
+
+        model.Capabilities.DelegationModes = null;
+        Assert.True(new LiveToolHandlingViewModel(model).CanChoose);
+
+        model.Capabilities.DelegationModes = ["client"];
+        var restricted = new LiveToolHandlingViewModel(model) { Selected = handling.Options[2] };
+        Assert.False(restricted.CanChoose);
+        Assert.Equal("client", restricted.Mode);
+
+        model.Capabilities.DelegatedWork = false;
+        Assert.Null(new LiveToolHandlingViewModel(model).Mode);
+    }
+
+    [Theory]
     [InlineData("assistant", "Assistant")]
     [InlineData("user", "You")]
     [InlineData("Guest speaker", "Guest speaker")]

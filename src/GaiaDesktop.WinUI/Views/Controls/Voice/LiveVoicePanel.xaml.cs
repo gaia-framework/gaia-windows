@@ -89,6 +89,12 @@ public sealed partial class LiveVoicePanel : UserControl
         ViewModel.Input.SendCommand.Execute(null);
     }
 
+    private void PreviewTextChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (args.NewSize.Height > args.PreviousSize.Height)
+            PreviewScroller.ChangeView(null, PreviewScroller.ScrollableHeight, null, disableAnimation: true);
+    }
+
     private void CaptionsChanged(object sender, SizeChangedEventArgs args)
     {
         // Follow new speech unless the user scrolled back to read or is composing a message.

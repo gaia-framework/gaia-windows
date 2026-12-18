@@ -1,0 +1,47 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Views.Controls.Voice.VoicePicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:voice="using:GaiaDesktop.WinUI.Views.Controls.Voice"
+    xmlns:dto="using:Gaia.Sdk.Contracts.Dto.Realtime">
+    <Grid>
+        <ComboBox
+            MinWidth="0"
+            HorizontalAlignment="Stretch"
+            AutomationProperties.Name="Voice"
+            DisplayMemberPath="DisplayLabel"
+            ItemsSource="{x:Bind Voices, Mode=OneWay}"
+            SelectedItem="{x:Bind SelectedVoice, Mode=TwoWay}"
+            Visibility="{x:Bind voice:VoicePicker.Compact(Voices), Mode=OneWay}" />
+        <DropDownButton
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Left"
+            AutomationProperties.Name="{x:Bind SelectedVoice.DisplayLabel, Mode=OneWay}"
+            ToolTipService.ToolTip="{x:Bind SelectedVoice.DisplayLabel, Mode=OneWay}"
+            Visibility="{x:Bind voice:VoicePicker.Searchable(Voices), Mode=OneWay}">
+            <TextBlock Text="{x:Bind SelectedVoice.DisplayName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+            <DropDownButton.Flyout>
+                <Flyout x:Name="Choices" Opened="Open">
+                    <StackPanel Width="280" Spacing="8">
+                        <TextBox x:Name="Search" PlaceholderText="Search name, language or tone"
+                            AutomationProperties.Name="Search voices" TextChanged="SearchChanged" />
+                        <ListView x:Name="Matches" MaxHeight="310" SelectionMode="Single"
+                            AutomationProperties.Name="Voices" IsItemClickEnabled="True" ItemClick="Choose">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="dto:RealtimeVoiceInfoDto">
+                                    <StackPanel Margin="0,6">
+                                        <TextBlock Text="{x:Bind DisplayName}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind Tone}" TextWrapping="Wrap"
+                                            Style="{ThemeResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock x:Name="Empty" Text="No matching voices" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </Flyout>
+            </DropDownButton.Flyout>
+        </DropDownButton>
+    </Grid>
+</UserControl>

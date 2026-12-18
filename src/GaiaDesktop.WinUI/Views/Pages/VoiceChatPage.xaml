@@ -358,17 +358,26 @@
 
                                 <StackPanel x:Name="VoiceField" Grid.Row="0" Grid.Column="2" Spacing="6">
                                     <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Voice" />
-                                    <ComboBox
-                                        MinWidth="0"
-                                        HorizontalAlignment="Stretch"
-                                        DisplayMemberPath="DisplayLabel"
+                                    <voiceControls:VoicePicker
                                         IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
-                                        AutomationProperties.Name="Voice"
-                                        ItemsSource="{x:Bind ViewModel.RealtimeVoices, Mode=OneWay}"
-                                        SelectedItem="{x:Bind ViewModel.SelectedRealtimeVoice, Mode=TwoWay}" />
+                                        Voices="{x:Bind ViewModel.RealtimeVoices, Mode=OneWay}"
+                                        SelectedVoice="{x:Bind ViewModel.SelectedRealtimeVoice, Mode=TwoWay}" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="InstructionsField" Grid.Row="1" Grid.ColumnSpan="3" Spacing="6">
+                                    <StackPanel
+                                        Spacing="6"
+                                        Margin="0,0,0,6"
+                                        Visibility="{x:Bind ViewModel.LiveToolHandling.CanChoose, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Tool handling" />
+                                        <ComboBox
+                                            HorizontalAlignment="Stretch"
+                                            DisplayMemberPath="Label"
+                                            AutomationProperties.Name="Tool handling"
+                                            IsEnabled="{x:Bind ViewModel.CanEditSessionConfiguration, Mode=OneWay}"
+                                            ItemsSource="{x:Bind ViewModel.LiveToolHandling.Options, Mode=OneWay}"
+                                            SelectedItem="{x:Bind ViewModel.LiveToolHandling.Selected, Mode=TwoWay}" />
+                                    </StackPanel>
                                     <TextBlock Style="{StaticResource VoiceLabelStyle}" Text="Call instructions" />
                                     <TextBox
                                         AcceptsReturn="True"

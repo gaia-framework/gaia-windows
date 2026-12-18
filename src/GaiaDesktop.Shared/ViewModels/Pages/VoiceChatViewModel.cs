@@ -53,6 +53,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private VoiceModelDto? _selectedVoiceModel;
 
+        public LiveToolHandlingViewModel LiveToolHandling { get; private set; } = new();
+
         public VoiceModelDto? SelectedVoiceModel
         {
             get => _selectedVoiceModel;
@@ -63,7 +65,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (value == null && SelectedRealtimeProvider != null && AvailableVoiceModels.Count > 0)
                     return;
 
-                if (!SetVoiceProperty(ref _selectedVoiceModel, value) || value == null)
+                if (!SetVoiceProperty(ref _selectedVoiceModel, value))
+                    return;
+
+                LiveToolHandling = new(value);
+                _ = UpdatePropertiesAsync(nameof(LiveToolHandling));
+
+                if (value == null)
                     return;
 
                 SetupError = string.Empty;
@@ -299,7 +307,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             get
             {
-                var transcript = (Transcript ?? string.Empty).Trim();
+                var transcript = LiveCall?.CaptionPreview is { Length: > 0 } speaking
+                    ? speaking
+                    : (Transcript ?? string.Empty).Trim();
 
                 if (string.IsNullOrWhiteSpace(transcript))
                 {
@@ -370,6 +380,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 if (change.PropertyName == nameof(LiveCall.CaptionText))
                     Transcript = LiveCall.CaptionText;
+
+                if (change.PropertyName == nameof(LiveCall.CaptionPreview))
+                    OnPropertyChanged(nameof(TranscriptPreview));
 
                 if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !_ending)
                 {
@@ -817,7 +830,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 UseAudio = true,
                 ClientTransports = LiveCall.ClientTransports,
-                DelegationMode = RealtimeProviderSelection.DelegationMode(SelectedVoiceModel),
+                DelegationMode = LiveToolHandling.Mode,
                 SupportsSubagents = LiveCall.SupportsSubagents,
                 Instructions = instructions,
                 VoiceInstructions = SelectedVoiceModel?.IsLive == true && !string.IsNullOrWhiteSpace(SessionInstructions) ? SessionInstructions.Trim() : null,

@@ -30,6 +30,14 @@ in place of an email and password. The smoke test does not create or approve a p
 
 ## Voice model checks
 
+For a catalog that supports both delegation modes, pass `-VoiceModel meta:muse-realtime-voice-1.0`
+with `-VoiceToolHandling client` or `-VoiceToolHandling responses` to select that option on
+the page before connecting. Omit the option to inherit the server or assistant default.
+A disposable login may specify `web` for a loopback origin other than `http://localhost:3000`.
+Add `-VoiceScenario StreamingCaptions` for models that stream both speakers' transcripts.
+The smoke test verifies that the preview changes before each speaker's committed text
+and clears when both final captions arrive.
+
 Run `-Insights -VoiceModel azure:gpt-realtime-2.1` and `-Insights -VoiceModel azure:gpt-live-1.1`
 separately with distinct evidence directories. Supply a disposable loopback login and configure
 the desired model and its worker on the backend. Each run opens the production Voice Chat page,
