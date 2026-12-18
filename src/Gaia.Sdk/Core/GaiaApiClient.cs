@@ -28,6 +28,28 @@ public abstract class GaiaApiClient
         _refreshHandler = refreshHandler;
     }
 
+    // Keep scoped data and reviewed changes with the original endpoint and owner, including a 401 retry.
+    private protected async Task<T> SendScopedAsync<T>(HttpMethod method, string path, object? body, CancellationToken token)
+    {
+        var authority = _tokenProvider as IGaiaAuthorizationNotifications;
+        var generation = authority?.AuthorizationGeneration;
+        var destination = BuildUri(path);
+        using var response = await SendAsync(bearer =>
+        {
+            var request = CreateJsonRequest(method, path, body, bearer);
+            if (request.RequestUri == destination && generation == authority?.AuthorizationGeneration)
+                return request;
+
+            request.Dispose();
+            throw new OperationCanceledException("The GAIA session changed.", token);
+        }, token);
+        var json = await response.Content.ReadAsStringAsync(token);
+        if (generation != authority?.AuthorizationGeneration || destination != BuildUri(path))
+            throw new OperationCanceledException("The GAIA session changed.", token);
+
+        return JsonSerializer.Deserialize<T>(json, GaiaJson.Options) ?? throw new JsonException("Missing scoped response.");
+    }
+
     protected Task<T?> GetJsonOrDefaultAsync<T>(string relativePath, CancellationToken cancellationToken = default)
     {
         return SendJsonOrDefaultAsync<T>(HttpMethod.Get, relativePath, null, cancellationToken);

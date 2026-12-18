@@ -82,6 +82,13 @@ public static class ActivityRequests
         return new HttpRequestMessage(HttpMethod.Get, $"me/delegations/{Segment(id)}");
     }
 
+    /// <summary>Builds POST /api/v1/me/delegations/advice.</summary>
+    public static HttpRequestMessage GetDelegationAdvice(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/delegations/advice") { Content = content };
+    }
+
     /// <summary>Builds GET /api/v1/me/delegations/capabilities.</summary>
     public static HttpRequestMessage GetDelegationCapabilities()
     {
@@ -1580,6 +1587,13 @@ public static class InsightsRequests
         return new HttpRequestMessage(HttpMethod.Delete, "me/insights/history");
     }
 
+    /// <summary>Builds POST /api/v1/me/insights/planning/scenario.</summary>
+    public static HttpRequestMessage ComparePlanningScenario(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/planning/scenario") { Content = content };
+    }
+
     /// <summary>Builds POST /api/v1/me/insights/{id}/actions.</summary>
     public static HttpRequestMessage ConfirmInsightAction(string id, HttpContent content)
     {
@@ -1693,6 +1707,13 @@ public static class InsightsRequests
     {
         ArgumentNullException.ThrowIfNull(content);
         return new HttpRequestMessage(HttpMethod.Post, "me/insights/history/preview") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/planning/next.</summary>
+    public static HttpRequestMessage RecommendNextAction(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/planning/next") { Content = content };
     }
 
     /// <summary>Builds POST /api/v1/me/insights/{id}/feedback.</summary>

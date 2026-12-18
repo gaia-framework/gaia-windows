@@ -72,6 +72,9 @@ public sealed class ActivityChange
     public static ActivityChange DeleteRoutine(string routineId) =>
         new(new { action = "deleteRoutine", routineId = Id(routineId) });
 
+    public static ActivityChange DismissAdvice(string adviceId) =>
+        new(new { action = "dismissAdvice", adviceId = Id(adviceId) });
+
     public static ActivityChange ForgetLesson(string lessonId) =>
         new(new { action = "forget", lessonId = Id(lessonId) });
 
@@ -155,7 +158,7 @@ public sealed class ActivityChange
         return value.Trim();
     }
 
-    private static string[] Lines(IReadOnlyList<string> lines, int maximum, int length)
+    internal static string[] Lines(IReadOnlyList<string> lines, int maximum, int length)
     {
         if (lines == null || lines.Count < 1 || lines.Count > maximum ||
             lines.Any(line => string.IsNullOrWhiteSpace(line) || line.Any(char.IsControl)))

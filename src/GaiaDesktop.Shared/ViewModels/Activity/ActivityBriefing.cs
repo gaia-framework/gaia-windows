@@ -42,6 +42,8 @@ public sealed class ActivityBriefing(ActivityDestination destination, ActivityCo
 
     public bool CanConfigure => state.Planning != null;
 
+    public bool CanReviewAdvice => state.ContextualAdvice == true && state.Learning;
+
     public IReadOnlyList<ActivityRecommendation> Recommendations =>
         CanConfigure && CanPlan ? state.Recommendations ?? [] : [];
 
@@ -258,6 +260,14 @@ public sealed class ActivityPlanEditor(ActivityPlan plan)
 
     public IReadOnlyList<string> Evidence { get; } = plan.Preserved.Select(FormatEvidence).ToList();
 
+    // A newer briefing may preserve local edits only while the reviewed source
+    // and authority are unchanged. A matching ID alone does not establish that.
+    internal bool Matches(ActivityPlan current) =>
+        current.Id == plan.Id && current.Revision == plan.Revision && current.SourceId == plan.SourceId &&
+        current.GoalId == plan.GoalId && current.Permission == plan.Permission && current.ChangeLimit == plan.ChangeLimit &&
+        current.Title == plan.Title && current.Steps.SequenceEqual(plan.Steps) &&
+        current.Preserved.SequenceEqual(plan.Preserved) && current.Removed.SequenceEqual(plan.Removed);
+
     private static string FormatEvidence(string entry)
     {
         const string separator = " · ";
@@ -306,17 +316,21 @@ public sealed class ActivityPlanEditor(ActivityPlan plan)
             if (separator <= 6 || separator + 2 >= line.Length || !line.StartsWith("after ", StringComparison.Ordinal))
                 return $"Start step {i + 1} with “after 1: ” or “after none: ” to specify dependencies.";
 
-            var dependencies = line[6..separator];
-            if (dependencies == "none")
-                continue;
-
-            var parents = dependencies.Split(',');
-            if (parents.Distinct(StringComparer.Ordinal).Count() != parents.Length || parents.Any(number =>
-                number.Length == 0 || number[0] == '0' || !number.All(char.IsAsciiDigit) ||
-                !int.TryParse(number, out var index) || index > i))
+            if (!ValidDependencies(line[6..separator], i))
                 return $"Step {i + 1} must reference earlier steps only once. Use “after none: ” for an independent check.";
         }
 
         return "";
+    }
+
+    internal static bool ValidDependencies(string dependencies, int previousCount)
+    {
+        if (dependencies == "none")
+            return true;
+
+        var parents = dependencies.Split(',');
+        return parents.Distinct(StringComparer.Ordinal).Count() == parents.Length && parents.All(number =>
+            number.Length > 0 && number[0] != '0' && number.All(char.IsAsciiDigit) &&
+            int.TryParse(number, out var index) && index <= previousCount);
     }
 }

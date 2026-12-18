@@ -6,7 +6,6 @@ namespace Gaia.Sdk.Activity;
 public sealed partial class ActivityClient
 {
     private const string Continuity = "/me/activity/continuity";
-    private readonly IGaiaAuthorizationNotifications? authority = tokenProvider as IGaiaAuthorizationNotifications;
 
     public Task<ActivityContinuity> GetContinuityAsync(ActivityScope? scope = null, CancellationToken token = default)
     {
@@ -38,24 +37,7 @@ public sealed partial class ActivityClient
 
     private async Task<ActivityContinuity> SendContinuityAsync(HttpMethod method, string path, object? body, CancellationToken token)
     {
-        // The shared transport can renew a credential after a 401. Never repeat an owner's
-        // reviewed change under a different account or at a newly selected endpoint.
-        var generation = authority?.AuthorizationGeneration;
-        var destination = BuildUri(path);
-        using var response = await SendAsync(bearer =>
-        {
-            var request = CreateJsonRequest(method, path, body, bearer);
-            if (request.RequestUri == destination && generation == authority?.AuthorizationGeneration)
-                return request;
-
-            request.Dispose();
-            throw new OperationCanceledException("The Activity session changed.", token);
-        }, token);
-        var json = await response.Content.ReadAsStringAsync(token);
-        if (generation != authority?.AuthorizationGeneration || destination != BuildUri(path))
-            throw new OperationCanceledException("The Activity session changed.", token);
-
-        var state = JsonSerializer.Deserialize<ActivityContinuity>(json, GaiaJson.Options);
+        var state = await SendScopedAsync<ActivityContinuity>(method, path, body, token);
         if (state is not { Revision: >= 0, Total: >= 0, Alerts: not null, Items: not null, Partial: not null,
                 Goals: not null, Routines: not null, Suggestions: not null, Lessons: not null } || state.AsOf == default)
             throw new JsonException("The Activity response is incomplete.");

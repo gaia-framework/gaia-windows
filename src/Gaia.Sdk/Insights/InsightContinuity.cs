@@ -33,6 +33,8 @@ public sealed record InsightContinuity(
     /// <summary>Account planning hours in the saved time zone. Null on servers without this feature.</summary>
     public IReadOnlyList<InsightWorkday>? WorkSchedule { get; init; }
 
+    public bool? ContextualPlanning { get; init; }
+
     public InsightEvaluation? Evaluation { get; init; }
 }
 

@@ -12,6 +12,7 @@ public sealed partial class InsightsPage
 {
     private void ConnectContinuity()
     {
+        ContinuityPane.PlanningRequested += Plan;
         ContinuityPane.ChangeRequested += ChangeLearning;
         ContinuityPane.CheckRequested += CheckStep;
         ContinuityPane.EditRequested += EditGoal;
@@ -26,6 +27,49 @@ public sealed partial class InsightsPage
         ContinuityPane.DeliveryRequested += OpenDelivery;
         ContinuityPane.BriefingsRequested += SaveBriefings;
         ContinuityPane.WorkHoursRequested += EditWorkHours;
+    }
+
+    private async void Plan(InsightGoalCard? goal)
+    {
+        if (viewModel.Continuity is not { Planning: not null } panel || dialog != null || !viewModel.CanInteract ||
+            token.IsCancellationRequested || XamlRoot == null || goal != null && !panel.Goals.Contains(goal))
+            return;
+
+        var editor = new InsightPlanningEditor(panel, goal, viewModel.Now);
+        var form = new InsightPlanningForm(editor);
+        dialog = new ContentDialog
+        {
+            Title = goal == null ? "What can I get done?" : "Explore a change",
+            RequestedTheme = ActualTheme,
+            XamlRoot = XamlRoot,
+            PrimaryButtonText = goal == null ? "Find a step" : "Compare",
+            DefaultButton = ContentDialogButton.Primary,
+            CloseButtonText = "Cancel",
+            Content = form
+        };
+        dialog.PrimaryButtonClick += (_, args) => args.Cancel = !form.Validate(viewModel.Now);
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+                return;
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return;
+        }
+        finally
+        {
+            dialog = null;
+        }
+
+        if (goal == null)
+            await viewModel.RecommendAsync(panel, editor.Minutes, editor.Until, form.GoalId, token);
+        else if (editor.Scenario != null)
+            await viewModel.CompareAsync(panel, goal, editor.Scenario, token);
+
+        ArrangePanels();
+        if (!token.IsCancellationRequested && panel == viewModel.Continuity)
+            ContinuityPane.FocusPlan();
     }
 
     private async void OpenLearning() => await OpenSectionAsync("Learning");

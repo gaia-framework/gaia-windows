@@ -66,6 +66,8 @@ public sealed record ActivityContinuity(
     IReadOnlyList<ActivityRoutine> Routines, IReadOnlyList<ActivityLesson> Lessons, IReadOnlyList<ActivitySuggestion> Suggestions,
     DateTimeOffset? Since = null, ActivityPlan? Plan = null, string? ProposalId = null)
 {
+    public bool? ContextualAdvice { get; init; }
+
     public ActivityPlanning? Planning { get; init; }
 
     public ActivityReliability? Reliability { get; init; }

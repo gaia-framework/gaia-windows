@@ -31,6 +31,11 @@ public sealed class VoiceCaptureSendOwnershipTests
         public readonly List<string> Order = [];
         public readonly VoiceCallCoordinator Coordinator = new();
         public int AudioStops;
+        public int RealtimeClears, RealtimeFragments, Replays;
+        public readonly TaskCompletionSource Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<string> Cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<string> Completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int OldCloses, NewCloses, OldDisposes, NewDisposes;
 
         public LiveCallViewModel Live => (LiveCallViewModel)PageType.GetProperty("LiveCall")!.GetValue(Page)!;
@@ -73,6 +78,15 @@ public sealed class VoiceCaptureSendOwnershipTests
 
                     if (method.Name == "StopRecording")
                         AudioStops++;
+                    if (method.Name == "ClearPlayer")
+                        RealtimeClears++;
+                    if (method.Name == "PlayAudioFromBase64")
+                        RealtimeFragments++;
+                    if (method.Name == "WaitForPlaybackCompletionAsync")
+                    {
+                        Waiting.TrySetResult();
+                        return Drained.Task;
+                    }
 
                     return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
                 };
@@ -143,6 +157,15 @@ public sealed class VoiceCaptureSendOwnershipTests
             var proxy = DispatchProxy.Create<IRealtimeVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
             ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
             {
+                if (method.Name == "get_IsOpen")
+                    return true;
+                if (method.Name == "SendPlaybackCompletedAsync")
+                    Completed.TrySetResult((string)args![0]!);
+                if (method.Name == "SendPlaybackCancelledAsync")
+                    Cancelled.TrySetResult((string)args![0]!);
+                if (method.Name is "SendTextAsync" or "SendToolApprovalDecisionAsync")
+                    Replays++;
+
                 if (method.Name == "CloseAsync")
                 {
                     OldCloses++;
@@ -205,6 +228,102 @@ public sealed class VoiceCaptureSendOwnershipTests
 
             Coordinator.Dispose();
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SilentToolResponseReleasesExactlyItsOwnContinuationAfterAnyQueuedAudio(bool dedicated, bool previousAudio)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
+        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var limit = TimeSpan.FromSeconds(4);
+        Task Receive(object payload) =>
+            ((Task)handler.Invoke(fixture.Page, [JsonSerializer.Serialize(payload)])!).WaitAsync(limit);
+
+        if (previousAudio)
+        {
+            await Receive(new { type = "response.output_audio.delta", response_id = "prior", delta = "AQI=" });
+            await Receive(new { type = "response.done", response = new { id = "prior", status = "completed" } });
+        }
+
+        // Some providers send no response.created for the next tool-only response.
+        await Receive(new
+        {
+            type = "response.done",
+            response = new
+            {
+                id = "result",
+                status = "completed",
+                output = new[] { new { type = "function_call", status = "completed", name = "get_current_weather" } }
+            }
+        });
+        await Receive(new
+        {
+            type = "realtime.response.continuation.waiting_for_playback",
+            reason = "tool_outputs_ready", responseId = "result", continuationId = "ready", playbackCancellation = true
+        });
+        if (previousAudio)
+        {
+            await fixture.Waiting.Task.WaitAsync(limit);
+            Assert.False(fixture.Completed.Task.IsCompleted);
+            fixture.Drained.SetResult();
+        }
+
+        Assert.Equal("ready", await fixture.Completed.Task.WaitAsync(limit));
+        Assert.Equal(previousAudio, fixture.Waiting.Task.IsCompleted);
+        Assert.False(fixture.Cancelled.Task.IsCompleted);
+        Assert.Equal(0, fixture.Replays);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, "cancelled")]
+    [InlineData(true, "cancelled")]
+    [InlineData(false, "failed")]
+    [InlineData(true, "failed")]
+    public async Task RealtimeInterruptionClearsOutputWithoutReplayingTextOrApprovals(bool dedicated, string? status)
+    {
+        using var fixture = new Fixture(dedicated);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
+        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var limit = TimeSpan.FromSeconds(4);
+        Task Receive(object payload) =>
+            ((Task)handler.Invoke(fixture.Page, [JsonSerializer.Serialize(payload)])!).WaitAsync(limit);
+
+        static object Audio(string response) => new { type = "response.output_audio.delta", response_id = response, delta = "AQI=" };
+        static object Wait(string response) => new
+        {
+            type = "realtime.response.continuation.waiting_for_playback",
+            responseId = response, continuationId = response, playbackCancellation = true
+        };
+
+        var clears = fixture.RealtimeClears;
+        await Receive(Audio("explanation"));
+        await Receive(Wait("explanation"));
+        await fixture.Waiting.Task.WaitAsync(limit);
+        if (status == null)
+            await Receive(new { type = "input_audio_buffer.speech_started" });
+        else
+            await Receive(new { type = "response.done", response = new { id = "explanation", status } });
+        Assert.Equal("explanation", await fixture.Cancelled.Task.WaitAsync(limit));
+        Assert.Equal(clears + 1, fixture.RealtimeClears);
+        await Receive(Audio("explanation"));
+        await Receive(Audio("clarification"));
+        await Receive(new { type = "response.done", response = new { id = "explanation", status = "cancelled" } });
+        Assert.Equal(clears + 1, fixture.RealtimeClears);
+        Assert.Equal(2, fixture.RealtimeFragments);
+        Assert.False(fixture.Completed.Task.IsCompleted);
+        fixture.Drained.SetResult();
+        await Receive(Wait("clarification"));
+        Assert.Equal("clarification", await fixture.Completed.Task.WaitAsync(limit));
+        Assert.Equal(0, fixture.Replays);
     }
 
     [Theory]

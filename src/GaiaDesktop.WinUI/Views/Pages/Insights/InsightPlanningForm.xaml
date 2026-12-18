@@ -1,0 +1,36 @@
+<UserControl x:Class="GaiaDesktop.WinUI.Views.Pages.InsightPlanningForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <DataTemplate x:Key="Option">
+            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" MaxWidth="300" HorizontalAlignment="Left"/>
+        </DataTemplate>
+        <DataTemplate x:Key="OtherGoal">
+            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxWidth="300" HorizontalAlignment="Left"/>
+        </DataTemplate>
+    </UserControl.Resources>
+    <StackPanel Spacing="8">
+        <ScrollViewer MaxHeight="400">
+            <StackPanel Spacing="10" Margin="0,0,18,4">
+                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <ComboBox x:Name="FocusGoal" Header="Focus on" HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Option}"
+                          ItemsSource="{Binding FocusOptions}"/>
+                <ComboBox x:Name="Mode" Header="Choose an option" HorizontalAlignment="Stretch" ItemTemplate="{StaticResource Option}"
+                          ItemsSource="{Binding Options}" SelectionChanged="ChangeMode"/>
+                <ComboBox x:Name="Step" Header="Milestone" HorizontalAlignment="Stretch" ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource Option}"/>
+                <ComboBox x:Name="Other" Header="Schedule before" HorizontalAlignment="Stretch" ItemsSource="{Binding Others}" ItemTemplate="{StaticResource OtherGoal}"/>
+                <NumberBox x:Name="Minutes" Header="Minutes" Value="20" SpinButtonPlacementMode="Inline" ValidationMode="Disabled"/>
+                <StackPanel x:Name="Start" Spacing="6">
+                    <CalendarDatePicker Header="Date" Date="{Binding StartDate, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                    <TimePicker Header="Time" Time="{Binding StartTime, Mode=TwoWay}" ClockIdentifier="24HourClock"/>
+                </StackPanel>
+                <StackPanel x:Name="End" Spacing="6">
+                    <CalendarDatePicker Header="End date" Date="{Binding EndDate, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                    <TimePicker Header="End time" Time="{Binding EndTime, Mode=TwoWay}" ClockIdentifier="24HourClock"/>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <TextBlock x:Name="Error" AutomationProperties.LiveSetting="Assertive" TextWrapping="Wrap"
+                   Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed"/>
+    </StackPanel>
+</UserControl>

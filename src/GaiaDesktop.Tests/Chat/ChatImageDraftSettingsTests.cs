@@ -2,6 +2,8 @@ using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Dto.Conversations;
 using Gaia.Sdk.Contracts.Models.Model;
+using Gaia.Sdk.Core;
+using GaiaDesktop.Shared.Events;
 using GaiaDesktop.Shared.Services.Files;
 using GaiaDesktop.Shared.ViewModels;
 using GaiaDesktop.Shared.ViewModels.Pages;
@@ -81,6 +83,169 @@ public sealed class ChatImageDraftSettingsTests
             Assert.Null(restored.CurrentConversation.Id);
         }
         Assert.Equal("Unrelated new chat", drafts.Take("new:default")!.Text);
+    }
+
+    private sealed class ChatIdentity : IGaiaTokenProvider, IGaiaAuthorizationNotifications
+    {
+        public long AuthorizationGeneration { get; private set; }
+
+        public event Action? AuthorizationChanged;
+
+        public string? GetAccessToken() => null;
+
+        public void Switch()
+        {
+            AuthorizationGeneration++;
+            AuthorizationChanged?.Invoke();
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public async Task ChangingChatsDuringAnEditCannotTransferPrivacySettings(bool duringDialog, bool switchOwner, bool switchServer)
+    {
+        var identity = new ChatIdentity();
+        var endpoint = "https://original.test";
+        var published = new List<ConversationDto>();
+        var updates = 0;
+        var optionSaves = 0;
+        var dialog = new TaskCompletionSource<ChatSettingsResult?>();
+        var submitting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saving = new TaskCompletionSource<bool>();
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            if (method.Name == "get_ApiBaseUrl")
+                return endpoint;
+            if (method.Name == "PublishChatUpdated")
+                published.Add(((ChatUpdatedEvent)args![0]!).Conversation);
+            if (method.Name == "ShowEditChatDialogAsync")
+                return dialog.Task;
+            if (method.Name == "UpdateConversationAsync")
+            {
+                updates++;
+                submitting.SetResult();
+                return saving.Task;
+            }
+            return InterfaceStub.Empty(method.ReturnType);
+        }
+
+        using var page = CreateViewModel(Handle, identity: identity);
+        page.CurrentConversation = new() { Id = "original", WorkUpdates = "inherit", Fresh = false };
+        var pending = page.EditChat();
+        var other = new ConversationViewModel { Id = "other", WorkUpdates = "inherit", Fresh = false };
+        if (duringDialog)
+            page.CurrentConversation = other;
+        dialog.SetResult(new(new ConversationDto
+            { Id = "original", WorkUpdates = "on_request", WorkUpdatesChanged = true, Fresh = true, FreshChanged = true },
+            () => optionSaves++));
+        if (!duringDialog)
+        {
+            await submitting.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            page.CurrentConversation = other;
+        }
+        if (switchOwner)
+            identity.Switch();
+        if (switchServer)
+            endpoint = "https://replacement.test";
+        saving.SetResult(true);
+        await pending;
+        if (duringDialog || switchOwner || switchServer)
+            Assert.Empty(published);
+        else
+        {
+            var saved = Assert.Single(published);
+            Assert.Equal("original", saved.Id);
+            Assert.Equal("on_request", saved.WorkUpdates);
+            Assert.True(saved.Fresh);
+        }
+        Assert.Equal(duringDialog ? 0 : 1, updates);
+        Assert.Equal(0, optionSaves);
+        Assert.Equal("other", other.Id);
+        Assert.Equal("inherit", other.WorkUpdates);
+        Assert.False(other.Fresh);
+    }
+
+    [Fact]
+    public void LiveChatUpdatesRespectPrivacySettingsAndIgnoreOlderSummaries()
+    {
+        EventHandler<ChatUpdatedEvent>? updated = null;
+        using var page = CreateViewModel((method, args) =>
+        {
+            if (method.Name == "add_ChatUpdated")
+                updated = (EventHandler<ChatUpdatedEvent>)args![0]!;
+            return InterfaceStub.Empty(method.ReturnType);
+        });
+        var originalDate = DateTime.UtcNow.AddDays(-1);
+        page.CurrentConversation = new() { Id = "chat", Fresh = false, WorkUpdates = "inherit", CreatedAt = originalDate };
+        void Push(string json)
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            var summary = GaiaDesktop.Services.Session.UserSessionService.MapConversationSummary(document.RootElement);
+            updated!(null, new() { Conversation = summary });
+        }
+
+        Push("""{"id":"chat","summaryVersion":4,"fresh":true,"workUpdates":"on_request","hasUnread":true}""");
+        Push("""{"id":"chat","summaryVersion":5,"title":"Changed"}""");
+        Push("""{"id":"chat","summaryVersion":3,"fresh":false,"workUpdates":"inherit"}""");
+        Assert.Equal("Changed", page.CurrentConversation.Title);
+        Assert.True(page.CurrentConversation.HasUnread);
+        Assert.True(page.CurrentConversation.Fresh);
+        Assert.Equal("on_request", page.CurrentConversation.WorkUpdates);
+
+        Push("""{"id":"chat","summaryVersion":6,"fresh":false,"workUpdates":"inherit","hasUnread":false}""");
+        Assert.False(page.CurrentConversation.HasUnread);
+        Assert.Equal("Changed", page.CurrentConversation.Title);
+        Assert.Equal(originalDate, page.CurrentConversation.CreatedAt);
+        Assert.False(page.CurrentConversation.Fresh);
+        Assert.Equal("inherit", page.CurrentConversation.WorkUpdates);
+    }
+
+    [Fact]
+    public async Task SavingATitleCannotRestoreOlderPrivacySettings()
+    {
+        var saving = new TaskCompletionSource<bool>();
+        ConversationDto? published = null;
+        object? Handle(MethodInfo method, object?[]? args)
+        {
+            if (method.Name == "ShowEditChatDialogAsync")
+            {
+                var edited = (ConversationDto)args![0]!;
+                edited.Title = "New title";
+                return Task.FromResult<ChatSettingsResult?>(new(edited));
+            }
+
+            if (method.Name == "UpdateConversationAsync")
+                return saving.Task;
+            if (method.Name == "PublishChatUpdated")
+                published = ((ChatUpdatedEvent)args![0]!).Conversation;
+
+            return InterfaceStub.Empty(method.ReturnType);
+        }
+
+        using var page = CreateViewModel(Handle);
+        page.CurrentConversation = new() { Id = "chat", Fresh = false, WorkUpdates = "inherit", SummaryVersion = 1 };
+        var pending = page.EditChat();
+        page.CurrentConversation.UpdateFromDto(new() { Id = "chat", Fresh = true, WorkUpdates = "on_request", SummaryVersion = 2 });
+        saving.SetResult(true);
+        await pending;
+
+        Assert.Equal("New title", page.CurrentConversation.Title);
+        Assert.True(page.CurrentConversation.Fresh);
+        Assert.Equal("on_request", page.CurrentConversation.WorkUpdates);
+        Assert.Equal(2, page.CurrentConversation.SummaryVersion);
+        Assert.NotNull(published);
+        Assert.Null(published.Fresh);
+        Assert.Null(published.WorkUpdates);
+        Assert.Null(published.SummaryVersion);
+
+        var row = new ConversationViewModel { Id = "chat", HasUnread = true, ProjectId = "active", AssistantId = "assistant" };
+        row.UpdateFromDto(published);
+        Assert.True(row.HasUnread);
+        Assert.Equal("active", row.ProjectId);
+        Assert.Equal("assistant", row.AssistantId);
     }
 
     [Theory]
@@ -874,12 +1039,14 @@ public sealed class ChatImageDraftSettingsTests
         Assert.False(page.FastModeEnabled);
     }
 
-    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle, ChatComposerDraftSession? drafts = null)
+    private static ChatPageViewModel CreateViewModel(Func<MethodInfo, object?[]?, object?> handle,
+        ChatComposerDraftSession? drafts = null, ChatIdentity? identity = null)
     {
         var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
         var dependencies = constructor.GetParameters().Select(parameter =>
         {
             if (parameter.ParameterType == typeof(ChatComposerDraftSession)) return drafts;
+            if (parameter.ParameterType == typeof(IGaiaTokenProvider)) return identity;
             if (!parameter.ParameterType.IsInterface) return null;
             var proxy = DispatchProxy.Create(parameter.ParameterType, typeof(InterfaceStub));
             ((InterfaceStub)proxy).Handler = handle;

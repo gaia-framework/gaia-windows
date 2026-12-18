@@ -14,6 +14,20 @@ namespace GaiaDesktop.Services.Audio
         private readonly WaveFormat waveFormat;
         private byte[]? leftoverBuffer;
         private int leftoverOffset;
+        private long outputBytes;
+        private long audioEnd;
+        private long queuedBytes;
+
+        // The driver position includes silence inserted on underrun. Track the actual last
+        // non-padding byte, even when a packet spans more than one driver request.
+        internal bool PlayedThrough(long deviceBytes)
+        {
+            if (Interlocked.Read(ref queuedBytes) != 0)
+                return false;
+
+            var end = Interlocked.Read(ref audioEnd);
+            return end > 0 && deviceBytes >= end;
+        }
 
         public StreamingWaveProvider(WaveFormat format)
         {
@@ -29,6 +43,7 @@ namespace GaiaDesktop.Services.Audio
         {
             // You can optionally split large buffers into smaller chunks,
             // but it's generally fine to enqueue as-is.
+            Interlocked.Add(ref queuedBytes, data.Length);
             audioQueue.Enqueue(data);
         }
 
@@ -40,6 +55,9 @@ namespace GaiaDesktop.Services.Audio
             while (audioQueue.TryDequeue(out _)) { }
             leftoverBuffer = null;
             leftoverOffset = 0;
+            Interlocked.Exchange(ref queuedBytes, 0);
+            Interlocked.Exchange(ref audioEnd, 0);
+            outputBytes = 0;
         }
 
         public int Read(byte[] buffer, int offset, int count)
@@ -90,6 +108,13 @@ namespace GaiaDesktop.Services.Audio
                     break;
             }
 
+            if (bytesReadTotal > 0)
+            {
+                Interlocked.Exchange(ref audioEnd, outputBytes + bytesReadTotal);
+                Interlocked.Add(ref queuedBytes, -bytesReadTotal);
+            }
+
+            outputBytes += count;
             // If we didn't get enough data, fill the rest with silence
             if (bytesReadTotal < count)
             {

@@ -13,7 +13,7 @@ using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.Services.Conversations;
-using Gaia.Sdk.Contracts.Models.Conversations;
+using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Models.Dialogs;
 using GaiaDesktop.Shared.Services.Assistants;
 using Gaia.Sdk.Projects;
@@ -31,6 +31,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private readonly IConversationService _conversationService;
         private readonly IAssistantService _assistantService;
         private readonly ProjectsClient _projectsClient;
+        private readonly IGaiaAuthorizationNotifications? _chatAuthorization;
+        private readonly IGaiaEndpointProvider? _chatEndpoint;
         private readonly CancellationTokenSource _lifetime = new();
         private Dictionary<string, string> _projectNames = new();
         private bool _loadingProjectNames;
@@ -50,8 +52,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ILoggerService loggerService,
             IConversationService conversationService,
             IAssistantService assistantService,
-            ProjectsClient projectsClient)
+            ProjectsClient projectsClient,
+            IGaiaTokenProvider? tokens = null,
+            IGaiaEndpointProvider? endpoint = null)
         {
+            _chatAuthorization = tokens as IGaiaAuthorizationNotifications;
+            _chatEndpoint = endpoint;
             _dialogService = dialogService;
             _chatNavigationService = chatNavigationService;
             _eventAggregator = eventAggregator;
@@ -183,6 +189,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             else
             {
                 var targetConversation = ConversationViewModel.FromDto(e.Conversation);
+                if (string.IsNullOrWhiteSpace(targetConversation.Title))
+                    targetConversation.Title = "Chat";
+                if (targetConversation.CreatedAt == default)
+                    targetConversation.CreatedAt = DateTime.UtcNow;
+
                 row = targetConversation;
                 var insertIndex = DetermineInsertIndex(targetConversation, null);
                 Chats.Insert(insertIndex, targetConversation);
@@ -244,23 +255,20 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var conversationDto = conversation.ToDto();
+            var generation = _chatAuthorization?.AuthorizationGeneration;
+            var endpoint = _chatEndpoint?.ApiBaseUrl;
+            bool SameSession() => !_isDisposed && generation == _chatAuthorization?.AuthorizationGeneration && endpoint == _chatEndpoint?.ApiBaseUrl;
 
-            var edit = await _dialogService.ShowEditChatDialogAsync(conversationDto);
-            if (edit == null || _isDisposed)
+            var edit = await _dialogService.ShowEditChatDialogAsync(conversation.ToDto());
+            if (edit == null || !SameSession())
                 return;
 
-            var updatedConversation = edit.Conversation;
             try
             {
-                var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams
-                {
-                    Id = updatedConversation.Id,
-                    Instructions = updatedConversation.Instructions,
-                    Title = updatedConversation.Title,
-                    Model = updatedConversation.Model,
-                    Fresh = updatedConversation.FreshChanged ? updatedConversation.Fresh : null, Delegation = updatedConversation.Delegation
-                });
+                var update = edit.ToUpdate();
+                var updated = await _conversationService.UpdateConversationAsync(update);
+                if (!SameSession())
+                    return;
 
                 if (!updated)
                 {
@@ -268,6 +276,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
+                var updatedConversation = ChatSettingsResult.SavedChanges(update);
                 conversation.UpdateFromDto(updatedConversation);
                 edit.ApplyModelOptions?.Invoke();
                 _eventAggregator.PublishChatUpdated(new ChatUpdatedEvent { Conversation = updatedConversation });
@@ -282,7 +291,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             catch (Exception ex)
             {
                 _loggerService.Error(ex, "Error updating chat");
-                _appNotificationService.Display(ex.Message);
+                if (SameSession())
+                    _appNotificationService.Display(ex.Message);
             }
         }
 

@@ -42,7 +42,9 @@ namespace GaiaDesktop.WinUI.Views.Dialogs
         {
             Loaded -= ContentDialog_Loaded;
             var projects = App.Current.ServiceHost.Services.GetRequiredService<ProjectsClient>();
-            await System.Threading.Tasks.Task.WhenAll(ViewModel.RefreshModelsAsync(), ViewModel.LoadProjectsAsync(projects));
+            var memory = App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Memories.IMemoryService>();
+            await System.Threading.Tasks.Task.WhenAll(ViewModel.RefreshModelsAsync(), ViewModel.LoadProjectsAsync(projects),
+                ViewModel.LoadChatDefaultAsync(memory));
         }
     }
 }

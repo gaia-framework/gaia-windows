@@ -372,3 +372,6 @@ artifacts/local-agent/*
 
 # Local comparison output; maintained qualification guides carry build identities.
 /artifacts/renewal-package-hashes.json
+/artifacts/context-ui/
+/artifacts/context-review/
+/artifacts/context-review-live/

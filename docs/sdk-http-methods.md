@@ -34,6 +34,16 @@ Use [ActivityClient](../src/Gaia.Sdk/README.md#activity-and-delegated-work) for 
 | `resolve`, `clear` | `ResolveAsync`, `ClearAsync` | `ResolveActivityContext`, `ClearActivityContext` |
 | `share`, `claim`, `revoke` | `ShareAsync`, `ClaimAsync`, `RevokeAsync` | `ShareDelegation`, `ClaimDelegation`, `RevokeDelegation` |
 
+## Contextual previews
+
+All three calls take a reviewed continuity revision and its original destination. Use the corresponding domain object to express an alternative or to review a draft. The protocol client uses the method named by the request builder with the `Async` suffix.
+
+| Domain method | Request builder |
+| --- | --- |
+| `InsightsClient.GetNextActionAsync` | `InsightsRequests.RecommendNextAction` |
+| `InsightsClient.CompareForecastAsync` | `InsightsRequests.ComparePlanningScenario` |
+| `ActivityClient.GetAdviceAsync` | `ActivityRequests.GetDelegationAdvice` |
+
 ## Computers and workspace desktops
 
 Use `ComputersClient` for inventory, paging, placement details, personal Computer selection, preferences and lifecycle operations. Supply the same operation ID when recovering a lifecycle request. Pass the selected Computer in `CreateRunRequestDto.ComputerId` and any retained workspace IDs in `WorkspaceIds`.

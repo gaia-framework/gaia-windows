@@ -7,13 +7,7 @@ public sealed class InsightOutlookCard
     public InsightOutlookCard(InsightOutlook data, IReadOnlyList<InsightSituationConnection> links, TimeZoneInfo zone)
     {
         Data = data;
-        Status = data.Status switch
-        {
-            "on_track" => "On track",
-            "at_risk" => "At risk",
-            "behind" => "Behind schedule",
-            _ => "Uncertain"
-        };
+        Status = StatusLabel(data.Status);
         Target = data.TargetAt is { } target ? $"Target · {TimeZoneInfo.ConvertTime(target, zone):g} ({zone.Id})" : "";
         var includesStart = data.Summary.StartsWith("Start by ", StringComparison.OrdinalIgnoreCase) ||
             data.Summary.StartsWith("Estimated latest start ", StringComparison.OrdinalIgnoreCase);
@@ -26,6 +20,16 @@ public sealed class InsightOutlookCard
             .Select(link => new InsightRelatedItem(link.Data.ItemId, link.Data.Title, $"Open evidence for {link.Data.Title}"))
             .ToList();
     }
+
+    internal static string StatusLabel(string status) => status switch
+    {
+        "on_track" => "On track",
+        "at_risk" => "At risk",
+        "behind" => "Behind schedule",
+        _ => "Uncertain"
+    };
+
+    public string EvidenceLabel { get; init; } = "Plan and supporting evidence";
 
     public InsightOutlook Data { get; }
 

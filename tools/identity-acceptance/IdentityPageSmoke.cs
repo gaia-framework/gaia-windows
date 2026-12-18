@@ -158,7 +158,9 @@ internal sealed partial class IdentityPageSmoke : App
     private async Task VerifyAsync()
     {
         var syntheticActivation = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVATION") == "true";
-        var access = syntheticActivation ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
+        var context = Environment.GetEnvironmentVariable("GAIA_CONTEXT_SMOKE");
+        var syntheticContext = context == "true";
+        var access = syntheticActivation || syntheticContext ? new Access("http://127.0.0.1:1/api/v1", "synthetic") : await LoginAsync();
         var voiceModel = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_MODEL");
         ServiceHost.Dispose();
         ServiceHost = ServiceConfiguration.BuildServiceHost(services =>
@@ -180,8 +182,15 @@ internal sealed partial class IdentityPageSmoke : App
 
             if (syntheticActivation)
                 ConfigureSyntheticActivation(services, access);
+            if (syntheticContext)
+                ConfigureContext(services, access);
         });
         var navigation = ServiceHost.Services.GetRequiredService<INavigationService>();
+        if (syntheticContext || context == "live")
+        {
+            await VerifyContextAsync(navigation, access, syntheticContext);
+            return;
+        }
         if (syntheticActivation)
         {
             await VerifyActivationAsync(navigation, access);
