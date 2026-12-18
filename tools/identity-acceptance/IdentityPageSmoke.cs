@@ -100,7 +100,15 @@ internal sealed partial class IdentityPageSmoke : App
                 password = json.RootElement.GetProperty("password").GetString()
             })
         };
-        request.Headers.TryAddWithoutValidation("Origin", "http://localhost:3000");
+        var origin = "http://localhost:3000";
+        if (json.RootElement.TryGetProperty("web", out var web))
+        {
+            var url = new Uri(web.GetString() ?? string.Empty);
+            Require(url.IsLoopback && url.Scheme is "http" or "https", "The test website must be loopback.");
+            origin = url.GetLeftPart(UriPartial.Authority);
+        }
+
+        request.Headers.TryAddWithoutValidation("Origin", origin);
         request.Headers.TryAddWithoutValidation("x-gaia-client", "gaia-web");
         using var http = new HttpClient();
         using var response = await http.SendAsync(request);

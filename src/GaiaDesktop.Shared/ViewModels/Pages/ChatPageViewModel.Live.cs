@@ -112,7 +112,7 @@ public partial class ChatPageViewModel
 
     public ObservableCollection<VoiceModelDto> VoiceModels { get; } = new();
 
-    public ObservableCollection<RealtimeVoiceInfoDto> VoiceChoices { get; } = new();
+    public ObservableCollection<RealtimeVoiceInfoDto> VoiceChoices { get; private set; } = new();
 
     private VoiceModelDto? selectedVoiceModel;
     private RealtimeVoiceInfoDto? selectedVoice;
@@ -145,6 +145,8 @@ public partial class ChatPageViewModel
         UpdateRealtimeCallBindings();
     }
 
+    public LiveToolHandlingViewModel LiveToolHandling { get; private set; } = new();
+
     public VoiceModelDto? SelectedVoiceModel
     {
         get => selectedVoiceModel;
@@ -154,11 +156,10 @@ public partial class ChatPageViewModel
             if (!SetProperty(ref selectedVoiceModel, value))
                 return;
 
-            VoiceChoices.Clear();
-
-            if (value != null)
-                foreach (var voice in value.Voices)
-                    VoiceChoices.Add(voice);
+            LiveToolHandling = new(value);
+            OnPropertyChanged(nameof(LiveToolHandling));
+            VoiceChoices = new(value?.Voices ?? []);
+            OnPropertyChanged(nameof(VoiceChoices));
 
             SelectedVoice = VoiceChoices.FirstOrDefault(voice => voice.Id == value?.DefaultVoice) ?? VoiceChoices.FirstOrDefault();
             OnPropertyChanged(nameof(RealtimeCallProviderLabel));

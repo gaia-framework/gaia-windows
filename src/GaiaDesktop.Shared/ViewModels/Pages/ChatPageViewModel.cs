@@ -1351,7 +1351,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 UseAudio = true,
                 ClientTransports = LiveCall.ClientTransports,
-                DelegationMode = RealtimeProviderSelection.DelegationMode(SelectedVoiceModel),
+                DelegationMode = LiveToolHandling.Mode,
                 SupportsSubagents = LiveCall.SupportsSubagents,
                 Instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim(),
                 Tools = BuildRealtimeSelectedTools(),

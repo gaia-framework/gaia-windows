@@ -109,6 +109,9 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
             }
 
             SetProperty(ref ready, value);
+            if (!value)
+                ResetCaptionPreview();
+
             OnPropertyChanged(nameof(ShowCamera));
             OnPropertyChanged(nameof(ShowCallEditor));
             RefreshCommands();
@@ -442,6 +445,13 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         var type = typeValue.GetString();
         var payload = value.GetProperty("payload");
 
+        if (type == "voice.caption.preview")
+        {
+            PreviewCaption(value, payload);
+
+            return true;
+        }
+
         if (ShouldCancelOffer(type, value, payload))
             callCoordinator?.CancelInsightOffer();
 
@@ -578,6 +588,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         {
             audio.ClearPlayer();
             PlaybackInterrupts++;
+            UpdateCaptionPreview(value, "assistant", null, "");
 
             return true;
         }
@@ -621,6 +632,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                     MergeRequests([named]);
                 break;
             case "voice.session.ready":
+                ResetCaptionPreview();
                 ApplyInputCapabilities(payload);
                 SessionId = value.GetProperty("sessionId").GetString();
                 conversationId = value.TryGetProperty("conversationId", out var conversation) ? conversation.GetString() : null;

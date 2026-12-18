@@ -22,9 +22,11 @@ param(
     [switch] $LiveActivityVoice,
     [switch] $ConfirmTestReminder,
     [string] $VoiceModel,
+    [ValidateSet("client", "responses")]
+    [string] $VoiceToolHandling,
     [switch] $VoiceRoom,
     [switch] $RecoverRoom,
-    [ValidateSet("Question", "PrepareRelease", "CheckRelease", "SetupFailure", "FreshRoom")]
+    [ValidateSet("Question", "StreamingCaptions", "PrepareRelease", "CheckRelease", "SetupFailure", "FreshRoom")]
     [string] $VoiceScenario = "Question"
 )
 $ErrorActionPreference = 'Stop'
@@ -38,6 +40,7 @@ if ($VoiceScenario -eq 'FreshRoom' -and !$VoiceRoom) { throw 'Use -VoiceScenario
 $env:GAIA_VOICE_TEST_ROOM = if ($VoiceRoom) { 'true' } else { 'false' }
 $env:GAIA_VOICE_RECOVER_ROOM = if ($RecoverRoom) { 'true' } else { 'false' }
 $env:GAIA_VOICE_TEST_MODEL = $VoiceModel
+$env:GAIA_VOICE_TEST_HANDLING = $VoiceToolHandling
 $env:GAIA_VOICE_TEST_SCENARIO = $VoiceScenario
 if ($RoundTripActivity -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' -and $_ -ne 'RoundTripActivity' }) -or $ReviewSetup -or $MarkReviewed)) {
     throw 'Run -RoundTripActivity separately with -Insights and a disposable owner.'
