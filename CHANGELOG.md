@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.15.0 - 2026-12-19
+
 - New OpenAI calls default to GPT-Live 1.2 when available. Saved models remain selected, including GPT-Live 1.1 and Realtime.
 - Share live video with GPT-Live 1.2 in Voice Chat and conversation calls. A large camera preview keeps captions and call controls within reach. Closing it stops sharing. Reconnecting requires fresh consent.
 - Gaia.Sdk adds H.264 video input for GPT-Live 1.2 and keeps JPEG frames available for Gemini. If streaming is unavailable, GPT-Live continues with audio.
