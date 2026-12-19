@@ -485,7 +485,8 @@
                                     Visibility="{x:Bind ViewModel.CatalogUnavailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             </InfoBar.ActionButton>
                         </InfoBar>
-                        <voiceControls:LiveVoicePanel ViewModel="{x:Bind ViewModel.LiveCall, Mode=OneWay}" />
+                        <voiceControls:LiveVoicePanel ViewModel="{x:Bind ViewModel.LiveCall, Mode=OneWay}"
+                            EndCallCommand="{x:Bind ViewModel.EndSessionCommand, Mode=OneWay}" />
                     </StackPanel>
                 </Border>
 

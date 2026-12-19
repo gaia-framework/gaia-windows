@@ -10,6 +10,7 @@
     <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.49.1" />
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.7" />
     <PackageReference Include="NAudio" Version="2.3.0" />
+    <PackageReference Include="Vortice.MediaFoundation" Version="3.8.3" />
     <PackageReference Include="Vortice.XAudio2" Version="3.8.3" />
   </ItemGroup>
 

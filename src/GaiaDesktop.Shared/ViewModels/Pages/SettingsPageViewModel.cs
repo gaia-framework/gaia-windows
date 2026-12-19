@@ -1677,7 +1677,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                _userSettingsService.Set(UserSettings.RealtimeProvider, value.Name);
+                if (!IsLoadingRealtimeProviders)
+                    _userSettingsService.Set(UserSettings.RealtimeProvider, value.Name);
+
                 SetVoiceDefaults(value, null, null);
             }
         }
@@ -1697,7 +1699,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!SetProperty(ref _selectedVoiceModel, value) || value == null)
                     return;
 
-                _userSettingsService.Set(UserSettings.RealtimeModel, value.Id);
+                if (!IsLoadingRealtimeProviders)
+                {
+                    if (_userSettingsService.Get<string>(UserSettings.RealtimeProvider) != value.Provider)
+                        _userSettingsService.Set(UserSettings.RealtimeProvider, value.Provider);
+
+                    _userSettingsService.Set(UserSettings.RealtimeModel, value.Id);
+                }
+
                 RealtimeVoices = new(value.Voices);
                 SelectedRealtimeVoice = value.Voices.FirstOrDefault(voice => voice.Id == value.DefaultVoice) ?? value.Voices.FirstOrDefault();
                 OnPropertyChanged(nameof(SelectedRealtimeModel));
@@ -1730,7 +1739,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                _userSettingsService.Set(UserSettings.RealtimeVoice, value.Id);
+                if (!IsLoadingRealtimeProviders)
+                    _userSettingsService.Set(UserSettings.RealtimeVoice, value.Id);
             }
         }
 
@@ -4156,8 +4166,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     _selectedRealtimeProvider = provider;
                     OnPropertyChanged(nameof(SelectedRealtimeProvider));
                     OnPropertyChanged(nameof(SelectedRealtimeModel));
-                    _userSettingsService.Set(UserSettings.RealtimeProvider, provider.Name);
-
+                    // Keep the user's settings if a preferred deployment is temporarily absent.
                     SetVoiceDefaults(provider, savedModel, savedVoice);
                     if (SelectedRealtimeVoice == null)
                     {

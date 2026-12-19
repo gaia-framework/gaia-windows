@@ -76,7 +76,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 SetupError = string.Empty;
                 Platform = value.Provider;
-                _userSettingsService.Set(UserSettings.RealtimeModel, value.Id);
+
+                if (!_applyingVoiceCatalog)
+                    _userSettingsService.Set(UserSettings.RealtimeModel, value.Id);
+
                 _selectedRealtimeProvider = RealtimeProviders.FirstOrDefault(provider => string.Equals(provider.Name, value.Provider, StringComparison.OrdinalIgnoreCase));
                 RealtimeVoices = new(value.Voices);
                 SelectedRealtimeVoice = value.Voices.FirstOrDefault(voice => voice.Id == value.DefaultVoice) ?? value.Voices.FirstOrDefault();
@@ -88,6 +91,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private string _setupError = string.Empty;
         private bool _catalogUnavailable;
         private int _catalogRequest;
+        private bool _applyingVoiceCatalog;
         private string _platform = "openai";
         private string _transcript = "";
         private string _messageText = "";
@@ -161,12 +165,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             set
             {
-                if (!SetVoiceProperty(ref _platform, value))
-                {
-                    return;
-                }
+                SetVoiceProperty(ref _platform, value);
 
-                if (!string.IsNullOrWhiteSpace(value))
+                if (!_applyingVoiceCatalog && !string.IsNullOrWhiteSpace(value)
+                    && _userSettingsService.Get<string>(UserSettings.RealtimeProvider) != value)
                 {
                     _userSettingsService.Set(UserSettings.RealtimeProvider, value);
                 }
@@ -243,7 +245,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                _userSettingsService.Set(UserSettings.RealtimeVoice, value.Id);
+                if (!_applyingVoiceCatalog)
+                    _userSettingsService.Set(UserSettings.RealtimeVoice, value.Id);
             }
         }
 
@@ -253,8 +256,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public string ModelGuidance => SelectedVoiceModel?.Capabilities switch
         {
-            { ContinuousVideo: true, TextContext: true } => "Speak, type or attach images. You can also share a camera during the call.",
-            { ContinuousVideo: true } => "Speak naturally, even while GAIA is talking. Camera sharing is optional. Typing is unavailable.",
+            { ContinuousVideo: true, TextContext: true } => "Speak or type during the call. Your camera stays off until you choose to share it.",
+            { ContinuousVideo: true } => "Speak naturally, even while GAIA is talking. You can share your camera during the call. Typing is unavailable.",
+            { TextContext: true, DelegatedWork: true } => "Speak or type during the call. Camera sharing is unavailable for this call.",
             { TextContext: false, DelegatedWork: true } => "Speak naturally, even while GAIA is talking. Typing is unavailable.",
             _ => "Choose a provider, model and voice before connecting."
         };
@@ -461,16 +465,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
                 CatalogUnavailable = false;
                 SetupError = string.Empty;
-                RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
-                VoiceModels.Clear();
+                // A partial catalog can require a temporary fallback. Only user choices should persist.
+                _applyingVoiceCatalog = true;
+                try
+                {
+                    RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
+                    VoiceModels.Clear();
 
-                foreach (var model in RealtimeProviderSelection.AvailableModels(catalog))
-                    VoiceModels.Add(model);
+                    foreach (var model in RealtimeProviderSelection.AvailableModels(catalog))
+                        VoiceModels.Add(model);
 
-                _selectedRealtimeProvider = provider;
-                _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
-                Platform = provider.Name;
-                ApplyProvider(provider, savedModel, savedVoice);
+                    _selectedRealtimeProvider = provider;
+                    _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
+                    Platform = provider.Name;
+                    ApplyProvider(provider, savedModel, savedVoice);
+                }
+                finally
+                {
+                    _applyingVoiceCatalog = false;
+                }
             });
         }
 
@@ -587,7 +600,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 lifetime.Token.ThrowIfCancellationRequested();
 
-                var connected = SelectedVoiceModel != null && conversationId != null ? await _realtimeVoiceSessionService.ConnectVoiceAsync(SelectedVoiceModel, conversationId, cancellationToken: lifetime.Token) : SelectedVoiceModel?.IsLive == true ? throw new InvalidOperationException("Live requires an owned conversation.") : await _realtimeVoiceSessionService.ConnectAsync(Platform, conversationId, lifetime.Token);
+                var selectedModel = SelectedVoiceModel;
+                if (selectedModel?.IsLive == true && conversationId == null)
+                    throw new InvalidOperationException("Live requires an owned conversation.");
+
+                var connected = selectedModel != null && conversationId != null
+                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, conversationId, cancellationToken: lifetime.Token)
+                    : await _realtimeVoiceSessionService.ConnectAsync(Platform, conversationId, lifetime.Token);
 
                 if (lifetime.IsCancellationRequested || _ending)
                 {
@@ -600,7 +619,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 _realtimeSession = connected;
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId));
+                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId, selectedModel));
 
                 if (_realtimeSession.IsOpen)
                 {

@@ -1,10 +1,10 @@
 using System;
-using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
 using GaiaDesktop.Shared.ViewModels.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace GaiaDesktop.WinUI.Views.Controls.Voice;
 
@@ -27,6 +27,15 @@ public sealed partial class LiveVoicePanel : UserControl
     {
         get => (LiveCallViewModel?)GetValue(ViewModelProperty);
         set => SetValue(ViewModelProperty, value);
+    }
+
+    public static readonly DependencyProperty EndCallCommandProperty = DependencyProperty.Register(
+        nameof(EndCallCommand), typeof(ICommand), typeof(LiveVoicePanel), new PropertyMetadata(null));
+
+    public ICommand? EndCallCommand
+    {
+        get => (ICommand?)GetValue(EndCallCommandProperty);
+        set => SetValue(EndCallCommandProperty, value);
     }
 
     public static readonly DependencyProperty ShowInputProperty = DependencyProperty.Register(nameof(ShowInput), typeof(bool), typeof(LiveVoicePanel), new PropertyMetadata(true));
@@ -118,8 +127,6 @@ public sealed partial class LiveVoicePanel : UserControl
             model.PropertyChanged -= CameraUpdated;
             model.StopCamera();
         }
-
-        Preview.Source = null;
     }
 
     private void CameraUpdated(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -130,21 +137,33 @@ public sealed partial class LiveVoicePanel : UserControl
                 if (IsLoaded && ViewModel?.ShowCameraPicker == true)
                     CameraPicker.Focus(FocusState.Programmatic);
             });
+    }
 
-        if (args.PropertyName != nameof(LiveCallViewModel.CameraPreview))
+    private async void StartCamera_Click(object sender, RoutedEventArgs args)
+    {
+        if (activityOpen || !IsLoaded || XamlRoot == null || EndCallCommand == null ||
+            ViewModel is not { ShowCameraPicker: true } owner || !owner.StartCameraCommand.CanExecute(null))
             return;
 
-        if (ViewModel?.CameraPreview is not { } jpeg)
+        var dialog = new Dialogs.LiveCameraDialog(owner, EndCallCommand, XamlRoot)
         {
-            Preview.Source = null;
-            return;
+            RequestedTheme = ActualTheme
+        };
+
+        activityOpen = true;
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            activityOpen = false;
+            if (IsLoaded && ReferenceEquals(ViewModel, owner))
+                CameraButton.Focus(FocusState.Programmatic);
         }
 
-        using var stream = new MemoryStream(jpeg, writable: false);
-        using var source = stream.AsRandomAccessStream();
-        var image = new BitmapImage { DecodePixelWidth = 192 };
-        image.SetSource(source);
-        Preview.Source = image;
+        if (dialog.ReviewActivity && IsLoaded && ReferenceEquals(ViewModel, owner) && owner.HasActivity)
+            await ShowActivityAsync();
     }
 
     private async void Recordings_Click(object sender, RoutedEventArgs args)
@@ -169,7 +188,9 @@ public sealed partial class LiveVoicePanel : UserControl
         }
     }
 
-    private async void Activity_Click(object sender, RoutedEventArgs args)
+    private async void Activity_Click(object sender, RoutedEventArgs args) => await ShowActivityAsync();
+
+    private async Task ShowActivityAsync()
     {
         if (activityOpen || ViewModel == null || XamlRoot == null)
             return;

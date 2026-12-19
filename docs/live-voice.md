@@ -1,19 +1,44 @@
 # Live voice on Windows
 
-## Gemini Live 1 and Gemini Live Duplex 1
+## Choose a Live model
 
 Choose a model in **Voice Chat** or the call menu in a conversation. **Settings → Realtime Voice**
 sets the provider, model and voice for future calls. GAIA lists configured models and their available
-voices. Both Gemini Live models use the same call controls, rolling transcript, delegated tasks and
+voices.
+
+OpenAI defaults to **GPT-Live 1.2** when available and you have no saved selection. You can
+still select **GPT-Live 1.1** or Realtime. Azure uses its own deployment defaults.
+
+Use **GPT-Live 1.2** under OpenAI to share your camera during a call. Use **Tool handling**
+to choose GAIA or provider delegation when the server offers both. Windows checks the active
+call's video capability before offering camera controls. GPT-Live 1.1 and calls with video
+disabled have no camera button. With **Provider (Responses)**, a delegated task can also
+receive sampled frames from shared video. Sending a saved image is separate and requires
+an image-capable reasoning model in the conversation.
+
+Both Gemini Live models use the same call controls, rolling transcript, delegated tasks and
 approval flow. Gemini Live 1 also accepts typed messages and images. During a Duplex call, speak
 to GAIA and it can respond while you talk. An existing text draft stays available after the call.
 
+## Share a camera
+
 Calls start with the camera off. If the model and deployment allow it, choose **Share camera**,
 pick a built-in or external camera, then choose **Start sharing**. Select **Cancel** to leave
-the picker without starting capture. The preview shows the latest frame. Windows sends up to
-one JPEG per second over GAIA's authenticated call connection. These frames stay out of the
-Media Library. Muting the microphone keeps the camera on. Choose **Stop sharing**, switch away from the main
-window, leave the call view or end the call to turn the camera off. Reconnecting does not restart it.
+the picker without starting capture. The large preview keeps live captions, microphone,
+speaker and end-call controls in view. Choose **Switch camera** to cycle through available
+devices. Opening **Activity** stops camera sharing so you can review a task or approval.
+
+The live preview runs locally. The status beside it shows how often Windows can send video.
+When the selected model and the active session both allow streaming, Windows sends H.264 over
+GAIA's authenticated call connection. GPT-Live 1.2 defaults to 30 fps. Deployments can allow
+up to 60 fps. The actual rate depends on the camera, encoder and network. Windows prioritizes
+speech and drops late video frames. GPT-Live 1.2 requires H.264. If your server, camera or
+Windows codec cannot stream, Windows reports that video is unavailable and keeps the audio
+call connected. Gemini Live sends up to one JPEG per second while the local preview stays live.
+
+Frames stay out of the Media Library. Muting the microphone keeps the camera on. Choose
+**Stop sharing**, press **Esc**, switch away from the window, leave the call view or end
+the call to turn the camera off. Reconnecting does not restart it.
 
 No camera is required. The audio call continues if a camera is unavailable.
 If access is denied, choose **Open camera settings** to review Windows permissions.

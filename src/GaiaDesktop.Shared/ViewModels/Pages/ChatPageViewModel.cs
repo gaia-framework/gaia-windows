@@ -1283,11 +1283,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 lifetime.Token.ThrowIfCancellationRequested();
 
-                var platform = SelectedVoiceModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
+                var selectedModel = SelectedVoiceModel;
+                var platform = selectedModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
                 _playback.Reset();
                 await SetRealtimeCallStatusAsync("Connecting");
 
-                var connected = SelectedVoiceModel != null ? await _realtimeVoiceSessionService.ConnectVoiceAsync(SelectedVoiceModel, CurrentConversation.Id, cancellationToken: lifetime.Token) : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, lifetime.Token);
+                var connected = selectedModel != null
+                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id, cancellationToken: lifetime.Token)
+                    : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, lifetime.Token);
 
                 if (lifetime.IsCancellationRequested || voiceEnding || _isDisposed)
                 {
@@ -1302,7 +1305,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _realtimeVoiceSession = connected;
                 await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession,
                     CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
-                        ? chat.Id : null));
+                        ? chat.Id : null, selectedModel));
 
                 if (_realtimeVoiceSession == null || !_realtimeVoiceSession.IsOpen)
                 {

@@ -10,6 +10,10 @@ public interface ILiveVoiceSession : IRealtimeVoiceSession
     Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("This voice connection does not accept camera frames.");
 
+    /// <summary>Offer each encoded Annex B access unit in order. Start with an IDR including SPS and PPS.</summary>
+    Task SendVideoAccessUnitAsync(ReadOnlyMemory<byte> h264, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This voice connection does not accept video streams.");
+
     Task MediaReadyAsync(int mediaGeneration, CancellationToken cancellationToken = default) => throw new NotSupportedException("This connection has no RTC media adapter.");
 
     Task ReportRtcPlaybackAsync(VoiceRtcPlaybackReport report, CancellationToken cancellationToken = default) => throw new NotSupportedException("This connection has no RTC media adapter.");
