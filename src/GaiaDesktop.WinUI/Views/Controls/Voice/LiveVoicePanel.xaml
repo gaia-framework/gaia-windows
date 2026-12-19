@@ -48,32 +48,23 @@
                               MinWidth="0" DisplayMemberPath="Name"
                               ItemsSource="{x:Bind ViewModel.Cameras, Mode=OneWay}"
                               SelectedItem="{x:Bind ViewModel.SelectedCamera, Mode=TwoWay}" />
-                    <TextBlock Text="Your voice model receives one frame each second. Muting the microphone keeps the camera on."
+                    <TextBlock Text="{x:Bind ViewModel.CameraGuidance, Mode=OneWay}"
                                TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button Content="Start sharing" Command="{x:Bind ViewModel.StartCameraCommand, Mode=OneWay}"
+                    <TextBlock Text="With Provider (Responses), the model handling a task can also receive sampled frames."
+                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="{x:Bind ViewModel.ShowVideoDelegationNotice, Mode=OneWay, Converter={StaticResource Visible}}" />
+                    <TextBlock Text="Closing the preview or switching apps stops sharing." TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button Content="Start sharing" Click="StartCamera_Click"
                             Style="{StaticResource AccentButtonStyle}" />
                 </StackPanel>
             </Border>
-            <Grid ColumnSpacing="10" Visibility="{x:Bind ViewModel.CameraStatus, Mode=OneWay, Converter={StaticResource HasText}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Border CornerRadius="6" Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                        Visibility="{x:Bind ViewModel.SharingCamera, Mode=OneWay, Converter={StaticResource Visible}}">
-                    <Image x:Name="Preview" Width="96" Height="60" Stretch="Uniform"
-                           AutomationProperties.Name="Camera preview" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{x:Bind ViewModel.CameraStatus, Mode=OneWay}" TextWrapping="Wrap"
-                               Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
-                    <HyperlinkButton Content="Open camera settings" NavigateUri="ms-settings:privacy-webcam"
-                                     Visibility="{x:Bind ViewModel.CameraAccessDenied, Mode=OneWay, Converter={StaticResource Visible}}" />
-                    <TextBlock Text="1 frame per second. Switching away stops sharing." TextWrapping="Wrap"
-                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Visibility="{x:Bind ViewModel.SharingCamera, Mode=OneWay, Converter={StaticResource Visible}}" />
-                </StackPanel>
-            </Grid>
+            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.CameraStatus, Mode=OneWay, Converter={StaticResource HasText}}">
+                <TextBlock Text="{x:Bind ViewModel.CameraStatus, Mode=OneWay}" TextWrapping="Wrap"
+                           Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
+                <HyperlinkButton Content="Open camera settings" NavigateUri="ms-settings:privacy-webcam"
+                                 Visibility="{x:Bind ViewModel.CameraAccessDenied, Mode=OneWay, Converter={StaticResource Visible}}" />
+            </StackPanel>
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="12"
                     Visibility="{x:Bind ViewModel.HasBriefing, Mode=OneWay, Converter={StaticResource Visible}}">

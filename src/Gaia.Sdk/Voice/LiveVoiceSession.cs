@@ -35,7 +35,8 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         long Created,
         TaskCompletionSource Completion,
         CancellationToken Cancellation,
-        bool Video = false);
+        bool Video = false,
+        bool Streaming = false);
 
     private readonly WebSocket _socket;
     private readonly WebSocketRenewalClient? _authorization;
@@ -59,6 +60,11 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
     private bool _acceptsText = true;
     private int _videoPending;
     private long _lastVideoSent;
+    private int _videoStreamFps;
+    private int _videoSequence = -1;
+    private int _needsKeyFrame = 1;
+    private long _lastVideoTimestamp = -1;
+    private long _nextVideoFrame;
     private VoiceSendException? _sendFailure;
 
     // ClientWebSocket.Abort can dispose the socket before the failing sender hands off to recovery.
@@ -188,7 +194,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
     public Task SendPlaybackCompletedAsync(string continuationId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-    public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default)
+    private void EnsureVideoAllowed(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -197,6 +203,13 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
         if (!_acceptsVideo)
             throw new NotSupportedException("This call does not accept camera frames.");
+    }
+
+    public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default)
+    {
+        EnsureVideoAllowed(cancellationToken);
+        if (VoiceModelDto.RequiresH264(_modelId, _videoStreamFps))
+            throw new NotSupportedException("This call requires an H.264 stream.");
 
         if (jpeg.Length is < 5 or > 131_072 || jpeg.Span[0] != 0xff || jpeg.Span[1] != 0xd8 || jpeg.Span[2] != 0xff
             || jpeg.Span[^2] != 0xff || jpeg.Span[^1] != 0xd9)
@@ -208,6 +221,86 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         if (Interlocked.Read(ref _queuedBytes) != 0 || (last != 0 && Stopwatch.GetElapsedTime(last) < TimeSpan.FromSeconds(1)))
             return Task.CompletedTask;
 
+        return OfferVideoAsync(new { jpeg }, streaming: false, cancellationToken);
+    }
+
+    public Task SendVideoAccessUnitAsync(ReadOnlyMemory<byte> h264, CancellationToken cancellationToken = default)
+    {
+        EnsureVideoAllowed(cancellationToken);
+        if (_videoStreamFps <= 0)
+            throw new NotSupportedException("This call does not accept H.264.");
+
+        // Sequence numbers count all encoded frames, including those discarded by backpressure.
+        var sequence = Interlocked.Increment(ref _videoSequence);
+        if (h264.Length > 131_072 || Interlocked.Read(ref _queuedBytes) > 4096)
+            return DropVideo(streaming: true);
+
+        var key = InspectVideoUnit(h264.Span);
+        if (key == null)
+        {
+            Volatile.Write(ref _needsKeyFrame, 1);
+            throw new ArgumentException("Expected Annex B video with SPS and PPS on every IDR.", nameof(h264));
+        }
+
+        if (!key.Value && Volatile.Read(ref _needsKeyFrame) != 0)
+            return Task.CompletedTask;
+
+        // Allow short scheduling jitter like the other clients, without sending a burst after a stall.
+        var now = Stopwatch.GetTimestamp();
+        var interval = Stopwatch.Frequency / _videoStreamFps;
+        var next = Interlocked.Read(ref _nextVideoFrame);
+        var timestampMs = (long)Stopwatch.GetElapsedTime(_started, now).TotalMilliseconds;
+        if (next - now > 3 * interval || timestampMs <= Interlocked.Read(ref _lastVideoTimestamp))
+            return DropVideo(streaming: true);
+
+        Interlocked.Exchange(ref _nextVideoFrame, Math.Max(next, now) + interval);
+        Interlocked.Exchange(ref _lastVideoTimestamp, timestampMs);
+        return OfferVideoAsync(new { h264, timestampMs, sequence }, streaming: true, cancellationToken);
+    }
+
+    private static bool? InspectVideoUnit(ReadOnlySpan<byte> h264)
+    {
+        var sps = false;
+        var pps = false;
+
+        ReadOnlySpan<byte> prefix = [0, 0, 1];
+        var start = h264.IndexOf(prefix);
+        if (start != 0 && (start != 1 || h264[0] != 0))
+            return null;
+
+        while ((start = h264.IndexOf(prefix)) >= 0 && start + 3 < h264.Length)
+        {
+            h264 = h264[(start + 3)..];
+            switch (h264[0] & 31)
+            {
+                case 7:
+                    sps = true;
+                    break;
+                case 8:
+                    pps = true;
+                    break;
+                case 1:
+                    return false;
+                case 5 when sps && pps:
+                    return true;
+                case 5:
+                    return null;
+            }
+        }
+
+        return null;
+    }
+
+    private Task DropVideo(bool streaming)
+    {
+        if (streaming)
+            Volatile.Write(ref _needsKeyFrame, 1);
+
+        return Task.CompletedTask;
+    }
+
+    private Task OfferVideoAsync<T>(T payload, bool streaming, CancellationToken cancellationToken)
+    {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
             version = 1,
@@ -216,19 +309,22 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
             sessionId = SessionId,
             epoch = _epoch,
             generation = _generation,
-            payload = new { jpeg }
+            payload
         }, GaiaJson.Options);
 
         if (Interlocked.CompareExchange(ref _videoPending, 1, 0) != 0)
-            return Task.CompletedTask;
+            return DropVideo(streaming);
+
+        if (streaming)
+            Volatile.Write(ref _needsKeyFrame, 0);
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        if (_writes.Writer.TryWrite(new(bytes, false, 0, Stopwatch.GetTimestamp(), completion, cancellationToken, Video: true)))
+        if (_writes.Writer.TryWrite(new(bytes, false, 0, Stopwatch.GetTimestamp(), completion, cancellationToken, Video: true, Streaming: streaming)))
             return AwaitWriteAsync(completion.Task, cancellationToken);
 
         Volatile.Write(ref _videoPending, 0);
-        return Task.CompletedTask;
+        return DropVideo(streaming);
     }
 
     public async Task SendAudioAsync(byte[] audio, CancellationToken cancellationToken = default)
@@ -303,6 +399,9 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                 {
                     if (write.Video && SkipVideo(write))
                     {
+                        if (write.Streaming)
+                            Volatile.Write(ref _needsKeyFrame, 1);
+
                         write.Completion.TrySetResult();
                         continue;
                     }
@@ -330,7 +429,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                     using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, sendToken);
                     writeLifetime.CancelAfter(TimeSpan.FromSeconds(5));
 
-                    if (write.Video)
+                    if (write.Video && !write.Streaming)
                         Interlocked.Exchange(ref _lastVideoSent, Stopwatch.GetTimestamp());
 
                     await _socket.SendAsync(bytes, write.Audio ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true, writeLifetime.Token).ConfigureAwait(false);
@@ -378,7 +477,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
         return write.Cancellation.IsCancellationRequested || _closeRequested || _closing
             || Stopwatch.GetElapsedTime(write.Created).TotalMilliseconds > 200
-            || (last != 0 && Stopwatch.GetElapsedTime(last) < TimeSpan.FromSeconds(1));
+            || (!write.Streaming && last != 0 && Stopwatch.GetElapsedTime(last) < TimeSpan.FromSeconds(1));
     }
 
     public async Task<RealtimeVoiceSessionMessage> ReceiveAsync(CancellationToken cancellationToken = default)
@@ -550,6 +649,8 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         if (model.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Object)
         {
             _acceptsVideo = capabilities.TryGetProperty("continuousVideo", out var video) && video.ValueKind == JsonValueKind.True;
+            _videoStreamFps = capabilities.TryGetProperty("videoStreamFps", out var rate) && rate.ValueKind == JsonValueKind.Number
+                && rate.TryGetInt32(out var fps) && fps is > 0 and <= 60 ? fps : 0;
             _acceptsText = !capabilities.TryGetProperty("textContext", out var text) || text.ValueKind != JsonValueKind.False;
         }
     }

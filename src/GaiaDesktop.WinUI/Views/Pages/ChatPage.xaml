@@ -1153,13 +1153,15 @@
                     CornerRadius="4"
                     IsEnabled="{x:Bind ChatViewModel.CanEndRealtimeCall, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE71A;" />
+                        <Viewbox Width="16" Height="16"><SymbolIcon Symbol="HangUp" /></Viewbox>
                         <TextBlock Text="End Call" />
                     </StackPanel>
                 </Button>
                 <StackPanel Grid.Row="1" Grid.ColumnSpan="4">
                     <companion:CompanionStage Role="Voice" />
-                    <voiceControls:LiveVoicePanel ShowInput="False" ShowDetails="False" Margin="0,10,0,0" ViewModel="{x:Bind ChatViewModel.LiveCall, Mode=OneWay}" />
+                    <voiceControls:LiveVoicePanel ShowInput="False" ShowDetails="False" Margin="0,10,0,0"
+                        ViewModel="{x:Bind ChatViewModel.LiveCall, Mode=OneWay}"
+                        EndCallCommand="{x:Bind ChatViewModel.EndRealtimeCallCommand, Mode=OneWay}" />
                 </StackPanel>
             </Grid>
         </Border>

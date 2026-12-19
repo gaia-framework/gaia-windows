@@ -1195,6 +1195,15 @@ public sealed partial class LiveCallViewModelTests
     {
         public List<byte[]> CameraFrames { get; } = [];
 
+        public List<byte[]> CameraVideo { get; } = [];
+
+        public Task SendVideoAccessUnitAsync(ReadOnlyMemory<byte> h264, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CameraVideo.Add(h264.ToArray());
+            return Task.CompletedTask;
+        }
+
         public Task SendVideoFrameAsync(ReadOnlyMemory<byte> jpeg, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();

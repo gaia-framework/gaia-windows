@@ -302,7 +302,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Begin(ILiveVoiceSession? current, string? eligibleInsightConversationId = null)
+    public void Begin(ILiveVoiceSession? current, string? eligibleInsightConversationId = null, VoiceModelDto? selectedModel = null)
     {
         UnsubscribeRecovery();
         roomAudio?.Dispose();
@@ -319,6 +319,9 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         data?.StopReplay();
         session = current;
         textAllowed = true;
+        cameraModelId = selectedModel is { IsLive: true, Capabilities.ContinuousVideo: true } ? selectedModel.Id : null;
+        catalogStreamFps = selectedModel?.Capabilities?.VideoStreamFps is > 0 and <= 60
+            ? selectedModel.Capabilities.VideoStreamFps.Value : 0;
         videoAllowed = false;
         OnPropertyChanged(nameof(AcceptsText));
         protocolEpoch = 0;

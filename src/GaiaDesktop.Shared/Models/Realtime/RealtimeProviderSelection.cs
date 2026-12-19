@@ -12,8 +12,18 @@ namespace GaiaDesktop.Shared.Models.Realtime
         public static List<VoiceModelDto> AvailableModels(VoiceCatalogDto? catalog) =>
             catalog?.Models.Where(IsAvailable).ToList() ?? [];
 
+        private static VoiceModelDto? OpenAiLiveDefault(IEnumerable<VoiceModelDto> available)
+        {
+            var live = available.Where(model => model.IsLive &&
+                string.Equals(model.Provider, "openai", StringComparison.OrdinalIgnoreCase));
+
+            // Earlier catalogs offered 1.2 without marking a default for the Live runtime.
+            return live.FirstOrDefault(model => model.IsDefault)
+                ?? live.FirstOrDefault(model => model.ProviderModel == "gpt-live-1.2");
+        }
+
         // A configured Live deployment can exist without a legacy Realtime endpoint.
-        // Keep legacy providers first and use their defaults when both runtimes exist.
+        // Keep the provider order independent of the preferred call model.
         public static IReadOnlyList<RealtimeProviderInfoDto> ForCalls(
             RealtimeProvidersResponseDto? legacy,
             IEnumerable<VoiceModelDto> models)
@@ -26,7 +36,8 @@ namespace GaiaDesktop.Shared.Models.Realtime
                 if (providers.Any(item => string.Equals(item.Name, group.Key, StringComparison.OrdinalIgnoreCase)))
                     continue;
 
-                var primary = group.FirstOrDefault(model => model.Runtime == "realtime" && model.IsDefault)
+                var primary = OpenAiLiveDefault(group)
+                    ?? group.FirstOrDefault(model => model.Runtime == "realtime" && model.IsDefault)
                     ?? group.FirstOrDefault(model => model.Runtime == "realtime")
                     ?? group.FirstOrDefault(model => model.IsDefault)
                     ?? group.First();
@@ -55,6 +66,7 @@ namespace GaiaDesktop.Shared.Models.Realtime
                 string.Equals(model.Provider, provider.Name, StringComparison.OrdinalIgnoreCase)).ToList();
 
             return available.FirstOrDefault(model => model.Id == savedModel)
+                ?? OpenAiLiveDefault(available)
                 ?? available.FirstOrDefault(model => model.ProviderModel == provider.DefaultModel)
                 ?? available.FirstOrDefault(model => model.Runtime == "realtime")
                 ?? available.FirstOrDefault(model => model.IsDefault)
