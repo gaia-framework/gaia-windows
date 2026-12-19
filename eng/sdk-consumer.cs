@@ -4,22 +4,30 @@ using Gaia.Sdk.Protocol;
 using System.Net;
 using System.Net.Http.Json;
 
-using var http = new HttpClient(new FixtureTransport()) { BaseAddress = new Uri("https://gaia.example/api/v1/") };
-var host = new FixtureHost();
-var client = new AssistantsClient(http, host, host, host);
-var assistant = await client.GetAssistantAsync("workshop");
-if (assistant.Name != "Workshop" || assistant.Delegation?.Enabled != true)
-    throw new InvalidOperationException("Unexpected assistant response from the packaged client.");
+namespace Gaia.Sdk.SmokeTests;
 
-using var request = AssistantsRequests.GetAssistant(assistant.Id);
-if (new Uri(http.BaseAddress, request.RequestUri!).AbsolutePath != "/api/v1/assistants/workshop")
-    throw new InvalidOperationException("Incorrect protocol request path.");
+internal static class Program
+{
+    public static async Task Main(string[] args)
+    {
+        using var http = new HttpClient(new FixtureTransport()) { BaseAddress = new Uri("https://gaia.example/api/v1/") };
+        var host = new FixtureHost();
+        var client = new AssistantsClient(http, host, host, host);
+        var assistant = await client.GetAssistantAsync("workshop");
+        if (assistant.Name != "Workshop" || assistant.Delegation?.Enabled != true)
+            throw new InvalidOperationException("Unexpected assistant response from the packaged client.");
 
-var protocol = new GaiaProtocolClient(http, host, host, host);
-if ((await protocol.GetAssistantAsync("workshop")).Assistant.Name != assistant.Name)
-    throw new InvalidOperationException("Typed protocol and domain client disagree.");
-if (args.Length == 1) ContractExamples.Verify(args[0]);
-Console.WriteLine("Standalone NuGet consumer passed.");
+        using var request = AssistantsRequests.GetAssistant(assistant.Id);
+        if (new Uri(http.BaseAddress, request.RequestUri!).AbsolutePath != "/api/v1/assistants/workshop")
+            throw new InvalidOperationException("Incorrect protocol request path.");
+
+        var protocol = new GaiaProtocolClient(http, host, host, host);
+        if ((await protocol.GetAssistantAsync("workshop")).Assistant.Name != assistant.Name)
+            throw new InvalidOperationException("Typed protocol and domain client disagree.");
+        if (args.Length == 1) ContractExamples.Verify(args[0]);
+        Console.WriteLine("Standalone NuGet consumer passed.");
+    }
+}
 
 sealed class FixtureHost : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
 {

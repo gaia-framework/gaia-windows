@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
+
 ## v1.15.0 - 2026-12-19
 
 - New OpenAI calls default to GPT-Live 1.2 when available. Saved models remain selected, including GPT-Live 1.1 and Realtime.

@@ -540,7 +540,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private const int ConnectedDeviceCommandsPageSize = 50;
         private const string CustomLocalAgentRuntimeName = "__custom_local_agent_runtime__";
         private const string CustomLocalAgentRuntimeDisplayName = "Custom local-agent runtime...";
-        private static readonly Regex ConnectedDeviceRuntimeNamePattern = new("^[A-Za-z0-9._:-]+$", RegexOptions.Compiled);
+        private static readonly Regex ConnectedDeviceRuntimeNamePattern = new("^[A-Za-z0-9._:-]+$", RegexOptions.NonBacktracking);
         private int _connectedDeviceEventsOffset;
         private int _connectedDeviceFleetEventsOffset;
         private int _connectedDeviceCommandsOffset;
