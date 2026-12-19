@@ -11,13 +11,13 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
     public static class PromptTemplate
     {
         private static readonly Regex VariableRegex =
-            new(@"{{([^{}]+)}}", RegexOptions.Compiled);
+            new(@"{{([^{}]+)}}", RegexOptions.NonBacktracking);
 
         private static readonly Regex EmptyVariableRegex =
-            new(@"{{\s*}}", RegexOptions.Compiled);
+            new(@"{{\s*}}", RegexOptions.NonBacktracking);
 
         private static readonly Regex ValidNameRegex =
-            new(@"^[a-z0-9_]+$", RegexOptions.Compiled);
+            new(@"^[a-z0-9_]+$", RegexOptions.NonBacktracking);
 
         public static bool HasEmptyVariables(string template) =>
             !string.IsNullOrEmpty(template) && EmptyVariableRegex.IsMatch(template);
@@ -202,8 +202,11 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
             if (!IsValidVariableName(oldName) || !IsValidVariableName(newName))
                 return template;
 
-            var pattern = @"{{\s*" + Regex.Escape(oldName) + @"\s*}}";
-            return Regex.Replace(template, pattern, "{{" + newName + "}}");
+            var replacement = "{{" + newName + "}}";
+            return VariableRegex.Replace(template, match =>
+                string.Equals(match.Groups[1].Value.Trim(), oldName, StringComparison.Ordinal)
+                    ? replacement
+                    : match.Value);
         }
     }
 

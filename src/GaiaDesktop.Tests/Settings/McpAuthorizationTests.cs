@@ -24,6 +24,19 @@ public class McpAuthorizationTests
         Assert.Equal("https://issuer.example", result?.Issuer);
     }
 
+    [Theory]
+    [InlineData("app.test-2.client", true)]
+    [InlineData("a.0", true)]
+    [InlineData("App.test", false)]
+    [InlineData("app..test", false)]
+    public void CallbackMatchesOnlyValidPackageSchemes(string protocol, bool valid)
+    {
+        var consent = new McpAuthorization(protocol);
+        var callback = new Uri(protocol + ":/oauth/mcp/callback");
+
+        Assert.Equal(valid, consent.Receive(callback));
+    }
+
     [Fact]
     public async Task InvalidOAuthSettingLeavesOrdinaryActivationsAvailable()
     {

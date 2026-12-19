@@ -58,7 +58,7 @@ internal sealed class McpEndpointDialog : ContentDialog
             if (string.IsNullOrWhiteSpace(_label.Text) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https"
                 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0 || url.Length > 2048
                 || _chooseOrigin && (!address.StartsWith('/') || address.StartsWith("//", StringComparison.Ordinal) || uri.GetLeftPart(UriPartial.Authority) != (string)_origins.SelectedItem)
-                || names.Count is < 1 or > 32 || names.Any(name => !Regex.IsMatch(name, @"\A[a-zA-Z0-9_.-]{1,128}\z"))
+                || names.Count is < 1 or > 32 || names.Any(name => !Regex.IsMatch(name, @"\A[a-zA-Z0-9_.-]{1,128}\z", RegexOptions.NonBacktracking))
                 || _token.Password.Any(c => c is < '!' or > '~'))
             {
                 args.Cancel = true;

@@ -497,6 +497,8 @@ public sealed class SubagentWorkerViewModelTests
     [Theory]
     [InlineData("Verified **5,800** in `report.json`; [details](https://example.test/report).", "Verified 5,800 in report.json; details.")]
     [InlineData("Quantity 3*4; file_name and __verified__.", "Quantity 3*4; file_name and verified.")]
+    [InlineData("[first](url) [second](url) ![third](img)", "first second third")]
+    [InlineData("See ``a`` and `c`", "See a and c")]
     public void LatestPreview_StripsPairedInlineMarkersAndKeepsLiteralPunctuation(string input, string expected)
     {
         var service = new FakeService();

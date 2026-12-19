@@ -31,6 +31,26 @@ namespace GaiaDesktop.Tests;
 public sealed class PromptTemplateVariableTests
 {
     [Fact]
+    public void Rename_OnlyChangesMatchingPlaceholdersIncludingUnicodeWhitespace()
+    {
+        const string input = "{{x}}{{ x }} {{\u2002x\u00a0}} {{X}} {{xx}} {{ x y }} {x} {{x";
+        const string expected = "{{new_1}}{{new_1}} {{new_1}} {{X}} {{xx}} {{ x y }} {x} {{x";
+
+        Assert.Equal(expected, PromptTemplate.RenameVariableInTemplate(input, " x ", " new_1 "));
+        Assert.Equal(input, PromptTemplate.RenameVariableInTemplate(input, "x", "bad-name"));
+    }
+
+    [Fact]
+    public void LongVariableName_RoundTripsAndRenamesWithoutBuildingADynamicPattern()
+    {
+        var name = new string('x', 4096);
+        var template = "{{" + name + "}}";
+
+        Assert.Equal(template, PromptTemplate.Reconstruct(PromptTemplate.Parse(template)));
+        Assert.Equal("{{y}}", PromptTemplate.RenameVariableInTemplate(template, name, "y"));
+    }
+
+    [Fact]
     public void Render_PreservesFirstAppearanceOrderAndReplacesEverySupportedVariableForm()
     {
         var content = new[]

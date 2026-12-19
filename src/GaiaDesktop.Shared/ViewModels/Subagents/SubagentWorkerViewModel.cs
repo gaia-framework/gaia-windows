@@ -159,10 +159,19 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
     private static string InlinePreview(string text)
     {
         var preview = text.Length > 2048 ? text[..2048] : text;
-        preview = Regex.Replace(preview, @"!?\[([^\]]+)\]\([^\r\n)]+\)", "$1");
-        preview = Regex.Replace(preview, @"\*\*([^*]+)\*\*", "$1");
-        preview = Regex.Replace(preview, @"__([^_]+)__", "$1");
-        preview = Regex.Replace(preview, @"(`+)([^`]+)\1", "$2");
+        var timeout = TimeSpan.FromMilliseconds(250);
+        try
+        {
+            preview = Regex.Replace(preview, @"!?\[([^\]]+)\]\([^\r\n)]+\)", "$1", RegexOptions.None, timeout);
+            preview = Regex.Replace(preview, @"\*\*([^*]+)\*\*", "$1", RegexOptions.None, timeout);
+            preview = Regex.Replace(preview, @"__([^_]+)__", "$1", RegexOptions.None, timeout);
+            preview = Regex.Replace(preview, @"(`+)([^`]+)\1", "$2", RegexOptions.None, timeout);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Formatting is optional. Keep the bounded preview and any completed replacements.
+        }
+
         return preview;
     }
     private static string TaskPreview(string text)

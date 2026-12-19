@@ -24,7 +24,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
         private const string MissingRuntimeMessage = "Local Agent is not available in this desktop build. The required local runtime was not found. See the project documentation for setup or install a full GAIA Desktop package.";
         private const string DesktopLocalAgentLabelPrefix = "GAIA Desktop local agent on ";
         private const string LifecycleEventPrefix = "LOCAL_AGENT_LIFECYCLE ";
-        private static readonly Regex RegisteredDeviceRegex = new(@"Local agent registered connected device (?<deviceId>[0-9a-fA-F-]+)", RegexOptions.Compiled);
+        private static readonly Regex RegisteredDeviceRegex = new(@"Local agent registered connected device (?<deviceId>[0-9a-fA-F-]+)", RegexOptions.NonBacktracking);
 
         private readonly IConnectedDevicesService _connectedDevicesService;
         private readonly IAppSettingsService _appSettingsService;

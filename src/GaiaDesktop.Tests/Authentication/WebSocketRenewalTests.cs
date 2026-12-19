@@ -45,7 +45,7 @@ public sealed class WebSocketRenewalTests
             var cycle = Interlocked.Increment(ref count);
 
             expiry += 2000;
-            client!.Consume(Event("connection.auth.renewed", cycle, expiry, frame.GetProperty("id").GetString()));
+            client.Consume(Event("connection.auth.renewed", cycle, expiry, frame.GetProperty("id").GetString()));
 
             if (cycle == 2)
             {
@@ -115,25 +115,34 @@ public sealed class WebSocketRenewalTests
         Assert.Equal(0, sends);
     }
 
-    [Fact]
-    public async Task StaleOrForeignAcknowledgmentCannotExtendAuthority()
+    [Theory]
+    [InlineData(1500, 10000, 1)] // Original challenge expires before a retry.
+    [InlineData(30000, 25, 3)]   // Retries exhaust first.
+    public async Task StaleOrForeignAcknowledgmentCannotExtendAuthority(
+        int challengeLifetimeMs, int acknowledgmentDelayMs, int expectedAttempts)
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new ConcurrentQueue<string>();
         WebSocketRenewalClient client = null!;
 
         using (client = new((_, _) => Task.FromResult(Proof()), (message, _) =>
         {
-            var id = JsonSerializer.SerializeToElement(message).GetProperty("id").GetString();
+            var id = JsonSerializer.SerializeToElement(message).GetProperty("id").GetString()!;
 
-            client!.Consume(Event("connection.auth.renewed", 1, Now + 4000, id, "foreign"));
-            client.Consume(Event("connection.auth.renewed", 1, Now + 4000, "wrong-command"));
+            client.Consume(Event("connection.auth.renewed", 1, Now + 60000, id, "foreign"));
+            client.Consume(Event("connection.auth.renewed", 1, Now + 60000, "wrong-command"));
+            attempts.Enqueue(id);
 
             return Task.CompletedTask;
-        }, () => stopped.TrySetResult()))
+        }, () => stopped.TrySetResult(), acknowledgmentDelay: TimeSpan.FromMilliseconds(acknowledgmentDelayMs)))
         {
-            client.Consume(Event("connection.auth.challenge", 0, Now + 100));
+            // Accepting either acknowledgment would extend the deadline and clear the pending command.
+            client.Consume(Event("connection.auth.challenge", 0, Now + challengeLifetimeMs));
             client.CredentialsChanged();
-            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(expectedAttempts, attempts.Count);
+            Assert.Single(attempts.Distinct());
         }
     }
 
