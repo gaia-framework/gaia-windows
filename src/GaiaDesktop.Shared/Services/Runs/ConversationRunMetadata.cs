@@ -165,7 +165,8 @@ public sealed class ConversationRunMetadata : IDisposable
 
             while (!token.IsCancellationRequested)
             {
-                while (_wake.Wait(0)) { }
+                // Drain only the signals already queued. The blocking wait below observes cancellation.
+                while (_wake.Wait(0, CancellationToken.None)) { }
 
                 string[] ids;
 
