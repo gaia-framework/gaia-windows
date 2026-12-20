@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Windows.Storage;
 using Microsoft.UI.Xaml.Data;
@@ -17,13 +18,13 @@ namespace GaiaDesktop.WinUI.Common.Converters
 
             var bitmapImage = new BitmapImage();
 
-            // Initiate the asynchronous loading process without blocking
-            LoadImageAsync(bitmapImage, imagePath);
+            // XAML binds to this bitmap immediately while its source loads.
+            _ = LoadImageAsync(bitmapImage, imagePath);
 
             return bitmapImage;
         }
 
-        private static async void LoadImageAsync(BitmapImage bitmapImage, string imagePath)
+        private static async Task LoadImageAsync(BitmapImage bitmapImage, string imagePath)
         {
             try
             {
