@@ -63,16 +63,44 @@ public sealed class AuthorizationStateTests
     }
 
     [Fact]
-    public async Task DisposingDuringRefreshCannotCommitOrThrowFromGateRelease()
+    public async Task DisposingDuringRefreshCancelsActiveQueuedAndLateRequestsWithoutCommitting()
     {
         var f = new Fixture();
         var refreshing = f.Handler.RefreshTokenAsync();
+        var queued = f.Handler.RefreshTokenAsync();
+
         f.Handler.Dispose();
+        f.Handler.Dispose();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => f.Handler.RefreshTokenAsync().WaitAsync(TimeSpan.FromSeconds(5)));
         f.Response.SetResult(Tokens("late"));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refreshing);
 
+        Assert.Equal(1, f.Calls);
         Assert.Equal("original", f.Storage.GetToken());
+        Assert.Equal("original-refresh", f.Storage.GetRefreshToken());
         Assert.Equal(0, f.Notifications);
+    }
+
+    [Fact]
+    public async Task CancelingAQueuedRefreshLeavesTheActiveRotationAndOtherWaitersIntact()
+    {
+        var f = new Fixture();
+        using var cancellation = new CancellationTokenSource();
+        var active = f.Handler.RefreshTokenAsync();
+        var leaving = f.Handler.RefreshTokenAsync(cancellation.Token);
+        var staying = f.Handler.RefreshTokenAsync();
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaving.WaitAsync(TimeSpan.FromSeconds(5)));
+        f.Response.SetResult(Tokens("next"));
+
+        Assert.Equal("next", await active);
+        Assert.Equal("next", await staying);
+        Assert.Equal(1, f.Calls);
+        Assert.Equal("next-refresh", f.Storage.GetRefreshToken());
+        Assert.Equal(1, f.Notifications);
     }
 
     [Fact]

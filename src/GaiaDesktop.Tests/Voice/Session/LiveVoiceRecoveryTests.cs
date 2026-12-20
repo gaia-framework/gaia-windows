@@ -119,16 +119,18 @@ public sealed class LiveVoiceRecoveryTests
         Assert.Equal(new byte[] { 3, 4 }, Assert.Single(next.Audio));
     }
 
-    [Fact]
-    public async Task EndCallFencesLateConnectionAndDoesNotCancelAcceptedTasks()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndingCallFencesLateConnectionAndDoesNotCancelAcceptedTasks(bool dispose)
     {
         var first = new Session();
         var late = new Session();
-        var connecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connecting = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<ILiveVoiceSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var session = new RecoveringLiveVoiceSession(first, (id, token) =>
         {
-            connecting.TrySetResult();
+            connecting.TrySetResult(token);
 
             return release.Task;
         }, (_, _) => Task.CompletedTask, delays: [TimeSpan.Zero]);
@@ -136,10 +138,16 @@ public sealed class LiveVoiceRecoveryTests
         first.Disconnect();
 
         var receiving = session.ReceiveAsync();
-        await connecting.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await session.CloseAsync("user_ended");
+        var reconnectToken = await connecting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(reconnectToken.IsCancellationRequested);
+
+        var ending = dispose ? session.DisposeAsync().AsTask() : session.CloseAsync("user_ended");
+        // Signal the pending reconnect synchronously, even if its transport ignores cancellation.
+        Assert.True(reconnectToken.IsCancellationRequested);
+        await ending.WaitAsync(TimeSpan.FromSeconds(3));
+
         release.SetResult(late);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receiving);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receiving.WaitAsync(TimeSpan.FromSeconds(3)));
 
         Assert.False(session.IsOpen);
         Assert.True(late.Disposed);
@@ -224,6 +232,41 @@ public sealed class LiveVoiceRecoveryTests
 
         Assert.False(session.IsOpen);
         Assert.Equal(0, first.ApprovalCalls);
+    }
+
+    [Fact]
+    public async Task DisposeDuringCloseCancelsPendingReadAndAllowsLateAcknowledgment()
+    {
+        var first = new Session { DrainClose = true };
+        var session = new RecoveringLiveVoiceSession(first, (_, _) => throw new IOException(), (_, _) => Task.CompletedTask);
+        await ConfigureAsync(session, first);
+        var receiving = session.ReceiveAsync();
+        var closing = session.CloseAsync("user_ended");
+        Assert.False(closing.IsCompleted);
+
+        await session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+        first.CloseCompleted.SetResult();
+        await closing.WaitAsync(TimeSpan.FromSeconds(3));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receiving.WaitAsync(TimeSpan.FromSeconds(3)));
+
+        await session.DisposeAsync();
+        Assert.True(first.Disposed);
+        Assert.False(session.IsOpen);
+        Assert.Equal(RealtimeVoiceSessionMessageKind.Close, (await session.ReceiveAsync()).Kind);
+    }
+
+    [Fact]
+    public async Task DisposeBeforeConfigurationCancelsWaitingReceiver()
+    {
+        var first = new Session();
+        var session = new RecoveringLiveVoiceSession(first, (_, _) => throw new IOException(), (_, _) => Task.CompletedTask);
+        var receiving = session.ReceiveAsync();
+        Assert.False(receiving.IsCompleted);
+
+        await session.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receiving.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.True(first.Disposed);
+        Assert.False(session.IsOpen);
     }
 
     [Theory]

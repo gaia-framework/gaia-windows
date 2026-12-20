@@ -53,14 +53,16 @@ public sealed class GaiaSdkAuthRefreshHandler : IGaiaAuthRefreshHandler, IDispos
     private readonly DesktopServerSelection? _selection;
     private readonly AuthorizationState _authorization;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _lifetimeToken;
     private readonly ILoggerService _loggerService;
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private bool _disposed;
+    private int _disposed;
 
     public GaiaSdkAuthRefreshHandler(IAuthClient authClient, AuthorizationState authorization, ILoggerService loggerService,
         DesktopServerSelection? selection = null)
     {
         _authClient = authClient;
+        _lifetimeToken = _lifetime.Token;
         _selection = selection;
         _authorization = authorization;
         _loggerService = loggerService;
@@ -68,7 +70,8 @@ public sealed class GaiaSdkAuthRefreshHandler : IGaiaAuthRefreshHandler, IDispos
 
     public async Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default)
     {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        // Late callers observe cancellation even after the source has been disposed.
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken);
         var expected = _authorization.Capture();
         await _refreshGate.WaitAsync(lifetime.Token);
 
@@ -128,13 +131,20 @@ public sealed class GaiaSdkAuthRefreshHandler : IGaiaAuthRefreshHandler, IDispos
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
-        _lifetime.Cancel(); // In-flight waiters still own the gate until their finally blocks finish.
-        GC.SuppressFinalize(this);
+        // In-flight refreshes still own the gate until their finally blocks finish.
+        try
+        {
+            _lifetime.Cancel();
+        }
+        finally
+        {
+            _lifetime.Dispose();
+            GC.SuppressFinalize(this);
+        }
     }
 }

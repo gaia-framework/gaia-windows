@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Release cancellation resources when authentication refresh shuts down, a WebSocket renewal worker exits, or a recoverable voice call ends.
 - Ignore late memory results after closing settings and stop dictation when leaving a chat. Discard queued presence updates when their connection closes.
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
 - Stop pending device refreshes when leaving the media page.
