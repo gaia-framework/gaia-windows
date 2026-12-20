@@ -92,6 +92,8 @@ public sealed class WebSocketRenewalTests
         response.SetResult(Proof());
         client.CredentialsChanged();
         Assert.True(client.Consume(Event("connection.auth.challenge", 1, Now + 60000)));
+        await client.WorkerCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+
         Assert.Equal(0, sends);
         Assert.Equal(0, failures);
     }

@@ -34,13 +34,14 @@ public sealed class WebSocketRenewalClient : IDisposable
     private readonly IGaiaAuthorizationNotifications? authority;
     private readonly long ownerGeneration;
     private readonly TimeSpan acknowledgmentDelay, retryDelay;
-    private readonly Task worker;
     private CancellationTokenSource? deadline;
     private Challenge? current;
     private Pending? pending;
     private long nextAction = long.MaxValue;
     private int failures;
     private bool disposed;
+
+    internal Task WorkerCompletion { get; }
 
     public WebSocketRenewalClient(
         Func<string, CancellationToken, Task<Grant>> exchange,
@@ -59,7 +60,7 @@ public sealed class WebSocketRenewalClient : IDisposable
         this.acknowledgmentDelay = acknowledgmentDelay ?? TimeSpan.FromSeconds(3);
         this.retryDelay = retryDelay ?? TimeSpan.FromSeconds(2);
 
-        worker = RunAsync();
+        WorkerCompletion = RunAsync();
 
         if (authority != null)
             authority.AuthorizationChanged += CredentialsChanged;
@@ -362,7 +363,7 @@ public sealed class WebSocketRenewalClient : IDisposable
     {
         try
         {
-            await worker.ConfigureAwait(false);
+            await WorkerCompletion.ConfigureAwait(false);
         }
         finally
         {
