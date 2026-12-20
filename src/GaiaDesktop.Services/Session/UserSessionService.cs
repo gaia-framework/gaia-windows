@@ -284,7 +284,7 @@ namespace GaiaDesktop.Services.Session
                     finally
                     {
                         // A lost receive must also stop its heartbeat before another connection starts.
-                        heartbeatCts.Cancel();
+                        await heartbeatCts.CancelAsync();
 
                         try
                         {

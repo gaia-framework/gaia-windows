@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prevent an interrupted Voice Chat startup from taking over another call. Keep timers and background updates tied to the current session.
+- Stop pending device refreshes when leaving the media page.
+- Gaia.Sdk 4.8.1 waits for live voice send cancellation to finish before releasing the connection.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 

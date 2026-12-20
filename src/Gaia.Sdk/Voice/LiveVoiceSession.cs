@@ -710,8 +710,8 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         _closing = true;
         RejectPending();
         _writes.Writer.TryComplete();
-        _lifetime.Cancel();
-        await _sender;
+        await _lifetime.CancelAsync().ConfigureAwait(false);
+        await _sender.ConfigureAwait(false);
         _socket.Dispose();
         _lifetime.Dispose();
     }

@@ -34,7 +34,7 @@ public partial class App : Application
     {
         try
         {
-            File.WriteAllText(_report, string.Empty);
+            await File.WriteAllTextAsync(_report, string.Empty);
             _renderer = new MarkdownRenderer();
             _timeline = new ListView { SelectionMode = ListViewSelectionMode.None };
             _window = new Window { Content = _timeline, Title = "GAIA Markdown acceptance" };
@@ -232,8 +232,8 @@ public partial class App : Application
 
         foreach (var (info, label) in new[] { ("bash", "bash"), ("typescript", "typescript"), ("", "Plain text") })
         {
-            // A single fence spans the viewport and several independently realized chunks.
-            string body = string.Concat(Enumerable.Range(0, 600).Select(i => $"    {label} line {i}  \r\n"));
+            // Exceed the 16,384-character exact-layout threshold even for the shortest label.
+            string body = string.Concat(Enumerable.Range(0, 1000).Select(i => $"    {label} line {i}  \r\n"));
             _renderer.Text = $"```{info}\r\n{body}```";
             await UntilAsync(() => Texts().Any(text => text.Text.Contains($"{label} line 0", StringComparison.Ordinal)) &&
                 Texts().Any(text => text.Text == label) &&

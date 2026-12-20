@@ -375,8 +375,8 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
             }
 
             var refreshToken = lifetime.Token;
-            _ = Task.Run(() => ReportPlaybackAsync(current, refreshToken));
-            _ = Task.Run(() => RefreshDataAsync(refreshToken));
+            _ = Task.Run(() => ReportPlaybackAsync(current, refreshToken), refreshToken);
+            _ = Task.Run(() => RefreshDataAsync(refreshToken), refreshToken);
         }
     }
 
@@ -421,7 +421,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                             AddTask(run.GetString());
             });
             if (await RefreshSavedStateAsync(token) && !token.IsCancellationRequested)
-                _ = Task.Run(() => RefreshDataAsync(token));
+                _ = Task.Run(() => RefreshDataAsync(token), token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -619,7 +619,18 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
             return true;
 
         // Readiness and termination still settle before subsequent audio is processed.
-        await dispatcher.RunOnUIThreadAsync(() => ApplyControlEvent(type, value));
+        var controlLifetime = lifetime;
+        await dispatcher.RunOnUIThreadAsync(() =>
+        {
+            if (!ReferenceEquals(controlLifetime, lifetime) || controlLifetime?.IsCancellationRequested != false)
+                return;
+
+            // StopAudio keeps history polling alive. A queued ready event must not restart capture.
+            if (type == "voice.session.ready" && Status == "Disconnected")
+                return;
+
+            ApplyControlEvent(type, value);
+        });
 
         return true; // Live events never enter the legacy Realtime parser.
     }
