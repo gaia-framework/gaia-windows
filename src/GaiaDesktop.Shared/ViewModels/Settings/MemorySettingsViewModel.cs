@@ -264,9 +264,7 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
 
     public void CancelPendingRequests()
     {
-        Interlocked.Increment(ref _requestVersion);
-        Interlocked.Increment(ref _summaryRequestVersion);
-        CancelSearch();
+        InvalidateRequests();
         IsBusy = false;
         IsLoadingMore = false;
         IsSummaryBusy = false;
@@ -346,7 +344,8 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         {
             if (append) IsLoadingMore = true; else IsBusy = true;
             ErrorMessage = string.Empty;
-            var page = await _memoryService.ListAsync(SearchText, PageSize, append ? _nextCursor : null);
+            // Only cancel the search delay. Let a 401 refresh finish and discard stale pages by version.
+            var page = await _memoryService.ListAsync(SearchText, PageSize, append ? _nextCursor : null, CancellationToken.None);
             if (version != _requestVersion) return;
             if (!append) Memories.Clear();
             foreach (var memory in page.Memories) Memories.Add(memory);
@@ -397,6 +396,13 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         Total = 0;
         _nextCursor = null;
         NotifyPageState();
+    }
+
+    private void InvalidateRequests()
+    {
+        Interlocked.Increment(ref _requestVersion);
+        Interlocked.Increment(ref _summaryRequestVersion);
+        CancelSearch();
     }
 
     private void CancelSearch()
@@ -456,7 +462,7 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
         }
 
         _disposed = true;
-        CancelSearch();
+        InvalidateRequests();
         GC.SuppressFinalize(this);
     }
 }

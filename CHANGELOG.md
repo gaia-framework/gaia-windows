@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ignore late memory results after closing settings and stop dictation when leaving a chat. Discard queued presence updates when their connection closes.
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
 - Stop pending device refreshes when leaving the media page.
 - Gaia.Sdk 4.8.1 waits for live voice send cancellation to finish before releasing the connection.
