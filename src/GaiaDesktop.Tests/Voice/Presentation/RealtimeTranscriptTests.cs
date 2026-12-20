@@ -50,7 +50,8 @@ public sealed class RealtimeTranscriptTests
         await Receive(page, new { type = "response.output_audio_transcript.delta", delta = "Again" });
         Assert.Equal("Hello there" + Environment.NewLine + "Again", page.Transcript);
 
-        await (Task)typeof(VoiceChatViewModel).GetMethod("StopRecordingAndCleanupAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [])!;
+        page.ConnectionStatus = "Ready";
+        await page.EndSession();
         await Receive(page, new { type = "response.output_audio_transcript.delta", delta = "New call" });
         Assert.Equal("New call", page.Transcript);
     }
