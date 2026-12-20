@@ -224,8 +224,10 @@ public sealed class RunStatusTests
         Assert.Equal("2m 00s", RunStatusViewModel.Duration(cache.Snapshot.Single(), Start.AddDays(1)));
     }
 
-    [Fact]
-    public async Task RepeatedAuthoritativeSnapshotsDoNotCreateExtraMetadataReads()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RepeatedAuthoritativeSnapshotsDoNotCreateExtraMetadataReads(bool observedBeforeActivation)
     {
         var gets = 0;
         var service = Service((method, _) =>
@@ -239,6 +241,11 @@ public sealed class RunStatusTests
             return Task.FromResult(Run());
         });
         using var cache = new ConversationRunMetadata(service, "chat", TimeSpan.FromHours(1));
+        if (observedBeforeActivation)
+        {
+            cache.Observe(Run());
+        }
+
         cache.SetActive(true);
         await Until(() => gets == 1);
 
