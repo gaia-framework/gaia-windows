@@ -482,15 +482,14 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                 throw new NotSupportedException("RTC audio is unavailable.");
 
             // Install the new room in the same UI turn that checks call ownership.
-            IVoiceRoomAudio? adapter = null;
-            await dispatcher.RunOnUIThreadAsync(() =>
+            var adapter = await DispatchRoomUpdateAsync<IVoiceRoomAudio>(() =>
             {
                 if (token.IsCancellationRequested || !IsActiveSession(current))
-                    return;
+                    return null;
 
                 roomAudio?.Dispose();
-                adapter = roomFactory.Create();
-                roomAudio = adapter;
+                var next = roomFactory.Create();
+                roomAudio = next;
                 mediaGeneration = grant.MediaGeneration;
                 localReady = false;
                 workerReady = false;
@@ -503,6 +502,8 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                 CaptureRequestIdentity(value);
                 Ready = false;
                 Status = "Connecting audio";
+
+                return next;
             });
 
             if (adapter == null || token.IsCancellationRequested || !IsCurrentRoom(current, adapter, grant.MediaGeneration))
@@ -746,6 +747,14 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
         if (SessionId != null && entry.TryGetProperty("voiceClip", out _) && entry.TryGetProperty("id", out var entryId) && entryId.GetString() is { } id)
             callCoordinator?.NotifyClipUpdated(SessionId, id);
+    }
+
+    private async Task<T?> DispatchRoomUpdateAsync<T>(Func<T?> update)
+    {
+        T? result = default;
+        await dispatcher.RunOnUIThreadAsync(() => result = update());
+
+        return result;
     }
 
     private bool IsActiveSession(ILiveVoiceSession current) =>
@@ -1244,14 +1253,14 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         if (current is IRecoveringLiveVoiceSession recovering)
         {
             var generation = mediaGeneration;
-            var paused = false;
-            await dispatcher.RunOnUIThreadAsync(() =>
+            var paused = await DispatchRoomUpdateAsync(() =>
             {
                 if (!IsCurrentRoom(current, adapter, generation))
-                    return;
+                    return false;
 
                 PauseAudio("Reconnecting");
-                paused = true;
+
+                return true;
             });
 
             if (!paused || !IsActiveSession(current) || roomAudio != null)
