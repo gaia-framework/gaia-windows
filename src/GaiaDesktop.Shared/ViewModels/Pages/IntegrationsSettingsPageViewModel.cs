@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Shared.Events;
+using GaiaDesktop.Shared.Models.Integrations;
 using Gaia.Sdk.Contracts.Models.Integrations;
 using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.Common;
@@ -483,7 +484,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 GmailDefaultStatus = DefaultStatus(provider == "google" ? "Gmail" : "Outlook", defaults.GetValueOrDefault(mail), account.ProviderAccountId),
                 DriveDefaultStatus = DefaultStatus(provider == "google" ? "Drive" : "OneDrive", defaults.GetValueOrDefault(files), account.ProviderAccountId),
                 CanDefaultGmail = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith(mail + ".", StringComparison.Ordinal)),
-                CanDefaultDrive = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired && account.EnabledCapabilities.Contains(files + ".read") && account.GrantedCapabilities.Contains(files + ".read"),
+                CanDefaultDrive = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired
+                    && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith(files + ".", StringComparison.Ordinal)),
+                ContactsDefaultStatus = DefaultStatus("Contacts", defaults.GetValueOrDefault("contacts"), account.ProviderAccountId),
             };
 
             foreach (var capability in capabilities.Where(item => IsCapability(provider, item.Id)))
@@ -496,6 +499,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     {
                         model.DefaultGmailCommand?.NotifyCanExecuteChanged();
                         model.DefaultDriveCommand?.NotifyCanExecuteChanged();
+                        model.DefaultContactsCommand?.NotifyCanExecuteChanged();
                         model.DefaultCalendarCommand?.NotifyCanExecuteChanged();
                         model.LoadCalendarsCommand?.NotifyCanExecuteChanged();
                         model.SaveDefaultCalendarCommand?.NotifyCanExecuteChanged();
@@ -515,6 +519,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 () => model.CanDefaultGmail && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges));
             model.DefaultDriveCommand = new AsyncRelayCommand(() => SetProviderDefaultAsync(provider, files, model.AccountId),
                 () => model.CanDefaultDrive && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges));
+            var contactsAvailable = authorizationEnabled && !account.ReconnectRequired && !account.RevocationPending
+                && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith("contacts.", StringComparison.Ordinal));
+            model.DefaultContactsCommand = new AsyncRelayCommand(() => SetProviderDefaultAsync(provider, "contacts", model.AccountId),
+                () => contactsAvailable && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges));
             model.GoogleStatus = model.GoogleStatus.Replace("Google", providerName, StringComparison.Ordinal);
             model.CalendarDefaultStatus = DefaultStatus("Calendar", defaults.GetValueOrDefault("calendar"), account.ProviderAccountId);
             model.PreferredCalendarStatus = "Preferred calendar: " + (account.PreferredCalendarId ?? "Not selected");
@@ -559,7 +567,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return model;
         }
 
-        private static bool IsCapability(string provider, string id) => id is "calendar.read" or "calendar.write" || (provider == "google" ? id is "gmail.read" or "gmail.send" or "drive.read" : provider == "microsoft" && id is "outlook.read" or "outlook.send" or "onedrive.read");
+        private static bool IsCapability(string provider, string id) => WorkspaceCapabilities.Supports(provider, id);
 
         private Task SetProviderDefaultAsync(string provider, string service, string accountId) => GoogleActionAsync(async () =>
         {
@@ -597,7 +605,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         return;
                     }
                     // Incremental consent adds grants; persist disabled access before requesting more.
-                    await _integrationsService.UpdateProviderAccountAsync(model.ProviderKey, model.AccountId, selected);
+                    if (model.GoogleCapabilities.Any(choice => WorkspaceCapabilities.RequiresV2(choice.Id)))
+                        await _integrationsService.UpdateProviderCapabilitiesV2Async(model.ProviderKey, model.AccountId, selected);
+                    else
+                        await _integrationsService.UpdateProviderAccountAsync(model.ProviderKey, model.AccountId, selected);
 
                     if (_isDisposed)
                         return;

@@ -1,0 +1,342 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Integrations.Desk;
+
+namespace GaiaDesktop.Shared.ViewModels.Desk;
+
+public sealed partial class DeskEditor : ObservableObject
+{
+    private readonly DeskItem? original;
+    private readonly string? unavailableAccountId;
+    private readonly string? previousAttachmentId;
+    private readonly DeskAccount[] allAccounts;
+    private readonly List<DeskRecipientSource> recipientSources = [];
+
+    public DeskEditor(
+        DeskOperation operation, DeskAccount[] accounts, DeskReview[] reviews,
+        DeskItem? edit = null, bool asSend = false)
+    {
+        Operation = operation;
+        original = asSend ? null : edit;
+        allAccounts = accounts;
+        Accounts = accounts.Where(account => account.Supports(operation.Kind)).ToArray();
+        var input = edit?.Input;
+        Account = input != null ? Accounts.FirstOrDefault(choice =>
+            choice.Provider == input.Provider && choice.Id == input.ProviderAccountId)
+            : Accounts.FirstOrDefault(choice => choice == DeskAccount.Private);
+        if (Account == null)
+            unavailableAccountId = input?.ProviderAccountId;
+        previousAttachmentId = input?.AttachmentId;
+        Title = input?.Title ?? (operation.Multiple ? operation.Label : string.Empty);
+        Body = input?.Body ?? string.Empty;
+        To = Addresses(input?.To);
+        recipientSources.AddRange(input?.RecipientSources ?? []);
+        Cc = Addresses(input?.Cc);
+        Bcc = Addresses(input?.Bcc);
+        Alias = input?.Alias ?? string.Empty;
+        Email = input?.Email ?? string.Empty;
+        Phone = input?.Phone ?? string.Empty;
+        Format = Formats.FirstOrDefault(option => option.Value == input?.Format) ?? Formats[0];
+        Action = Actions.FirstOrDefault(option => option.Value == input?.Action) ?? Actions[0];
+        Attachments = reviews.Where(review => review.CanExport && Guid.TryParseExact(review.Item.Id, "D", out _))
+            .Select(review => new DeskChoice(review.Item.Id, $"{review.Title} · {review.Item.CreatedAt.LocalDateTime:g}"))
+            .Prepend(new("", "No attachment")).ToArray();
+        Attachment = previousAttachmentId == null
+            ? Attachments[0]
+            : Attachments.Skip(1).FirstOrDefault(choice => choice.Value == previousAttachmentId);
+
+        if (input is null)
+            return;
+
+        if (input.ResourceId != null)
+            Resource = new DeskEntry(input.ResourceId, "Previously selected", input.ResourceId, Version: input.Version);
+
+        if (Account == null)
+            return;
+
+        Selected = (input.Ids ?? []).Select(id => new DeskEntry(id, "Previously selected", id)).ToArray();
+        Destination = input.DestinationId ?? string.Empty;
+    }
+
+    public DeskOperation Operation { get; }
+
+    public IReadOnlyList<DeskAccount> Accounts { get; }
+
+    public IReadOnlyList<DeskAccount> PeopleSources => allAccounts
+        .Where(account => account == DeskAccount.Private || account.CanSearch("contacts")).ToArray();
+
+    public IReadOnlyList<DeskChoice> Attachments { get; }
+
+    public IReadOnlyList<DeskChoice> Formats => Account?.Provider == "google"
+        ? [.. FileFormats, new("googleDoc", "Google Docs")] : FileFormats;
+
+    private static readonly DeskChoice[] FileFormats =
+    [
+        new("text", "Plain text"),
+        new("markdown", "Markdown"),
+        new("docx", "Word document (.docx)")
+    ];
+
+    public IReadOnlyList<DeskChoice> Actions =>
+    [
+        new("archive", "Archive"),
+        new("read", "Mark as read"),
+        new("unread", "Mark as unread"),
+        .. Account?.Provider == "google"
+            ? new DeskChoice[] { new("label", "Apply label"), new("unlabel", "Remove label") }
+            : new DeskChoice[] { new("move", "Move to folder") }
+    ];
+
+    public string DestinationLabel => Action?.Value is "label" or "unlabel" ? "Choose Gmail label" : "Choose Outlook folder";
+
+    public bool ShowAlias => Operation.IsContact && Account == DeskAccount.Private;
+
+    public string AccountReference => Account?.Id != null
+        ? $"Account ID · {Account.Id}"
+        : Account == null && unavailableAccountId != null
+            ? $"The previous account ({unavailableAccountId}) is unavailable for this action. Choose another account."
+            : "";
+
+    public string AccountHint => Account?.Provider switch
+    {
+        "microsoft" when Operation.IsMail => "Threaded Outlook replies go only to the original sender and cannot include attachments.",
+        "microsoft" when Operation.IsContact => "Use Outlook to edit existing contacts.",
+        "microsoft" when Operation.IsDocument || Operation.Kind == "folder"
+            => "Leave the destination empty to use GAIA’s app folder, or select a private folder with OneDrive write access.",
+        _ => ""
+    };
+
+    public bool NeedsDestination => Operation.IsOrganize && Action?.Value is "move" or "label" or "unlabel";
+
+    public bool CanPickFolder => Operation.HasDestination && Account?.CanSearch("files") == true
+        && (Account.Provider == "google" || Account.Capabilities.Contains("onedrive.write"));
+
+    public bool CanPickSource => ShowAlias || Operation.Kind == "compare" && Account == DeskAccount.Private
+        || Operation.Source != null && Account?.CanSearch(Operation.Source) == true
+        && (Account.Provider == "google" || !Operation.IsContact);
+
+    public string FindLabel => Operation.IsMail ? "Reply to a message" : Operation.Source switch
+    {
+        "mail" => "Choose messages",
+        "contacts" => "Update an existing contact",
+        _ => "Choose files"
+    };
+
+    public bool HasResource => Resource != null;
+
+    public bool HasDestination => Destination.Length > 0;
+
+    public bool NoAccounts => Accounts.Count == 0;
+
+    public bool HasSelection => Selected.Count > 0;
+
+    public bool MissingAttachment => Operation.IsMail && (Attachment == null || !Attachments.Contains(Attachment));
+
+    public string AttachmentReference
+    {
+        get
+        {
+            if (MissingAttachment)
+            {
+                var id = Attachment?.Value ?? previousAttachmentId;
+                return $"Document unavailable{(id == null ? "" : $" ({id})")}. Choose a document or select No attachment.";
+            }
+
+            return Attachment?.Value is { Length: > 0 } selected ? $"Document ID · {selected}" : "";
+        }
+    }
+
+    public string Message => original == null ? Operation.Hint : "Editing this review replaces the previous version. It still needs your approval.";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPickSource), nameof(CanPickFolder), nameof(Formats), nameof(Actions), nameof(ShowAlias), nameof(AccountHint), nameof(AccountReference))]
+    private DeskAccount? account;
+
+    [ObservableProperty]
+    private string title = string.Empty;
+
+    [ObservableProperty]
+    private string body = string.Empty;
+
+    [ObservableProperty]
+    private string to = string.Empty;
+
+    [ObservableProperty]
+    private string cc = string.Empty;
+
+    [ObservableProperty]
+    private string bcc = string.Empty;
+
+    [ObservableProperty]
+    private string alias = string.Empty;
+
+    [ObservableProperty]
+    private string email = string.Empty;
+
+    [ObservableProperty]
+    private string phone = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDestination))]
+    private string destination = string.Empty;
+
+    [ObservableProperty]
+    private string destinationTitle = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MissingAttachment), nameof(AttachmentReference))]
+    private DeskChoice? attachment;
+
+    [ObservableProperty]
+    private DeskChoice? format;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsDestination), nameof(DestinationLabel))]
+    private DeskChoice? action;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasResource))]
+    private DeskEntry? resource;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelection))]
+    private IReadOnlyList<DeskEntry> selected = [];
+
+    partial void OnAccountChanging(DeskAccount? oldValue, DeskAccount? newValue)
+    {
+        if (!Operation.IsMail || oldValue == null && unavailableAccountId == null
+            || oldValue != null && oldValue.Provider == newValue?.Provider && oldValue.Id == newValue?.Id)
+            return;
+
+        if (Resource != null)
+            return;
+
+        var previous = recipientSources.Where(row => row.Provider != "local").Select(row => row.Email).ToHashSet();
+        if (previous.Count == 0)
+            return;
+
+        recipientSources.RemoveAll(row => row.Provider != "local");
+        To = string.Join(", ", (Split(To) ?? []).Where(email => !previous.Contains(email)));
+    }
+
+    partial void OnAccountChanged(DeskAccount? value)
+    {
+        ClearResource();
+        ClearDestination();
+        Selected = [];
+        Format = Formats[0];
+        Action = Actions[0];
+    }
+
+    partial void OnActionChanged(DeskChoice? value) => ClearDestination();
+
+    [RelayCommand]
+    private void ClearResource()
+    {
+        if (Operation.IsMail && Resource != null)
+            ClearReplyAddresses();
+
+        Resource = null;
+    }
+
+    private void ClearReplyAddresses()
+    {
+        recipientSources.Clear();
+        To = string.Empty;
+        Cc = string.Empty;
+        Bcc = string.Empty;
+    }
+
+    [RelayCommand]
+    private void ClearDestination()
+    {
+        Destination = string.Empty;
+        DestinationTitle = string.Empty;
+    }
+
+    [RelayCommand]
+    private void Remove(DeskEntry entry) => Selected = Selected.Where(row => row.Id != entry.Id).ToArray();
+
+    internal void Select(string target, DeskEntry entry, DeskAccount? source = null)
+    {
+        switch (target)
+        {
+            case "people":
+                if (entry.Email == null || entry.Version == null || source == null)
+                    return;
+
+                recipientSources.RemoveAll(row => row.Email == entry.Email);
+                recipientSources.Add(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
+                To = string.IsNullOrWhiteSpace(To) ? entry.Email! : $"{To.Trim()}, {entry.Email}";
+                break;
+            case "mailFolder":
+            case "folder":
+                Destination = entry.Id;
+                DestinationTitle = entry.Title;
+                break;
+            case "source" when Operation.Multiple:
+                if (Selected.All(row => row.Id != entry.Id))
+                    Selected = [.. Selected, entry];
+                break;
+            case "source":
+                Resource = entry;
+                Title = entry.Title;
+
+                if (Operation.IsContact)
+                {
+                    Email = entry.Email ?? string.Empty;
+                    Phone = entry.Phone ?? string.Empty;
+                    Alias = entry.Alias ?? string.Empty;
+                }
+
+                if (Operation.IsMail)
+                {
+                    ClearReplyAddresses();
+                    Title = entry.Title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase)
+                        ? entry.Title : $"Re: {entry.Title}";
+                    To = entry.Email != null && !DeskValidation.InvalidAddress(entry.Email) ? entry.Email : string.Empty;
+                }
+
+                break;
+        }
+    }
+
+    public DeskInput Build()
+    {
+        var mail = Operation.IsMail;
+        var contact = Operation.IsContact;
+        var to = mail ? Split(To) : null;
+        var selected = recipientSources.Where(source => to?.Contains(source.Email) == true).ToArray();
+
+        var currentAccount = Account != null && Accounts.Contains(Account) ? Account : null;
+
+        return new DeskInput(Operation.Kind, currentAccount?.Provider ?? "", Title.Trim())
+        {
+            ProviderAccountId = currentAccount?.Id,
+            Body = Operation.HasBody ? Body : null,
+            Email = contact ? Optional(Email) : null,
+            Alias = ShowAlias ? Optional(Alias) : null,
+            Phone = contact ? Optional(Phone) : null,
+            To = to,
+            RecipientSources = selected.Length == 0 ? null : selected,
+            Cc = mail ? Split(Cc) : null,
+            Bcc = mail ? Split(Bcc) : null,
+            AttachmentId = mail && !MissingAttachment ? Optional(Attachment?.Value) : null,
+            ResourceId = Resource?.Id,
+            Version = Resource?.Version,
+            Format = Operation.IsDocument ? Format?.Value : null,
+            Action = Operation.IsOrganize ? Action?.Value : null,
+            DestinationId = HasDestination || NeedsDestination ? Optional(Destination) : null,
+            Ids = Operation.Multiple ? Selected.Select(row => row.Id).ToArray() : null,
+            Id = original?.Id,
+            Revision = original?.Revision
+        };
+    }
+
+    private static string? Optional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private static string Addresses(string[]? values) => string.Join(", ", values ?? []);
+
+    private static string[]? Split(string text) => Optional(text)?.Split([',', ';'],
+        StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}

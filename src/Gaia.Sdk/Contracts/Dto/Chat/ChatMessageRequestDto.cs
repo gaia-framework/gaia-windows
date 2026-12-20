@@ -312,6 +312,28 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [JsonIgnore]
         public bool IsComplete { get; set; }
 
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public string? DeskReviewId
+        {
+            get
+            {
+                if (Type != "tool_invocation" || FunctionName != "prepare_desk_item"
+                    || DisplayResult is not { ValueKind: JsonValueKind.Object } result)
+                    return null;
+
+                if (result.TryGetProperty("value", out var wrapped))
+                    result = wrapped;
+
+                if (result.ValueKind != JsonValueKind.Object
+                    || !result.TryGetProperty("status", out var state)
+                    || state.ValueKind != JsonValueKind.String || state.GetString() != "pending"
+                    || !result.TryGetProperty("reviewId", out var id) || id.ValueKind != JsonValueKind.String)
+                    return null;
+
+                return Guid.TryParseExact(id.GetString(), "D", out var review) ? review.ToString("D") : null;
+            }
+        }
+
         [JsonIgnore]
         public string ToolDisplayName => !string.IsNullOrWhiteSpace(FunctionName) ? FunctionName : (!string.IsNullOrWhiteSpace(ToolId) ? ToolId : "Tool");
 

@@ -14,5 +14,9 @@ public sealed partial class VoiceTaskContent : UserControl
         set => SetValue(ViewModelProperty, value);
     }
 
+    private async void OpenDesk(object sender, RoutedEventArgs args)
+        => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
+            (sender as FrameworkElement)?.Tag as string);
+
     public VoiceTaskContent() => InitializeComponent();
 }

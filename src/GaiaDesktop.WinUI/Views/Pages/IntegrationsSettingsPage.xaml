@@ -115,6 +115,8 @@
                                 Text="Connect accounts and choose which account GAIA uses for each service."
                                 TextWrapping="Wrap" />
                         </StackPanel>
+                        <Button Grid.Row="1" Grid.Column="2" Content="Open Desk" Click="OpenDesk"
+                                ToolTipService.ToolTip="Review contacts, email and files" />
                         <Button
                             x:Name="RefreshButton"
                             Grid.Row="1"
@@ -369,7 +371,7 @@
                                                                             <TextBlock Margin="0,8,0,0" FontWeight="SemiBold" Text="Default services" />
                                                                             <TextBlock
                                                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                                                Text="Choose email, file and calendar defaults independently. Defaults use saved access with a current provider grant. Save your selection before changing a default."
+                                                                                Text="Choose a default account for each service. Defaults use saved access with a current provider grant. Save your selection before changing a default."
                                                                                 TextWrapping="Wrap" />
                                                                             <controls:WrapPanel HorizontalSpacing="16" VerticalSpacing="16">
                                                                                 <StackPanel MinWidth="160" MaxWidth="240" Spacing="6">
@@ -386,6 +388,12 @@
                                                                                     <TextBlock FontWeight="SemiBold" Text="Calendar" />
                                                                                     <TextBlock Text="{Binding CalendarDefaultStatus}" TextWrapping="Wrap" />
                                                                                     <Button Content="Use for Calendar" Command="{Binding DefaultCalendarCommand}" />
+                                                                                </StackPanel>
+                                                                                <StackPanel MinWidth="160" MaxWidth="240" Spacing="6"
+                                                                                            Visibility="{Binding SupportsContacts, Converter={StaticResource BoolToVis}}">
+                                                                                    <TextBlock FontWeight="SemiBold" Text="Contacts" />
+                                                                                    <TextBlock Text="{Binding ContactsDefaultStatus}" TextWrapping="Wrap" />
+                                                                                    <Button Content="Use for contacts" Command="{Binding DefaultContactsCommand}" />
                                                                                 </StackPanel>
                                                                             </controls:WrapPanel>
                                                                             <TextBlock Margin="0,8,0,0" FontWeight="SemiBold" Text="Preferred calendar" />

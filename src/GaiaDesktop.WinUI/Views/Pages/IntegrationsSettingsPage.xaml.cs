@@ -15,6 +15,10 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private double _overviewScroll;
         private string? _lastManageProviderKey;
 
+        private async void OpenDesk(object sender, RoutedEventArgs args)
+            => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
+                (sender as FrameworkElement)?.Tag as string);
+
         public IntegrationsSettingsPage()
         {
             InitializeComponent();

@@ -76,9 +76,17 @@ public sealed class IntegrationsClient : GaiaApiClient, IIntegrationsClient
             enabledCapabilities = capabilities
         }, cancellationToken);
 
+    public Task UpdateProviderCapabilitiesV2Async(
+        string provider, string accountId, IReadOnlyCollection<string> capabilities, CancellationToken cancellationToken = default)
+        => SendForSuccessAsync(HttpMethod.Patch, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId), new
+        {
+            enabledCapabilities = capabilities,
+            capabilityVersion = 2
+        }, cancellationToken);
+
     public Task SetProviderDefaultAsync(string provider, string service, string accountId, CancellationToken cancellationToken = default)
     {
-        if (!(provider == "google" ? new[] { "gmail", "drive", "calendar" } : new[] { "outlook", "onedrive", "calendar" }).Contains(service))
+        if (!(provider == "google" ? new[] { "gmail", "drive", "calendar", "contacts" } : new[] { "outlook", "onedrive", "calendar", "contacts" }).Contains(service))
             throw new ArgumentOutOfRangeException(nameof(service));
 
         return SendForSuccessAsync(HttpMethod.Put, ProviderPath(provider) + "/defaults/" + service, new
@@ -138,7 +146,7 @@ public sealed class IntegrationsClient : GaiaApiClient, IIntegrationsClient
 
     public Task SetGoogleDefaultAsync(string service, string accountId, CancellationToken cancellationToken = default)
     {
-        if (service is not ("gmail" or "drive" or "calendar"))
+        if (service is not ("gmail" or "drive" or "calendar" or "contacts"))
             throw new ArgumentOutOfRangeException(nameof(service));
 
         return SendForSuccessAsync(HttpMethod.Put, $"/integrations/google/defaults/{service}", new

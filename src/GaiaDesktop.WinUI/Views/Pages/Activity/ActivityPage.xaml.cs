@@ -62,6 +62,10 @@ public sealed partial class ActivityPage : Page, IDisposable
     private bool binding;
     private bool disposed;
 
+    private async void OpenDesk(object sender, RoutedEventArgs args)
+        => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
+            (sender as FrameworkElement)?.Tag as string);
+
     public ActivityPage()
     {
         vm = services.GetRequiredService<ActivityViewModel>();

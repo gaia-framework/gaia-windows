@@ -234,6 +234,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<WatchersPageViewModel>();
             services.AddTransient<GaiaDesktop.Shared.ViewModels.Insights.InsightsViewModel>();
             services.AddTransient<GaiaDesktop.Shared.ViewModels.Activity.ActivityViewModel>();
+            services.AddTransient<GaiaDesktop.Shared.ViewModels.Desk.DeskViewModel>();
             services.AddTransient<WorkflowsPageViewModel>();
             services.AddTransient<LibraryPageViewModel>();
             services.AddSingleton<GaiaDesktop.Shared.ViewModels.Media.VideoRenderService>();

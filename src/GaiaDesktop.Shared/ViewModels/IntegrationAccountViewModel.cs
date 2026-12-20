@@ -83,6 +83,9 @@ namespace GaiaDesktop.Shared.ViewModels
         public string FileServiceName => ProviderKey == "microsoft" ? "OneDrive" : "Drive";
         public string UseForMailLabel => $"Use for {MailServiceName}";
         public string UseForFilesLabel => $"Use for {FileServiceName}";
+        public bool SupportsContacts => GoogleCapabilities.Any(item => item.Id is "contacts.read" or "contacts.write");
+        public string ContactsDefaultStatus { get; set; } = string.Empty;
+        public IAsyncRelayCommand? DefaultContactsCommand { get; set; }
         public string CalendarDefaultStatus { get; set; } = string.Empty;
         public string PreferredCalendarStatus { get; set; } = string.Empty;
         public IAsyncRelayCommand? DefaultCalendarCommand { get; set; }

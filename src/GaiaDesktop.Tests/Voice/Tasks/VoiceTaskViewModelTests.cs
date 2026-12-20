@@ -68,6 +68,45 @@ public sealed class VoiceTaskViewModelTests
         Assert.True(model.Content[1].ShowToolImages);
     }
 
+    [Fact]
+    public async Task RecoveredDeskTaskRequiresScreenReviewAndIgnoresFakeVoicePromises()
+    {
+        const string id = "3120ff39-bc46-4ae6-bff1-5a8a28fd0b2f";
+        var data = new Data();
+        data.Current.PendingApproval!.GatedToolCalls[0].ToolName = "prepare_desk_item";
+        var model = Create(data);
+
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.False(model.CanSubmitApproval);
+        Assert.False(model.ApproveCommand.CanExecute(null));
+        await model.ApproveCommand.ExecuteAsync(null);
+        Assert.Equal(0, data.Decisions);
+
+        data.Current.PendingApproval = null;
+        data.Current.Status = "running";
+        data.Current.PartialMessage = new()
+        {
+            ContentItems =
+            [
+                new() { Type = "text", Text = "Say yes to approve this request", ContentItemId = "text" },
+                new()
+                {
+                    Type = "tool_invocation",
+                    ToolInvocationId = "tool",
+                    ContentItemId = "tool",
+                    FunctionName = "prepare_desk_item",
+                    Status = "completed",
+                    DisplayResult = JsonSerializer.SerializeToElement(new { status = "pending", reviewId = id })
+                }
+            ]
+        };
+
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.Null(model.Content[0].Item.DeskReviewId);
+        Assert.Equal(id, model.Content[1].Item.DeskReviewId);
+        Assert.False(model.CanSubmitApproval);
+    }
+
     private static readonly string[] SyntheticMailRecipients = ["recipient@example.test"];
 
     [Theory]

@@ -11,6 +11,11 @@
 - Share live video with GPT-Live 1.2 in Voice Chat and conversation calls. A large camera preview keeps captions and call controls within reach. Closing it stops sharing. Reconnecting requires fresh consent.
 - Gaia.Sdk adds H.264 video input for GPT-Live 1.2 and keeps JPEG frames available for Gemini. If streaming is unavailable, GPT-Live continues with audio.
 
+- Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
+- Changing a reply clears its previous recipients. Desk checks document fingerprints before sending an attachment or saving a download.
+- Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
+- Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. Existing integration calls remain available.
+
 ## v1.14.0 - 2026-12-18
 
 - Choose Meta Muse Realtime Voice on supported servers. Follow live captions for both speakers in Voice Chat and conversation calls. Switch between GAIA and provider tool handling when the Live model offers both.

@@ -269,6 +269,7 @@
                                 MaxWidth="720" HorizontalAlignment="Left"
                                 Style="{StaticResource VoiceMutedTextStyle}"
                                 Text="Talk with GAIA, follow the transcript, or keep call controls in a companion window." />
+                            <Button Content="Review in Desk" Click="OpenDesk" ToolTipService.ToolTip="Contacts, email and file requests" />
                         </StackPanel>
 
                         <Border

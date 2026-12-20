@@ -1,0 +1,381 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Integrations;
+using Gaia.Sdk.Integrations.Desk;
+using GaiaDesktop.Shared.Services.Files;
+using System.Net;
+using System.Security.Cryptography;
+
+namespace GaiaDesktop.Shared.ViewModels.Desk;
+
+/// <summary>A Desk visit is scoped to one user and server. Private content never enters a chat transcript.</summary>
+public sealed partial class DeskViewModel(
+    DeskClient client,
+    IIntegrationsClient integrations,
+    IGaiaEndpointProvider endpoint,
+    IGaiaTokenProvider tokens,
+    IFileService files,
+    Gaia.Sdk.Insights.InsightsClient insights,
+    TimeProvider? clock = null) : ObservableObject, IDisposable
+{
+    private readonly IGaiaAuthorizationNotifications? authority = tokens as IGaiaAuthorizationNotifications;
+    private readonly long? generation = (tokens as IGaiaAuthorizationNotifications)?.AuthorizationGeneration;
+    private readonly string server = endpoint.ApiBaseUrl;
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
+    private readonly CancellationTokenSource lifetime = new();
+    private DeskAccount[] accounts = [];
+    private DeskEntry[] people = [];
+    private bool disposed;
+
+    public bool Current => !disposed && server == endpoint.ApiBaseUrl && generation == authority?.AuthorizationGeneration;
+
+    public bool CanInteract => Current && !Busy;
+
+    public bool Home => Editor == null && Review == null && !Choosing && !Following && !BriefingsOpen;
+
+    public bool Editing => Editor != null && !Choosing;
+
+    public bool Reviewing => Review != null;
+
+    public bool Empty => Ready && Reviews.Length == 0;
+
+    public bool CanEdit => Review is { IsPending: true, Operation: not null } review
+        && review.Item.Input.UnrecognizedFields is not { Count: > 0 }
+        && CanCancel;
+
+    public bool CanApprove => CanCancel && Review?.ApprovalError(time.GetUtcNow()) == null;
+
+    public bool CanCancel => Review?.CanDecide(time.GetUtcNow()) == true && !DecisionBlocked;
+
+    private static readonly string[] Providers = ["google", "microsoft"];
+
+    public IReadOnlyList<DeskOperation> Operations { get; } = DeskOperation.All;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInteract))]
+    private bool busy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Empty))]
+    private bool ready;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Empty))]
+    private DeskReview[] reviews = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Home), nameof(Editing))]
+    private DeskEditor? editor;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Home), nameof(Reviewing), nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
+    private DeskReview? review;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
+    private bool decisionBlocked;
+
+    [ObservableProperty]
+    private string message = string.Empty;
+
+    [ObservableProperty]
+    private string availability = string.Empty;
+
+    [RelayCommand]
+    public Task RefreshAsync() => RunAsync(async token =>
+    {
+        Ready = false;
+        Editor = null;
+        Review = null;
+        CloseSearch();
+        ResetMail();
+        Reviews = [];
+        accounts = [];
+        people = [];
+
+        var overview = await client.GetOverviewAsync(token);
+        var enabled = new List<DeskAccount> { DeskAccount.Private };
+        var unavailable = new List<string>();
+
+        foreach (var provider in Providers)
+        {
+            EnsureCurrent(token);
+
+            try
+            {
+                var result = await integrations.GetProviderAccountsAsync(provider, token);
+                foreach (var account in result.Accounts)
+                {
+                    if (!account.ReconnectRequired && !account.RevocationPending && !string.IsNullOrWhiteSpace(account.ProviderAccountId))
+                        enabled.Add(DeskAccount.From(provider, account));
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or GaiaApiException)
+            {
+                unavailable.Add(provider == "google" ? "Google" : "Microsoft");
+            }
+        }
+
+        EnsureCurrent(token);
+        accounts = enabled.ToArray();
+        Availability = unavailable.Count == 0 ? "" : $"Couldn't check {string.Join(" or ", unavailable)}. Check access in Integrations.";
+        people = overview.Contacts;
+        Reviews = overview.Items.OrderByDescending(item => item.Status == "pending")
+            .ThenByDescending(item => item.CreatedAt).Select(item => new DeskReview(item)).ToArray();
+        Ready = true;
+    });
+
+    [RelayCommand]
+    public Task OpenAsync(string id) => RunAsync(async token =>
+    {
+        var item = await client.GetItemAsync(id, token);
+        EnsureCurrent(token);
+
+        if (item.Id != id)
+            throw new InvalidDataException();
+
+        ShowReview(item);
+    });
+
+    [RelayCommand]
+    public void Create(DeskOperation operation)
+    {
+        if (!CanInteract || !Ready)
+            return;
+
+        Message = "";
+        Review = null;
+        Editor = new DeskEditor(operation, accounts, Reviews);
+    }
+
+    [RelayCommand]
+    public void Edit()
+    {
+        if (!CanInteract || !CanEdit || Review?.Operation == null)
+            return;
+
+        Editor = new DeskEditor(Review.Operation, accounts, Reviews, Review.Item);
+        Review = null;
+        Message = "";
+    }
+
+    [RelayCommand]
+    public void UseDraft()
+    {
+        if (!CanInteract || Review?.IsDraft != true)
+            return;
+
+        Editor = new DeskEditor(DeskOperation.Find("send")!, accounts, Reviews, Review.Item, asSend: true);
+        Review = null;
+        Message = "Check the sending account, addresses and attachment. The saved draft will remain.";
+    }
+
+    [RelayCommand]
+    public Task PrepareAsync() => RunAsync(async token =>
+    {
+        if (Editor == null)
+            return;
+
+        var input = Editor.Build();
+        var error = DeskValidation.Error(input);
+
+        if (error != null || Editor.MissingAttachment)
+        {
+            Message = error ?? "Choose the attachment again or explicitly select No attachment.";
+            return;
+        }
+
+        var item = await client.PrepareAsync(input, token);
+        EnsureCurrent(token);
+        ShowReview(item);
+    });
+
+    [RelayCommand]
+    public Task ApproveAsync() => DecideAsync(true);
+
+    [RelayCommand]
+    public Task CancelAsync() => DecideAsync(false);
+
+    private Task DecideAsync(bool approve) => RunAsync(async token =>
+    {
+        var displayed = Review;
+
+        if (displayed == null || !(approve ? CanApprove : CanCancel))
+        {
+            DecisionBlocked = true;
+            Message = "This preview is no longer current. Open it again.";
+            return;
+        }
+
+        // A timeout is ambiguous. Keep buttons locked until the canonical item is fetched again.
+        DecisionBlocked = true;
+        var item = await client.GetItemAsync(displayed.Item.Id, token);
+        EnsureCurrent(token);
+
+        if (item.Id != displayed.Item.Id)
+            throw new InvalidDataException();
+
+        if (!displayed.Matches(item) || !displayed.CanDecide(time.GetUtcNow()))
+        {
+            ShowReview(item);
+            Message = "This item changed or expired. Nothing was submitted. Review the latest version.";
+            return;
+        }
+
+        if (approve && item.Input.AttachmentId is { } id)
+        {
+            var file = new DeskReview(await client.GetItemAsync(id, token));
+            EnsureCurrent(token);
+
+            if (file.Item.Id != id || !file.CanExport || file.DocumentHash != displayed.DocumentHash
+                || !displayed.CanDecide(time.GetUtcNow()))
+            {
+                Message = "The attachment or review changed. Check its status before trying again.";
+                return;
+            }
+        }
+
+        var receipt = await client.DecideAsync(item.Id, item.Revision, item.Digest, approve ? "approve" : "cancel", token);
+        EnsureCurrent(token);
+
+        if (receipt.Id != item.Id || receipt.Status == "pending")
+            throw new InvalidDataException();
+
+        ShowReview(receipt);
+    }, uncertain: true);
+
+    [RelayCommand]
+    public Task ExportAsync() => RunAsync(async token =>
+    {
+        if (Review?.CanExport != true)
+            return;
+
+        var review = Review;
+        var item = review.Item;
+        var downloaded = await client.DownloadAsync(item.Id, token);
+
+        try
+        {
+            EnsureCurrent(token);
+            if (review.DocumentHash != Convert.ToHexStringLower(SHA256.HashData(downloaded.Bytes)))
+            {
+                Message = "The download does not match the reviewed document. No file was saved.";
+                return;
+            }
+
+            var extension = item.Input.Format switch
+            {
+                "docx" => ".docx",
+                "markdown" => ".md",
+                _ => ".txt"
+            };
+
+            var name = Path.GetFileNameWithoutExtension(downloaded.FileName) + extension;
+            var saved = false;
+            await files.SaveStreamToFileAsync(name, extension, async (stream, cancellation) =>
+            {
+                EnsureCurrent(token);
+                await stream.WriteAsync(downloaded.Bytes, cancellation);
+                saved = true;
+            }, token);
+
+            if (Current)
+                Message = saved ? "Saved a copy on this PC." : "Download cancelled.";
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(downloaded.Bytes);
+        }
+    });
+
+    private void ShowReview(DeskItem item)
+    {
+        Editor = null;
+        DecisionBlocked = false;
+        Review = new DeskReview(item);
+        Reviews = [Review, .. Reviews.Where(other => other.Item.Id != item.Id)];
+        Message = Review.IsPending ? Review.ApprovalError(time.GetUtcNow()) ?? "" : "";
+    }
+
+    private async Task RunAsync(Func<CancellationToken, Task> action, bool uncertain = false)
+    {
+        if (!CanInteract)
+            return;
+
+        Busy = true;
+        Message = "";
+
+        try
+        {
+            await action(lifetime.Token);
+        }
+        catch (Exception ex)
+        {
+            if (!Current)
+                return;
+
+            var status = ex switch
+            {
+                GaiaApiException api => api.StatusCode,
+                HttpRequestException transport => transport.StatusCode,
+                _ => null
+            };
+
+            Message = status switch
+            {
+                HttpStatusCode.Forbidden when Following || BriefingsOpen
+                    => "Enable this mailbox and follow-ups in Insights, then refresh.",
+                HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
+                    => "Access unavailable. Check Integrations or sign in again.",
+                HttpStatusCode.Conflict when BriefingsOpen
+                    => "Refresh to check for an existing briefing for this mailbox.",
+                HttpStatusCode.UnprocessableEntity when BriefingsOpen
+                    => "You can schedule up to five mailboxes. Remove a briefing first.",
+                HttpStatusCode.Conflict when Following
+                    => "The thread changed or is already followed. Refresh to check the latest status.",
+                HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed
+                    => "This item changed. Check your edits before opening the latest version.",
+                HttpStatusCode.NotFound
+                    => "Desk or this item is unavailable on the current server.",
+                HttpStatusCode.TooManyRequests => "Too many requests. Wait a moment and check the latest status.",
+                HttpStatusCode.UnprocessableEntity when Following
+                    => "Choose the latest single-recipient sent message. Up to five threads can be followed at once.",
+                HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest
+                    => "Check that the account, message, recipients and destination support this action.",
+                _ when uncertain => "The decision could not be confirmed. Check its status before trying again.",
+                _ => "Desk couldn't complete this request. Check your connection, account access and selections."
+            };
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private void EnsureCurrent(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+
+        if (!Current)
+            throw new OperationCanceledException(token);
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+
+        disposed = true;
+        lifetime.Cancel();
+        lifetime.Dispose();
+        Ready = false;
+        accounts = [];
+        people = [];
+        ResetMail();
+        Reviews = [];
+        Review = null;
+        Editor = null;
+        CloseSearch();
+    }
+}

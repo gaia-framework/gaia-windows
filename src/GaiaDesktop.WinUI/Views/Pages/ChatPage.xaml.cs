@@ -38,6 +38,10 @@ namespace GaiaDesktop.WinUI.Views.Pages
 {
     public sealed partial class ChatPage : Page
     {
+        private async void OpenDesk(object sender, RoutedEventArgs args)
+            => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
+                (sender as FrameworkElement)?.Tag as string);
+
         public ChatPageViewModel ChatViewModel => (ChatPageViewModel)DataContext;
         private static GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel Companion =>
             App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel>();

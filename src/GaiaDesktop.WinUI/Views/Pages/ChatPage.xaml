@@ -71,6 +71,8 @@
             UserMessageWithImageTemplate="{StaticResource UserMessageWithImageTemplate}"
             UserMessageWithoutImageTemplate="{StaticResource UserMessageWithoutImageTemplate}" />
 
+        <converters:StringNullOrEmptyToVisibilityConverter x:Key="DeskLink" />
+
         <DataTemplate x:Key="ToolInvocationContentTemplate">
             <StackPanel
                 HorizontalAlignment="Left"
@@ -182,6 +184,8 @@
                         </StackPanel>
                     </Grid>
                 </muxc:Expander>
+                <Button Margin="0,2,0,6" Content="Review in Desk" Tag="{Binding DeskReviewId}" Click="OpenDesk"
+                        Visibility="{Binding DeskReviewId, Converter={StaticResource DeskLink}}" />
                 <ProgressBar Margin="0,2,0,6" IsIndeterminate="True" AutomationProperties.Name="Creating music"
                     Visibility="{Binding IsMusicToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <StackPanel Margin="0,2,0,6" Spacing="6" Visibility="{Binding HasToolMusic, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -1042,6 +1046,7 @@
                             </AppBarButton.Icon>
                         </AppBarButton>
                         <CommandBar.SecondaryCommands>
+                            <AppBarButton Click="OpenDesk" Label="Desk · Contacts, email and files" Icon="Mail" />
                             <AppBarButton
                                 Click="Delegate_Click"
                                 Label="Delegate in Activity"

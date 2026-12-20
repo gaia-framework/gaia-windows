@@ -9,7 +9,9 @@ public sealed class IntegrationCapability
     [JsonPropertyName("description")] public string Description { get; set; } = string.Empty;
 }
 
-public sealed class GoogleIntegrationAccount
+public sealed record DeskPermissions(string[] Granted, string[] Enabled, string[] Missing, string[] IsDefaultFor);
+
+public sealed class GoogleIntegrationAccount : IJsonOnDeserialized
 {
     [JsonPropertyName("provider")] public string Provider { get; set; } = "google";
     [JsonPropertyName("providerAccountId")] public string ProviderAccountId { get; set; } = string.Empty;
@@ -31,12 +33,35 @@ public sealed class GoogleIntegrationAccount
     [JsonPropertyName("revocationPending")]
     public bool RevocationPending { get; set; }
     [JsonPropertyName("isDefaultFor")] public string[] IsDefaultFor { get; set; } = [];
+    [JsonPropertyName("missingCapabilities")] public string[] MissingCapabilities { get; set; } = [];
+    [JsonPropertyName("deskPermissions")] public DeskPermissions? DeskPermissions { get; set; }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (DeskPermissions is not { } extra)
+            return;
+
+        GrantedCapabilities = GrantedCapabilities.Union(extra.Granted ?? []).ToArray();
+        EnabledCapabilities = EnabledCapabilities.Union(extra.Enabled ?? []).ToArray();
+        MissingCapabilities = MissingCapabilities.Union(extra.Missing ?? []).ToArray();
+        IsDefaultFor = IsDefaultFor.Union(extra.IsDefaultFor ?? []).ToArray();
+    }
 }
 
-public sealed class GoogleIntegrationAccountsResponse
+public sealed class GoogleIntegrationAccountsResponse : IJsonOnDeserialized
 {
     [JsonPropertyName("accounts")] public List<GoogleIntegrationAccount> Accounts { get; set; } = [];
     [JsonPropertyName("defaults")] public Dictionary<string, string> Defaults { get; set; } = [];
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        var contactDefaults = Accounts.Where(account => account.IsDefaultFor.Contains("contacts"))
+            .Select(account => account.ProviderAccountId).Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct().Take(2).ToArray();
+
+        if (contactDefaults.Length == 1)
+            Defaults["contacts"] = contactDefaults[0];
+    }
 }
 
 public sealed class GoogleIntegrationAccountResponse

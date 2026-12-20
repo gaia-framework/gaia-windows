@@ -267,6 +267,30 @@ hypothetical change. Dates use `DateTimeOffset` and are sent as UTC. Both foreca
 snapshot. Reopen the goal and review its current revision before making any actual change. Discard
 results on an account, destination or revision change.
 
+## Mail follow-ups and Inbox briefings
+
+The signed-in owner can opt into either feature with `Gaia.Sdk.Insights.InsightsClient`. Enable the selected mailbox in Insights, grant mail read access, and enable the follow-up category. Use `GetMailFollowUpsAsync`, `FollowMailAsync` and `CancelMailFollowUpAsync` for a reviewed sent message and recipient. Use `GetMailBriefingsAsync`, `ScheduleMailBriefingAsync` and `CancelMailBriefingAsync` for a recurring unread Inbox count. Provide the mailbox ID, local HH:mm time, IANA time zone, a 12 or 24 hour lookback and weekday choice. Display the check time and partial flag. A missing count is unknown. Neither feature sends mail.
+
+## Private Desk reviews
+
+Resolve `Gaia.Sdk.Integrations.Desk.DeskClient` through `AddGaiaSdk`. Calls use the signed-in user's current GAIA server and session. Existing integration methods keep their previous payloads. Use `UpdateProviderCapabilitiesV2Async` only from a full editor that understands the current account capability list. Keep granted and enabled permissions separate.
+
+```csharp
+using Gaia.Sdk.Integrations.Desk;
+
+var desk = services.GetRequiredService<DeskClient>();
+var proposed = await desk.PrepareAsync(new DeskInput("draft", "local", "Release summary")
+{
+    Body = "The release report is ready.",
+    To = ["recipient@example.test"]
+}, cancellationToken);
+var review = await desk.GetItemAsync(proposed.Id, cancellationToken);
+```
+
+Present `review.Input` and every entry of `review.Details` as **plain text** in the authenticated app. Enable decisions only for supported, complete, unexpired pending items. Keep the displayed snapshot. After an explicit on-screen choice, retrieve the item again, compare it to the displayed version and submit `DecideAsync(id, revision, digest, decision, cancellationToken)` only if unchanged. Choose `approve` or `cancel`. A saved draft and a send require different reviews. The SDK never approves work from model output.
+
+Use `GetOverviewAsync` for existing reviews, `SearchAsync` for account-scoped results and `DownloadAsync` to export a saved private document. Do not place search results, bodies, previews or credentials into logs, prompts or activation URLs. On a conflict, refresh and re-review. For an interrupted decision, inspect the original ID before taking further action. In particular, never retry an uncertain send automatically.
+
 ## Calling an endpoint
 
 For painted image edits, read `IImagesClient.GetEditingCapabilitiesAsync` and select a model with `SupportsMask`. Use `UploadEditMaskAsync` with the first source image’s media ID and an opaque grayscale PNG matching its oriented dimensions. White requests a change and black protects the region. Put the original image first in the Run content and set `CreateRunRequestDto.ImageEditSelection` with the model, returned mask ID and source ID. The existing Run approval flow handles the edit.

@@ -12,6 +12,9 @@ public interface IIntegrationsClient
 
     Task UpdateProviderAccountAsync(string provider, string accountId, IReadOnlyCollection<string> capabilities, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+    Task UpdateProviderCapabilitiesV2Async(string provider, string accountId, IReadOnlyCollection<string> capabilities, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
     Task SetProviderDefaultAsync(string provider, string service, string accountId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
     Task DisconnectProviderAccountAsync(string provider, string accountId, CancellationToken cancellationToken = default) => throw new NotSupportedException();

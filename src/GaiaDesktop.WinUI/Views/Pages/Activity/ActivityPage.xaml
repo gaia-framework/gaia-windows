@@ -48,6 +48,7 @@
                 <TextBlock Text="Work GAIA is doing for you." Style="{StaticResource Note}"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                <Button Content="Desk" Click="OpenDesk" ToolTipService.ToolTip="Review contacts, email and files" />
                 <Button Click="Reload" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="Refresh Activity"
                         ToolTipService.ToolTip="Refresh Activity">
                     <FontIcon Glyph="&#xE72C;" FontSize="16"/>

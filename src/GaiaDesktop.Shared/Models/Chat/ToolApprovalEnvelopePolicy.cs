@@ -11,6 +11,9 @@ public static class ToolApprovalEnvelopePolicy
                 || call.ToolName != call.ToolName.Trim()))
             return "The tool approval details are missing or contain an invalid tool identity. Reject this request and ask for a new approval.";
 
+        if (calls.Any(call => call.ToolName == "prepare_desk_item"))
+            return "Review contacts, email and file changes in Desk. This tool cannot approve a change.";
+
         return null;
     }
 }
