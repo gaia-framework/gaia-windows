@@ -59,10 +59,10 @@ public sealed class WebSocketRenewalClient : IDisposable
         this.acknowledgmentDelay = acknowledgmentDelay ?? TimeSpan.FromSeconds(3);
         this.retryDelay = retryDelay ?? TimeSpan.FromSeconds(2);
 
+        worker = RunAsync();
+
         if (authority != null)
             authority.AuthorizationChanged += CredentialsChanged;
-
-        worker = RunAsync();
 
         if (authority != null && authority.AuthorizationGeneration != this.ownerGeneration)
             Fail();
@@ -339,15 +339,35 @@ public sealed class WebSocketRenewalClient : IDisposable
                 return;
 
             disposed = true;
-            lifetime.Cancel();
-            deadline?.Cancel();
-            deadline?.Dispose();
+            try
+            {
+                lifetime.Cancel();
+            }
+            finally
+            {
+                deadline?.Dispose();
 
-            if (authority != null)
-                authority.AuthorizationChanged -= CredentialsChanged;
+                if (authority != null)
+                    authority.AuthorizationChanged -= CredentialsChanged;
 
-            current = null;
-            pending = null;
+                current = null;
+                pending = null;
+                // A send callback can dispose its own client. Never block it waiting for the worker.
+                _ = DisposeAfterWorkerAsync();
+            }
+        }
+    }
+
+    private async Task DisposeAfterWorkerAsync()
+    {
+        try
+        {
+            await worker.ConfigureAwait(false);
+        }
+        finally
+        {
+            lifetime.Dispose();
+            wake.Dispose();
         }
     }
 }

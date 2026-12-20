@@ -67,6 +67,72 @@ public sealed class WebSocketRenewalTests
     }
 
     [Fact]
+    public async Task DisposingDuringExchangeCancelsTheRequestAndIgnoresLateGrants()
+    {
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<WebSocketRenewalClient.Grant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sends = 0;
+        var failures = 0;
+        using var client = new WebSocketRenewalClient((_, token) =>
+        {
+            started.TrySetResult(token);
+            return response.Task;
+        }, (_, _) =>
+        {
+            Interlocked.Increment(ref sends);
+            return Task.CompletedTask;
+        }, () => Interlocked.Increment(ref failures));
+
+        client.Consume(Event("connection.auth.challenge", 0, Now + 30000));
+        client.CredentialsChanged();
+        var request = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        client.Dispose();
+        Assert.True(request.IsCancellationRequested);
+        response.SetResult(Proof());
+        client.CredentialsChanged();
+        Assert.True(client.Consume(Event("connection.auth.challenge", 1, Now + 60000)));
+        Assert.Equal(0, sends);
+        Assert.Equal(0, failures);
+    }
+
+    [Fact]
+    public async Task DisposingDuringSendKeepsTheWaitHandleUsableUntilTheSenderExits()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = 0;
+        using var client = new WebSocketRenewalClient((_, _) => Task.FromResult(Proof()), (_, token) =>
+        {
+            started.TrySetResult(token);
+            return release.Task.WaitAsync(timeout.Token);
+        }, () => Interlocked.Increment(ref failures));
+
+        client.Consume(Event("connection.auth.challenge", 0, Now + 30000));
+        client.CredentialsChanged();
+        var sending = await started.Task.WaitAsync(timeout.Token);
+        var handle = sending.WaitHandle.SafeWaitHandle;
+
+        try
+        {
+            client.Dispose();
+            Assert.True(sending.IsCancellationRequested);
+            Assert.False(handle.IsClosed);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        // The worker finishes asynchronously after the sender returns.
+        while (!handle.IsClosed)
+            await Task.Delay(10, timeout.Token);
+
+        Assert.Equal(0, failures);
+    }
+
+    [Fact]
     public async Task LostAcknowledgmentRetriesExactlyTheSameGrantAndCommand()
     {
         var frames = new ConcurrentQueue<string>();
