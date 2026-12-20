@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 
 ## v1.15.0 - 2026-12-19

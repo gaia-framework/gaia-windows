@@ -65,7 +65,7 @@ namespace GaiaDesktop.Services.Audio
             waveIn = new WaveInEvent
             {
                 WaveFormat = inputFormat,
-                BufferMilliseconds = continuousVoice ? 40 : 100
+                BufferMilliseconds = 100
             };
             waveIn.DataAvailable += OnDataAvailable;
             waveIn.RecordingStopped += OnRecordingStopped;

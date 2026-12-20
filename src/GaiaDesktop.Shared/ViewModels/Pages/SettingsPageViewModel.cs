@@ -113,7 +113,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (numericValue != Math.Truncate(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
+                    if (!double.IsInteger(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
                         throw new InvalidOperationException($"{Descriptor.Label} needs a whole number.");
                     return Convert.ToInt32(numericValue);
                 }

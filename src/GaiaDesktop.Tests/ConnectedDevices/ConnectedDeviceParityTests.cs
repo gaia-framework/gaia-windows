@@ -152,12 +152,25 @@ public sealed class ConnectedDeviceParityTests
 
     [Theory]
     [InlineData("1.5")]
+    [InlineData("1.0000000000000002")]
+    [InlineData("2147483648")]
+    [InlineData("-2147483649")]
     [InlineData("NaN")]
     [InlineData("Infinity")]
-    public void NumericInputsRejectNonIntegralAndNonFiniteValues(string value)
+    public void IntegerInputsRejectFractionsNonFiniteAndOutOfRangeValues(string value)
     {
         var form = new ConnectedDeviceRuleActionParameterFormViewModel(new() { Name = "n", Label = "Number", Type = "integer" }) { Value = value };
         Assert.Throws<InvalidOperationException>(() => form.ToPayloadValue());
+    }
+
+    [Theory]
+    [InlineData("-2147483648", int.MinValue)]
+    [InlineData("2147483647", int.MaxValue)]
+    [InlineData("1.5e1", 15)]
+    public void IntegerInputsPreserveWholeValues(string value, int expected)
+    {
+        var form = new ConnectedDeviceRuleActionParameterFormViewModel(new() { Name = "n", Label = "Number", Type = "integer" }) { Value = value };
+        Assert.Equal(expected, Assert.IsType<int>(form.ToPayloadValue()));
     }
 
     [Fact]
