@@ -100,13 +100,16 @@ public sealed class VoiceCaptureSendOwnershipTests
             Page = constructor.Invoke(constructor.GetParameters().Select(p => p.Name == "callCoordinator" ? Coordinator : p.IsOptional && p.Name != "loggerService" ? null : p.ParameterType.IsInterface ? Stub(p.ParameterType) : null).ToArray());
         }
 
-        public ILiveVoiceSession Session(bool replacement)
+        public ILiveVoiceSession Session(bool replacement, bool failReceive = false)
         {
             var proxy = DispatchProxy.Create<ILiveVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
             ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
             {
                 if (method.Name == "get_IsOpen")
                     return true;
+
+                if (failReceive && method.Name == "ReceiveAsync")
+                    return Task.FromException<RealtimeVoiceSessionMessage>(new IOException("Receive failed"));
 
                 if (method.Name == "SendAudioAsync")
                 {
@@ -230,6 +233,54 @@ public sealed class VoiceCaptureSendOwnershipTests
 
             Coordinator.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task DirectVoiceSendDoesNotReplaceAPendingSendCommand()
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+        page.MessageText = "first";
+
+        // Hold the first send at the transcript update while the next draft is entered.
+        fixture.DelayNextDispatch = true;
+        var pending = page.SendMessageCommand.ExecuteAsync(null);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await page.SendTextMessage("   ").WaitAsync(TimeSpan.FromSeconds(3));
+        page.MessageText = "next draft";
+        Assert.Same(pending, page.SendMessageCommand.ExecutionTask);
+        Assert.True(page.SendMessageCommand.IsRunning);
+        Assert.False(page.SendMessageCommand.CanExecute(null));
+
+        fixture.ReleaseDispatcher();
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, fixture.Replays);
+        Assert.Equal("next draft", page.MessageText);
+        Assert.True(page.SendMessageCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task VoicePageSendsOnceAndKeepsTheNextDraftAfterHangup()
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+
+        await page.SendTextMessage("  hello  ").WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Contains("Sent: hello", page.Messages);
+        Assert.Empty(page.MessageText);
+
+        await page.EndSession().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("Disconnected", page.ConnectionStatus);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+
+        await page.SendTextMessage("next draft").WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("next draft", page.MessageText);
+        Assert.Equal(1, fixture.Replays);
     }
 
     [Theory]
@@ -637,6 +688,69 @@ public sealed class VoiceCaptureSendOwnershipTests
         Assert.Null(fixture.Current);
         Assert.False(fixture.Coordinator.IsActive);
         Assert.Equal(1, fixture.NewDisposes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedReceiveFailureOnlyAffectsTheCallThatFailed(bool replace)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        var page = (VoiceChatViewModel)fixture.Page;
+        var session = fixture.Session(false, failReceive: true);
+        await fixture.InstallAsync(session);
+        fixture.DelayNextDispatch = true;
+
+        var loop = typeof(VoiceChatViewModel).GetMethod("ReceiveLoopAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var failing = (Task)loop.Invoke(page, [session, fixture.Lifetimes.Single().Token])!;
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        if (replace)
+        {
+            await page.EndSession().WaitAsync(TimeSpan.FromSeconds(3));
+            await fixture.InstallAsync(fixture.Session(true));
+        }
+
+        fixture.ReleaseDispatcher();
+        await failing.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(replace, fixture.Live.Ready);
+        Assert.Equal(replace ? string.Empty : "Receive failed", fixture.Live.Error);
+        Assert.Equal(!replace, page.Messages.Any(message => message.Contains("Receive failed")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedVoiceHangupPreservesTheNextCallAndItsDraft(bool live)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+        fixture.DelayNextDispatch = true;
+
+        var ending = page.EndSession();
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Null(fixture.Current);
+
+        var next = live ? fixture.Session(true) : fixture.LegacySession();
+        await fixture.InstallAsync(next);
+        page.ConnectionStatus = "Ready";
+        page.MessageText = "new draft";
+        page.Messages.Add("new call");
+        var stops = fixture.AudioStops;
+
+        fixture.ReleaseDispatcher();
+        await ending.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(next, fixture.Current);
+        Assert.True(fixture.Coordinator.IsActive);
+        Assert.Equal(stops, fixture.AudioStops);
+        Assert.Equal("Ready", page.ConnectionStatus);
+        Assert.Equal("new draft", page.MessageText);
+        Assert.Contains("new call", page.Messages);
     }
 
     [Theory]

@@ -497,11 +497,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             SetupError = message;
         }
 
-        public async void StartSession() => await StartSessionAsync();
+        public Task StartSession() => StartSessionAsync();
 
-        public async void EndSession() => await EndSessionAsync();
+        public Task EndSession() => EndSessionAsync();
 
-        public async void SendTextMessage(string text)
+        public async Task SendTextMessage(string text)
         {
             MessageText = text;
             await SendCurrentMessageAsync();
@@ -950,8 +950,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
                     {
-                        await CloseAsync("Server closed the connection");
+                        // During a local hangup this frame acknowledges the close already in progress.
+                        if (_ending || cancellationToken.IsCancellationRequested)
+                            return;
+
+                        await CloseAsync("Server closed the connection", session);
                         await StopRecordingAndCleanupAsync();
+                        return;
                     }
                     else if (message.LiveEvent is { } liveEvent && LiveCall.Enabled)
                     {
@@ -969,8 +974,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 // A terminal Live event can end the logical session before a socket Close frame.
                 // Only the owning receive loop may release its audio, timer and call lease.
-                if (ReferenceEquals(session, _realtimeSession) && !cancellationToken.IsCancellationRequested)
-                    await CloseAsync("Server ended the voice session");
+                if (!_ending && !cancellationToken.IsCancellationRequested)
+                    await CloseAsync("Server ended the voice session", session);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _ending || _disposed)
             {
@@ -988,10 +993,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _voiceDiagnostics.Report(VoiceFailureComponent.Receive, ex);
 
                 if (LiveCall.Enabled)
-                    await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.ReportFailure(ex.Message));
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (ReferenceEquals(session, _realtimeSession) && !cancellationToken.IsCancellationRequested && !_ending)
+                            LiveCall.ReportFailure(ex.Message);
+                    });
+                }
 
-                await AppendMessageAsync($"WebSocket error: {ex.Message}", "error");
-                await CloseAsync("Exception in ReceiveLoop");
+                await AppendMessageAsync($"WebSocket error: {ex.Message}", "error", session);
+                await CloseAsync("Exception in ReceiveLoop", session);
                 await StopRecordingAndCleanupAsync();
             }
         }
@@ -1481,26 +1492,33 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task StopRecordingAndCleanupAsync()
         {
-            _audioSession.StopRecording();
-
-            if (LiveCall.Enabled)
-            {
-                await _dispatcherService.RunOnUIThreadAsync(LiveCall.StopAudio);
-
-                return; // Durable captions, accepted tasks and recordings remain reviewable.
-            }
-
-            _realtimeTranscript.Clear();
+            var cleared = false;
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
+                // The user may have started another call while the old close was queued.
+                if (_cts != null || _realtimeSession != null)
+                    return;
+
+                _audioSession.StopRecording();
+
+                if (LiveCall.Enabled)
+                {
+                    LiveCall.StopAudio();
+                    return; // Durable captions, accepted tasks and recordings remain reviewable.
+                }
+
+                _realtimeTranscript.Clear();
                 Messages.Clear();
                 AudioMessages.Clear();
                 DisplayContent.Clear();
+                Transcript = "";
+                MessageText = string.Empty;
+                ConnectionStatus = "Disconnected";
+                cleared = true;
             });
-            Transcript = "";
-            MessageText = string.Empty;
-            ConnectionStatus = "Disconnected";
-            await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage), nameof(Transcript), nameof(ConnectionStatus), nameof(MessageText), nameof(CombinedMessagesText), nameof(CombinedAudioMessagesText));
+
+            if (cleared)
+                await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage), nameof(Transcript), nameof(ConnectionStatus), nameof(MessageText), nameof(CombinedMessagesText), nameof(CombinedAudioMessagesText));
         }
 
         private async Task UpdatePropertiesAsync(params string[] propertyNames)
