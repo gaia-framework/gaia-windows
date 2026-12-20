@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using GaiaDesktop.Shared.Models.Chat.Interactive;
 using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Shared.Models.Settings;
 using Gaia.Sdk.Contracts.Services.Common;
@@ -28,14 +29,36 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ToolsSettingsPageViewModel(
             IToolService toolService,
             IUserSettingsService userSettingsService,
-            ILoggerService loggerService)
+            ILoggerService loggerService,
+            InteractiveSession? interactive = null)
         {
+            _interactive = interactive;
             _toolService = toolService ?? throw new ArgumentNullException(nameof(toolService));
             _userSettingsService = userSettingsService ?? throw new ArgumentNullException(nameof(userSettingsService));
             _loggerService = loggerService ?? throw new ArgumentNullException(nameof(loggerService));
 
             LoadCommand = new AsyncRelayCommand(LoadAsync);
             RetryCommand = LoadCommand;
+        }
+
+        private readonly InteractiveSession? _interactive;
+        private bool _interactiveAvailable;
+
+        public bool InteractiveAvailable
+        {
+            get => _interactiveAvailable;
+            private set => SetProperty(ref _interactiveAvailable, value);
+        }
+
+        public int InteractiveMode
+        {
+            get => _interactive?.Mode ?? 0;
+            set
+            {
+                if (!InteractiveAvailable || _interactive == null) return;
+                _interactive.Mode = value;
+                OnPropertyChanged();
+            }
         }
 
         public IAsyncRelayCommand LoadCommand { get; }
@@ -140,6 +163,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public async Task LoadAsync()
         {
             IsLoading = true;
+            InteractiveAvailable = false;
             ErrorMessage = string.Empty;
 
             try
@@ -153,13 +177,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
+                InteractiveAvailable = _interactive != null && await _interactive.DiscoverAsync(true, response);
+                OnPropertyChanged(nameof(InteractiveMode));
+
                 var selectedNames = ParseSelectedFunctionNames(
                     _userSettingsService.Get<string>(UserSettings.SelectedTools));
 
                 _allGroups.Clear();
-                foreach (var tool in response.Tools.OrderBy(tool => tool.Id, StringComparer.CurrentCultureIgnoreCase))
+                foreach (var tool in response.Tools.Where(t => InteractiveTools.Regular(t.Id)).OrderBy(tool => tool.Id, StringComparer.CurrentCultureIgnoreCase))
                 {
-                    var functions = tool.Functions
+                    var functions = tool.Functions.Where(f => InteractiveTools.Regular(f.Name))
                         .OrderBy(function => function.Name, StringComparer.CurrentCultureIgnoreCase)
                         .Select(function => new ToolFunctionSelectionViewModel(
                             function.Name,

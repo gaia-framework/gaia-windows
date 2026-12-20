@@ -905,7 +905,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return null;
             }
 
-            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveTools.Regular).ToArray();
 
             return selectedTools.Length == 0 ? Array.Empty<ToolReference>() : selectedTools.Select(name => new ToolReference { Name = name }).ToArray();
         }

@@ -75,6 +75,13 @@
                 PlaceholderText="Tool or function name"
                 Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
             <controls:WrapPanel Grid.Row="1" HorizontalSpacing="12" VerticalSpacing="8">
+                <ComboBox Header="Interactive answers" MinWidth="154" AutomationProperties.Name="Interactive answers"
+                          ToolTipService.ToolTip="Preview for personal chats with supported models. Interactive replies can take an extra model turn."
+                          SelectedIndex="{Binding InteractiveMode, Mode=TwoWay}" IsEnabled="{Binding InteractiveAvailable}">
+                    <ComboBoxItem Content="Off" />
+                    <ComboBoxItem Content="On request" />
+                    <ComboBoxItem Content="Automatic" />
+                </ComboBox>
                 <ComboBox
                     Width="240"
                     AutomationProperties.Name="Filter tools by provider"

@@ -49,6 +49,17 @@ namespace GaiaDesktop.Shared.ViewModels
         }
         public bool HasWebSources => Role == "assistant" && WebSources?.GetDisplayEntries().Count > 0;
 
+        [JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public IReadOnlyList<InteractiveAnswerViewModel> Answers { get; private set; } = [];
+
+        private void UpdateAnswers()
+        {
+            if (Answers.Count == 0 && !_content.Any(Models.Chat.Interactive.AnswerDocument.Completed)) return;
+            Answers = Role == "assistant" && !HasVoiceSession && string.IsNullOrEmpty(RealtimeSessionId)
+                ? InteractiveAnswerViewModel.Build(_content, ConversationId, Id, Answers) : [];
+            OnPropertyChanged(nameof(Answers));
+        }
+
         private string _id = string.Empty;
         private string? _sourceRunId;
         private RunStatusViewModel? _runStatus;
@@ -129,12 +140,16 @@ namespace GaiaDesktop.Shared.ViewModels
             _content = new ObservableCollection<MessageContentItem>(dto.Content);
             AttachContentNotifications(_content);
             ApplyRealtimeMetadata(dto);
+            UpdateAnswers();
         }
 
         public string Id
         {
             get => _id;
-            set => SetProperty(ref _id, value);
+            set
+            {
+                if (SetProperty(ref _id, value)) UpdateAnswers();
+            }
         }
 
         public virtual bool IsTimelineVisible => true;
@@ -178,6 +193,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 if (SetProperty(ref _content, value))
                 {
                     AttachContentNotifications(_content);
+                    UpdateAnswers();
                     OnTextContentChanged();
                 }
             }
@@ -559,6 +575,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 }
             }
 
+            UpdateAnswers();
             OnTextContentChanged();
             SynchronizeMediaItems();
         }
@@ -607,6 +624,8 @@ namespace GaiaDesktop.Shared.ViewModels
 
         private void ContentItem_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            if (string.IsNullOrEmpty(e.PropertyName) && sender is MessageContentItem { Type: "tool_invocation" })
+                UpdateAnswers();
             if (e.PropertyName is nameof(MessageContentItem.Text) or nameof(MessageContentItem.Type) or nameof(MessageContentItem.ContentItemId))
             {
                 OnTextContentChanged();

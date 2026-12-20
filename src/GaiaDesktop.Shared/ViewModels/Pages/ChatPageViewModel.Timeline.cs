@@ -25,6 +25,7 @@ public partial class ChatPageViewModel
             if (_timelineSubscriptions.Add(message)) message.PropertyChanged += TimelineMessage_PropertyChanged;
         }
 
+        InteractiveAnswerViewModel.Link(Messages);
         RefreshRunStatusRows();
     }
 
@@ -55,6 +56,7 @@ public partial class ChatPageViewModel
 
     private void TimelineMessage_PropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(ChatMessageViewModel.Answers)) InteractiveAnswerViewModel.Link(Messages);
         if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is nameof(ChatMessageViewModel.IsTimelineVisible)
             or nameof(ChatMessageViewModel.SourceRunId) or nameof(ChatMessageViewModel.Content)
             or nameof(ToolApprovalMessageViewModel.CanSubmitDecision))

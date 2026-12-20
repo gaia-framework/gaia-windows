@@ -375,6 +375,13 @@
                     CornerRadius="8">
                     <StackPanel Spacing="4">
                         <controls:TypingIndicator Visibility="{Binding ShowTyping, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl ItemsSource="{Binding Answers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <controls:InteractiveAnswerView Loaded="InteractiveLoaded" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl x:Name="AssistantContentItems" ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="chatDto:MessageContentItem">
@@ -470,6 +477,13 @@
                     CornerRadius="8">
                     <StackPanel Spacing="4">
                         <controls:TypingIndicator Visibility="{Binding ShowTyping, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl ItemsSource="{Binding Answers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <controls:InteractiveAnswerView Loaded="InteractiveLoaded" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl x:Name="AssistantContentItems" ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="chatDto:MessageContentItem">
@@ -1527,6 +1541,10 @@
                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" />
             </StackPanel>
             <StackPanel Grid.Row="2" Spacing="6">
+                <ToggleButton Content="Interactive" AutomationProperties.Name="Interactive"
+                    ToolTipService.ToolTip="Allow controls and charts for this reply. This can take an extra model turn."
+                    Visibility="{x:Bind ChatViewModel.ShowInteractiveRequest, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    IsChecked="{Binding InteractiveRequested, Mode=TwoWay}" />
                 <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

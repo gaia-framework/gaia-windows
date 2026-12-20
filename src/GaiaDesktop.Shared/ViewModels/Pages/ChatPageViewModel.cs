@@ -190,8 +190,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             Gaia.Sdk.Images.IImagesClient? paintedImages = null,
             Gaia.Sdk.Core.IGaiaTokenProvider? tokens = null,
             Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
-            ILiveCamera? liveCamera = null)
+            ILiveCamera? liveCamera = null,
+            GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null)
         {
+            Interactive = interactive;
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
             _subagentsService = subagentsService;
@@ -467,6 +469,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
                 OnPropertyChanged(nameof(IdentityLabel));
+                InteractiveRequested = false;
                 UpdateRunStatusActivity();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
                 NotifyPaintedAreaChanged();
@@ -570,6 +573,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
                 OnPropertyChanged(nameof(ShowTextComposer));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
+                OnPropertyChanged(nameof(ShowInteractiveRequest));
                 NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
@@ -954,6 +958,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void OnUserSettingChanged(object? sender, string e)
         {
             if (e == UserSettings.ShowRunStatusAndDuration) UpdateRunStatusActivity();
+            if (e.StartsWith("Interactive.", StringComparison.Ordinal))
+            {
+                InteractiveRequested = false;
+                available = false;
+                OnPropertyChanged(nameof(ShowInteractiveRequest));
+                _ = DiscoverInteractiveAsync();
+            }
             OnPropertyChanged(nameof(ImageEditingGuidance));
             NotifyPaintedAreaChanged();
             OnPropertyChanged(nameof(ShowToolInvocations));
@@ -1239,7 +1250,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var retainUntilAccepted = selection != null || attachedImageUris.Any(IsClip)
+            var retainUntilAccepted = InteractiveRequested || selection != null || attachedImageUris.Any(IsClip)
                 || (attachedImageUris.Count + savedImages.Count > 0 && InputLimits != null);
             if (retainUntilAccepted && (MediaIssue != null || message != UserInput
                 || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
@@ -1256,6 +1267,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
                 if (painted != null && (!ReferenceEquals(painted, PaintedArea) || message != UserInput
                     || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
+                InteractiveRequested = false;
                 if (UserInput == message) UserInput = string.Empty;
                 foreach (var path in attachedImageUris) AttachedImages.Remove(path);
                 foreach (var image in savedImages) SavedImageReferences.Remove(image);
@@ -1423,7 +1435,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return null;
             }
 
-            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveTools.Regular).ToArray();
 
             return selectedTools.Length == 0 ? Array.Empty<ToolReference>() : selectedTools.Select(name => new ToolReference { Name = name }).ToArray();
         }
@@ -2434,6 +2448,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
+                    nativeRequest.Interactive = UseInteractive;
                     nativeRequest.ImageEditSelection = selection;
                     nativeRequest.VideoUnderstanding = videoOptions;
                     nativeRequest.AudioUnderstanding = audioOptions;
@@ -2538,6 +2553,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     if (completedWithAssistantMessage)
                     {
+                        if (_activeRunAssistantMessage is { Answers.Count: > 0 } answer)
+                            _ = AttachSavedAnswerAsync(answer);
                         MarkActiveRunAssistantMessageComplete();
                     }
                 });
