@@ -226,11 +226,30 @@ public sealed class InteractiveAnswerTests
     }
 
     [Fact]
+    public void RewordedSliderKeepsOnlyValidSelectionsOnTheSameScale()
+    {
+        var before = Node("foodPerDay", "slider", "60|20|120|5") with { Label = "Daily Food · USD per day" };
+        var after = before with { Label = "Daily food · USD" };
+
+        Assert.Equal("70", AnswerChoices.Carry(before, after, "70"));
+        Assert.Null(AnswerChoices.Carry(before, after, "73"));
+        Assert.Null(AnswerChoices.Carry(before, after with { Id = "fare" }, "70"));
+        Assert.Null(AnswerChoices.Carry(before, after with { Value = "50|20|120|5" }, "70"));
+        Assert.Null(AnswerChoices.Carry(before, after with { Value = "60|10|120|5" }, "70"));
+        Assert.Null(AnswerChoices.Carry(before, after with { Value = "60|20|150|5" }, "70"));
+        Assert.Null(AnswerChoices.Carry(before, after with { Value = "60|20|120|10" }, "70"));
+
+        var checkbox = Node("pass", "checkbox", "false") with { Label = "Rail pass" };
+        Assert.Null(AnswerChoices.Carry(checkbox, checkbox with { Label = "Museum pass" }, "true"));
+    }
+
+    [Fact]
     public async Task RestoresPriorRevisionRetainsPendingEditsAndRequiresExplicitConflictResolution()
     {
-        var before = Message(Call("old", Node("rate", "slider", "40|10|90|5")));
+        var rate = Node("rate", "slider", "40|10|90|5") with { Label = "Daily rate" };
+        var before = Message(Call("old", rate));
         var after = Message(CallData("new", new { version = 2, title = "Update", revises = "previous",
-            nodes = new[] { Node("rate", "slider", "40|10|90|5"), Node("city", "input") } }));
+            nodes = new[] { rate with { Label = "Rate per day" }, Node("city", "input") } }));
         InteractiveAnswerViewModel.Link([before, after]);
         var answer = Assert.Single(after.Answers);
         Assert.Same(answer, Assert.Single(before.Answers).Newer);
@@ -240,6 +259,7 @@ public sealed class InteractiveAnswerTests
         Assert.Equal("55", answer.Inputs["rate"]);
         Assert.Equal("Choices changed elsewhere.", answer.Status);
         Assert.Single(client.Attempts);
+        Assert.Equal("55", client.Attempts[0].Values["rate"]);
         Assert.False(client.Attempts[0].Values.ContainsKey("city"));
         answer.Change("rate", "75");
         await answer.RetryAsync();

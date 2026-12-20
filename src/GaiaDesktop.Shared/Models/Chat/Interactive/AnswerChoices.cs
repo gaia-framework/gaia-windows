@@ -61,6 +61,14 @@ public static class AnswerChoices
         return index >= 0 && Array.FindLastIndex(node.Items, i => i.Label == label) == index ? index : -1;
     }
 
+    private static bool CompatibleSetting(AnswerNode from, AnswerNode to)
+    {
+        // A model can reword a slider's caption without changing its default, bounds or step.
+        if (to.Kind == "slider" && from.Value == to.Value) return true;
+
+        return from.Label == to.Label && from.Value.Split('|')[0] == to.Value.Split('|')[0];
+    }
+
     public static string? Carry(AnswerNode from, AnswerNode to, string selected)
     {
         if (from.Id != to.Id || from.Kind != to.Kind || !to.Choice) return null;
@@ -80,6 +88,6 @@ public static class AnswerChoices
             return UniqueIndex(to, label) is >= 0 and var index ? to.Items[index].Value : null;
         }
 
-        return from.Label == to.Label && from.Value.Split('|')[0] == to.Value.Split('|')[0] ? Decode(to, selected) : null;
+        return CompatibleSetting(from, to) ? Decode(to, selected) : null;
     }
 }

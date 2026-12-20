@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep saved slider selections when a revised interactive answer changes only the slider label, including after a model switch.
 - Ignore late memory results after closing settings and stop dictation when leaving a chat. Discard queued presence updates when their connection closes.
 - Personal chats can show native interactive answers with charts, controls, private saved choices and linked revisions. Choose **On request** or **Automatic** in **Settings → Tools** on a server offering the preview. The default is **Off**.
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
