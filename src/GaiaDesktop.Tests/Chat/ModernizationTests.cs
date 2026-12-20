@@ -123,6 +123,26 @@ public sealed class ModernizationTests
         Assert.False(model.IsBusy);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisposedMemorySettingsIgnoreLateResultsWithoutInterruptingSessionRenewal(bool summary)
+    {
+        var service = new BlockingMemoryService();
+        using var model = new MemorySettingsViewModel(service, new UnusedConversationService(), new NullLogger());
+        var loading = summary ? model.LoadSummaryAsync() : model.RefreshAsync();
+        await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        model.Dispose();
+        service.Complete(new MemoryPage { Memories = [new MemoryItem { Content = "Stale" }], Total = 5 });
+        await loading;
+
+        Assert.False(service.RequestToken.CanBeCanceled);
+        Assert.Empty(model.Memories);
+        Assert.Equal(0, model.AllTotal);
+        Assert.False(model.HasError);
+    }
+
     [Fact]
     public async Task ReplacingTheSearchImmediatelyInvalidatesThePreviousPage()
     {
@@ -249,6 +269,8 @@ public sealed class ModernizationTests
 
         public MemoryPage? UnfilteredPage { get; init; }
 
+        public CancellationToken RequestToken { get; private set; }
+
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<MemoryPage> ListAsync(string? query = null, int limit = 50, string? cursor = null, CancellationToken cancellationToken = default)
@@ -256,6 +278,7 @@ public sealed class ModernizationTests
             if (string.IsNullOrWhiteSpace(query) && UnfilteredPage is not null)
                 return Task.FromResult(UnfilteredPage);
 
+            RequestToken = cancellationToken;
             Started.TrySetResult();
             return _result.Task.WaitAsync(cancellationToken);
         }
