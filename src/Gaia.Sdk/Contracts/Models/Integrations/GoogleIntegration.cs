@@ -9,7 +9,11 @@ public sealed class IntegrationCapability
     [JsonPropertyName("description")] public string Description { get; set; } = string.Empty;
 }
 
-public sealed record DeskPermissions(string[] Granted, string[] Enabled, string[] Missing, string[] IsDefaultFor);
+public sealed record DeskPermissions(
+    [property: JsonPropertyName("granted")] string[] Granted,
+    [property: JsonPropertyName("enabled")] string[] Enabled,
+    [property: JsonPropertyName("missing")] string[] Missing,
+    [property: JsonPropertyName("isDefaultFor")] string[] IsDefaultFor);
 
 public sealed class GoogleIntegrationAccount : IJsonOnDeserialized
 {

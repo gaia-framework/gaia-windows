@@ -41,24 +41,7 @@ public sealed class DeskReview(DeskItem item)
 
     public bool CanExport => item is { Status: "completed", Input: { Kind: "document", Provider: "local", Format: null or "text" or "markdown" or "docx" } };
 
-    internal string? DocumentHash
-    {
-        get
-        {
-            const string marker = " bytes · SHA-256 ";
-            var index = (item.Input.Provider == "local" ? 1 : 0) + (item.Input.RecipientSources is { Length: > 0 } ? 1 : 0);
-            var line = item.Details?.ElementAtOrDefault(index);
-            if (string.IsNullOrEmpty(line))
-                return null;
-
-            var offset = line.LastIndexOf(marker, StringComparison.Ordinal);
-            if (offset <= 0)
-                return null;
-
-            var hash = line[(offset + marker.Length)..];
-            return hash.Length == 64 && hash.All(char.IsAsciiHexDigitLower) ? hash : null;
-        }
-    }
+    internal DeskDocumentEvidence? Document => DeskDocumentEvidence.Read(item);
 
     public bool IsDraft => item is { Status: "completed", Input.Kind: "draft" }
         && item.Input.UnrecognizedFields is not { Count: > 0 };
@@ -82,7 +65,7 @@ public sealed class DeskReview(DeskItem item)
         if (item.Details is not { Length: > 0 } || item.Details.Any(string.IsNullOrWhiteSpace))
             return "The complete preview is missing. Cancel and request a new review.";
 
-        if ((input.Kind == "document" || input.AttachmentId != null) && DocumentHash == null)
+        if ((input.Kind == "document" || input.AttachmentId != null) && Document == null)
             return "Document verification is missing. Request a new review.";
 
         return DeskValidation.Error(input);

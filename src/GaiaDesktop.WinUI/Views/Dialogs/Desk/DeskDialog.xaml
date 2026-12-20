@@ -112,14 +112,14 @@
                     </ItemsControl>
                     <StackPanel Visibility="{Binding CanSetFollowUp, Converter={StaticResource Show}}" Spacing="12">
                         <TextBlock Text="Schedule an Inbox count" FontWeight="SemiBold" />
-                        <ComboBox Header="Mailbox enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
+                        <ComboBox Header="Choose a mailbox you enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
                                   SelectedItem="{Binding Mailbox, Mode=TwoWay}" PlaceholderText="Choose a mailbox" />
                         <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
                             <TimePicker Header="Check at" Time="{Binding BriefingTime, Mode=TwoWay}" ClockIdentifier="24HourClock" />
                             <ComboBox Header="Previous hours" MinWidth="128" ItemsSource="{Binding BriefingWindows}"
                                       SelectedItem="{Binding BriefingHours, Mode=TwoWay}" />
                         </toolkit:WrapPanel>
-                        <TextBlock Text="{Binding FollowZone}" Style="{StaticResource Note}" />
+                        <TextBlock Style="{StaticResource Note}"><Run Text="Insights time zone · " /><Run Text="{Binding FollowZone}" /></TextBlock>
                         <CheckBox Content="Only Monday through Friday" IsChecked="{Binding BriefingWeekdays, Mode=TwoWay}" />
                         <TextBlock Text="One schedule per mailbox. Counts up to 100 messages received in the selected time window."
                                    Style="{StaticResource Note}" />
@@ -153,7 +153,7 @@
                     </ItemsControl>
                     <StackPanel Visibility="{Binding CanSetFollowUp, Converter={StaticResource Show}}" Spacing="12">
                         <TextBlock Text="Follow a sent message" FontWeight="SemiBold" />
-                        <ComboBox Header="Mailbox enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
+                        <ComboBox Header="Choose a mailbox you enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
                                   SelectedItem="{Binding Mailbox, Mode=TwoWay}" PlaceholderText="Choose a mailbox" />
                         <Button Content="Find recent sent messages" Command="{Binding FindSentCommand}" />
                         <ListView ItemsSource="{Binding SentMessages}" SelectedItem="{Binding SelectedSent, Mode=TwoWay}" MaxHeight="220"
@@ -249,7 +249,8 @@
                 <StackPanel Visibility="{Binding Choosing, Converter={StaticResource Show}}" Spacing="12">
                     <TextBlock Text="{Binding SearchHeading}" Style="{StaticResource Heading}" />
                     <ComboBox Header="Search in" Style="{StaticResource Picker}" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source, Mode=TwoWay}" />
-                    <TextBox Header="Search" Text="{Binding Query, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchKeyDown" />
+                    <TextBox Header="Search" PlaceholderText="Enter a search or leave blank to browse" MaxLength="200"
+                             Text="{Binding Query, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchKeyDown" />
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <Button Content="Search" Command="{Binding SearchCommand}" Style="{ThemeResource AccentButtonStyle}" />
                         <Button Content="Done" Command="{Binding CloseSearchCommand}" />

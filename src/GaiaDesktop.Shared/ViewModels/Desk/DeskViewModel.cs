@@ -111,8 +111,9 @@ public sealed partial class DeskViewModel(
                         enabled.Add(DeskAccount.From(provider, account));
                 }
             }
-            catch (Exception ex) when (ex is HttpRequestException or GaiaApiException)
+            catch (Exception ex) when (ex is HttpRequestException or GaiaApiException or TaskCanceledException)
             {
+                EnsureCurrent(token);
                 unavailable.Add(provider == "google" ? "Google" : "Microsoft");
             }
         }
@@ -178,11 +179,11 @@ public sealed partial class DeskViewModel(
             return;
 
         var input = Editor.Build();
-        var error = DeskValidation.Error(input);
+        var error = Editor.PreparationError(input);
 
-        if (error != null || Editor.MissingAttachment)
+        if (error != null)
         {
-            Message = error ?? "Choose the attachment again or explicitly select No attachment.";
+            Message = error;
             return;
         }
 
@@ -228,7 +229,7 @@ public sealed partial class DeskViewModel(
             var file = new DeskReview(await client.GetItemAsync(id, token));
             EnsureCurrent(token);
 
-            if (file.Item.Id != id || !file.CanExport || file.DocumentHash != displayed.DocumentHash
+            if (file.Item.Id != id || !file.CanExport || file.Document != displayed.Document
                 || !displayed.CanDecide(time.GetUtcNow()))
             {
                 Message = "The attachment or review changed. Check its status before trying again.";
@@ -258,7 +259,7 @@ public sealed partial class DeskViewModel(
         try
         {
             EnsureCurrent(token);
-            if (review.DocumentHash != Convert.ToHexStringLower(SHA256.HashData(downloaded.Bytes)))
+            if (review.Document?.Matches(downloaded.Bytes) != true)
             {
                 Message = "The download does not match the reviewed document. No file was saved.";
                 return;

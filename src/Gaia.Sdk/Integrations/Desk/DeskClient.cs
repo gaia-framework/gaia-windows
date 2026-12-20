@@ -10,6 +10,8 @@ public sealed class DeskClient(
     IGaiaTokenProvider tokens,
     IGaiaAuthRefreshHandler refresher) : GaiaApiClient(http, endpoint, tokens, refresher)
 {
+    public const int MaximumDocumentBytes = 1_000_000;
+
     private readonly IGaiaAuthorizationNotifications? authority = tokens as IGaiaAuthorizationNotifications;
     private const string Root = "/integrations/desk";
 
@@ -80,7 +82,7 @@ public sealed class DeskClient(
             throw new OperationCanceledException("The GAIA destination changed.", token);
         }, token);
 
-        if (response.Content.Headers.ContentLength > GoogleDownloadLink.MaximumBytes)
+        if (response.Content.Headers.ContentLength > MaximumDocumentBytes)
             throw new InvalidDataException("The document is too large.");
 
         await using var input = await response.Content.ReadAsStreamAsync(token);
@@ -94,10 +96,10 @@ public sealed class DeskClient(
             if (count == 0)
                 break;
 
-            if (output.Length + count > GoogleDownloadLink.MaximumBytes)
+            if (output.Length + count > MaximumDocumentBytes)
                 throw new InvalidDataException("The document is too large.");
 
-            output.Write(buffer, 0, count);
+            await output.WriteAsync(buffer.AsMemory(0, count), token);
         }
 
         EnsureCurrent();

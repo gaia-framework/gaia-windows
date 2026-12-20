@@ -154,6 +154,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
                     _type = value;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(IsSubagentProgressUpdate));
+                    OnPropertyChanged(nameof(DeskReviewId));
                 }
             }
         }
@@ -269,6 +270,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
                 _functionName = value;
                 ReconcileToolImages();
+                OnPropertyChanged(nameof(DeskReviewId));
             }
         }
 
@@ -302,6 +304,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
                 _displayResult = value;
                 ReconcileToolImages();
+                OnPropertyChanged(nameof(DeskReviewId));
             }
         }
 

@@ -131,15 +131,10 @@ public sealed partial class DeskViewModel
         if (!CanInteract || Editor == null || !Results.Contains(entry) || !Allowed(entry))
             return;
 
-        if (target == "browse")
+        if (target == "browse" && (string.IsNullOrWhiteSpace(entry.Email) || DeskValidation.InvalidAddress(entry.Email)))
         {
-            if (string.IsNullOrWhiteSpace(entry.Email) || DeskValidation.InvalidAddress(entry.Email))
-            {
-                Message = "This contact has no usable email address.";
-                return;
-            }
-
-            target = "people";
+            Message = "This contact has no usable email address.";
+            return;
         }
 
         if (target == "source" && Editor.Operation.Multiple)
@@ -152,11 +147,14 @@ public sealed partial class DeskViewModel
             }
         }
 
-        if (target == "people" && (Source == null || string.IsNullOrWhiteSpace(entry.Version)))
+        if (target is "people" or "browse" && (Source == null || string.IsNullOrWhiteSpace(entry.Version)))
         {
             Message = "Search for this contact again to confirm the current email address.";
             return;
         }
+
+        if (target == "browse")
+            target = "people";
 
         Editor.Select(target, entry, Source);
 

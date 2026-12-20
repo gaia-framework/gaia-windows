@@ -101,6 +101,9 @@ public sealed partial class DeskEditor : ObservableObject
     {
         "microsoft" when Operation.IsMail => "Threaded Outlook replies go only to the original sender and cannot include attachments.",
         "microsoft" when Operation.IsContact => "Use Outlook to edit existing contacts.",
+        "microsoft" when RequiresOneDriveFolder => "Choose a private destination folder. Saving to GAIA’s app folder requires OneDrive creation access.",
+        "microsoft" when (Operation.IsDocument || Operation.Kind == "folder") && !CanPickFolder
+            => "This will be saved in GAIA’s app folder in OneDrive.",
         "microsoft" when Operation.IsDocument || Operation.Kind == "folder"
             => "Leave the destination empty to use GAIA’s app folder, or select a private folder with OneDrive write access.",
         _ => ""
@@ -110,6 +113,23 @@ public sealed partial class DeskEditor : ObservableObject
 
     public bool CanPickFolder => Operation.HasDestination && Account?.CanSearch("files") == true
         && (Account.Provider == "google" || Account.Capabilities.Contains("onedrive.write"));
+
+    private bool RequiresOneDriveFolder => Account?.Provider == "microsoft" && Operation.Kind is "document" or "folder"
+        && !Account.Capabilities.Contains("onedrive.create");
+
+    internal string? PreparationError(DeskInput input)
+    {
+        if (RequiresOneDriveFolder && !HasDestination)
+            return "Choose a private destination folder in OneDrive.";
+
+        if (HasResource && (Operation.IsMail || Operation.IsContact) && Account != null && !CanPickSource)
+            return "Restore read access to the original source in Integrations or remove the source.";
+
+        if (MissingAttachment)
+            return "Choose the attachment again or explicitly select No attachment.";
+
+        return DeskValidation.Error(input);
+    }
 
     public bool CanPickSource => ShowAlias || Operation.Kind == "compare" && Account == DeskAccount.Private
         || Operation.Source != null && Account?.CanSearch(Operation.Source) == true
@@ -265,9 +285,11 @@ public sealed partial class DeskEditor : ObservableObject
                 if (entry.Email == null || entry.Version == null || source == null)
                     return;
 
-                recipientSources.RemoveAll(row => row.Email == entry.Email);
+                recipientSources.RemoveAll(row => string.Equals(row.Email, entry.Email, StringComparison.OrdinalIgnoreCase));
                 recipientSources.Add(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
-                To = string.IsNullOrWhiteSpace(To) ? entry.Email! : $"{To.Trim()}, {entry.Email}";
+                To = string.Join(", ", (Split(To) ?? [])
+                    .Where(address => !string.Equals(address, entry.Email, StringComparison.OrdinalIgnoreCase))
+                    .Append(entry.Email));
                 break;
             case "mailFolder":
             case "folder":

@@ -289,7 +289,9 @@ var review = await desk.GetItemAsync(proposed.Id, cancellationToken);
 
 Present `review.Input` and every entry of `review.Details` as **plain text** in the authenticated app. Enable decisions only for supported, complete, unexpired pending items. Keep the displayed snapshot. After an explicit on-screen choice, retrieve the item again, compare it to the displayed version and submit `DecideAsync(id, revision, digest, decision, cancellationToken)` only if unchanged. Choose `approve` or `cancel`. A saved draft and a send require different reviews. The SDK never approves work from model output.
 
-Use `GetOverviewAsync` for existing reviews, `SearchAsync` for account-scoped results and `DownloadAsync` to export a saved private document. Do not place search results, bodies, previews or credentials into logs, prompts or activation URLs. On a conflict, refresh and re-review. For an interrupted decision, inspect the original ID before taking further action. In particular, never retry an uncertain send automatically.
+Use `GetOverviewAsync` for existing reviews, `SearchAsync` for account-scoped results and `DownloadAsync` to export a saved private document. Desk downloads are limited to 1,000,000 bytes. Verify the exact byte count and SHA-256 fingerprint against the displayed review before saving. Before dispatching mail with an attachment, re-read the saved private document and check its ID, name, byte count and fingerprint against the preview.
+
+Do not place search results, bodies, previews or credentials into logs, prompts or activation URLs. On a conflict, refresh and re-review. For an interrupted decision, inspect the original ID before taking further action. In particular, never retry an uncertain send automatically.
 
 ## Calling an endpoint
 

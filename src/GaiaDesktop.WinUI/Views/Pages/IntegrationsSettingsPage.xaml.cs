@@ -100,6 +100,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
             Frame.Navigate(typeof(SettingsPage));
         }
 
+        private void PageHeader_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var inline = e.NewSize.Width >= 750;
+            Grid.SetRow(HeaderActions, inline ? 0 : 1);
+            Grid.SetColumn(HeaderActions, inline ? 2 : 1);
+        }
+
         private void ProviderHeader_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (sender is not Grid header || header.FindName("ManageProviderButton") is not Button button)

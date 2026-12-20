@@ -38,7 +38,7 @@
 
     <Grid x:Name="Workspace" Padding="20,20,0,16" RowSpacing="8" RowDefinitions="Auto,Auto,*"
           SizeChanged="SizeUpdated">
-        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,20,0">
+        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" Margin="0,0,20,0">
             <Button x:Name="Back" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" Margin="0,0,8,0"
                     AutomationProperties.Name="Back" Click="GoBack">
                 <FontIcon Glyph="&#xE72B;" FontSize="16"/>
@@ -47,7 +47,7 @@
                 <TextBlock Text="Activity" Style="{StaticResource PageTitleStyle}" AutomationProperties.HeadingLevel="Level1"/>
                 <TextBlock Text="Work GAIA is doing for you." Style="{StaticResource Note}"/>
             </StackPanel>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+            <toolkit:WrapPanel x:Name="HeaderActions" Grid.Column="2" HorizontalSpacing="6" VerticalSpacing="6">
                 <Button Content="Desk" Click="OpenDesk" ToolTipService.ToolTip="Review contacts, email and files" />
                 <Button Click="Reload" Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="Refresh Activity"
                         ToolTipService.ToolTip="Refresh Activity">
@@ -69,7 +69,7 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-            </StackPanel>
+            </toolkit:WrapPanel>
         </Grid>
 
         <StackPanel Grid.Row="1" Margin="0,0,20,0" Spacing="6">

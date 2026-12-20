@@ -35,6 +35,8 @@ Pending items can be edited or cancelled. Edits require a new preview. Return to
 
 Choosing a different reply thread replaces the recipient list and clears Cc and Bcc. Removing a reply source or changing its mailbox also clears those addresses. Check the body and any attachment before preparing the new review.
 
-Desk checks an attachment against the private document before confirming an email. It also verifies the downloaded bytes before showing a file picker. If either check fails, reopen the document and prepare a fresh review.
+Desk compares the attachment name, size and SHA-256 fingerprint with the private document before confirming an email. It also verifies the downloaded bytes before showing a file picker. If either check fails, reopen the document and prepare a fresh review.
+
+When creating a OneDrive file or folder, leave the destination blank to use GAIA’s app folder with creation access. If your account has read and write access without creation access, select an existing private folder.
 
 If the result says **Checking progress** or **Outcome unknown**, check the original review and the provider. Avoid repeating the action. A provider may have accepted a request even if GAIA did not receive its reply.

@@ -13,6 +13,7 @@
 
 - Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
 - Changing a reply clears its previous recipients. Desk checks document fingerprints before sending an attachment or saving a download.
+- Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
 - Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
 - Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. Existing integration calls remain available.
 

@@ -63,21 +63,6 @@
             VerticalScrollBarVisibility="Auto"
             VerticalScrollMode="Auto">
             <Grid HorizontalAlignment="Stretch">
-                <VisualStateManager.VisualStateGroups>
-                    <VisualStateGroup>
-                        <VisualState x:Name="WideHeaderLayout">
-                            <VisualState.StateTriggers>
-                                <AdaptiveTrigger MinWindowWidth="800" />
-                            </VisualState.StateTriggers>
-                            <VisualState.Setters>
-                                <Setter Target="RefreshButton.(Grid.Row)" Value="0" />
-                                <Setter Target="RefreshButton.(Grid.Column)" Value="2" />
-                                <Setter Target="RefreshButton.HorizontalAlignment" Value="Right" />
-                                <Setter Target="RefreshButton.Margin" Value="0" />
-                            </VisualState.Setters>
-                        </VisualState>
-                    </VisualStateGroup>
-                </VisualStateManager.VisualStateGroups>
                 <Grid
                     MaxWidth="1180"
                     Padding="24,16,24,24"
@@ -88,7 +73,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Grid x:Name="PageHeaderGrid" ColumnSpacing="12" RowSpacing="8">
+                    <Grid x:Name="PageHeaderGrid" ColumnSpacing="12" RowSpacing="8" SizeChanged="PageHeader_SizeChanged">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -109,29 +94,24 @@
                             <SymbolIcon Symbol="Back" />
                         </Button>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="{Binding PageTitle}" />
+                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="{Binding PageTitle}" TextWrapping="Wrap" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="Connect accounts and choose which account GAIA uses for each service."
                                 TextWrapping="Wrap" />
                         </StackPanel>
-                        <Button Grid.Row="1" Grid.Column="2" Content="Open Desk" Click="OpenDesk"
-                                ToolTipService.ToolTip="Review contacts, email and files" />
-                        <Button
-                            x:Name="RefreshButton"
-                            Grid.Row="1"
-                            Grid.Column="1"
-                            Margin="0,2,0,0"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="Refresh integrations"
-                            Command="{Binding RetryCommand}"
-                            ToolTipService.ToolTip="Refresh integrations">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <SymbolIcon Symbol="Refresh" />
-                                <TextBlock Text="Refresh" />
-                            </StackPanel>
-                        </Button>
+                        <controls:WrapPanel x:Name="HeaderActions" Grid.Row="1" Grid.Column="1"
+                                            HorizontalSpacing="8" VerticalSpacing="8" VerticalAlignment="Center">
+                            <Button Content="Open Desk" Click="OpenDesk"
+                                    ToolTipService.ToolTip="Review contacts, email and files" />
+                            <Button x:Name="RefreshButton" AutomationProperties.Name="Refresh integrations"
+                                    Command="{Binding RetryCommand}" ToolTipService.ToolTip="Refresh integrations">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Refresh" />
+                                    <TextBlock Text="Refresh" />
+                                </StackPanel>
+                            </Button>
+                        </controls:WrapPanel>
                     </Grid>
 
                     <StackPanel Grid.Row="1" HorizontalAlignment="Stretch" Spacing="12">

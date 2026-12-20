@@ -333,6 +333,8 @@ public sealed class DeskTests
 
     [Theory]
     [InlineData("changed")]
+    [InlineData("renamed")]
+    [InlineData("resized")]
     [InlineData("missing")]
     [InlineData("wrong id")]
     [InlineData("exact")]
@@ -355,6 +357,8 @@ public sealed class DeskTests
             Details = ["Private to your GAIA account", state switch
             {
                 "changed" => FileEvidence[..^64] + new string('a', 64),
+                "renamed" => FileEvidence.Replace("Safe.docx", "Different.docx", StringComparison.Ordinal),
+                "resized" => FileEvidence.Replace("7 bytes", "8 bytes", StringComparison.Ordinal),
                 "missing" => FileEvidence[..^1],
                 _ => FileEvidence
             }]
@@ -411,15 +415,35 @@ public sealed class DeskTests
         Assert.NotNull(new DeskReview(wrongSlot).ApprovalError(host.Now));
     }
 
-    [Fact]
-    public async Task DownloadWithChangedBytesCannotOpenAFilePicker()
+    [Theory]
+    [InlineData("0")]
+    [InlineData("007")]
+    [InlineData("1000001")]
+    [InlineData("7.0")]
+    public void InvalidFileLengthBlocksApproval(string length)
+    {
+        using var host = new Host();
+        var item = host.Pending with
+        {
+            Input = new DeskInput("document", "local", "Safe") { Body = "Notes" },
+            Details = ["Private to your GAIA account", FileEvidence.Replace("7 bytes", length + " bytes", StringComparison.Ordinal)]
+        };
+        Assert.NotNull(new DeskReview(item).ApprovalError(host.Now));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DownloadWithChangedBytesCannotOpenAFilePicker(bool lengthChanged)
     {
         using var host = new Host();
         host.Pending = host.Pending with
         {
             Status = "completed",
             Input = new DeskInput("document", "local", "Simple") { Body = "Notes" },
-            Details = ["Private to your GAIA account", "Simple.txt · 7 bytes · SHA-256 " + new string('e', 64)]
+            Details = ["Private to your GAIA account", lengthChanged
+                ? FileEvidence.Replace("7 bytes", "8 bytes", StringComparison.Ordinal)
+                : "Simple.txt · 7 bytes · SHA-256 " + new string('e', 64)]
         };
         using var desk = host.Create();
         await desk.RefreshAsync();
@@ -429,6 +453,72 @@ public sealed class DeskTests
         Assert.Contains("No file was saved", desk.Message);
         Assert.Null(host.FileName);
         Assert.Null(host.Saved);
+    }
+
+    [Fact]
+    public async Task ProviderTimeoutLeavesPrivateAndOtherProviderWorkAvailable()
+    {
+        using var host = new Host { TimeoutOnGoogleAccounts = true };
+        using var desk = host.Create();
+        await desk.RefreshAsync();
+        Assert.True(desk.Ready);
+        Assert.Contains("Google", desk.Availability);
+        Assert.NotEmpty(desk.Reviews);
+        desk.Create(DeskOperation.Find("draft")!);
+        Assert.Equal(["local", "microsoft"], desk.Editor!.Accounts.Select(row => row.Provider));
+    }
+
+    [Fact]
+    public void SelectingTheSameContactAgainReplacesTheVersionWithoutDuplicatingRecipients()
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [DeskAccount.Private, Google], []);
+        var contact = new DeskEntry("first", "Sarah", "", "sarah@example.test", "v1");
+        editor.Select("people", contact, Google);
+        editor.Select("people", contact with { Version = "v2" }, Google);
+
+        var input = editor.Build();
+        Assert.Equal("sarah@example.test", Assert.Single(input.To!));
+        Assert.Equal("v2", Assert.Single(input.RecipientSources!).Version);
+    }
+
+    [Theory]
+    [InlineData("folder")]
+    [InlineData("document")]
+    public void OneDriveWriteAccessAloneRequiresAnExplicitFolder(string kind)
+    {
+        var account = Microsoft with { Capabilities = ["onedrive.read", "onedrive.write"] };
+        var editor = new DeskEditor(DeskOperation.Find(kind)!, [account], [])
+        {
+            Account = account,
+            Title = "Meeting",
+            Body = "Project"
+        };
+
+        Assert.True(editor.CanPickFolder);
+        Assert.Contains("destination folder", editor.PreparationError(editor.Build()));
+        editor.Select("folder", new DeskEntry("folder", "Team", "", Kind: "folder"));
+        Assert.Null(editor.PreparationError(editor.Build()));
+    }
+
+    [Fact]
+    public void AReplyDraftRequiresReadAccessEvenIfSendingIsEnabled()
+    {
+        using var host = new Host();
+        var account = Google with { Capabilities = ["gmail.send"] };
+        var draft = host.Pending with
+        {
+            Status = "completed",
+            Input = new DeskInput("draft", "google", "Reply")
+            {
+                ProviderAccountId = Google.Id, ResourceId = "source", Version = "v1",
+                To = ["original@example.test"], Body = "Hello"
+            }
+        };
+        var editor = new DeskEditor(DeskOperation.Find("send")!, [account], [], draft, asSend: true);
+        Assert.Contains("read access", editor.PreparationError(editor.Build()));
+        editor.ClearResourceCommand.Execute(null);
+        editor.To = "owner@example.test";
+        Assert.Null(editor.PreparationError(editor.Build()));
     }
 
     [Fact]
@@ -648,7 +738,8 @@ public sealed class DeskTests
               "enabledCapabilities": ["gmail.read"], "grantedCapabilities": ["gmail.read"], "isDefaultFor": ["gmail"]
             }
             """;
-        var account = JsonSerializer.Deserialize<Gaia.Sdk.Contracts.Models.Integrations.GoogleIntegrationAccount>(response, GaiaJson.Options)!;
+        // The legacy Google account update path uses the default serializer settings.
+        var account = JsonSerializer.Deserialize<Gaia.Sdk.Contracts.Models.Integrations.GoogleIntegrationAccount>(response)!;
         var accounts = JsonSerializer.Deserialize<Gaia.Sdk.Contracts.Models.Integrations.GoogleIntegrationAccountsResponse>(
             "{\"accounts\":[" + response + "],\"defaults\":{\"gmail\":\"legacy\"}}", GaiaJson.Options)!;
         Assert.Equal("contact-default", accounts.Defaults["contacts"]);
@@ -683,6 +774,27 @@ public sealed class DeskTests
         Assert.NotNull(new DeskReview(item with { Digest = "xyz" }).ApprovalError(host.Now));
         Assert.NotNull(new DeskReview(item with { Input = item.Input with { Kind = "run_command" } }).ApprovalError(host.Now));
         Assert.False(new DeskReview(item with { Status = "unknown" }).CanDecide(host.Now));
+    }
+
+    [Fact]
+    public void StreamedDeskResultRefreshesTheReviewLinkWhenItsContentOrIdentityChanges()
+    {
+        var item = new MessageContentItem { Type = "tool_invocation", FunctionName = "prepare_desk_item" };
+        var links = new List<string?>();
+        item.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(item.DeskReviewId))
+                links.Add(item.DeskReviewId);
+        };
+
+        item.DisplayResult = JsonSerializer.SerializeToElement(new { status = "pending", reviewId = ReviewId });
+        item.Type = "text";
+        item.Type = "tool_invocation";
+        item.FunctionName = "other";
+        item.FunctionName = "prepare_desk_item";
+        item.DisplayResult = null;
+
+        Assert.Equal([ReviewId, null, ReviewId, null, ReviewId, null], links);
     }
 
     [Fact]
@@ -770,6 +882,7 @@ public sealed class DeskTests
         public DeskInput? LastInput { get; private set; }
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
         public bool Timeout { get; init; }
+        public bool TimeoutOnGoogleAccounts { get; init; }
         public bool SwitchOnRead { get; set; }
         public string? FileName { get; private set; }
         public string? Saved { get; private set; }
@@ -819,6 +932,9 @@ public sealed class DeskTests
             if (path.EndsWith("/accounts", StringComparison.Ordinal))
             {
                 var account = path.Contains("google", StringComparison.Ordinal) ? Google : Microsoft;
+                if (account == Google && TimeoutOnGoogleAccounts)
+                    throw new TaskCanceledException();
+
                 return Json(new { accounts = new[] { new
                 {
                     providerAccountId = account.Id,

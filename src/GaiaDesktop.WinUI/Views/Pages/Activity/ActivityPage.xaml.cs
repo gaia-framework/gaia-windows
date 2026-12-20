@@ -221,7 +221,15 @@ public sealed partial class ActivityPage : Page, IDisposable
 
     private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
-    private void SizeUpdated(object sender, SizeChangedEventArgs args) => ArrangePanels();
+    private void SizeUpdated(object sender, SizeChangedEventArgs args)
+    {
+        var compact = args.NewSize.Width < 540;
+        Grid.SetRow(HeaderActions, compact ? 1 : 0);
+        Grid.SetColumn(HeaderActions, compact ? 0 : 2);
+        Grid.SetColumnSpan(HeaderActions, compact ? 3 : 1);
+        HeaderActions.Margin = compact ? new Thickness(0, 8, 0, 0) : default;
+        ArrangePanels();
+    }
 
     private void ArrangePanels()
     {
