@@ -251,9 +251,23 @@ public sealed class VoiceCaptureSendOwnershipTests
             : JsonSerializer.Serialize(new { type = "realtime.configured" });
         var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
         var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
-        fixture.DelayNextDispatch = true;
+        if (!live && fixture.Page is VoiceChatViewModel voice)
+        {
+            // Let the received-message dispatch finish. Pause between Ready and microphone startup.
+            voice.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(voice.IsSessionActive) && voice.ConnectionStatus == "Ready")
+                    fixture.DelayNextDispatch = true;
+            };
+        }
+        else
+        {
+            fixture.DelayNextDispatch = true;
+        }
+
         var receive = (Task)handler.Invoke(fixture.Page, [message])!;
         await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(receive.IsCompleted);
         await fixture.CloseAsync();
         fixture.ReleaseDispatcher();
         await receive.WaitAsync(TimeSpan.FromSeconds(3));

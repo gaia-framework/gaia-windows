@@ -1204,7 +1204,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages) || UserInput != message) return;
             }
 
-            if (!await PrepareConversationAsync(message))
+            // A text send is independent of the voice call lifetime.
+            if (!await PrepareConversationAsync(message, CancellationToken.None))
                 return;
 
             if (videoOptions != VideoOptions)
@@ -1275,15 +1276,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await SetRealtimeCallStatusAsync("Connecting", lifetime);
                 await UpdateRealtimeCallBindingsAsync();
                 callToken.ThrowIfCancellationRequested();
-                if (!await PrepareConversationAsync("Voice Call") || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
+                var prepared = await PrepareConversationAsync("Voice Call", callToken);
+                callToken.ThrowIfCancellationRequested();
+
+                if (!prepared || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
                 {
                     _inAppNotificationService.Display("Create or select a conversation before starting voice.");
                     await CloseRealtimeVoiceSessionAsync("Conversation unavailable");
 
                     return;
                 }
-
-                callToken.ThrowIfCancellationRequested();
 
                 var selectedModel = SelectedVoiceModel;
                 var platform = selectedModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
@@ -1335,7 +1337,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!OwnsCall())
                     return;
 
-                var payload = await BuildRealtimeVoiceConfigurePayloadAsync();
+                var payload = await BuildRealtimeVoiceConfigurePayloadAsync(callToken);
                 if (!OwnsCall())
                     return;
 
@@ -1373,13 +1375,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             await CloseRealtimeVoiceSessionAsync("User ended voice call");
         }
 
-        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync()
+        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync(CancellationToken callToken)
         {
             var instructions = CurrentConversation?.Instructions;
 
             if (string.IsNullOrWhiteSpace(instructions))
             {
-                instructions = await ResolveDefaultInstructionsWithFallbackAsync();
+                instructions = await ResolveDefaultInstructionsWithFallbackAsync(callToken);
             }
 
             return new RealtimeVoiceConfigureOptions
@@ -2156,7 +2158,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return "Realtime voice error.";
         }
 
-        private async Task<bool> PrepareConversationAsync(string message)
+        private async Task<bool> PrepareConversationAsync(string message, CancellationToken cancellationToken)
         {
             var conversation = CurrentConversation;
 
@@ -2191,7 +2193,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (string.IsNullOrWhiteSpace(conversation.Instructions))
             {
-                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync() ?? string.Empty;
+                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync(cancellationToken) ?? string.Empty;
             }
 
             if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
@@ -2200,6 +2202,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (discussion != null && (!await CheckDiscussionAsync(discussion, conversation) || UserInput != message))
                 return false;
 
+            cancellationToken.ThrowIfCancellationRequested();
             var newConversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
             {
                 Title = discussion == null ? title : "Insight discussion",
@@ -2237,9 +2240,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return true;
         }
 
-        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync()
+        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync(CancellationToken cancellationToken)
         {
             var resolution = await _defaultPromptResolver.ResolveAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
             switch (resolution.Status)
             {

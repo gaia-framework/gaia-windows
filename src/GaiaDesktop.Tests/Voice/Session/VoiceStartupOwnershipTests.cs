@@ -4,16 +4,56 @@ using Gaia.Sdk.Contracts.Services.Voice;
 using GaiaDesktop.Services.Dispatching;
 using GaiaDesktop.Services.Events;
 using GaiaDesktop.Services.Voice;
+using GaiaDesktop.Shared.Models.Prompts;
 using GaiaDesktop.Shared.Services.Audio;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Prompts;
 using GaiaDesktop.Shared.Services.Voice;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Tests.Projects;
 
 namespace GaiaDesktop.Tests;
 
 public sealed class VoiceStartupOwnershipTests
 {
+    [Fact]
+    public async Task EndingDuringDefaultPromptLookupDoesNotCreateAnEmptyChat()
+    {
+        var prompt = new TaskCompletionSource<DefaultPromptResolution>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var creates = 0;
+        var notifications = 0;
+        using var chat = ProjectChatNamingTests.CreateViewModel((method, args) =>
+        {
+            if (method.Name == "RunOnUIThreadAsync")
+            {
+                ((Action)args![0]!)();
+
+                return Task.CompletedTask;
+            }
+
+            if (method.Name == "ResolveAsync")
+                return prompt.Task;
+
+            if (method.Name == "CreateConversationAsync")
+                creates++;
+
+            if (method.Name == "Display")
+                notifications++;
+
+            return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+        });
+        chat.CurrentConversation = new() { Model = "fixture" };
+        var starting = chat.StartRealtimeCallCommand.ExecuteAsync(null);
+        Assert.False(starting.IsCompleted);
+        await chat.EndRealtimeCallCommand.ExecuteAsync(null);
+        prompt.SetResult(new(DefaultPromptResolutionStatus.Unavailable));
+        await starting.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(0, creates);
+        Assert.Equal(0, notifications);
+        Assert.Equal("Disconnected", chat.RealtimeCallStatus);
+    }
+
     [Theory]
     [InlineData(false, "end")]
     [InlineData(false, "leave")]

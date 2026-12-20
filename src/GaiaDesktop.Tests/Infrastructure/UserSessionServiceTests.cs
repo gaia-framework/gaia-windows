@@ -40,7 +40,18 @@ public sealed class UserSessionServiceTests
         await AssertHandshakeAsync(second, ct);
         Assert.Equal(UserSessionConnectionState.Open, service.ConnectionState);
 
-        await service.StopAsync().WaitAsync(ct);
+        var stop = service.StopAsync();
+        try
+        {
+            // Stop may close gracefully or abort an outstanding receive.
+            await second.CloseAsync(WebSocketCloseStatus.NormalClosure, "Stopped", ct);
+        }
+        catch (WebSocketException) when (second.State == WebSocketState.Aborted)
+        {
+            // Cancellation closed the transport before it could acknowledge the close.
+        }
+
+        await stop.WaitAsync(ct);
         Assert.Equal(UserSessionConnectionState.Closed, service.ConnectionState);
     }
 
