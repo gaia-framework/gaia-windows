@@ -556,25 +556,35 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ConnectAsync()
         {
-            CancellationTokenSource? connectingLifetime = null;
-            SetupError = string.Empty;
-            _voiceDiagnostics.Reset();
-
-            if (SelectedVoiceModel?.IsLive == true)
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(null));
+            // End, logout and navigation must be able to cancel even the first queued UI update.
+            var lifetime = new CancellationTokenSource();
+            var callToken = lifetime.Token;
+            _cts = lifetime;
 
             try
             {
                 _isBusy = true;
                 _ending = false;
+                SetupError = string.Empty;
+                _voiceDiagnostics.Reset();
                 ConnectionStatus = "Connecting";
-                await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect));
 
-                var lifetime = connectingLifetime = new CancellationTokenSource();
-                _cts = lifetime;
+                if (SelectedVoiceModel?.IsLive == true)
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (!callToken.IsCancellationRequested)
+                            LiveCall.Begin(null);
+                    });
+                    callToken.ThrowIfCancellationRequested();
+                    ConnectionStatus = "Connecting";
+                }
+
+                await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect));
+                callToken.ThrowIfCancellationRequested();
 
                 if (_callCoordinator != null)
-                    await _callCoordinator.AcquireAsync(this, () => CloseAsync("Another voice call started"), lifetime.Token);
+                    await _callCoordinator.AcquireAsync(this, () => CloseAsync("Another voice call started"), callToken);
 
                 _playback.Reset();
 
@@ -585,28 +595,36 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 await AppendMessageAsync("Attempting to connect...", "info");
+                callToken.ThrowIfCancellationRequested();
 
                 string? conversationId = null;
                 string? insightConversationId = null;
 
                 if (_conversationService != null)
                 {
-                    var conversation = await _conversationService.CreateConversationAsync(new CreateConversationParams { Title = "Voice conversation", Model = _userSettingsService.Get<string>(UserSettings.ChatModel), Instructions = await ResolveRealtimeInstructionsAsync(SelectedVoiceModel?.IsLive != true), Tools = SelectedVoiceModel?.IsLive == true ? BuildSelectedTools() : null, });
+                    var instructions = await ResolveRealtimeInstructionsAsync(SelectedVoiceModel?.IsLive != true);
+                    callToken.ThrowIfCancellationRequested();
+                    var conversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
+                    {
+                        Title = "Voice conversation",
+                        Model = _userSettingsService.Get<string>(UserSettings.ChatModel),
+                        Instructions = instructions,
+                        Tools = SelectedVoiceModel?.IsLive == true ? BuildSelectedTools() : null
+                    });
+                    callToken.ThrowIfCancellationRequested();
                     conversationId = conversation?.Id ?? throw new InvalidOperationException("The voice conversation could not be created.");
                     _voiceConversation = conversation;
                     if (conversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } && string.IsNullOrEmpty(conversation.AssistantId))
                         insightConversationId = conversationId;
                 }
 
-                lifetime.Token.ThrowIfCancellationRequested();
-
                 var selectedModel = SelectedVoiceModel;
                 if (selectedModel?.IsLive == true && conversationId == null)
                     throw new InvalidOperationException("Live requires an owned conversation.");
 
                 var connected = selectedModel != null && conversationId != null
-                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, conversationId, cancellationToken: lifetime.Token)
-                    : await _realtimeVoiceSessionService.ConnectAsync(Platform, conversationId, lifetime.Token);
+                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, conversationId, cancellationToken: callToken)
+                    : await _realtimeVoiceSessionService.ConnectAsync(Platform, conversationId, callToken);
 
                 if (lifetime.IsCancellationRequested || _ending)
                 {
@@ -619,16 +637,35 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 _realtimeSession = connected;
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId, selectedModel));
+                bool OwnsCall() => !callToken.IsCancellationRequested && !_ending && ReferenceEquals(connected, _realtimeSession);
 
-                if (_realtimeSession.IsOpen)
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (OwnsCall())
+                        LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId, selectedModel);
+                });
+
+                if (!OwnsCall())
+                    return;
+
+                if (connected.IsOpen)
                 {
                     ConnectionStatus = "Configuring";
                     await UpdatePropertiesAsync();
-                    await AppendMessageAsync("WebSocket connection opened.", "info");
-                    await SendRealtimeConfigureAsync();
+                    await AppendMessageAsync("WebSocket connection opened.", "info", connected);
+
+                    if (!OwnsCall())
+                        return;
+
+                    await SendRealtimeConfigureAsync(connected, callToken);
+
+                    if (!OwnsCall())
+                        return;
+
                     // Live socket/audio processing must not inherit the view's dispatcher context.
-                    _ = connected is ILiveVoiceSession ? Task.Run(() => ReceiveLoopAsync(connected, lifetime.Token)) : ReceiveLoopAsync(connected, lifetime.Token);
+                    _ = connected is ILiveVoiceSession
+                        ? Task.Run(() => ReceiveLoopAsync(connected, callToken), callToken)
+                        : ReceiveLoopAsync(connected, callToken);
                 }
                 else
                 {
@@ -637,7 +674,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await CloseAsync("Connection unavailable");
                 }
             }
-            catch (OperationCanceledException) when (connectingLifetime?.IsCancellationRequested == true || _ending || _disposed)
+            catch (OperationCanceledException) when (callToken.IsCancellationRequested || _ending || _disposed)
             {
             }
             catch (Exception ex)
@@ -827,17 +864,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GC.SuppressFinalize(this);
         }
 
-        private async Task SendRealtimeConfigureAsync()
+        private async Task SendRealtimeConfigureAsync(IRealtimeVoiceSession session, CancellationToken callToken)
         {
-            var session = _realtimeSession;
-
-            if (session == null || !session.IsOpen)
+            if (!session.IsOpen)
             {
                 return;
             }
 
-            await session.ConfigureAsync(await BuildRealtimeConfigurePayloadAsync(), _cts?.Token ?? CancellationToken.None);
-            await AppendMessageAsync("Sent realtime.configure.", "sent");
+            var payload = await BuildRealtimeConfigurePayloadAsync();
+            callToken.ThrowIfCancellationRequested();
+            await session.ConfigureAsync(payload, callToken);
+            await AppendMessageAsync("Sent realtime.configure.", "sent", session);
         }
 
         private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeConfigurePayloadAsync()
@@ -964,10 +1001,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_ending && value.TryGetProperty("type", out var type) && type.GetString() == "voice.session.ready")
                 return;
 
+            var owner = _realtimeSession;
             var wasReady = LiveCall.Ready;
             await LiveCall.ApplyAsync(value);
 
-            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !_ending)
+            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !_ending &&
+                owner != null && ReferenceEquals(owner, _realtimeSession))
                 await _audioSession.StartRecordingAsync();
         }
 
@@ -1021,8 +1060,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     case "realtime.configured":
                         ConnectionStatus = "Ready";
                         await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
-                        await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info");
-                        await _audioSession.StartRecordingAsync();
+                        await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
+                        if (!_ending && owner != null && ReferenceEquals(owner, _realtimeSession))
+                            await _audioSession.StartRecordingAsync();
                         break;
                     case "session.created":
                         await AppendMessageAsync("Provider session created.", "info");

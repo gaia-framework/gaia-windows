@@ -218,7 +218,7 @@ public sealed class ConversationHistoryLoadingTests
         var create = typeof(ChatPageViewModel).GetMethod("PrepareConversationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
         {
-            await ((Task)create.Invoke(fixture.Page, ["First message"])!).WaitAsync(TimeSpan.FromSeconds(2));
+            await ((Task)create.Invoke(fixture.Page, ["First message", CancellationToken.None])!).WaitAsync(TimeSpan.FromSeconds(2));
             Assert.Equal("created", fixture.Page.CurrentConversation.Id);
             Assert.False(discovery.Task.IsCompleted);
         }

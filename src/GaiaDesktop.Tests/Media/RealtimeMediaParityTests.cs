@@ -203,19 +203,55 @@ public sealed class RealtimeMediaParityTests
         Assert.NotEqual(bodies[0], bodies[1]);
     }
 
-    [Fact]
-    public async Task DisposingCancelsLateRefreshAndDoesNotStopPublisherOrRecording()
+    [Theory]
+    [InlineData("/realtime-media/capabilities")]
+    [InlineData("/connected-devices")]
+    public async Task DisposingDuringPollCancelsLateRefreshAndDoesNotStopPublisherOrRecording(string blockedPath)
     {
         using var fixture = new Fixture { SessionState = "live", RecordingState = "recording" };
         await fixture.ViewModel.RefreshAsync();
         var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Override = request => request.RequestUri!.AbsolutePath == "/realtime-media/capabilities" ? pending.Task : null;
-        var refresh = fixture.ViewModel.RefreshAsync();
+        fixture.Override = request => request.RequestUri!.AbsolutePath == blockedPath ? pending.Task : null;
+        var poll = fixture.ViewModel.PollAsync();
+        Assert.False(poll.IsCompleted);
+        Assert.Equal(blockedPath, fixture.Requests[^1].Path);
+        var requestsBeforeDisposal = fixture.Requests.Count;
+
         fixture.ViewModel.Dispose();
-        pending.SetResult(Fixture.Json(new { enabled = true, ready = true, visionEnabled = true }));
-        await refresh;
+        pending.SetResult(blockedPath == "/connected-devices"
+            ? Fixture.Json(new { devices = Array.Empty<object>() })
+            : Fixture.Json(new { enabled = true, ready = true, visionEnabled = true }));
+        await poll.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(requestsBeforeDisposal, fixture.Requests.Count);
         Assert.Empty(fixture.ViewModel.Sources);
+        Assert.Empty(fixture.ViewModel.Error);
         Assert.All(fixture.Requests, request => Assert.Equal("GET", request.Method));
+    }
+
+    [Fact]
+    public async Task LeavingDuringSnapshotEndsPollingAndIgnoresLateResults()
+    {
+        using var fixture = new Fixture { SessionState = "live" };
+        await fixture.ViewModel.RefreshAsync();
+        var row = Assert.Single(fixture.ViewModel.Sources);
+        var poll = fixture.ViewModel.PollAsync();
+        var pending = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Override = request => request.Method == HttpMethod.Post ? pending.Task : null;
+        var snapshot = fixture.ViewModel.SnapshotAsync(row);
+        Assert.True(row.IsBusy);
+
+        fixture.ViewModel.Dispose();
+        pending.SetResult(Fixture.Json(new { mediaId = "late-snapshot", mimeType = "image/jpeg" }));
+        await Task.WhenAll(poll, snapshot).WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.ViewModel.StopAsync(row);
+
+        Assert.False(row.IsBusy);
+        Assert.False(row.HasSnapshot);
+        Assert.Empty(fixture.ViewModel.Sources);
+        Assert.Empty(fixture.ViewModel.Error);
+        var action = Assert.Single(fixture.Requests, request => request.Method == "POST");
+        Assert.Equal("/realtime-media/sessions/session-1/snapshots", action.Path);
     }
 
     [Fact]

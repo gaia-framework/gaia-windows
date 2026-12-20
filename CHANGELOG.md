@@ -2,20 +2,21 @@
 
 ## Unreleased
 
+- Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
+- Stop pending device refreshes when leaving the media page.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
+- Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
+- Changing a reply clears its previous recipients. Desk checks document fingerprints before sending an attachment or saving a download.
+- Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
+- Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
+- Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. It also waits for live voice send cancellation to finish before releasing the connection. Existing integration calls remain available.
 
 ## v1.15.0 - 2026-12-19
 
 - New OpenAI calls default to GPT-Live 1.2 when available. Saved models remain selected, including GPT-Live 1.1 and Realtime.
 - Share live video with GPT-Live 1.2 in Voice Chat and conversation calls. A large camera preview keeps captions and call controls within reach. Closing it stops sharing. Reconnecting requires fresh consent.
 - Gaia.Sdk adds H.264 video input for GPT-Live 1.2 and keeps JPEG frames available for Gemini. If streaming is unavailable, GPT-Live continues with audio.
-
-- Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
-- Changing a reply clears its previous recipients. Desk checks document fingerprints before sending an attachment or saving a download.
-- Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
-- Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
-- Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. Existing integration calls remain available.
 
 ## v1.14.0 - 2026-12-18
 

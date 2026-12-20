@@ -13,6 +13,7 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
     private readonly IRealtimeMediaService _media;
     private readonly IConnectedDevicesService _devices;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _lifetimeToken;
     private bool _refreshing;
     private bool _disposed;
     private bool _polling;
@@ -27,6 +28,7 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
     {
         _media = media;
         _devices = devices;
+        _lifetimeToken = _lifetime.Token;
     }
 
     public ObservableCollection<RealtimeMediaSourceViewModel> Sources { get; } = new();
@@ -50,10 +52,11 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
             while (!_disposed)
             {
                 await RefreshAsync();
-                await Task.Delay(RefreshInterval, _lifetime.Token);
+                if (_disposed) return;
+                await Task.Delay(RefreshInterval, _lifetimeToken);
             }
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
         finally { _polling = false; }
     }
 
@@ -64,9 +67,11 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
         var revision = _revision;
         try
         {
-            var capabilities = await _media.GetCapabilitiesAsync(_lifetime.Token);
-            var devices = await _devices.ListDevicesAsync(_lifetime.Token);
-            var sessions = capabilities.Enabled ? await _media.ListSessionsAsync(100, _lifetime.Token) : Array.Empty<RealtimeMediaSession>();
+            var capabilities = await _media.GetCapabilitiesAsync(_lifetimeToken);
+            if (_disposed) return;
+            var devices = await _devices.ListDevicesAsync(_lifetimeToken);
+            if (_disposed) return;
+            var sessions = capabilities.Enabled ? await _media.ListSessionsAsync(100, _lifetimeToken) : Array.Empty<RealtimeMediaSession>();
             if (_disposed || revision != _revision) return;
             _capabilities = capabilities;
             Status = !capabilities.Enabled ? "Realtime media is disabled for this deployment."
@@ -76,15 +81,15 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
             {
                 if (row.Session == null || !capabilities.Enabled) continue;
                 var sessionId = row.Session.Id;
-                var recordings = _media.ListRecordingsAsync(sessionId, cancellationToken: _lifetime.Token);
-                var analyses = _media.ListAnalysesAsync(sessionId, cancellationToken: _lifetime.Token);
+                var recordings = _media.ListRecordingsAsync(sessionId, cancellationToken: _lifetimeToken);
+                var analyses = _media.ListAnalysesAsync(sessionId, cancellationToken: _lifetimeToken);
                 await Task.WhenAll(recordings, analyses);
                 if (_disposed || revision != _revision || row.Session?.Id != sessionId) return;
                 row.SetResults(await recordings, await analyses);
             }
             if (Error == RefreshFailureMessage) Error = string.Empty;
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
         catch { if (!_disposed && string.IsNullOrEmpty(Error)) Error = RefreshFailureMessage; }
         finally { _refreshing = false; }
     }
@@ -169,8 +174,8 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
         _revision++;
         Error = string.Empty;
         row.IsBusy = true;
-        try { await operation(_lifetime.Token); }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        try { await operation(_lifetimeToken); }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
         catch { if (!_disposed) Error = "The camera operation could not be confirmed. Refresh status before retrying."; }
         finally
         {
@@ -184,9 +189,16 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         _revision++;
-        _lifetime.Cancel();
-        Sources.Clear();
-        // A client leaving this page does not own the publisher's lifetime.
+        // Only cancel this page's requests. The publisher outlives the page.
+        try
+        {
+            _lifetime.Cancel();
+        }
+        finally
+        {
+            _lifetime.Dispose();
+            Sources.Clear();
+        }
     }
 }
 

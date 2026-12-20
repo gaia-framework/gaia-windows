@@ -571,6 +571,25 @@ public sealed partial class LiveVoiceSessionTests
     }
 
     [Fact]
+    public async Task DisposeCancelsBlockedSendAndDrainsQueuedWritesBeforeClosingSocket()
+    {
+        using var socket = new Socket();
+        var session = new LiveVoiceSession(socket, "openai:gpt-live-1", "conversation", null);
+        await ReadyAsync(session, socket);
+        socket.BlockNextSend = true;
+        var active = session.SetOutputMutedAsync(true);
+        await socket.SendEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        var queued = session.ReportPlaybackAsync(new(1, 0, 0, 0));
+
+        await session.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(WebSocketState.Closed, socket.State);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => active.WaitAsync(TimeSpan.FromSeconds(2)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.False(socket.Sent.Reader.TryRead(out _));
+    }
+
+    [Fact]
     public async Task QueuedReportCancellationReturnsBeforeActiveWriteAndDoesNotReplay()
     {
         using var socket = new Socket();
