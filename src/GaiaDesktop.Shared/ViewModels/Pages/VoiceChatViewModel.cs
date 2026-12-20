@@ -42,6 +42,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private readonly IEventAggregator? _events;
         private readonly SemaphoreSlim _closeGate = new(1, 1);
         private bool _ending;
+        private int _clearRealtimeOnClose;
         private Conversation? _voiceConversation;
 
         public LiveCallViewModel LiveCall { get; }
@@ -706,6 +707,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (expectedSession != null && !ReferenceEquals(expectedSession, session))
                 return;
 
+            // End or page navigation can join a shutdown already draining the same socket.
+            // The caller that owns the close gate must honor either request before Start is enabled.
+            if (clearRealtime)
+                Interlocked.Exchange(ref _clearRealtimeOnClose, 1);
+
             _ending = true;
             _playback.Reset();
             _audioSession.SetMicrophoneMuted(true);
@@ -717,7 +723,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 bool OwnsCapturedCall() => ReferenceEquals(session, _realtimeSession) && ReferenceEquals(cts, _cts);
 
-                if (!OwnsCapturedCall())
+                if (!_ending || !OwnsCapturedCall())
                     return;
 
                 if (session == null)
@@ -798,7 +804,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                                 LiveCall.StopAudio();
 
                             // Finish clearing this call before enabling Start. Live keeps its history and draft.
-                            if (clearRealtime && !LiveCall.Enabled)
+                            if (Interlocked.Exchange(ref _clearRealtimeOnClose, 0) != 0 && !LiveCall.Enabled)
                             {
                                 ClearRealtimeMessages();
                             }

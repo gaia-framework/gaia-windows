@@ -163,7 +163,7 @@ public sealed class VoiceCaptureSendOwnershipTests
             return proxy;
         }
 
-        public IRealtimeVoiceSession LegacySession()
+        public IRealtimeVoiceSession LegacySession(Task? closing = null)
         {
             var proxy = DispatchProxy.Create<IRealtimeVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
             ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
@@ -182,7 +182,7 @@ public sealed class VoiceCaptureSendOwnershipTests
                     OldCloses++;
                     CloseToken = (CancellationToken)args![1]!;
 
-                    return Task.CompletedTask;
+                    return closing ?? Task.CompletedTask;
                 }
 
                 if (method.Name == "DisposeAsync")
@@ -770,6 +770,49 @@ public sealed class VoiceCaptureSendOwnershipTests
             Assert.False(canRestartDuringFailure);
             Assert.True(page.StartSessionCommand.CanExecute(null));
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ExplicitHangupDuringTransferStillClearsRealtimeHistory(bool leavingPage, bool socketClosed)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.InstallAsync(fixture.LegacySession(closing.Task));
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.BackgroundModeEnabled = false;
+        page.ConnectionStatus = "Ready";
+        page.MessageText = "unfinished";
+        page.Messages.Add("old message");
+        page.AudioMessages.Add("old audio");
+
+        var transfer = fixture.Coordinator.AcquireAsync(new object(), () => Task.CompletedTask, CancellationToken.None);
+        Assert.Equal(1, fixture.OldCloses);
+        if (socketClosed)
+        {
+            fixture.DelayNextDispatch = true;
+            closing.SetResult();
+            await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+
+        Assert.True(page.EndSessionCommand.CanExecute(null));
+        var hangup = leavingPage ? page.HandlePageNavigatedFromAsync() : page.EndSessionCommand.ExecuteAsync(null);
+        if (socketClosed)
+            fixture.ReleaseDispatcher();
+        else
+            closing.SetResult();
+
+        await Task.WhenAll(transfer, hangup).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.True(page.CanConnect);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.Empty(page.Messages);
+        Assert.Empty(page.AudioMessages);
+        Assert.Empty(page.MessageText);
     }
 
     [Theory]
