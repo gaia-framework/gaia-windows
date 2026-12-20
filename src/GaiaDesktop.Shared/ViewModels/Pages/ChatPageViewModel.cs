@@ -95,7 +95,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private CancellationTokenSource? _realtimeDurationCts;
         private readonly HashSet<string> _realtimeUserTranscriptItemIds = new();
         private readonly Voice.RealtimePlayback _playback = new();
-        private DateTimeOffset? _realtimeCallStartedAt;
         private string _realtimeCallStatus = "Disconnected";
         private string _realtimeCallDurationText = "00:00";
         private ObservableCollection<ChatMessageViewModel> _messages = [];
@@ -1205,7 +1204,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages) || UserInput != message) return;
             }
 
-            if (!await PrepareConversationAsync(message))
+            // A text send is independent of the voice call lifetime.
+            if (!await PrepareConversationAsync(message, CancellationToken.None))
                 return;
 
             if (videoOptions != VideoOptions)
@@ -1259,6 +1259,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            CancellationToken callToken = default;
             try
             {
                 _voiceDiagnostics.Reset();
@@ -1266,14 +1267,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 voiceEnding = false;
 
                 var lifetime = new CancellationTokenSource();
+                callToken = lifetime.Token;
                 _realtimeVoiceCts = lifetime;
 
                 if (voiceCallCoordinator != null)
-                    await voiceCallCoordinator.AcquireAsync(this, () => CloseRealtimeVoiceSessionAsync("Another voice call started"), lifetime.Token);
+                    await voiceCallCoordinator.AcquireAsync(this, () => CloseRealtimeVoiceSessionAsync("Another voice call started"), callToken);
 
-                await SetRealtimeCallStatusAsync("Connecting");
+                await SetRealtimeCallStatusAsync("Connecting", lifetime);
                 await UpdateRealtimeCallBindingsAsync();
-                if (!await PrepareConversationAsync("Voice Call") || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
+                callToken.ThrowIfCancellationRequested();
+                var prepared = await PrepareConversationAsync("Voice Call", callToken);
+                callToken.ThrowIfCancellationRequested();
+
+                if (!prepared || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
                 {
                     _inAppNotificationService.Display("Create or select a conversation before starting voice.");
                     await CloseRealtimeVoiceSessionAsync("Conversation unavailable");
@@ -1281,16 +1287,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                lifetime.Token.ThrowIfCancellationRequested();
-
                 var selectedModel = SelectedVoiceModel;
                 var platform = selectedModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
                 _playback.Reset();
-                await SetRealtimeCallStatusAsync("Connecting");
+                await SetRealtimeCallStatusAsync("Connecting", lifetime);
+                callToken.ThrowIfCancellationRequested();
 
                 var connected = selectedModel != null
-                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id, cancellationToken: lifetime.Token)
-                    : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, lifetime.Token);
+                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id, cancellationToken: callToken)
+                    : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, callToken);
 
                 if (lifetime.IsCancellationRequested || voiceEnding || _isDisposed)
                 {
@@ -1303,24 +1308,53 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 _realtimeVoiceSession = connected;
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession,
-                    CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
-                        ? chat.Id : null, selectedModel));
+                bool OwnsCall() => !callToken.IsCancellationRequested && !voiceEnding && ReferenceEquals(connected, _realtimeVoiceSession);
 
-                if (_realtimeVoiceSession == null || !_realtimeVoiceSession.IsOpen)
+                await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    await SetRealtimeCallStatusAsync("Disconnected");
+                    if (OwnsCall())
+                        LiveCall.Begin(connected as ILiveVoiceSession,
+                            CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
+                                ? chat.Id : null, selectedModel);
+                });
+
+                if (!OwnsCall())
+                    return;
+
+                if (!connected.IsOpen)
+                {
+                    await SetRealtimeCallStatusAsync("Disconnected", lifetime);
+                    if (!OwnsCall())
+                        return;
+
                     _inAppNotificationService.Display("Unable to open realtime voice connection.");
                     await CloseRealtimeVoiceSessionAsync("Connection unavailable");
 
                     return;
                 }
 
-                await SetRealtimeCallStatusAsync("Configuring");
-                await _realtimeVoiceSession.ConfigureAsync(await BuildRealtimeVoiceConfigurePayloadAsync(), _realtimeVoiceCts.Token);
+                await SetRealtimeCallStatusAsync("Configuring", lifetime);
+                if (!OwnsCall())
+                    return;
+
+                var payload = await BuildRealtimeVoiceConfigurePayloadAsync(callToken);
+                if (!OwnsCall())
+                    return;
+
+                await connected.ConfigureAsync(payload, callToken);
+                if (!OwnsCall())
+                    return;
+
                 StartRealtimeCallTimer();
+
                 // Live socket/audio processing must not inherit the view's dispatcher context.
-                _ = connected is ILiveVoiceSession ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, lifetime.Token)) : ReceiveRealtimeVoiceLoopAsync(connected, lifetime.Token);
+                _ = connected is ILiveVoiceSession
+                    ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, callToken), callToken)
+                    : ReceiveRealtimeVoiceLoopAsync(connected, callToken);
+            }
+            catch (OperationCanceledException) when (callToken.IsCancellationRequested)
+            {
+                // End or navigation already owns shutdown for this attempt.
             }
             catch (Exception ex)
             {
@@ -1341,13 +1375,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             await CloseRealtimeVoiceSessionAsync("User ended voice call");
         }
 
-        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync()
+        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync(CancellationToken callToken)
         {
             var instructions = CurrentConversation?.Instructions;
 
             if (string.IsNullOrWhiteSpace(instructions))
             {
-                instructions = await ResolveDefaultInstructionsWithFallbackAsync();
+                instructions = await ResolveDefaultInstructionsWithFallbackAsync(callToken);
             }
 
             return new RealtimeVoiceConfigureOptions
@@ -1438,10 +1472,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (voiceEnding && value.TryGetProperty("type", out var type) && type.GetString() == "voice.session.ready")
                 return;
 
+            var owner = _realtimeVoiceSession;
             var wasReady = LiveCall.Ready;
             await LiveCall.ApplyAsync(value);
 
-            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !voiceEnding)
+            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !voiceEnding &&
+                owner != null && ReferenceEquals(owner, _realtimeVoiceSession))
                 await _realtimeAudioSession.StartRecordingAsync();
         }
 
@@ -1486,8 +1522,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             switch (type)
             {
                 case "realtime.configured":
-                    await SetRealtimeCallStatusAsync("Ready");
-                    await _realtimeAudioSession.StartRecordingAsync();
+                    if (_realtimeVoiceCts is { } lifetime)
+                    {
+                        await SetRealtimeCallStatusAsync("Ready", lifetime);
+                        if (IsCurrentVoiceCall(lifetime))
+                            await _realtimeAudioSession.StartRecordingAsync();
+                    }
                     break;
                 case "conversation.entry.delta":
                     await ApplyRealtimeMessageDeltaAsync(jsonData);
@@ -2030,20 +2070,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void StartRealtimeCallTimer()
         {
-            _realtimeCallStartedAt = DateTimeOffset.UtcNow;
-            _realtimeDurationCts?.Cancel();
-            _realtimeDurationCts?.Dispose();
-            _realtimeDurationCts = new CancellationTokenSource();
-            _ = Task.Run(() => RunRealtimeCallTimerAsync(_realtimeDurationCts.Token));
+            StopRealtimeCallTimer();
+            var startedAt = DateTimeOffset.UtcNow;
+            var timer = new CancellationTokenSource();
+            var token = timer.Token;
+            _realtimeDurationCts = timer;
+            _ = Task.Run(() => RunRealtimeCallTimerAsync(startedAt, token), token);
         }
 
-        private async Task RunRealtimeCallTimerAsync(CancellationToken cancellationToken)
+        private async Task RunRealtimeCallTimerAsync(DateTimeOffset startedAt, CancellationToken cancellationToken)
         {
-            while (!cancellationToken.IsCancellationRequested && _realtimeCallStartedAt.HasValue)
+            while (!cancellationToken.IsCancellationRequested)
             {
-                var elapsed = DateTimeOffset.UtcNow - _realtimeCallStartedAt.Value;
+                var elapsed = DateTimeOffset.UtcNow - startedAt;
                 var formatted = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
-                await SetRealtimeCallDurationTextAsync(formatted);
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (!cancellationToken.IsCancellationRequested)
+                        RealtimeCallDurationText = formatted;
+                });
 
                 try
                 {
@@ -2058,20 +2103,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void StopRealtimeCallTimer()
         {
-            _realtimeCallStartedAt = null;
-            _realtimeDurationCts?.Cancel();
-            _realtimeDurationCts?.Dispose();
-            _realtimeDurationCts = null;
+            var timer = Interlocked.Exchange(ref _realtimeDurationCts, null);
+            timer?.Cancel();
+            timer?.Dispose();
         }
 
-        private Task SetRealtimeCallStatusAsync(string status)
-        {
-            return _dispatcherService.RunOnUIThreadAsync(() => RealtimeCallStatus = status);
-        }
+        private bool IsCurrentVoiceCall(CancellationTokenSource lifetime) =>
+            !voiceEnding && !_isDisposed && !lifetime.IsCancellationRequested && ReferenceEquals(lifetime, _realtimeVoiceCts);
 
-        private Task SetRealtimeCallDurationTextAsync(string durationText)
+        private Task SetRealtimeCallStatusAsync(string status, CancellationTokenSource lifetime)
         {
-            return _dispatcherService.RunOnUIThreadAsync(() => RealtimeCallDurationText = durationText);
+            return _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (IsCurrentVoiceCall(lifetime))
+                    RealtimeCallStatus = status;
+            });
         }
 
         private Task UpdateRealtimeCallBindingsAsync()
@@ -2112,7 +2158,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return "Realtime voice error.";
         }
 
-        private async Task<bool> PrepareConversationAsync(string message)
+        private async Task<bool> PrepareConversationAsync(string message, CancellationToken cancellationToken)
         {
             var conversation = CurrentConversation;
 
@@ -2147,7 +2193,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (string.IsNullOrWhiteSpace(conversation.Instructions))
             {
-                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync() ?? string.Empty;
+                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync(cancellationToken) ?? string.Empty;
             }
 
             if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
@@ -2156,6 +2202,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (discussion != null && (!await CheckDiscussionAsync(discussion, conversation) || UserInput != message))
                 return false;
 
+            cancellationToken.ThrowIfCancellationRequested();
             var newConversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
             {
                 Title = discussion == null ? title : "Insight discussion",
@@ -2193,9 +2240,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return true;
         }
 
-        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync()
+        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync(CancellationToken cancellationToken)
         {
             var resolution = await _defaultPromptResolver.ResolveAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
             switch (resolution.Status)
             {

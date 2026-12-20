@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
+- Stop pending device refreshes when leaving the media page.
+- Gaia.Sdk 4.8.1 waits for live voice send cancellation to finish before releasing the connection.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 

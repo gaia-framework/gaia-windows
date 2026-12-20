@@ -30,7 +30,7 @@ public sealed class VoiceCaptureSendOwnershipTests
         public CancellationToken ReportToken, CloseToken;
         public readonly List<string> Order = [];
         public readonly VoiceCallCoordinator Coordinator = new();
-        public int AudioStops;
+        public int AudioStops, AudioStarts;
         public int RealtimeClears, RealtimeFragments, Replays;
         public readonly TaskCompletionSource Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -78,6 +78,8 @@ public sealed class VoiceCaptureSendOwnershipTests
 
                     if (method.Name == "StopRecording")
                         AudioStops++;
+                    if (method.Name == "StartRecordingAsync")
+                        AudioStarts++;
                     if (method.Name == "ClearPlayer")
                         RealtimeClears++;
                     if (method.Name == "PlayAudioFromBase64")
@@ -228,6 +230,72 @@ public sealed class VoiceCaptureSendOwnershipTests
 
             Coordinator.Dispose();
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReadyQueuedBeforeHangupCannotRestartCapture(bool dedicated, bool live)
+    {
+        using var fixture = new Fixture(dedicated);
+        var session = live ? fixture.Session(false) : fixture.LegacySession();
+        await fixture.InstallAsync(session);
+
+        if (live)
+            fixture.Live.Begin((ILiveVoiceSession)session);
+
+        var message = live
+            ? JsonSerializer.Serialize(new { type = "voice.session.ready", sessionId = "s", payload = new { recording = new { allowed = false } } })
+            : JsonSerializer.Serialize(new { type = "realtime.configured" });
+        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
+        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        if (!live && fixture.Page is VoiceChatViewModel voice)
+        {
+            // Let the received-message dispatch finish. Pause between Ready and microphone startup.
+            voice.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(voice.IsSessionActive) && voice.ConnectionStatus == "Ready")
+                    fixture.DelayNextDispatch = true;
+            };
+        }
+        else
+        {
+            fixture.DelayNextDispatch = true;
+        }
+
+        var receive = (Task)handler.Invoke(fixture.Page, [message])!;
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(receive.IsCompleted);
+        await fixture.CloseAsync();
+        fixture.ReleaseDispatcher();
+        await receive.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(0, fixture.AudioStarts);
+        Assert.False(fixture.Live.Ready);
+        Assert.Equal("Disconnected", dedicated
+            ? ((VoiceChatViewModel)fixture.Page).ConnectionStatus
+            : ((ChatPageViewModel)fixture.Page).RealtimeCallStatus);
+    }
+
+    [Fact]
+    public async Task QueuedTimerUpdateCannotOverwriteAReplacementCall()
+    {
+        using var fixture = new Fixture(dedicated: false);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (ChatPageViewModel)fixture.Page;
+        fixture.DelayNextDispatch = true;
+        fixture.PageType.GetMethod("StartRealtimeCallTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await fixture.CloseAsync();
+        await fixture.InstallAsync(fixture.LegacySession());
+        page.RealtimeCallDurationText = "01:23";
+        fixture.ReleaseDispatcher();
+
+        Assert.Equal("01:23", page.RealtimeCallDurationText);
+        await fixture.CloseAsync();
     }
 
     [Theory]
