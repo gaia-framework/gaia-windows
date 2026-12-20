@@ -44,7 +44,12 @@ public sealed partial class InteractiveAnswerView
             {
                 int index = i;
                 var tab = new RadioButton { GroupName = group };
-                Watch(sections[i], section => tab.Content = section.Label.Length > 0 ? section.Label : $"Section {index + 1}");
+                Watch(sections[i], section =>
+                {
+                    var label = section.Label.Length > 0 ? section.Label : $"Section {index + 1}";
+                    tab.Content = Text(label);
+                    AutomationProperties.SetName(tab, label);
+                });
                 tab.Checked += (_, _) => content.Content = pages[index];
                 controls.Add(tab);
                 tabs.Children.Add(tab);
@@ -139,7 +144,9 @@ public sealed partial class InteractiveAnswerView
                 check.Click += (_, _) => Edit(node, check.IsChecked == true ? "true" : "false");
                 Watch(node, n =>
                 {
-                    check.Content = Text(n.Label);
+                    var label = n.Label.Length == 0 ? "Check option" : n.Label;
+                    check.Content = Text(label);
+                    AutomationProperties.SetName(check, label);
                     check.IsChecked = n.Value == "true";
                 });
                 panel.Children.Add(check);
@@ -167,16 +174,19 @@ public sealed partial class InteractiveAnswerView
                     option.Click += (_, _) => Edit(node, node.Items[index].Value);
                     Watch(node, n =>
                     {
-                        option.Content = Text(ItemText(n.Items[index]));
+                        var item = n.Items[index];
+                        var label = Join(item.Label, item.Detail);
+                        option.Content = Text(label);
+                        AutomationProperties.SetName(option, Join(n.Label, label));
                         option.IsChecked = n.Items[index].Value == n.Value;
                     });
                     panel.Children.Add(option);
                 }
                 break;
             case "checklist":
-                var progress = Text("", 13);
+                var progress = Feedback();
                 var completion = new ProgressBar { Maximum = node.Items.Length };
-                AutomationProperties.SetName(completion, "Checklist progress");
+                AutomationProperties.SetName(completion, Join(name, "Progress"));
                 var clear = Button("Clear checklist", () => Edit(node, new string('0', node.Items.Length)));
                 var buttons = new List<CheckBox>();
                 panel.Children.Add(progress);
@@ -204,6 +214,7 @@ public sealed partial class InteractiveAnswerView
                         content.Children.Add(Text(item.Label, 14, true));
                         if (item.Detail.Length > 0) content.Children.Add(Text(item.Detail, 13));
                         buttons[i].Content = content;
+                        AutomationProperties.SetName(buttons[i], Join(item.Label, item.Detail));
                         buttons[i].IsChecked = bits.Length > i && bits[i] == '1';
                     }
                 });
@@ -284,8 +295,8 @@ public sealed partial class InteractiveAnswerView
     {
         var column = Stack(10);
         var question = Text("", 16, true);
-        var description = Text("");
-        var count = Text("", 12);
+        var description = Feedback();
+        var count = Feedback();
         var buttons = Row();
         int index = 0;
         var current = node;

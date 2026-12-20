@@ -9,6 +9,7 @@ using GaiaDesktop.Shared.ViewModels.Pages;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -66,7 +67,9 @@ public sealed partial class InteractiveAnswerView : UserControl
         {
             var root = Stack(12);
             root.Margin = new Thickness(0, 4, 0, 12);
-            root.Children.Add(Text(Document.Title, 20, true));
+            var title = Text(Document.Title, 20, true);
+            AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+            root.Children.Add(title);
             var revision = Text("", 13);
             root.Children.Add(revision);
             refresh.Add(_ =>
@@ -94,9 +97,10 @@ public sealed partial class InteractiveAnswerView : UserControl
             toggle.Click += (_, _) => toggle.Content = plain.Visibility == Visibility.Visible ? "Interactive view" : "Text view";
             actions.Children.Add(toggle);
             root.Children.Add(actions);
-            var status = Text("", 12);
+            var status = Feedback();
             var retry = Button("Retry", () => _ = vm.RetryAsync());
             var reset = Button("Reset choices", vm.Reset);
+            ToolTipService.SetToolTip(reset, "Restore the original controls and clear saved choices for this answer.");
             actions.Children.Add(reset);
             actions.Children.Add(retry);
             actions.Children.Add(status);
@@ -105,13 +109,15 @@ public sealed partial class InteractiveAnswerView : UserControl
                 if (plain.Visibility == Visibility.Visible) plain.Text = TextView();
                 status.Text = vm.Status switch
                 {
-                    "Save choices privately" => "Choices save privately",
-                    "Saved" => "✓ Saved privately",
+                    "Save choices privately" => "Choices save automatically",
+                    "Saved" => "Saved privately",
                     _ => vm.Status
                 };
+                status.Visibility = Show(status.Text.Length != 0);
                 retry.Visibility = Show(vm.Status is "Couldn’t load choices." or "Couldn’t save choices." or "Choices changed elsewhere.");
                 retry.Content = vm.Status == "Choices changed elsewhere." ? "Load latest" : "Retry";
                 reset.Visibility = Show(vm.Status is "Saving…" or "Saved" or "Save choices privately");
+                reset.IsEnabled = vm.HasChoices;
             });
             Content = root;
             Update();
@@ -160,7 +166,21 @@ public sealed partial class InteractiveAnswerView : UserControl
     {
         var values = new AnswerBindings(Document, Model.Inputs);
         return string.Join("\n\n", Document.Nodes.Select(values.Resolve).Select(node =>
-            string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))))));
+        {
+            if (node.Kind == "checklist")
+            {
+                var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
+                return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select((item, i) =>
+                    (i < bits.Length && bits[i] == '1' ? "[x] " : "[ ] ") + Join(item.Label, item.Detail))));
+            }
+
+            if (node.Kind == "checkbox") return Join(node.Label, node.Value == "true" ? "Checked" : "Unchecked");
+            if (node.Kind is "select" or "options")
+                return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select(item =>
+                    (item.Value == node.Value ? "Selected · " : "• ") + Join(item.Label, item.Detail))));
+
+            return string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))));
+        }));
     }
 
     private static string Join(params string[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
@@ -174,6 +194,18 @@ public sealed partial class InteractiveAnswerView : UserControl
         Text = value, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
         TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
+
+    private static TextBlock Feedback(string message = "")
+    {
+        var feedback = Text(message, 13);
+        AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
+        feedback.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+        {
+            if (feedback.IsLoaded && feedback.Text.Length > 0)
+                FrameworkElementAutomationPeer.FromElement(feedback)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        });
+        return feedback;
+    }
 
     private static Button Button(string label, Action click)
     {
@@ -211,6 +243,8 @@ public sealed partial class InteractiveAnswerView : UserControl
     {
         var panel = Stack();
         var heading = Text("", node.Kind == "heading" ? 18 : 14, true);
+        if (node.Kind == "heading" || node.Container)
+            AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
         Watch(node, n => heading.Text = n.Label);
         bool redundant = node.Container && (node.Label == Document.Title ||
             Document.Nodes.Any(parent => parent.Id == node.Parent && parent.Kind is "tabs" or "accordion"));

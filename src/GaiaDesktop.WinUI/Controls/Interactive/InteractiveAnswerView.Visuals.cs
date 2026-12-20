@@ -33,7 +33,7 @@ public sealed partial class InteractiveAnswerView
         var caption = Text("", 13);
         chart.Children.Add(caption);
         var legend = Row();
-        var detail = Text("", 14, true);
+        var detail = Feedback();
         chart.Children.Add(frame);
         chart.Children.Add(note);
         chart.Children.Add(legend);
@@ -84,6 +84,8 @@ public sealed partial class InteractiveAnswerView
                 if (pie && valid) label += $" ({values[i] / total:P1})";
                 var legendItem = (Button)legend.Children[i];
                 legendItem.Content = Text(label, 13, selected == i);
+                AutomationProperties.SetName(legendItem, label);
+                AutomationProperties.SetHelpText(legendItem, selected == i ? "Hide details" : "Show details");
                 legendItem.BorderBrush = color;
                 legendItem.BorderThickness = new Thickness(4, 1, 1, 1);
                 if (selected == i) detail.Text = Join(label, item.Detail);
@@ -186,7 +188,7 @@ public sealed partial class InteractiveAnswerView
     {
         var stack = Stack();
         var filter = new TextBox { PlaceholderText = "Filter rows", MaxLength = 180 };
-        AutomationProperties.SetName(filter, "Filter rows");
+        var results = Feedback();
         var grid = new Grid { RowSpacing = 7, ColumnSpacing = 10 };
         var current = node;
         int sort = -1;
@@ -194,9 +196,6 @@ public sealed partial class InteractiveAnswerView
 
         void Draw()
         {
-            grid.Children.Clear();
-            grid.RowDefinitions.Clear();
-            grid.ColumnDefinitions.Clear();
             var custom = (current.Value.Length == 0 && current.Label.Contains('|') ? current.Label : current.Value).Split('|');
             bool extended = custom.Length is > 3 and <= 8 && current.Items.All(i => i.Detail.Split('|').Length == custom.Length - 2);
             int width = extended ? custom.Length : custom.Length >= 3 || current.Items.Any(i => i.Detail.Length > 0) ? 3 : 2;
@@ -207,47 +206,83 @@ public sealed partial class InteractiveAnswerView
             if (sort >= width) sort = -1;
             if (sort >= 0)
             {
-                rows.Sort((a, b) => (descending ? -1 : 1) *
-                    (TryNumber(a[sort], out double x) && TryNumber(b[sort], out double y) ? x.CompareTo(y)
-                        : StringComparer.CurrentCultureIgnoreCase.Compare(a[sort], b[sort])));
+                bool numeric = rows.All(row => TryNumber(row[sort], out _));
+                rows.Sort((a, b) =>
+                {
+                    int order = numeric && TryNumber(a[sort], out double x) && TryNumber(b[sort], out double y)
+                        ? x.CompareTo(y) : StringComparer.CurrentCultureIgnoreCase.Compare(a[sort], b[sort]);
+                    return descending ? -order : order;
+                });
             }
 
+            // Keep the actual header buttons mounted so keyboard focus survives sorting.
+            if (grid.ColumnDefinitions.Count != width)
+            {
+                grid.Children.Clear();
+                grid.ColumnDefinitions.Clear();
+                for (int c = 0; c < width; c++)
+                {
+                    int column = c;
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 90, MaxWidth = 280 });
+                    var header = Button("", () =>
+                    {
+                        descending = sort == column && !descending;
+                        sort = column;
+                        Draw();
+                    });
+                    Grid.SetColumn(header, c);
+                    grid.Children.Add(header);
+                }
+            }
+
+            while (grid.Children.Count > width) grid.Children.RemoveAt(grid.Children.Count - 1);
+            grid.RowDefinitions.Clear();
             for (int r = 0; r <= rows.Count; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var labels = new string[width];
             for (int c = 0; c < width; c++)
             {
-                int column = c;
-                grid.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 90, MaxWidth = 280 });
-                var label = c < custom.Length && custom[c].Length > 0 ? custom[c] : defaults[Math.Min(c, 2)];
-                var header = Button(label + (sort != c ? "" : descending ? " ↓" : " ↑"), () =>
-                {
-                    descending = sort == column && !descending;
-                    sort = column;
-                    Draw();
-                });
-                Grid.SetColumn(header, c);
-                grid.Children.Add(header);
-                for (int r = 0; r < rows.Count; r++)
+                var label = labels[c] = c < custom.Length && custom[c].Trim().Length > 0 ? custom[c].Trim() : defaults[Math.Min(c, 2)];
+                var header = (Button)grid.Children[c];
+                header.Content = Text(label + (sort != c ? "" : descending ? " ↓" : " ↑"));
+                var action = sort == c && !descending ? "Sort descending" : "Sort ascending";
+                AutomationProperties.SetName(header, Join(label, sort != c ? "" : descending ? "Sorted descending" : "Sorted ascending"));
+                AutomationProperties.SetHelpText(header, action);
+                ToolTipService.SetToolTip(header, action);
+            }
+
+            for (int r = 0; r < rows.Count; r++)
+            {
+                for (int c = 0; c < width; c++)
                 {
                     var cell = Text(rows[r][c], 14, c == 0);
+                    AutomationProperties.SetName(cell, Join(labels[c], rows[r][c]));
                     Grid.SetRow(cell, r + 1);
                     Grid.SetColumn(cell, c);
                     grid.Children.Add(cell);
                 }
             }
+
+            results.Text = rows.Count == 0 ? "No matching rows. Clear the filter to see all rows." :
+                $"{rows.Count} of {current.Items.Length} rows";
+            results.Visibility = Show(filter.Text.Trim().Length > 0);
         }
 
         Watch(node, n =>
         {
             current = n;
+            AutomationProperties.SetName(filter, Join("Filter rows", n.Label.Contains('|') ? Document.Title : n.Label));
             Draw();
         });
         filter.TextChanged += (_, _) => Draw();
         stack.Children.Add(filter);
-        stack.Children.Add(new ScrollViewer
+        stack.Children.Add(results);
+        var scroll = new ScrollViewer
         {
             Content = grid, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-        });
+        };
+        scroll.SizeChanged += (_, args) => grid.Width = Math.Max(args.NewSize.Width, grid.ColumnDefinitions.Count * 100 - 10);
+        stack.Children.Add(scroll);
         return stack;
     }
 }

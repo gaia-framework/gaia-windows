@@ -1210,6 +1210,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // Creating a conversation, writing its title or preparing media may yield
             // while preferences load or change. A later opt-in applies to the next send.
             var consent = _expressiveConsent;
+            var interactive = UseInteractive;
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
@@ -1244,7 +1245,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (audioOptions != AudioOptions || fastMode != FastModeEnabled)
+            if (audioOptions != AudioOptions || fastMode != FastModeEnabled || interactive != UseInteractive)
             {
                 _inAppNotificationService.Display("Model settings changed. Check them before sending again.");
                 return;
@@ -1279,7 +1280,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!retainUntilAccepted) ClearSubmittedDraft();
             CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
                 && !string.IsNullOrWhiteSpace(message);
-            await SendChatRequest(message, videoOptions, audioOptions, fastMode, attachedImageUris, savedImages, selection,
+            await SendChatRequest(message, videoOptions, audioOptions, fastMode, interactive, attachedImageUris, savedImages, selection,
                 !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
@@ -2393,7 +2394,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         private async Task SendChatRequest(string message, VideoUnderstandingOptions? videoOptions,
-            AudioUnderstandingOptions? audioOptions, bool fastMode,
+            AudioUnderstandingOptions? audioOptions, bool fastMode, bool interactive,
             List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
             ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
         {
@@ -2448,7 +2449,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
-                    nativeRequest.Interactive = UseInteractive;
+                    nativeRequest.Interactive = interactive && UseInteractive;
                     nativeRequest.ImageEditSelection = selection;
                     nativeRequest.VideoUnderstanding = videoOptions;
                     nativeRequest.AudioUnderstanding = audioOptions;

@@ -58,8 +58,18 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!InteractiveAvailable || _interactive == null) return;
                 _interactive.Mode = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(InteractiveDescription));
             }
         }
+
+        public string InteractiveDescription => IsLoading ? "Checking availability…" :
+            !InteractiveAvailable ? "This preview is unavailable for this account or server. Refresh to check again." :
+            InteractiveMode switch
+            {
+                1 => "Select Interactive in the composer for one reply. Charts and controls can take an extra model turn.",
+                2 => "Supported models can add charts and controls to personal chats. This can take an extra model turn.",
+                _ => "Choose On request or Automatic to allow charts and controls in personal chats. Past answers stay available."
+            };
 
         public IAsyncRelayCommand LoadCommand { get; }
 
@@ -133,6 +143,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (SetProperty(ref _isLoading, value))
                 {
                     OnPropertyChanged(nameof(IsEmpty));
+                    OnPropertyChanged(nameof(InteractiveDescription));
                 }
             }
         }

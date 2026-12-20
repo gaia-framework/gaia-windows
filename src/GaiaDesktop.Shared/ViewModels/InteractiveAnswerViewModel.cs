@@ -24,6 +24,7 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
     public string Fallback { get; private init; } = "";
     public List<AnswerPart> Parts { get; } = [];
     public IReadOnlyDictionary<string, string> Inputs => inputs;
+    public bool HasChoices => Document?.Nodes.Any(node => node.Choice && inputs.ContainsKey(node.Id)) == true;
 
     public string Status
     {
@@ -98,8 +99,25 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
             }
         }
 
+        // An equivalent replay or a trailing text block must leave focus, the active
+        // tab, unsent drafts and any pending state write on the existing controls.
+        if (existing != null)
+        {
+            for (int index = 0; index < Math.Min(existing.Count, result.Count); index++)
+                if (existing[index].SameAnswer(result[index])) result[index] = existing[index];
+        }
+
         return result;
     }
+
+    private bool SameAnswer(InteractiveAnswerViewModel next) =>
+        Conversation == next.Conversation && Message == next.Message && Fallback == next.Fallback &&
+        Parts.Count == next.Parts.Count && Parts.Zip(next.Parts).All(pair =>
+            pair.First.Invocation == pair.Second.Invocation && SameDocument(pair.First.Document, pair.Second.Document));
+
+    private static bool SameDocument(AnswerDocument prior, AnswerDocument next) =>
+        prior.Version == next.Version && prior.Title == next.Title && prior.Revises == next.Revises &&
+        prior.Nodes.Length == next.Nodes.Length && prior.Nodes.Zip(next.Nodes).All(pair => SameNode(pair.First, pair.Second));
 
     private static bool SameNode(AnswerNode prior, AnswerNode node) =>
         prior.Id == node.Id && prior.Kind == node.Kind && prior.Parent == node.Parent && prior.Label == node.Label &&

@@ -156,6 +156,46 @@ public sealed class InteractiveAnswerTests
     }
 
     [Fact]
+    public void VoiceAndRealtimeMetadataSuppressPreviouslyRenderedAnswers()
+    {
+        var call = Call("one", Node("notes", "input"));
+        var message = Message(call);
+        Assert.Single(message.Answers);
+        message.UpdateFromDto(new ChatMessageDto
+        {
+            Id = "message", Role = "assistant", ConversationId = "chat", Content = [call],
+            Voice = new() { SessionId = "voice", Kind = "spoken" }
+        });
+        Assert.Empty(message.Answers);
+
+        var realtime = Message(call);
+        realtime.RealtimeSessionId = "live";
+        Assert.Empty(realtime.Answers);
+    }
+
+    [Fact]
+    public void UnchangedReplaysAndTrailingTextRetainControlsButChangedContentRebuilds()
+    {
+        var message = Message(Call("one", Node("notes", "input"), Node("list", "checklist", items: 2)));
+        var answers = message.Answers;
+        var answer = Assert.Single(answers);
+        answer.Change("notes", "Local notes");
+        Assert.False(answer.HasChoices);
+        answer.Change("list", "01");
+        Assert.True(answer.HasChoices);
+
+        message.Content.Add(new() { Type = "text", Text = "Trailing text" });
+        Assert.Same(answers, message.Answers);
+        message.Content = [Call("one", Node("notes", "input"), Node("list", "checklist", items: 2))];
+        Assert.Same(answers, message.Answers);
+        message.Content = [Call("one", Node("notes", "input"), Node("list", "checklist", items: 3))];
+        var replacement = Assert.Single(message.Answers);
+        Assert.NotSame(answer, replacement);
+        Assert.Equal("Local notes", replacement.Inputs["notes"]);
+        Assert.False(replacement.HasChoices);
+    }
+
+    [Fact]
     public void ChangedReplayCannotConvertFreeTextIntoSavedSelection()
     {
         var original = Message(Call("one", Node("private", "input")));

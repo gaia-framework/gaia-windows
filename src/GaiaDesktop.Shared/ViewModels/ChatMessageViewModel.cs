@@ -55,8 +55,10 @@ namespace GaiaDesktop.Shared.ViewModels
         private void UpdateAnswers()
         {
             if (Answers.Count == 0 && !_content.Any(Models.Chat.Interactive.AnswerDocument.Completed)) return;
-            Answers = Role == "assistant" && !HasVoiceSession && string.IsNullOrEmpty(RealtimeSessionId)
+            var answers = Role == "assistant" && !HasVoiceSession && string.IsNullOrEmpty(RealtimeSessionId)
                 ? InteractiveAnswerViewModel.Build(_content, ConversationId, Id, Answers) : [];
+            if (Answers.SequenceEqual(answers)) return;
+            Answers = answers;
             OnPropertyChanged(nameof(Answers));
         }
 
@@ -218,7 +220,10 @@ namespace GaiaDesktop.Shared.ViewModels
         public string RealtimeSessionId
         {
             get => _realtimeSessionId;
-            set => SetProperty(ref _realtimeSessionId, value);
+            set
+            {
+                if (SetProperty(ref _realtimeSessionId, value)) UpdateAnswers();
+            }
         }
 
         [JsonIgnore]
@@ -445,8 +450,8 @@ namespace GaiaDesktop.Shared.ViewModels
             _id = dto.Id;
             _conversationId = dto.ConversationId;
             Role = dto.Role;
-            Content = new ObservableCollection<MessageContentItem>(dto.Content);
             ApplyRealtimeMetadata(dto);
+            Content = new ObservableCollection<MessageContentItem>(dto.Content);
             ErrorMessage = (dto as ChatErrorMessageDto)?.ErrorMessage ?? string.Empty;
 
             if (dto is ChatErrorMessageDto error)
@@ -498,6 +503,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 OnPropertyChanged(nameof(IsVoiceTaskResult));
                 OnPropertyChanged(nameof(HasVoiceSession));
                 _voiceHistoryCommand?.NotifyCanExecuteChanged();
+                if (Answers.Count > 0) UpdateAnswers();
             }
 
             var source = dto.Realtime?.Source;
@@ -513,6 +519,7 @@ namespace GaiaDesktop.Shared.ViewModels
             _realtimeTimelineItemId = source.TimelineItemId ?? _realtimeTimelineItemId;
             _realtimeContentItemId = source.ContentItemId ?? _realtimeContentItemId;
             _realtimeEntryRole = dto.Role;
+            if (Answers.Count > 0) UpdateAnswers();
         }
 
         private void OnTextContentChanged()

@@ -58,7 +58,7 @@ public sealed partial class InteractiveAnswerView
                 Text = string.Join("\n", new[] { current.Value }.Concat(current.Items.Select(ItemText))).Trim(),
                 AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Header = "Suggested message"
             };
-            var feedback = Text("Review and send it yourself in chat.", 13);
+            var feedback = Feedback("Review and send it yourself in chat.");
             panel.Children.Add(draft);
             panel.Children.Add(feedback);
             panel.Children.Add(Button("Add to composer", () =>
@@ -77,7 +77,7 @@ public sealed partial class InteractiveAnswerView
         var input = new TextBox { Header = "Reminder message", Text = initial, TextWrapping = TextWrapping.Wrap };
         var date = new CalendarDatePicker { Header = "Date", MinDate = DateTimeOffset.Now.Date };
         var time = new TimePicker { Header = $"Local time · {TimeZoneInfo.Local.StandardName}" };
-        var feedback = Text("", 13);
+        var feedback = Feedback();
         var save = new Button { Content = "Save reminder" };
         fields.Children.Add(input);
         fields.Children.Add(date);
@@ -114,7 +114,7 @@ public sealed partial class InteractiveAnswerView
     {
         bool library = node.Kind is "media" or "image";
         var body = Stack(8);
-        var feedback = Text("", 13);
+        var feedback = Feedback();
         var list = Stack();
         var preview = new ContentControl();
         var actions = Row();

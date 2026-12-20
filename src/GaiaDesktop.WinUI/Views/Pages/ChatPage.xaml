@@ -1541,7 +1541,9 @@
                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" />
             </StackPanel>
             <StackPanel Grid.Row="2" Spacing="6">
-                <ToggleButton Content="Interactive" AutomationProperties.Name="Interactive"
+                <ToggleButton Content="Interactive" AutomationProperties.Name="Interactive for this reply"
+                    AutomationProperties.HelpText="Allow charts and controls for one reply. This can take an extra model turn."
+                    IsEnabled="{x:Bind ChatViewModel.IsTyping, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
                     ToolTipService.ToolTip="Allow controls and charts for this reply. This can take an extra model turn."
                     Visibility="{x:Bind ChatViewModel.ShowInteractiveRequest, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                     IsChecked="{Binding InteractiveRequested, Mode=TwoWay}" />
