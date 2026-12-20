@@ -177,7 +177,7 @@ public sealed partial class InteractiveAnswerView : UserControl
             if (node.Kind == "checkbox") return Join(node.Label, node.Value == "true" ? "Checked" : "Unchecked");
             if (node.Kind is "select" or "options")
                 return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select(item =>
-                    (item.Value == node.Value ? "Selected · " : "• ") + Join(item.Label, item.Detail))));
+                    (item.Value == node.Value ? "Selected · " : "• ") + OptionText(item))));
 
             return string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))));
         }));
@@ -185,6 +185,9 @@ public sealed partial class InteractiveAnswerView : UserControl
 
     private static string Join(params string[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
     private static string ItemText(AnswerItem item) => Join(item.Label, item.Value, item.Detail);
+    private static string OptionText(AnswerItem item) =>
+        item.Label.Contains(item.Value, StringComparison.CurrentCultureIgnoreCase)
+            ? Join(item.Label, item.Detail) : ItemText(item);
     private static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     private static StackPanel Stack(double spacing = 6) => new() { Spacing = spacing };
     private static WrapPanel Row() => new() { HorizontalSpacing = 8, VerticalSpacing = 6 };

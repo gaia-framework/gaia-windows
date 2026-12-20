@@ -156,7 +156,7 @@ public sealed partial class InteractiveAnswerView
                 AutomationProperties.SetName(select, name);
                 Watch(node, n =>
                 {
-                    select.ItemsSource = n.Items.Select(i => Join(i.Label, i.Detail)).ToList();
+                    select.ItemsSource = n.Items.Select(OptionText).ToList();
                     select.SelectedIndex = Array.FindIndex(n.Items, i => i.Value == n.Value);
                 });
                 select.SelectionChanged += (_, _) =>
@@ -175,7 +175,7 @@ public sealed partial class InteractiveAnswerView
                     Watch(node, n =>
                     {
                         var item = n.Items[index];
-                        var label = Join(item.Label, item.Detail);
+                        var label = OptionText(item);
                         option.Content = Text(label);
                         AutomationProperties.SetName(option, Join(n.Label, label));
                         option.IsChecked = n.Items[index].Value == n.Value;
