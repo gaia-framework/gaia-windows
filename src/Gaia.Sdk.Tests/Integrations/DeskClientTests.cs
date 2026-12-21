@@ -1,4 +1,5 @@
 using Gaia.Sdk.Core;
+using Gaia.Sdk.Integrations;
 using Gaia.Sdk.Integrations.Desk;
 using System.Net;
 using System.Net.Http.Json;
@@ -10,6 +11,108 @@ public sealed class DeskClientTests
 {
     private const string Id = "5edb8ab5-a024-4f27-b621-6d4432922449";
     private static readonly string[] ExtraAddresses = ["two@example.test"];
+
+    [Theory]
+    [InlineData("permissions", false)]
+    [InlineData("permissions", true)]
+    [InlineData("google-default", false)]
+    [InlineData("microsoft-default", true)]
+    [InlineData("google-consent", true)]
+    [InlineData("microsoft-consent", false)]
+    [InlineData("google-accounts", false)]
+    [InlineData("microsoft-accounts", true)]
+    [InlineData("google-disconnect", false)]
+    [InlineData("microsoft-disconnect", true)]
+    [InlineData("calendar-default", false)]
+    [InlineData("calendar-list", true)]
+    public async Task AccountSettingsNeverRetryWithAnotherSession(string operation, bool serverChanged)
+    {
+        using var transport = new Transport { RequireRefresh = true };
+        transport.OnRefresh = () =>
+        {
+            if (serverChanged)
+                transport.ApiBaseUrl = "https://other.invalid/api/v1";
+            else
+                transport.SwitchAccounts();
+        };
+        using var http = new HttpClient(transport);
+        var client = new IntegrationsClient(http, transport, transport, transport);
+        Task PerformAsync() => operation switch
+        {
+            "permissions" => client.UpdateProviderCapabilitiesV2Async("google", Id, ["contacts.write"]),
+            "google-default" => client.SetGoogleDefaultAsync("contacts", Id),
+            "microsoft-default" => client.SetProviderDefaultAsync("microsoft", "contacts", Id),
+            "google-consent" => client.StartGoogleIntegrationAsync(["contacts.write"], Id, "https://app.invalid"),
+            "microsoft-consent" => client.StartProviderIntegrationAsync("microsoft", ["contacts.read"], Id, "https://app.invalid"),
+            "google-accounts" => client.GetGoogleAccountsAsync(),
+            "microsoft-accounts" => client.GetProviderAccountsAsync("microsoft"),
+            "google-disconnect" => client.DisconnectGoogleAccountAsync(Id),
+            "microsoft-disconnect" => client.DisconnectProviderAccountAsync("microsoft", Id),
+            "calendar-default" => client.SetProviderDefaultCalendarAsync("microsoft", Id, "calendar"),
+            "calendar-list" => client.GetProviderCalendarsAsync("google", Id),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(PerformAsync);
+        Assert.Equal(1, transport.Requests);
+    }
+
+    [Fact]
+    public async Task CalendarContinuationCannotRetryWithAnotherAccount()
+    {
+        using var transport = new Transport();
+        using var http = new HttpClient(transport);
+        var client = new IntegrationsClient(http, transport, transport, transport);
+        transport.OnRefresh = transport.SwitchAccounts;
+        transport.Respond = _ =>
+        {
+            transport.RequireRefresh = true;
+            return Task.FromResult(JsonContent.Create(new { calendars = Array.Empty<object>(), nextPageToken = "next" }));
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetProviderCalendarsAsync("microsoft", Id));
+        Assert.Equal(2, transport.Requests);
+    }
+
+    [Fact]
+    public async Task RefreshingTheSameSessionPreservesThePermissionUpdate()
+    {
+        using var transport = new Transport { RequireRefresh = true };
+        using var http = new HttpClient(transport);
+        var client = new IntegrationsClient(http, transport, transport, transport);
+        transport.Respond = async request =>
+        {
+            Assert.Equal(HttpMethod.Patch, request.Method);
+            Assert.Equal($"/api/v1/integrations/microsoft/accounts/{Id}", request.RequestUri!.AbsolutePath);
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal(2, body.RootElement.GetProperty("capabilityVersion").GetInt32());
+            Assert.Equal("contacts.read", body.RootElement.GetProperty("enabledCapabilities")[0].GetString());
+            return JsonContent.Create(new { });
+        };
+
+        await client.UpdateProviderCapabilitiesV2Async("microsoft", Id, ["contacts.read"]);
+        Assert.Equal(2, transport.Requests);
+    }
+
+    [Fact]
+    public async Task UnsupportedRecipientFieldsCannotBeSilentlyDroppedWhenPreparing()
+    {
+        using var transport = new Transport();
+        using var http = new HttpClient(transport);
+        var desk = new DeskClient(http, transport, transport, transport);
+        const string body = """
+            {
+              "kind": "draft", "provider": "local", "title": "Notes", "to": ["person@example.test"],
+              "recipientSources": [{
+                "id": "person", "provider": "local", "version": "1", "email": "person@example.test",
+                "futureSetting": true
+              }]
+            }
+            """;
+        var input = JsonSerializer.Deserialize<DeskInput>(body, GaiaJson.Options)!;
+        await Assert.ThrowsAsync<ArgumentException>(() => desk.PrepareAsync(input));
+        Assert.Equal(0, transport.Requests);
+    }
 
     [Fact]
     public async Task CheckingADraftIsAnEmptyScopedPostAndRejectsStaleResponses()
@@ -73,7 +176,15 @@ public sealed class DeskClientTests
     private sealed class Transport : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider,
         IGaiaAuthRefreshHandler, IGaiaAuthorizationNotifications
     {
-        public string ApiBaseUrl => "https://fixture.invalid/api/v1";
+        public string ApiBaseUrl { get; set; } = "https://fixture.invalid/api/v1";
+
+        public bool RequireRefresh { get; set; }
+
+        private bool refreshed;
+
+        public Action? OnRefresh { get; set; }
+
+        public int Requests { get; private set; }
 
         public long AuthorizationGeneration { get; private set; }
 
@@ -84,7 +195,11 @@ public sealed class DeskClientTests
         public string GetAccessToken() => "fixture";
 
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<string?>(null);
+        {
+            refreshed = true;
+            OnRefresh?.Invoke();
+            return Task.FromResult<string?>("renewed");
+        }
 
         public void SwitchAccounts()
         {
@@ -94,7 +209,11 @@ public sealed class DeskClientTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.Equal("fixture", request.Headers.Authorization?.Parameter);
+            Requests++;
+            Assert.Equal(refreshed ? "renewed" : "fixture", request.Headers.Authorization?.Parameter);
+            if (RequireRefresh && !refreshed)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = await Respond(request) };
         }
     }

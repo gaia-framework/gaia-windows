@@ -323,6 +323,50 @@ public sealed partial class DeskTests
     }
 
     [Fact]
+    public void LongReplySubjectRemainsValidAndChangingTheSubjectRequiresRemovingTheSource()
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [Google], []) { Account = Google };
+        var subject = new string('a', 200);
+        editor.Select("source", new DeskEntry("thread", subject, "", "sender@example.test", "v1"));
+        Assert.Equal(subject, editor.Title);
+        Assert.Null(editor.PreparationError(editor.Build()));
+
+        editor.Title = "Different subject";
+        Assert.Contains("original subject", editor.PreparationError(editor.Build()));
+        editor.ClearResourceCommand.Execute(null);
+        Assert.Null(editor.PreparationError(editor.Build()));
+    }
+
+    [Theory]
+    [InlineData("google", false)]
+    [InlineData("google", true)]
+    [InlineData("microsoft", false)]
+    [InlineData("microsoft", true)]
+    public void RestoredReplyRequiresTheOriginalSenderAndSubject(string provider, bool asSend)
+    {
+        using var host = new Host();
+        var account = provider == "google" ? Google : Microsoft;
+        var draft = host.Pending with
+        {
+            Status = asSend ? "completed" : "pending",
+            Input = new DeskInput("draft", provider, "Re: Question")
+            {
+                ProviderAccountId = account.Id, ResourceId = "source", Version = "v1",
+                To = ["sender@example.test"], Body = "Thank you"
+            }
+        };
+        var editor = new DeskEditor(DeskOperation.Find(asSend ? "send" : "draft")!, [account], [], draft, asSend);
+        Assert.Null(editor.PreparationError(editor.Build()));
+        editor.To = "other@example.test";
+        Assert.Contains("original sender", editor.PreparationError(editor.Build()));
+        editor.To = "sender@example.test";
+        editor.Title = "Other";
+        Assert.Contains("original subject", editor.PreparationError(editor.Build()));
+        editor.Title = "Question";
+        Assert.Null(editor.PreparationError(editor.Build()));
+    }
+
+    [Fact]
     public void UnavailableReplyMailboxCannotTurnAnExistingReplyIntoANewMessageToOldRecipients()
     {
         using var host = new Host();
@@ -831,6 +875,58 @@ public sealed partial class DeskTests
         Assert.NotNull(new DeskReview(item with { Digest = "xyz" }).ApprovalError(host.Now));
         Assert.NotNull(new DeskReview(item with { Input = item.Input with { Kind = "run_command" } }).ApprovalError(host.Now));
         Assert.False(new DeskReview(item with { Status = "unknown" }).CanDecide(host.Now));
+    }
+
+    [Fact]
+    public async Task UnknownContactFieldsPreventApprovalAndReuseButAllowCancellation()
+    {
+        const string body = """
+            {
+                "kind": "draft", "provider": "local", "title": "Notes", "to": ["person@example.test"],
+                "recipientSources": [{
+                    "id": "person", "provider": "google", "providerAccountId": "work",
+                    "version": "v3", "email": "person@example.test", "additionalAddress": "other@example.test"
+                }]
+            }
+            """;
+        using var host = new Host();
+        var input = JsonSerializer.Deserialize<DeskInput>(body, GaiaJson.Options)!;
+        host.Pending = host.Pending with { Input = input };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+
+        Assert.False(desk.CanApprove);
+        Assert.False(desk.CanEdit);
+        Assert.False(new DeskReview(host.Pending with { Status = "completed" }).IsDraft);
+        Assert.True(desk.CanCancel);
+        await desk.CancelAsync();
+        Assert.Equal("cancel", Assert.Single(host.Decisions).GetProperty("decision").GetString());
+    }
+
+    [Fact]
+    public async Task ChangingOnlyContactMetadataRequiresAnotherReview()
+    {
+        using var host = new Host();
+        var input = new DeskInput("draft", "local", "Notes")
+        {
+            To = ["person@example.test"],
+            RecipientSources = [new("google", "person", "v3", "person@example.test", "work")]
+        };
+        host.Pending = host.Pending with { Input = input };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        Assert.True(desk.CanApprove);
+        Assert.Contains(desk.Review!.Fields, row => row.Value.Contains("work", StringComparison.Ordinal)
+            && row.Value.Contains("person", StringComparison.Ordinal) && row.Value.Contains("v3", StringComparison.Ordinal));
+
+        host.Pending = host.Pending with
+        {
+            Input = input with { RecipientSources = [input.RecipientSources[0] with { Version = "v4" }] }
+        };
+        await desk.ApproveAsync();
+        Assert.Empty(host.Decisions);
+        Assert.Contains("changed", desk.Message);
+        Assert.Contains(desk.Review!.Fields, row => row.Value.Contains("v4", StringComparison.Ordinal));
     }
 
     [Fact]

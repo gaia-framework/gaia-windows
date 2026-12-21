@@ -68,7 +68,9 @@ public sealed partial class DeskEditor : ObservableObject
             return;
 
         if (input.ResourceId != null)
-            Resource = new DeskEntry(input.ResourceId, "Previously selected", input.ResourceId, Version: input.Version);
+            Resource = operation.IsMail
+                ? new DeskEntry(input.ResourceId, input.Title, input.ResourceId, input.To?.FirstOrDefault(), input.Version)
+                : new DeskEntry(input.ResourceId, "Previously selected", input.ResourceId, Version: input.Version);
 
         if (Account == null)
             return;
@@ -188,14 +190,23 @@ public sealed partial class DeskEditor : ObservableObject
             || input.Format != (documentSource.Format ?? "text")))
             return "The copy must match the original document. Create a private revision to make changes.";
 
-        if (Operation.IsMail && Resource?.Email is { } sender && input.To?.FirstOrDefault() != sender)
-            return "Keep the original sender first or remove the reply source.";
+        if (Operation.IsMail && Resource != null)
+        {
+            if (Resource.Email == null || input.To?.FirstOrDefault() != Resource.Email)
+                return "Keep the original sender first or remove the reply source.";
+
+            if (ReplySubjectText(input.Title) != ReplySubjectText(Resource.Title))
+                return "Keep the original subject or remove the reply source.";
+        }
 
         if (Operation.IsOrganize && Selected.Any(entry => !CanUseMessage(entry)))
             return "Remove drafts or messages that already have this status before continuing.";
 
         return DeskValidation.Error(input);
     }
+
+    private static string ReplySubjectText(string title) => title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase)
+        ? title[3..].TrimStart() : title;
 
     internal bool CanUseMessage(DeskEntry entry)
     {
@@ -479,8 +490,9 @@ public sealed partial class DeskEditor : ObservableObject
                 if (Operation.IsMail)
                 {
                     ClearReplyAddresses();
-                    Title = entry.Title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase)
-                        ? entry.Title : $"Re: {entry.Title}";
+                    const string prefix = "Re: ";
+                    if (entry.Title.Length + prefix.Length <= DeskValidation.TitleLimit && ReplySubjectText(entry.Title) == entry.Title)
+                        Title = prefix + entry.Title;
                     To = entry.Email != null && !DeskValidation.InvalidAddress(entry.Email) ? entry.Email : string.Empty;
                 }
 

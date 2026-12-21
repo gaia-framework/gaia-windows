@@ -599,7 +599,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         return;
                     }
                     // Incremental consent adds grants; persist disabled access before requesting more.
-                    if (model.GoogleCapabilities.Any(choice => WorkspaceCapabilities.RequiresV2(choice.Id)))
+                    // Removing the last saved Desk permission also needs v2. Older servers reject that field.
+                    if (model.GoogleCapabilities.Any(choice => (choice.IsSelected || choice.SavedEnabled)
+                        && WorkspaceCapabilities.RequiresV2(choice.Id)))
                         await _integrationsService.UpdateProviderCapabilitiesV2Async(model.ProviderKey, model.AccountId, selected);
                     else
                         await _integrationsService.UpdateProviderAccountAsync(model.ProviderKey, model.AccountId, selected);

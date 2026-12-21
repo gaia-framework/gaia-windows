@@ -44,12 +44,12 @@ public sealed class DeskReview(DeskItem item)
     internal DeskDocumentEvidence? Document => DeskDocumentEvidence.Read(item);
 
     public bool IsDraft => item is { Status: "completed", Input.Kind: "draft" }
-        && item.Input.UnrecognizedFields is not { Count: > 0 };
+        && !item.Input.HasUnrecognizedFields();
 
     public bool CanCheckDraft => IsDraft && item.Input.Provider is "google" or "microsoft";
 
     public bool CanReuseDocument => CanExport && Document != null
-        && !string.IsNullOrWhiteSpace(item.Input.Body) && item.Input.UnrecognizedFields is not { Count: > 0 };
+        && !string.IsNullOrWhiteSpace(item.Input.Body) && !item.Input.HasUnrecognizedFields();
 
     public bool CanDecide(DateTimeOffset now) => IsPending && item.ExpiresAt > now
         && item.Revision > 0 && Guid.TryParseExact(item.Id, "D", out _) && item.Digest is { Length: 64 } && item.Digest.All(char.IsAsciiHexDigitLower);
@@ -64,7 +64,7 @@ public sealed class DeskReview(DeskItem item)
         if (input.Kind is "summary" or "compare")
             return "This request should only display a result. Refresh Desk to check its status.";
 
-        if (Operation == null || input.UnrecognizedFields is { Count: > 0 })
+        if (Operation == null || input.HasUnrecognizedFields())
             return "This action requires an updated version of GAIA.";
 
         if (item.Details is not { Length: > 0 } || item.Details.Any(string.IsNullOrWhiteSpace))
@@ -175,10 +175,14 @@ public sealed class DeskReview(DeskItem item)
         if (input.ImportantDate != null)
             yield return new("Important date · private", input.ImportantDate);
 
-        if (input.Kind == "contact")
+        foreach (var source in input.RecipientSources ?? [])
         {
-            foreach (var source in input.RecipientSources ?? [])
-                yield return new("Linked contact", $"{source.Provider} · {source.ProviderAccountId} · {source.Email}");
+            if (source == null)
+                continue;
+
+            var account = source.ProviderAccountId == null ? source.Provider : $"{source.Provider} · {source.ProviderAccountId}";
+            yield return new(input.Kind == "contact" ? "Linked contact" : "Recipient contact",
+                $"{source.Email} · {account} · ID {source.Id} · Version {source.Version}");
         }
 
         if (input.Alias != null)
@@ -189,7 +193,7 @@ public sealed class DeskReview(DeskItem item)
 
         foreach (var address in input.To ?? [])
         {
-            var selected = input.RecipientSources?.FirstOrDefault(source => source.Email == address);
+            var selected = input.RecipientSources?.FirstOrDefault(source => source?.Email == address);
             var label = selected?.Provider switch
             {
                 "local" => "To · private contact",

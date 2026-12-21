@@ -34,7 +34,11 @@ public sealed record DeskEntry(
 }
 
 public sealed record DeskRecipientSource(
-    string Provider, string Id, string Version, string Email, string? ProviderAccountId = null);
+    string Provider, string Id, string Version, string Email, string? ProviderAccountId = null)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? UnrecognizedFields { get; init; }
+}
 
 public sealed record DeskInput(string Kind, string Provider, string Title)
 {
@@ -89,6 +93,9 @@ public sealed record DeskInput(string Kind, string Provider, string Title)
     // A future field can affect an external dispatch. Never approve a preview we cannot render.
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? UnrecognizedFields { get; init; }
+
+    public bool HasUnrecognizedFields() => UnrecognizedFields is { Count: > 0 }
+        || RecipientSources?.Any(source => source == null || source.UnrecognizedFields is { Count: > 0 }) == true;
 }
 
 public sealed record DeskItem(

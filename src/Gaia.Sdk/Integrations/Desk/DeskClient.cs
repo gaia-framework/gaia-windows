@@ -41,7 +41,7 @@ public sealed class DeskClient(
 
     public Task<DeskItem> PrepareAsync(DeskInput input, CancellationToken token = default)
     {
-        if (input.UnrecognizedFields is { Count: > 0 })
+        if (input.HasUnrecognizedFields())
             throw new ArgumentException("Unsupported Desk input fields.", nameof(input));
 
         return SendScopedAsync<DeskItem>(HttpMethod.Post, Root + "/prepare", input, token);

@@ -48,7 +48,7 @@ public sealed partial class DeskViewModel(
     public bool CanUseDraft => Review?.IsDraft == true && OriginalAvailable;
 
     public bool CanEdit => OriginalAvailable && Review is { IsPending: true, Operation: not null } review
-        && review.Item.Input.UnrecognizedFields is not { Count: > 0 }
+        && !review.Item.Input.HasUnrecognizedFields()
         && CanCancel;
 
     public bool CanApprove => CanCancel && Review?.ApprovalError(time.GetUtcNow()) == null;

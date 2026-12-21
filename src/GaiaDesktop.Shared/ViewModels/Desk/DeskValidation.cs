@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.ViewModels.Desk;
 
 internal static class DeskValidation
 {
+    internal const int TitleLimit = 200;
+
     internal static string? Error(DeskInput input)
     {
         if (input.Provider == "local")
@@ -18,12 +20,12 @@ internal static class DeskValidation
             return "Choose an account with the required permissions in Integrations.";
         }
 
-        if (Missing(input.Title) || input.Title.Length > 200 || UnsafeLabel(input.Title))
+        if (Missing(input.Title) || input.Title.Length > TitleLimit || UnsafeLabel(input.Title))
         {
             var label = DeskOperation.Find(input.Kind)?.TitleLabel ?? "Title";
             return Missing(input.Title)
                 ? $"{label} is required."
-                : $"{label} must be at most 200 characters without control characters.";
+                : $"{label} must be at most {TitleLimit} characters without control characters.";
         }
 
         if (input.Body?.Length > 32000)
@@ -43,7 +45,7 @@ internal static class DeskValidation
             if (Missing(input.ReplySubject) || Missing(input.ReplyBody))
                 return "Include both a subject and message or clear the suggested email.";
 
-            if (input.ReplySubject is { } subject && (subject.Length > 200 || UnsafeLabel(subject))
+            if (input.ReplySubject is { } subject && (subject.Length > TitleLimit || UnsafeLabel(subject))
                 || input.ReplyBody?.Length > 32000)
                 return "Check the suggested email subject and message length.";
         }
@@ -125,6 +127,9 @@ internal static class DeskValidation
 
         if (input.AttachmentId != null && !Guid.TryParseExact(input.AttachmentId, "D", out _))
             return "Choose a valid private document or remove the attachment.";
+
+        if (input.ResourceId != null && (input.Provider == "local" || input.To is not { Length: > 0 }))
+            return "Choose a mailbox and the original sender for a reply.";
 
         if (input.Provider == "microsoft" && input.ResourceId != null &&
             (input.To is not { Length: 1 } || input.Cc?.Length > 0 || input.Bcc?.Length > 0))
