@@ -52,6 +52,31 @@ public sealed class ChatImageDraftSettingsTests
     }
 
     [Fact]
+    public async Task AskAboutMailStartsUnsentWithoutCopyingOrReplacingAnExistingDraft()
+    {
+        using var drafts = new ChatComposerDraftSession(new EventAggregator());
+        drafts.Save("new:default", "Existing draft", ["private.jpg"], []);
+
+        using (var model = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType), drafts))
+        {
+            await model.InitializeDeskMailChatAsync();
+            Assert.Null(model.CurrentConversation.Id);
+            Assert.Null(model.CurrentConversation.Fresh);
+            Assert.Empty(model.AttachedImages);
+            Assert.Empty(model.Messages);
+            Assert.Equal("Help me with my email. ", model.UserInput);
+            model.UserInput = "Prepare a reply for my review";
+        }
+
+        using var reopened = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType), drafts);
+        await reopened.InitializeDeskMailChatAsync();
+        Assert.Equal("Prepare a reply for my review", reopened.UserInput);
+        var original = drafts.Take("new:default");
+        Assert.Equal("Existing draft", original!.Text);
+        Assert.Equal("private.jpg", Assert.Single(original.Uploads));
+    }
+
+    [Fact]
     public async Task LibraryDraftSurvivesNavigationWithoutConsumingOtherDrafts()
     {
         using var drafts = new ChatComposerDraftSession(new EventAggregator());

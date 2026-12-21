@@ -25,6 +25,34 @@ public sealed class DeskClient(
     public Task<DeskDraftCheck> CheckDraftAsync(string id, CancellationToken token = default)
         => SendScopedAsync<DeskDraftCheck>(HttpMethod.Post, ItemPath(id) + "/check-draft", new { }, token);
 
+    /// <summary>Resolve one original message for a user-initiated handoff to the connected provider.</summary>
+    public async Task<Uri> GetMessageLinkAsync(
+        string provider, string providerAccountId, string messageId, CancellationToken token = default)
+    {
+        if (provider is not ("google" or "microsoft"))
+            throw new ArgumentOutOfRangeException(nameof(provider));
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerAccountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
+
+        var result = await SendScopedAsync<MessageLink>(HttpMethod.Post, Root + "/message-link",
+            new { provider, providerAccountId, messageId }, token);
+
+        if (!Uri.TryCreate(result.Url, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString()
+            || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0
+            || uri.OriginalString.StartsWith("https://@", StringComparison.OrdinalIgnoreCase)
+            || !IsMailboxHost(provider, uri.IdnHost))
+            throw new InvalidDataException("A link to this message is unavailable.");
+
+        return uri;
+    }
+
+    private static bool IsMailboxHost(string provider, string host) => provider == "google"
+        ? host == "mail.google.com"
+        : host is "outlook.office.com" or "outlook.office365.com" or "outlook.live.com";
+
+    private sealed record MessageLink(string Url);
+
     public Task<DeskSearch> SearchAsync(
         string source, string provider, string providerAccountId, string query, CancellationToken token = default)
     {

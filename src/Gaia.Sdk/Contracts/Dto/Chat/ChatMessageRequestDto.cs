@@ -320,21 +320,37 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         {
             get
             {
-                if (Type != "tool_invocation" || FunctionName != "prepare_desk_item"
+                if (Type != "tool_invocation" || FunctionName is not ("prepare_desk_item" or "prepare_desk_mail" or "prepare_desk_action")
                     || DisplayResult is not { ValueKind: JsonValueKind.Object } result)
                     return null;
 
                 if (result.TryGetProperty("value", out var wrapped))
                     result = wrapped;
 
-                if (result.ValueKind != JsonValueKind.Object
-                    || !result.TryGetProperty("status", out var state)
-                    || state.ValueKind != JsonValueKind.String || state.GetString() != "pending"
-                    || !result.TryGetProperty("reviewId", out var id) || id.ValueKind != JsonValueKind.String)
+                if (result.ValueKind != JsonValueKind.Object || !IsDeskResult(result, FunctionName))
+                    return null;
+
+                var key = FunctionName == "prepare_desk_item" ? "reviewId" : "deskReviewId";
+                if (!result.TryGetProperty(key, out var id) || id.ValueKind != JsonValueKind.String)
                     return null;
 
                 return Guid.TryParseExact(id.GetString(), "D", out var review) ? review.ToString("D") : null;
             }
+        }
+
+        private static bool IsDeskResult(JsonElement result, string tool)
+        {
+            if (!result.TryGetProperty("status", out var state) || state.ValueKind != JsonValueKind.String)
+                return false;
+
+            var status = state.GetString();
+            if (tool == "prepare_desk_item")
+                return status == "pending";
+
+            // Proposal inputs can be redacted. Only use the server's distinct result fields.
+            return (status == "pending" || status == "completed" && tool == "prepare_desk_action")
+                && result.TryGetProperty("deskRevision", out var revision) && revision.ValueKind == JsonValueKind.Number
+                && revision.TryGetInt32(out var number) && number > 0;
         }
 
         [JsonIgnore]

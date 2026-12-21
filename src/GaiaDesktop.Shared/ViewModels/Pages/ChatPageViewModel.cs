@@ -711,6 +711,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
+            => StartInstantChat(promptDto, isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+
+        public async Task InitializeDeskMailChatAsync()
+        {
+            // No account, recipient, provider text or selected review is copied to the composer.
+            await StartInstantChat(null, "new:desk:mail");
+            if (UserInput.Length == 0 && AttachedImages.Count == 0 && !HasSavedImageReferences)
+                UserInput = "Help me with my email. ";
+        }
+
+        private Task StartInstantChat(PromptDto? promptDto, string draftKey)
         {
             var instructions = (promptDto != null && !string.IsNullOrEmpty(promptDto.Content)) ? promptDto.Content : null;
             var model = _userSettingsService.Get<string>(UserSettings.ChatModel) ?? ModelConstants.DefaultChatModel;
@@ -722,7 +733,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Instructions = instructions ?? string.Empty
             };
             _userSessionService.SetActiveConversation(null);
-            RestoreComposerDraft(isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+            RestoreComposerDraft(draftKey);
             OnPropertyChanged(nameof(IsAssistantChat));
             NotifyModelInputChanged();
 

@@ -3,7 +3,9 @@ using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Integrations;
 using Gaia.Sdk.Integrations.Desk;
+using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Files;
+using GaiaDesktop.Shared.Services.Tools;
 using System.Net;
 using System.Security.Cryptography;
 
@@ -17,7 +19,9 @@ public sealed partial class DeskViewModel(
     IGaiaTokenProvider tokens,
     IFileService files,
     Gaia.Sdk.Insights.InsightsClient insights,
-    TimeProvider? clock = null) : ObservableObject, IDisposable
+    TimeProvider? clock = null,
+    IUserSettingsService? settings = null,
+    IToolService? catalog = null) : ObservableObject, IDisposable
 {
     private readonly IGaiaAuthorizationNotifications? authority = tokens as IGaiaAuthorizationNotifications;
     private readonly long? generation = (tokens as IGaiaAuthorizationNotifications)?.AuthorizationGeneration;
@@ -28,6 +32,12 @@ public sealed partial class DeskViewModel(
     private DeskEntry[] people = [];
     private bool disposed;
     private int loadGeneration;
+    private DeskMailTools? mailTools;
+
+    public DeskMailTools? MailTools => settings == null || catalog == null
+        ? null : mailTools ??= new DeskMailTools(catalog, settings, () => Current);
+
+    public bool HasToolSettings => MailTools != null;
 
     public bool Current => !disposed && server == endpoint.ApiBaseUrl && generation == authority?.AuthorizationGeneration;
 
@@ -39,7 +49,7 @@ public sealed partial class DeskViewModel(
 
     public bool Reviewing => Review != null;
 
-    public bool Empty => Ready && Reviews.Length == 0;
+    public bool Empty => Ready && Groups.Length == 0;
 
     public bool CanOpenMail => Ready && !CheckingAccounts;
 
@@ -57,8 +67,6 @@ public sealed partial class DeskViewModel(
 
     private static readonly string[] Providers = ["google", "microsoft"];
 
-    public IReadOnlyList<DeskOperation> Operations { get; } = DeskOperation.All;
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanInteract))]
     private bool busy;
@@ -68,11 +76,11 @@ public sealed partial class DeskViewModel(
     private bool ready;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanOpenMail), nameof(CanEdit), nameof(CanUseDraft))]
+    [NotifyPropertyChangedFor(nameof(CanOpenMail), nameof(CanEdit), nameof(CanUseDraft), nameof(CanChangeMailAction))]
+    [NotifyPropertyChangedFor(nameof(OriginalMessages), nameof(MailboxLabel))]
     private bool checkingAccounts;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Empty))]
     private DeskReview[] reviews = [];
 
     [ObservableProperty]
@@ -81,10 +89,12 @@ public sealed partial class DeskViewModel(
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Home), nameof(Reviewing), nameof(CanUseDraft), nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
+    [NotifyPropertyChangedFor(nameof(CanChangeMailAction), nameof(AlternateMailAction))]
+    [NotifyPropertyChangedFor(nameof(OriginalMessages), nameof(MailboxLabel))]
     private DeskReview? review;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
+    [NotifyPropertyChangedFor(nameof(CanEdit), nameof(CanApprove), nameof(CanCancel), nameof(CanChangeMailAction))]
     private bool decisionBlocked;
 
     [ObservableProperty]
@@ -366,8 +376,19 @@ public sealed partial class DeskViewModel(
         Editor = null;
         DecisionBlocked = false;
         Review = new DeskReview(item);
+        Section = Review.Section;
         Reviews = [Review, .. Reviews.Where(other => other.Item.Id != item.Id)];
         Message = Review.IsPending ? Review.ApprovalError(time.GetUtcNow()) ?? "" : "";
+    }
+
+    public void CheckReviewExpiry()
+    {
+        if (!CanInteract || DecisionBlocked || Review is not { IsPending: true } review
+            || review.Item.ExpiresAt > time.GetUtcNow())
+            return;
+
+        DecisionBlocked = true;
+        Message = "This review expired. Ask GAIA to prepare a new review.";
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> action, bool uncertain = false)

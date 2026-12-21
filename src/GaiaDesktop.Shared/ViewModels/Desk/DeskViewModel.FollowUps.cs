@@ -7,6 +7,8 @@ namespace GaiaDesktop.Shared.ViewModels.Desk;
 
 public sealed record FollowUpRow(MailFollowUp Record, string Account)
 {
+    public DeskMessage Original => new(Record.Provider, Record.ProviderAccountId, Record.MessageId);
+
     public string Summary => Record.Status switch
     {
         "waiting" => "Waiting for a reply",

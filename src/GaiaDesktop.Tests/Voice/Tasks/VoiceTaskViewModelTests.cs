@@ -68,12 +68,16 @@ public sealed class VoiceTaskViewModelTests
         Assert.True(model.Content[1].ShowToolImages);
     }
 
-    [Fact]
-    public async Task RecoveredDeskTaskRequiresScreenReviewAndIgnoresFakeVoicePromises()
+    [Theory]
+    [InlineData("prepare_desk_item", "pending")]
+    [InlineData("prepare_desk_mail", "pending")]
+    [InlineData("prepare_desk_action", "pending")]
+    [InlineData("prepare_desk_action", "completed")]
+    public async Task RecoveredDeskTaskRequiresScreenReviewAndIgnoresFakeVoicePromises(string tool, string status)
     {
         const string id = "3120ff39-bc46-4ae6-bff1-5a8a28fd0b2f";
         var data = new Data();
-        data.Current.PendingApproval!.GatedToolCalls[0].ToolName = "prepare_desk_item";
+        data.Current.PendingApproval!.GatedToolCalls[0].ToolName = tool;
         var model = Create(data);
 
         await model.RefreshAsync(CancellationToken.None);
@@ -94,9 +98,11 @@ public sealed class VoiceTaskViewModelTests
                     Type = "tool_invocation",
                     ToolInvocationId = "tool",
                     ContentItemId = "tool",
-                    FunctionName = "prepare_desk_item",
+                    FunctionName = tool,
                     Status = "completed",
-                    DisplayResult = JsonSerializer.SerializeToElement(new { status = "pending", reviewId = id })
+                    DisplayResult = tool == "prepare_desk_item"
+                        ? JsonSerializer.SerializeToElement(new { status, reviewId = id, revision = 2 })
+                        : JsonSerializer.SerializeToElement(new { value = new { status, deskReviewId = id, deskRevision = 2 } })
                 }
             ]
         };

@@ -319,21 +319,22 @@ namespace GaiaDesktop.Shared.ViewModels
         public static ToolApprovalCallViewModel FromGated(RunApprovalGatedToolCallDto call, bool compactArguments)
         {
             var toolName = call.ToolName ?? string.Empty;
+            var tracking = MailTrackingReview.Create(call);
 
             return new ToolApprovalCallViewModel(
                 call.ProviderCallId,
                 toolName,
-                call.Summary,
+                tracking?.Summary ?? call.Summary,
                 null,
                 IntegrationApprovalPolicy.RequiresFullPreview(toolName) || !compactArguments,
                 IntegrationApprovalPolicy.RequiresFullPreview(toolName)
-                    ? ToolApprovalArgumentsViewModel.FromExactValue(call.RequestedPayloadPreview)
+                    ? ToolApprovalArgumentsViewModel.FromExactValue(call.RequestedPayloadPreview, tracking)
                     : BuildArguments(call.DisplayArguments, call.RequestedPayloadPreview, compactArguments ? 5 : null),
                 null,
                 null)
             {
                 CalendarReview = CalendarApprovalReview.Create(toolName, call.RequestedPayloadPreview),
-                MailPreviewError = IntegrationApprovalPolicy.MailPreviewError(toolName, call.RequestedPayloadPreview),
+                MailPreviewError = tracking?.Error ?? IntegrationApprovalPolicy.MailPreviewError(toolName, call.RequestedPayloadPreview),
             };
         }
 
@@ -432,15 +433,20 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public string HiddenRowsText => $"Show {HiddenRows.Count} more";
 
-        public static ToolApprovalArgumentsViewModel? FromExactValue(JsonElement? payload)
+        public static ToolApprovalArgumentsViewModel? FromExactValue(JsonElement? payload) => FromExactValue(payload, null);
+
+        internal static ToolApprovalArgumentsViewModel? FromExactValue(JsonElement? payload, MailTrackingReview? tracking)
         {
-            if (payload is not { ValueKind: JsonValueKind.Object } value)
+            if (payload is not { ValueKind: JsonValueKind.Object } value || tracking?.Error != null)
                 return null;
 
-            var rows = value.EnumerateObject().Select(property => new ToolApprovalArgumentRowViewModel(
-                property.Name, property.Name,
-                property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() ?? string.Empty : JsonSerializer.Serialize(property.Value, IndentedJsonOptions),
-                false, false));
+            var rows = tracking?.Fields.Select(field => new ToolApprovalArgumentRowViewModel(
+                    field.Key, field.Label, field.Value, false, false))
+                ?? value.EnumerateObject().Select(property => new ToolApprovalArgumentRowViewModel(
+                    property.Name, property.Name,
+                    property.Value.ValueKind == JsonValueKind.String
+                        ? property.Value.GetString() ?? string.Empty : JsonSerializer.Serialize(property.Value, IndentedJsonOptions),
+                    false, false));
             var visible = new ObservableCollection<ToolApprovalArgumentRowViewModel>(rows);
 
             return new ToolApprovalArgumentsViewModel(visible, [], 0, 0, JsonSerializer.Serialize(value, IndentedJsonOptions), visible.Count);

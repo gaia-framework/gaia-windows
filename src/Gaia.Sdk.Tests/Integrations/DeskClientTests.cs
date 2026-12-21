@@ -173,6 +173,67 @@ public sealed class DeskClientTests
         Assert.Equal("2028-02-29", response.Entries[2].ImportantDate);
     }
 
+    [Theory]
+    [InlineData("google", "https://mail.google.com/mail/u/0/#all/one")]
+    [InlineData("microsoft", "https://outlook.office.com/mail/id/one")]
+    [InlineData("microsoft", "https://outlook.office365.com/mail/id/one")]
+    [InlineData("microsoft", "https://outlook.live.com/mail/id/one")]
+    public async Task OriginalMessageLinkUsesOnlyTheSelectedMailboxAndMessage(string provider, string url)
+    {
+        using var transport = new Transport();
+        using var http = new HttpClient(transport);
+        var desk = new DeskClient(http, transport, transport, transport);
+        transport.Respond = async request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("https://fixture.invalid/api/v1/integrations/desk/message-link", request.RequestUri?.AbsoluteUri);
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal(3, json.RootElement.EnumerateObject().Count());
+            Assert.Equal(provider, json.RootElement.GetProperty("provider").GetString());
+            Assert.Equal("selected", json.RootElement.GetProperty("providerAccountId").GetString());
+            Assert.Equal("opaque/+=", json.RootElement.GetProperty("messageId").GetString());
+            return JsonContent.Create(new { url });
+        };
+
+        Assert.Equal(url, (await desk.GetMessageLinkAsync(provider, "selected", "opaque/+=")).AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData("google", "https://outlook.live.com/mail")]
+    [InlineData("google", "https://mail.google.com.example.test/message")]
+    [InlineData("google", "https://host@mail.google.com/mail")]
+    [InlineData("google", "https://@mail.google.com/mail")]
+    [InlineData("google", "https://mail.google.com:444/mail")]
+    [InlineData("microsoft", "http://outlook.office.com/mail")]
+    [InlineData("microsoft", "https://mail.google.com/mail")]
+    [InlineData("microsoft", "ms-settings:emailandaccounts")]
+    [InlineData("microsoft", "/mail")]
+    public async Task RejectsUnsupportedAndCrossProviderLinks(string provider, string url)
+    {
+        using var transport = new Transport();
+        using var http = new HttpClient(transport);
+        var desk = new DeskClient(http, transport, transport, transport);
+        transport.Respond = _ => Task.FromResult(JsonContent.Create(new { url }));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => desk.GetMessageLinkAsync(provider, "selected", "message"));
+    }
+
+    [Fact]
+    public async Task DoesNotReturnALinkAfterTheSessionChanges()
+    {
+        using var transport = new Transport();
+        using var http = new HttpClient(transport);
+        var desk = new DeskClient(http, transport, transport, transport);
+        transport.Respond = _ =>
+        {
+            transport.SwitchAccounts();
+
+            return Task.FromResult(JsonContent.Create(new { url = "https://mail.google.com/mail" }));
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => desk.GetMessageLinkAsync("google", "selected", "message"));
+    }
+
     private sealed class Transport : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider,
         IGaiaAuthRefreshHandler, IGaiaAuthorizationNotifications
     {

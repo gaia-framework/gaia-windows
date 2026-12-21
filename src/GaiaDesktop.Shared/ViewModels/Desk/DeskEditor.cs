@@ -256,6 +256,11 @@ public sealed partial class DeskEditor : ObservableObject
     {
         get
         {
+            if (original != null && original.Input.Kind != Operation.Kind)
+                return Operation.Kind == "draft"
+                    ? "Choose where to save the draft. Preparing this revision replaces the send request. Nothing will be sent."
+                    : "Choose a sending account. Preparing this revision replaces the draft request. Review it again before sending.";
+
             if (original != null)
                 return "Editing this review replaces the previous version. It still needs your approval.";
 

@@ -23,6 +23,13 @@ public sealed record DeskOperation(string Kind, string Label, string Action, str
 
     public static DeskOperation? Find(string kind) => All.FirstOrDefault(op => op.Kind == kind);
 
+    public DeskSection Section => Kind switch
+    {
+        "contact" => DeskSection.People,
+        "send" or "draft" or "summary" or "organize" => DeskSection.Mail,
+        _ => DeskSection.Files
+    };
+
     public bool IsMail => Kind is "draft" or "send";
 
     public bool IsContact => Kind == "contact";

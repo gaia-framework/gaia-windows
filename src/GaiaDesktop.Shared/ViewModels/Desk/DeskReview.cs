@@ -35,7 +35,19 @@ public sealed class DeskReview(DeskItem item)
 
     public DeskOperation? Operation => DeskOperation.Find(item.Input.Kind);
 
+    public DeskSection Section => Operation?.Section ?? DeskSection.Mail;
+
+    public bool Saved => item.Status == "completed" && (item.Input.Kind == "draft"
+        || item.Input is { Provider: "local", Kind: "document" or "contact", ResourceId: null });
+
     public string ActionLabel => Operation?.ActionLabel(item.Input) ?? "Update required";
+
+    public string Heading => item switch
+    {
+        { Status: "pending", Input.Kind: "send" } => "Email ready for review",
+        { Status: "pending", Input.Kind: "draft" } => "Review draft",
+        _ => Title
+    };
 
     public bool IsPending => item.Status == "pending";
 
@@ -87,23 +99,27 @@ public sealed class DeskReview(DeskItem item)
         get
         {
             var input = item.Input;
-            yield return new("Account", input.Provider switch
+            if (input.Kind is not ("draft" or "send") || input.ProviderAccountId == null)
             {
-                "local" => DeskAccount.Private.Label,
-                "google" => "Google",
-                "microsoft" => "Microsoft",
-                _ => input.Provider
-            });
+                yield return new("Account", input.Provider switch
+                {
+                    "local" => DeskAccount.Private.Label,
+                    "google" => "Google",
+                    "microsoft" => "Microsoft",
+                    _ => input.Provider
+                });
+            }
 
-            foreach (var row in ReferenceFields(input))
-                yield return row;
-
-            yield return new(Operation?.TitleLabel ?? "Title", input.Title);
             foreach (var row in ContactAndMailFields(input))
                 yield return row;
 
+            yield return new(Operation?.TitleLabel ?? "Title", input.Title);
+
             if (input.Body != null)
                 yield return new("Content", input.Body);
+
+            if (input.AttachmentId != null && Document is { } document)
+                yield return new("Attachment", $"{document.Name} · {document.Bytes:N0} bytes");
 
             if (input.ReplySubject != null)
                 yield return new("Suggested email subject · private", input.ReplySubject);
@@ -128,6 +144,10 @@ public sealed class DeskReview(DeskItem item)
         }
     }
 
+    public IEnumerable<DeskField> References => ReferenceFields(item.Input);
+
+    public bool HasReferences => References.Any();
+
     private static IEnumerable<DeskField> ReferenceFields(DeskInput input)
     {
         if (input.ProviderAccountId != null)
@@ -142,6 +162,21 @@ public sealed class DeskReview(DeskItem item)
         if (input.Version != null)
             yield return new("Source version", input.Version);
 
+        foreach (var id in input.Ids ?? [])
+            yield return new("Selected item", id);
+
+        if (input.Id != null)
+            yield return new("Editing", input.Id);
+
+        if (input.Revision.HasValue)
+            yield return new("Previous revision", input.Revision.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
+
+        if (input.AttachmentId != null)
+            yield return new("Attached document", input.AttachmentId);
+    }
+
+    private static IEnumerable<DeskField> ContactAndMailFields(DeskInput input)
+    {
         if (input.DestinationId != null)
             yield return new("Destination", input.DestinationId);
 
@@ -151,18 +186,6 @@ public sealed class DeskReview(DeskItem item)
         if (input.Format != null)
             yield return new("Format", input.Format);
 
-        foreach (var id in input.Ids ?? [])
-            yield return new("Selected item", id);
-
-        if (input.Id != null)
-            yield return new("Editing", input.Id);
-
-        if (input.Revision.HasValue)
-            yield return new("Previous revision", input.Revision.Value.ToString(System.Globalization.CultureInfo.CurrentCulture));
-    }
-
-    private static IEnumerable<DeskField> ContactAndMailFields(DeskInput input)
-    {
         if (input.Email != null)
             yield return new("Email", input.Email);
 
@@ -210,8 +233,5 @@ public sealed class DeskReview(DeskItem item)
 
         foreach (var address in input.Bcc ?? [])
             yield return new("Bcc · hidden recipient", address);
-
-        if (input.AttachmentId != null)
-            yield return new("Attached document", input.AttachmentId);
     }
 }

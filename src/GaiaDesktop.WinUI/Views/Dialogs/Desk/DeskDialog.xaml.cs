@@ -1,6 +1,9 @@
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Integrations.Desk;
+using GaiaDesktop.Shared.Enums;
+using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.ViewModels.Desk;
+using GaiaDesktop.WinUI.Views.Pages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -17,6 +20,8 @@ public sealed partial class DeskDialog : ContentDialog
     private readonly DeskViewModel vm;
     private readonly IGaiaAuthorizationNotifications? authority;
     private readonly string? reviewId;
+    private bool askAboutMail;
+    private readonly DispatcherTimer expiry = new();
 
     private DeskDialog(string? itemId)
     {
@@ -38,10 +43,16 @@ public sealed partial class DeskDialog : ContentDialog
             XamlRoot = owner.XamlRoot,
             RequestedTheme = owner.ActualTheme
         };
+        var generation = dialog.authority?.AuthorizationGeneration;
 
         try
         {
             await dialog.ShowAsync();
+
+            if (dialog.askAboutMail && owner.IsLoaded && owner.XamlRoot == dialog.XamlRoot
+                && generation == dialog.authority?.AuthorizationGeneration)
+                App.Current.ServiceHost.Services.GetRequiredService<INavigationService>()
+                    .NavigateTo(NavigationPageKeys.ChatPage, new DeskMailChat());
         }
         catch (System.Runtime.InteropServices.COMException)
         {
@@ -59,10 +70,69 @@ public sealed partial class DeskDialog : ContentDialog
             authority.AuthorizationChanged += SessionChanged;
 
         vm.PropertyChanged += Updated;
+        expiry.Tick += CheckExpiry;
+        SyncSection();
         await vm.InitializeAsync(reviewId);
     }
 
+    private void AskAboutMail(object sender, RoutedEventArgs args)
+    {
+        if (!vm.Home || !vm.MailSection || !vm.CanInteract)
+            return;
+
+        askAboutMail = true;
+        Hide();
+    }
+
+    private void SyncSection()
+    {
+        Sections.SelectedItem = vm.Section switch
+        {
+            DeskSection.People => PeopleTab,
+            DeskSection.Files => FilesTab,
+            _ => MailTab
+        };
+    }
+
+    private void SectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (!IsLoaded || !vm.Home || !vm.CanInteract || sender.SelectedItem == null)
+            return;
+
+        vm.Section = sender.SelectedItem == PeopleTab ? DeskSection.People
+            : sender.SelectedItem == FilesTab ? DeskSection.Files : DeskSection.Mail;
+    }
+
+    private async void OpenMessage(object sender, RoutedEventArgs args)
+    {
+        if (sender is FrameworkElement { Tag: DeskMessage source })
+            await vm.OpenMessageAsync(source, async uri => await Launcher.LaunchUriAsync(uri));
+    }
+
+    private async void LoadMailTools(Expander sender, ExpanderExpandingEventArgs args)
+    {
+        if (vm.MailTools is { } tools)
+            await tools.LoadAsync();
+    }
+
     private void ClosingDesk(ContentDialog sender, ContentDialogClosingEventArgs args) => Clear();
+
+    private void CheckExpiry(object? sender, object args)
+    {
+        vm.CheckReviewExpiry();
+        ScheduleExpiry();
+    }
+
+    private void ScheduleExpiry()
+    {
+        expiry.Stop();
+        if (vm.Review is not { IsPending: true } review || vm.DecisionBlocked)
+            return;
+
+        var remaining = review.Item.ExpiresAt - DateTimeOffset.UtcNow;
+        expiry.Interval = TimeSpan.FromMilliseconds(Math.Clamp(remaining.TotalMilliseconds, 500, TimeSpan.FromDays(1).TotalMilliseconds));
+        expiry.Start();
+    }
 
     private void Clear()
     {
@@ -70,6 +140,8 @@ public sealed partial class DeskDialog : ContentDialog
             authority.AuthorizationChanged -= SessionChanged;
 
         vm.PropertyChanged -= Updated;
+        expiry.Stop();
+        expiry.Tick -= CheckExpiry;
         DataContext = null;
         vm.Dispose();
     }
@@ -82,6 +154,12 @@ public sealed partial class DeskDialog : ContentDialog
 
     private void Updated(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(vm.Review) or nameof(vm.DecisionBlocked))
+            ScheduleExpiry();
+
+        if (args.PropertyName == nameof(vm.Section))
+            SyncSection();
+
         if (args.PropertyName is not (nameof(vm.Home) or nameof(vm.Review) or nameof(vm.Choosing)))
             return;
 

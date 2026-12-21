@@ -84,7 +84,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             // Sidebar destinations start a fresh visit. Journal and source excursions
             // need their return chain without retaining unrelated top-level pages.
-            if (e.NavigationMode == NavigationMode.New && e.Parameter is not (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion or ActivityVisit))
+            if (e.NavigationMode == NavigationMode.New && e.Parameter is not
+                (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion or ActivityVisit or DeskMailChat))
                 ContentFrame.BackStack.Clear();
 
             ViewModel.SetVoicePageActive(e.SourcePageType == typeof(VoiceChatPage));

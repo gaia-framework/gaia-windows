@@ -819,8 +819,18 @@ public sealed partial class DeskTests
         Assert.Equal(host.Now.AddHours(38), row.Record.DueAt);
         Assert.Equal("waiting", row.Record.Status);
         Assert.Empty(host.Decisions);
+        host.Link = "https://mail.google.com/mail/u/0/#all/3";
+        Uri? opened = null;
+        await desk.OpenMessageAsync(row.Original, uri =>
+        {
+            opened = uri;
+            return Task.FromResult(true);
+        });
+        Assert.Equal(host.Link, opened?.AbsoluteUri);
         await desk.StopFollowingAsync(row);
         Assert.Empty(desk.FollowUps);
+        await desk.OpenMessageAsync(row.Original, _ => throw new InvalidOperationException());
+        Assert.Equal(1, host.LinkRequests);
         Assert.Empty(host.Decisions);
     }
 
@@ -972,23 +982,50 @@ public sealed partial class DeskTests
         Assert.Equal([ReviewId, null, ReviewId, null, ReviewId, null], links);
     }
 
-    [Fact]
-    public void OnlyTypedToolResultsProvideLinksAndGenericVoiceOrChatCannotApprove()
+    [Theory]
+    [InlineData("prepare_desk_item")]
+    [InlineData("prepare_desk_mail")]
+    [InlineData("prepare_desk_action")]
+    public void OnlyTypedToolResultsProvideLinksAndGenericVoiceOrChatCannotApprove(string tool)
     {
-        var call = new RunApprovalGatedToolCallDto { ToolName = "prepare_desk_item" };
+        var call = new RunApprovalGatedToolCallDto { ToolName = tool };
         var error = ToolApprovalEnvelopePolicy.Error(new PendingRunApprovalDto { GatedToolCalls = [call] });
         Assert.Contains("Desk", error);
         var message = new MessageContentItem
         {
             Type = "tool_invocation",
             FunctionName = call.ToolName,
-            DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "pending", reviewId = ReviewId } })
+            DisplayResult = tool == "prepare_desk_item"
+                ? JsonSerializer.SerializeToElement(new { value = new { status = "pending", reviewId = ReviewId } })
+                : JsonSerializer.SerializeToElement(new { value = new { status = "pending", deskReviewId = ReviewId, deskRevision = 2 } })
         };
         Assert.Equal(ReviewId, message.DeskReviewId);
         message.FunctionName = "other";
         Assert.Null(message.DeskReviewId);
         message.FunctionName = call.ToolName;
-        message.DisplayResult = JsonSerializer.SerializeToElement(new { status = "pending", reviewId = "../" + DocumentId });
+        message.DisplayResult = tool == "prepare_desk_item"
+            ? JsonSerializer.SerializeToElement(new { status = "pending", reviewId = "../" + DocumentId })
+            : JsonSerializer.SerializeToElement(new { value = new { status = "pending", deskReviewId = "../" + DocumentId, deskRevision = 1 } });
+        Assert.Null(message.DeskReviewId);
+    }
+
+    [Theory]
+    [InlineData("prepare_desk_action")]
+    [InlineData("prepare_desk_mail")]
+    public void ChatDoesNotUseRedactedInputIdsOrInvalidDeskRevisions(string tool)
+    {
+        var message = new MessageContentItem { Type = "tool_invocation", FunctionName = tool };
+        message.DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "pending", reviewId = ReviewId, revision = 1 } });
+        Assert.Null(message.DeskReviewId);
+        message.DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "pending", deskReviewId = ReviewId, deskRevision = 0 } });
+        Assert.Null(message.DeskReviewId);
+        message.DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "pending", deskReviewId = ReviewId } });
+        Assert.Null(message.DeskReviewId);
+        message.DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "pending", deskReviewId = ReviewId, deskRevision = 2 } });
+        Assert.Equal(ReviewId, message.DeskReviewId);
+        message.DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "completed", deskReviewId = ReviewId, deskRevision = 2 } });
+        Assert.Equal(tool == "prepare_desk_action" ? ReviewId : null, message.DeskReviewId);
+        message.DisplayResult = JsonSerializer.SerializeToElement(new { value = new { status = "failed", deskReviewId = ReviewId, deskRevision = 2 } });
         Assert.Null(message.DeskReviewId);
     }
 
@@ -1067,6 +1104,8 @@ public sealed partial class DeskTests
         public TaskCompletionSource? WaitingOnDraft { get; init; }
         public TaskCompletionSource DraftStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool SwitchOnRead { get; set; }
+        public string? Link { get; set; }
+        public int LinkRequests { get; private set; }
         public string? FileName { get; private set; }
         public string? Saved { get; private set; }
 
@@ -1134,6 +1173,18 @@ public sealed partial class DeskTests
 
             if (path.EndsWith("/desk", StringComparison.Ordinal))
                 return Json(new DeskOverview(Listing ?? [Pending], Contacts ?? [new("c", "Sarah", "Nickname", "sar@example.test", "v1")]));
+
+            if (path.EndsWith("/desk/message-link", StringComparison.Ordinal))
+            {
+                LinkRequests++;
+                if (SwitchOnRead)
+                {
+                    AuthorizationGeneration++;
+                    AuthorizationChanged?.Invoke();
+                }
+
+                return Json(new { url = Link });
+            }
 
             if (path.EndsWith($"/desk/items/{ReviewId}/check-draft", StringComparison.Ordinal))
             {

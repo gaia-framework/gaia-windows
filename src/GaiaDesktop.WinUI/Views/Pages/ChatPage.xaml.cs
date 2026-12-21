@@ -36,6 +36,8 @@ using GaiaDesktop.WinUI.Controls;
 
 namespace GaiaDesktop.WinUI.Views.Pages
 {
+    internal sealed record DeskMailChat;
+
     public sealed partial class ChatPage : Page
     {
         private async void OpenDesk(object sender, RoutedEventArgs args)
@@ -668,9 +670,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     AttachChatScrollViewer();
                     if (_identityCitationId is { } id) RevealIdentityCitation(id);
                     else ScheduleScrollToBottom();
-                    if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion)
+                    if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion or DeskMailChat)
                     {
                         InputTextBox.Focus(FocusState.Programmatic);
+                        if (_navigationParameter is DeskMailChat)
+                            InputTextBox.Select(InputTextBox.Text.Length, 0);
                     }
                 }
             }
@@ -701,6 +705,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
             ToolTipService.SetToolTip(ComputerActionsButton, "Computer options");
             switch (_navigationParameter)
             {
+                case DeskMailChat:
+                    await ChatViewModel.InitializeDeskMailChatAsync();
+                    break;
                 case InsightDiscussion discussion:
                     if (!await ChatViewModel.InitializeDiscussionAsync(discussion) && ChatViewModel.IsActiveViewModel)
                     {
