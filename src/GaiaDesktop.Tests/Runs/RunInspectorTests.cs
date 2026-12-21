@@ -185,7 +185,7 @@ public sealed class RunInspectorTests
         await vm.InitializeAsync();
         await vm.OpenAsync("private");
         vm.Timings.Send();
-        vm.Timings.Observe(new() { Id = "private" }, false);
+        vm.Timings.Observe(new(new() { Id = "private" }, false));
 
         Assert.False(vm.Valid);
         Assert.False(vm.IsOpen);
@@ -197,14 +197,7 @@ public sealed class RunInspectorTests
     {
         var batch = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var owner = new Owner();
-        var client = owner.Client(async request =>
-        {
-            if (request.Method == HttpMethod.Get)
-                return """{"sampleRate":1,"inspectionEnabled":true}""";
-
-            batch.TrySetResult(await request.Content!.ReadAsStringAsync());
-            return """{"ok":true}""";
-        });
+        var client = owner.SamplingClient(batch);
 
         using var service = new RunExperienceService(client, owner, owner);
         using var vm = new RunInspectorViewModel(client, service);
@@ -213,19 +206,19 @@ public sealed class RunInspectorTests
         var timings = vm.Timings;
         var run = new RunDto { Id = "private-run", Status = "running" };
         timings.Send();
-        timings.Observe(new() { Id = "child", ParentRunId = run.Id }, false);
+        timings.Observe(new(new() { Id = "child", ParentRunId = run.Id }, false));
         Assert.Null(timings.RunId);
-        timings.Observe(run, false);
+        timings.Observe(new(run, false));
         timings.Rendered("other", true, false, null);
         timings.Rendered(run.Id, false, false, null);
         timings.Rendered(run.Id, true, false, null);
         timings.Rendered(run.Id, true, false, null);
         timings.Approval(run.Id, "private-challenge");
         timings.Rendered(run.Id, false, false, "private-challenge");
-        timings.Decision(run.Id);
-        timings.Observe(run, true);
-        timings.Observe(run, false);
-        timings.Observe(run, null);
+        timings.Decision(run.Id, "private-challenge");
+        timings.Observe(new(run, true));
+        timings.Observe(new(run, false));
+        timings.Observe(new(run));
         var terminal = new object();
         timings.Complete(run.Id, terminal);
         timings.Rendered(run.Id, true, true, null, new object());
@@ -250,6 +243,64 @@ public sealed class RunInspectorTests
             samples.Select(s => s.GetProperty("stage").GetString()));
     }
 
+    [Fact]
+    public async Task ApprovalTimingsStopAtRecoveryOrNextPromptAndIgnoreReplayAndFailedSubmissions()
+    {
+        var batch = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new Owner();
+        var client = owner.SamplingClient(batch);
+
+        using var service = new RunExperienceService(client, owner, owner);
+        using var vm = new RunInspectorViewModel(client, service);
+        await vm.InitializeAsync();
+        var timings = vm.Timings;
+        var run = new RunDto { Id = "run", Status = "running" };
+        var running = new RunMetadataUpdate(run, false) { IsRecoverySnapshot = true };
+        var waiting = running with { Run = new() { Id = run.Id, Status = "running", StatusDetail = "waiting_for_approval" } };
+
+        timings.Send();
+        timings.Observe(new(run, false));
+        timings.Approval(run.Id, "a");
+        timings.Decision(run.Id, "a");
+        timings.Observe(new(run, false));
+        timings.Observe(waiting);
+        timings.Observe(waiting with { PendingApprovalId = "a" });
+        timings.Approval(run.Id, "a");
+        timings.DiscardDecision(run.Id, "a");
+        timings.Observe(running);
+        timings.Rendered(run.Id, false, false, "a");
+
+        // A fresh checkpoint ends the prior timer before any time spent considering the next prompt.
+        timings.Decision(run.Id, "a");
+        timings.Observe(waiting with { PendingApprovalId = "b" });
+        timings.Rendered(run.Id, true, false, null);
+        timings.Approval(run.Id, "b");
+        timings.Rendered(run.Id, false, false, "b");
+
+        timings.Decision(run.Id, "b");
+        timings.Approval(run.Id, "c");
+        timings.Rendered(run.Id, false, false, "c");
+
+        timings.Decision(run.Id, "c");
+        timings.DiscardDecision(run.Id, "b");
+        timings.Observe(running);
+        timings.Approval(run.Id, "d");
+        timings.Rendered(run.Id, false, false, "d");
+
+        timings.Decision(run.Id, "d");
+        timings.Observe(running with { Run = new() { Id = run.Id, Status = "completed" } });
+
+        using var document = JsonDocument.Parse(await batch.Task.WaitAsync(TimeSpan.FromSeconds(8)));
+        var stages = document.RootElement.GetProperty("samples").EnumerateArray().Select(sample => sample.GetProperty("stage").GetString());
+        Assert.Equal([
+            "first_activity", "approval_visible",
+            "approval_resume", "first_text", "approval_visible",
+            "approval_resume", "approval_visible",
+            "approval_resume", "approval_visible",
+            "approval_resume",
+        ], stages);
+    }
+
     private sealed class Owner : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthorizationNotifications, IGaiaAuthRefreshHandler
     {
         public string ApiBaseUrl => "https://gaia.test";
@@ -259,6 +310,15 @@ public sealed class RunInspectorTests
 
         public RunsClient Client(Func<HttpRequestMessage, Task<string>> respond)
             => new(new HttpClient(new Handler(respond)), this, this, this);
+
+        public RunsClient SamplingClient(TaskCompletionSource<string> batch) => Client(async request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return """{"sampleRate":1,"inspectionEnabled":true}""";
+
+            batch.TrySetResult(await request.Content!.ReadAsStringAsync());
+            return """{"ok":true}""";
+        });
 
         public void Switch()
         {

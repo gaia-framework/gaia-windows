@@ -2666,7 +2666,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             try
             {
-                RenderTimings?.Decision(approvalMessage.RunId);
+                RenderTimings?.Decision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
                 if (string.Equals(decision, "approve", StringComparison.Ordinal))
                 {
                     await _runService.ApproveRunApprovalAsync(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId, cancellationToken);
@@ -2678,6 +2678,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
+                RenderTimings?.DiscardDecision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
                 _loggerService.Error(ex, "Run approval submission was not acknowledged.");
 
                 if (IsCurrentApproval(approvalMessage, contextVersion))

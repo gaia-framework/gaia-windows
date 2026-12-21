@@ -146,7 +146,7 @@ public partial class ChatPageViewModel
     private void ObserveRunMetadata(RunMetadataUpdate update)
     {
         var run = update.Run;
-        RenderTimings?.Observe(run, update.IsReconnecting);
+        RenderTimings?.Observe(update);
         if (_conversationRecoveryOwnsTyping && _pausedRun?.RunId == run.Id && RunStatusViewModel.IsActiveRun(run)
             && !RunPauseDto.IsPaused(run.Status, run.StatusDetail) && run.StatusDetail != "cancelling")
         {

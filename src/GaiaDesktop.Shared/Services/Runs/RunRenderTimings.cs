@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Gaia.Sdk.Contracts.Dto.Chat;
 
 namespace GaiaDesktop.Shared.Services.Runs;
 
@@ -11,7 +10,7 @@ public sealed class RunRenderTimings(RunExperienceService experience)
     private double _sampleRate;
     private long? _sent;
     private long? _receivedApproval;
-    private long? _decision;
+    private (string RequestId, long Start)? _decision;
     private long? _reconnecting;
     private string? _approvalId;
     private WeakReference<object>? _terminal;
@@ -48,8 +47,10 @@ public sealed class RunRenderTimings(RunExperienceService experience)
             _sent = Stopwatch.GetTimestamp();
     }
 
-    internal void Observe(RunDto run, bool? reconnecting)
+    internal void Observe(RunMetadataUpdate update)
     {
+        var run = update.Run;
+        var reconnecting = update.IsReconnecting;
         if (_sent == null || !string.IsNullOrEmpty(run.ParentRunId))
             return;
 
@@ -67,15 +68,23 @@ public sealed class RunRenderTimings(RunExperienceService experience)
             _reconnecting = null;
         }
 
-        if (_decision != null && run.Status is "running" or "completed" &&
-            run.StatusDetail != "waiting_for_approval" && reconnecting == null)
-        {
-            Measure("approval_resume", _decision);
-            _decision = null;
-        }
-
         if (run.Status is "failed" or "cancelled")
             Reset();
+        else if (_decision != null)
+            ObserveDecision(update);
+    }
+
+    private void ObserveDecision(RunMetadataUpdate update)
+    {
+        // Connection-only markers also say "running". Only the server's state proves progress.
+        if (update.IsReconnecting != null && !update.IsRecoverySnapshot)
+            return;
+
+        if (update.PendingApprovalId is { } pending)
+            ResumeDecision(pending);
+        else if (update.Run.Status == "completed" ||
+            update.Run is { Status: "running", StatusDetail: not ("waiting_for_approval" or "cancelling") })
+            ResumeDecision();
     }
 
     internal void Approval(string id, string requestId)
@@ -83,14 +92,30 @@ public sealed class RunRenderTimings(RunExperienceService experience)
         if (id != RunId || _approvalId == requestId)
             return;
 
+        ResumeDecision(requestId);
         _receivedApproval = Stopwatch.GetTimestamp();
         _approvalId = requestId;
     }
 
-    internal void Decision(string id)
+    internal void Decision(string id, string requestId)
     {
         if (id == RunId)
-            _decision = Stopwatch.GetTimestamp();
+            _decision = (requestId, Stopwatch.GetTimestamp());
+    }
+
+    internal void DiscardDecision(string id, string requestId)
+    {
+        if (id == RunId && _decision?.RequestId == requestId)
+            _decision = null;
+    }
+
+    private void ResumeDecision(string? pendingId = null)
+    {
+        if (_decision is not { } decision || pendingId == decision.RequestId)
+            return;
+
+        _decision = null;
+        Measure("approval_resume", decision.Start);
     }
 
     internal void Complete(string? id, object row)
