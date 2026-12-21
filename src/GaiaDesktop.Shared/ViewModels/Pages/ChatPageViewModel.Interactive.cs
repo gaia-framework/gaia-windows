@@ -1,3 +1,4 @@
+using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat.Interactive;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages;
@@ -46,24 +47,45 @@ public partial class ChatPageViewModel
 
     // Streamed tool results arrive before a durable message id. Match the server's
     // assistant message by conversation, run and invocation, preserving local edits.
-    private async Task AttachSavedAnswerAsync(ChatMessageViewModel message)
+    private async Task AttachSavedAnswersAsync(IEnumerable<ChatMessageViewModel> candidates)
     {
-        if (message.Id.Length != 0 || message.ConversationId.Length == 0 || Interactive?.Current != true) return;
-        var calls = message.Answers.SelectMany(answer => answer.Parts).Select(p => p.Invocation).ToHashSet(StringComparer.Ordinal);
-        if (calls.Count == 0) return;
+        var conversation = CurrentConversation?.Id;
+        if (string.IsNullOrEmpty(conversation) || Interactive?.Current != true) return;
+
+        // Approval prompts can split one run across multiple assistant rows. Use a
+        // single history read for those rows, including answers before the prompt.
+        var waiting = candidates.Where(message => message.ConversationId == conversation && message.Id.Length == 0 &&
+            message.Answers.Any(answer => answer.Parts.Count > 0)).ToArray();
+        if (waiting.Length == 0) return;
+
         try
         {
-            var saved = await _conversationService.GetMessagesByConversationIdAsync(message.ConversationId, true);
-            if (_isDisposed || !Messages.Contains(message) || !Interactive.Current || message.Id.Length > 0) return;
+            var saved = await _conversationService.GetMessagesByConversationIdAsync(conversation, true);
+            if (_isDisposed || !Interactive.Current || conversation != CurrentConversation?.Id) return;
 
-            var matching = saved.SingleOrDefault(m => m.Role == "assistant" && m.ConversationId == message.ConversationId &&
-                (m.RunId == null || message.SourceRunId == null || m.RunId == message.SourceRunId) &&
-                calls.IsSubsetOf(m.Content.Where(AnswerDocument.Completed).Select(c => c.ToolInvocationId ?? "")));
-            if (matching != null) message.Id = matching.Id;
+            foreach (var message in waiting)
+            {
+                if (message.Id.Length > 0 || !Messages.Contains(message)) continue;
+
+                AttachMatchingAnswer(message, saved);
+            }
         }
         catch
         {
             // Preserve a usable local answer if history has not settled.
         }
+    }
+
+    private static void AttachMatchingAnswer(ChatMessageViewModel message, List<ChatMessage> saved)
+    {
+        var calls = message.Answers.SelectMany(answer => answer.Parts)
+            .Select(part => part.Invocation).ToHashSet(StringComparer.Ordinal);
+        if (calls.Count == 0) return;
+
+        var matches = saved.Where(m => m.Role == "assistant" && m.ConversationId == message.ConversationId &&
+            (m.RunId == null || message.SourceRunId == null || m.RunId == message.SourceRunId) &&
+            calls.IsSubsetOf(m.Content.Where(AnswerDocument.Completed).Select(c => c.ToolInvocationId ?? "")))
+            .Take(2).ToArray();
+        if (matches.Length == 1) message.Id = matches[0].Id;
     }
 }

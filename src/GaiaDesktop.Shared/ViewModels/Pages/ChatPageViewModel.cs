@@ -1015,6 +1015,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     _pausedRun = null;
                     RunPauseMessage = "";
                     if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
+                    if (settledStatus == "completed" && chatResponseDto.RunId is { Length: > 0 } completedRun)
+                        _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == completedRun));
+
                     if (_activeRunAssistantMessage != null)
                     {
                         _activeRunAssistantMessage.IsAwaitingResponse = false;
@@ -2553,11 +2556,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         _computerTarget = placementTarget with { WorkspaceId = null };
 
                     if (completedWithAssistantMessage)
-                    {
-                        if (_activeRunAssistantMessage is { Answers.Count: > 0 } answer)
-                            _ = AttachSavedAnswerAsync(answer);
                         MarkActiveRunAssistantMessageComplete();
-                    }
                 });
             }
         }
@@ -3405,8 +3404,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             RemoveActiveRunAssistantMessage();
         }
 
-        private void MarkActiveRunAssistantMessageComplete()
+        private void MarkActiveRunAssistantMessageComplete(string? resumedRun = null)
         {
+            if (resumedRun != null)
+                _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == resumedRun));
+            else if (_activeRunAssistantMessage is { Answers.Count: > 0 } answer)
+                _ = AttachSavedAnswersAsync([answer]);
+
             if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
             {
                 _activeRunAssistantMessage.IsAwaitingResponse = false;

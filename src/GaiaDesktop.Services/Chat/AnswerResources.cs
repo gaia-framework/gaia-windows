@@ -16,6 +16,8 @@ public sealed class AnswerResources(HttpClient http, IGaiaEndpointProvider endpo
     IGaiaAuthRefreshHandler refresh, IScheduledTasksService tasks, IMediaClient media, IConnectedDevicesClient devices)
     : GaiaApiClient(http, endpoint, tokens, refresh)
 {
+    private readonly AnswerRequestScope scope = new(endpoint, tokens);
+
     public static bool Playable(MediaDto item, bool imageOnly)
     {
         if (item.Status != "ready" || item.Type is not ("image" or "video" or "audio") ||
@@ -27,7 +29,10 @@ public sealed class AnswerResources(HttpClient http, IGaiaEndpointProvider endpo
             "IMAGE/PNG" or "IMAGE/JPEG" or "IMAGE/JPG" or "IMAGE/WEBP" or "IMAGE/GIF" or "IMAGE/AVIF";
     }
 
-    public async Task<AnswerPage> ReadAsync(string kind, string? cursor, CancellationToken cancellationToken)
+    public Task<AnswerPage> ReadAsync(string kind, string? cursor, CancellationToken cancellationToken) =>
+        scope.RunAsync(token => ReadPageAsync(kind, cursor, token), cancellationToken);
+
+    private async Task<AnswerPage> ReadPageAsync(string kind, string? cursor, CancellationToken cancellationToken)
     {
         var query = cursor == null ? "" : "&cursor=" + Uri.EscapeDataString(cursor);
         switch (kind)
@@ -61,7 +66,7 @@ public sealed class AnswerResources(HttpClient http, IGaiaEndpointProvider endpo
     {
         if (when <= DateTime.Now || string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Choose a future time and a message.");
         var draft = new ScheduledTaskDraft { Text = text, LocalDateTime = when, Kind = "message", Repeat = "once" };
-        return tasks.CreateAsync(draft.CreateRequest());
+        return scope.RunAsync(token => tasks.CreateAsync(draft.CreateRequest(), token));
     }
 
     private sealed record Flow(string Name, string? Status, JsonElement? PublishedVersion);

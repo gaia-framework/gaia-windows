@@ -6,6 +6,7 @@
 - Release cancellation resources when authentication refresh shuts down, a WebSocket renewal worker exits, or a recoverable voice call ends.
 - Ignore late memory results after closing settings and stop dictation when leaving a chat. Discard queued presence updates when their connection closes.
 - Personal chats can show native interactive answers with charts, controls, private saved choices and linked revisions. Choose **On request** or **Automatic** in **Settings → Tools** on a server offering the preview. The default is **Off**.
+- Resume private choices after a tool approval and cancel pending answer requests when switching accounts.
 - Keep saved slider selections when a revised interactive answer changes only the slider label, including after a model switch.
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
 - Stop pending device refreshes when leaving the media page.
