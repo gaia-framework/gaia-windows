@@ -53,7 +53,7 @@ Private content is displayed as plain text. The client only follows a structured
 
 Pending items can be edited or cancelled. Edits require a new preview. Return to Desk on another device to open the latest revision. If it changed while you were reviewing it, the previous decision stops. Changes typed into an editor remain in memory until you prepare them.
 
-Choosing a different reply thread replaces the recipient list and clears Cc and Bcc. Removing a reply source or changing its mailbox also clears those addresses. Keep the original subject and sender. Threaded Outlook replies allow an attachment but only the original recipient. Check the body and any attachment before preparing the new review.
+Choosing a reply thread replaces the recipient list with the original sender and clears Cc and Bcc. If you already selected a contact with the sender’s address, Desk keeps its verification, including in a draft copy. Removing a reply source or changing its mailbox clears all recipients. Keep the original subject and sender. Threaded Outlook replies allow an attachment but only the original recipient. Check the body and any attachment before preparing the new review.
 
 Moving a selected contact between To, Cc and Bcc keeps the contact and its version linked to that address. Selecting the same address again refreshes the contact in its current field. A Bcc recipient remains hidden from the other recipients. Switching sending accounts removes connected contacts from all three fields.
 

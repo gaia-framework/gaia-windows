@@ -189,6 +189,61 @@ public sealed partial class DeskTests
     }
 
     [Theory]
+    [InlineData("draft", "local")]
+    [InlineData("send", "google")]
+    public async Task ChoosingAReplyInACopyRetainsOnlyTheOriginalSendersContact(string kind, string provider)
+    {
+        using var host = new Host();
+        var sender = new DeskRecipientSource(provider, "person", "v7", "Alex@EXAMPLE.test",
+            provider == "local" ? null : Google.Id);
+        var hidden = new DeskRecipientSource("local", "archive", "v1", "archive@example.test");
+        host.Pending = host.Pending with
+        {
+            Status = "completed",
+            Input = new DeskInput("draft", "google", "Report")
+            {
+                ProviderAccountId = Google.Id, To = [sender.Email], Cc = ["copy@example.test"], Bcc = [hidden.Email],
+                RecipientSources = [sender, hidden], Body = "For review"
+            }
+        };
+        host.Matches = new DeskSearch([new("thread", "Question", "", "Alex@example.test", "v3", "mail")], false);
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        if (kind == "send")
+            desk.UseDraft();
+        else
+            desk.CopyDraft();
+
+        desk.Choose("source");
+        await desk.SearchAsync();
+        desk.Pick(Assert.Single(desk.Results));
+        await desk.PrepareAsync();
+
+        var input = Assert.IsType<DeskInput>(host.LastInput);
+        Assert.Null(input.Id);
+        Assert.Equal(kind, input.Kind);
+        Assert.Equal("thread", input.ResourceId);
+        Assert.Equal(sender, Assert.Single(input.RecipientSources!));
+        Assert.Equal(sender.Email, Assert.Single(input.To!));
+        Assert.Null(input.Cc);
+        Assert.Null(input.Bcc);
+        Assert.Empty(host.Decisions);
+    }
+
+    [Theory]
+    [InlineData("other@example.test")]
+    [InlineData("alex@example.test")]
+    public void ChoosingADifferentReplySenderDropsThePreviousContact(string sender)
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [Google], []) { Account = Google };
+        editor.Select("people", new("person", "Alex", "", "Alex@example.test", "v1"), Google);
+        editor.Select("source", new("thread", "Question", "", sender, "v2"));
+        var input = editor.Build();
+        Assert.Equal(sender, Assert.Single(input.To!));
+        Assert.Null(input.RecipientSources);
+    }
+
+    [Theory]
     [InlineData("test@example.test")]
     [InlineData("test@EXAMPLE.test")]
     public async Task RefreshingTheOriginalContactKeepsAReplyInItsThread(string email)

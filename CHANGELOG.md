@@ -21,7 +21,7 @@
 - Keep Google and Microsoft permission changes, disconnects and calendar settings with the original account and server during sign-in refresh. Use the older request format when no Desk access is enabled or selected.
 - Stop reconnects and pending integration actions when the session or reviewed account changes. Keep contact verification when choosing a private draft’s first mailbox or changing only the domain’s capitalization in a reply. Switching between mailboxes still clears connected recipients.
 - See the account and version of each selected contact in Desk. Reviews with unsupported contact fields can be cancelled but cannot be approved.
-- Changing a reply clears its previous recipients. Refreshing a contact keeps the original sender first. A failed status check locks pending decisions until Desk retrieves the latest review.
+- Choosing a reply keeps contact verification for the original sender and clears other recipients, including in draft copies. A failed status check locks pending decisions until Desk retrieves the latest review.
 - Reopened replies check the original sender and subject. Desk checks document fingerprints before sending an attachment or saving a download.
 - Desk explains which Google Docs text changes, where to edit Microsoft contacts and which file destinations are supported.
 - Choose among contact addresses, link private nicknames, check mailbox drafts and reuse reviewed documents for private revisions, cloud copies or separate email drafts. Each change still requires review.

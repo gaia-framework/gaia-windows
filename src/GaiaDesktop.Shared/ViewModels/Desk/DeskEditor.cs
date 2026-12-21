@@ -396,7 +396,7 @@ public sealed partial class DeskEditor : ObservableObject
     private void ClearResource()
     {
         if (Operation.IsMail && Resource != null)
-            ClearReplyAddresses();
+            SetReplyRecipient(null);
 
         if (Operation.IsContact && Resource != null)
             Unlink();
@@ -404,10 +404,11 @@ public sealed partial class DeskEditor : ObservableObject
         Resource = null;
     }
 
-    private void ClearReplyAddresses()
+    private void SetReplyRecipient(string? sender)
     {
-        recipientSources.Clear();
-        To = string.Empty;
+        // A new copy has no previous review from which the server can restore the sender's contact.
+        recipientSources.RemoveAll(source => !SameRecipient(source.Email, sender));
+        To = sender == null ? string.Empty : VerifiedSpelling(sender);
         Cc = string.Empty;
         Bcc = string.Empty;
     }
@@ -498,11 +499,10 @@ public sealed partial class DeskEditor : ObservableObject
 
                 if (Operation.IsMail)
                 {
-                    ClearReplyAddresses();
+                    SetReplyRecipient(entry.Email != null && !DeskValidation.InvalidAddress(entry.Email) ? entry.Email : null);
                     const string prefix = "Re: ";
                     if (entry.Title.Length + prefix.Length <= DeskValidation.TitleLimit && ReplySubjectText(entry.Title) == entry.Title)
                         Title = prefix + entry.Title;
-                    To = entry.Email != null && !DeskValidation.InvalidAddress(entry.Email) ? entry.Email : string.Empty;
                 }
 
                 break;
