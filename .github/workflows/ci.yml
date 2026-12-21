@@ -34,6 +34,9 @@ jobs:
         package-manager-cache: false
         node-version: '24.x'
 
+    - name: Test the desktop viewer bridge
+      run: node --test scripts/computers-viewer/bridge.test.mjs
+
     - name: Build and test bundled viewer
       working-directory: tools/realtime-viewer
       shell: pwsh

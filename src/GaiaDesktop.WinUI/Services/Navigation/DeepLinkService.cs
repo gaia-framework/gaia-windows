@@ -1,77 +1,41 @@
-using GaiaDesktop.Shared.Services.Authentication;
 using Gaia.Sdk.Contracts.Services.Common;
+using GaiaDesktop.Shared.Models.Integrations;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Events;
+using GaiaDesktop.Shared.Services.Integrations;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using System;
 using Windows.ApplicationModel.Activation;
-using GaiaDesktop.Shared.Events;
-using GaiaDesktop.Shared.Models.Integrations;
-using GaiaDesktop.Shared.Services.Integrations;
 
 namespace GaiaDesktop.WinUI.Services.Navigation
 {
     public class DeepLinkService : IDeepLinkService
     {
-        private readonly IEventAggregator _eventAggregator;
-        private readonly IIntegrationsService _integrationsService;
-        private readonly McpAuthorization _mcp;
-        private readonly ILoggerService _logger;
+        private readonly IntegrationCallbackHandler _callbacks;
 
         public DeepLinkService(
-            IEventAggregator eventAggregator, IIntegrationsService integrationsService, ILoggerService logger, McpAuthorization mcp
-            )
+            IEventAggregator eventAggregator, IIntegrationsService integrationsService, ILoggerService logger, McpAuthorization mcp)
         {
-            _eventAggregator = eventAggregator;
-            _integrationsService = integrationsService;
-            _mcp = mcp;
-            _logger = logger;
+            _callbacks = new(eventAggregator, integrationsService, logger, mcp);
         }
 
         public void HandleActivation(object activationArgs, object window)
         {
-            if (window is not Window mainWindow)
+            if (window is not Window)
                 throw new ArgumentException("Invalid window instance passed to DeepLinkService");
 
-            if (activationArgs is ProtocolActivatedEventArgs protocolArgs)
+            // App SDK activation can expose the protocol interface without the concrete WinRT class.
+            var protocol = activationArgs switch
             {
-                ProcessDeepLink(protocolArgs.Uri.ToString(), mainWindow);
-            }
-            else if (activationArgs is AppActivationArguments appArgs &&
-                     appArgs.Kind == ExtendedActivationKind.Protocol &&
-                     appArgs.Data is ProtocolActivatedEventArgs protocolData)
-            {
-                ProcessDeepLink(protocolData.Uri.ToString(), mainWindow);
-            }
+                IProtocolActivatedEventArgs direct => direct,
+                AppActivationArguments { Kind: ExtendedActivationKind.Protocol, Data: IProtocolActivatedEventArgs forwarded } => forwarded,
+                _ => null
+            };
+
+            // Keep window activation independent of the provider lookup. The handler observes failures.
+            if (protocol != null)
+                _ = _callbacks.ProcessAsync(protocol.Uri.ToString());
         }
-
-        private async void ProcessDeepLink(string url, Window mainWindow)
-        {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || _mcp.Receive(uri) || !IntegrationCallback.IsIntegrationEndpoint(uri))
-                return;
-
-            try
-            {
-                if (IntegrationCallback.HasGoogleFields(uri))
-                {
-                    var transaction = await _integrationsService.CompleteProviderCallbackAsync(uri);
-
-                    if (transaction == null)
-                        return;
-
-                    _eventAggregator.PublishOAuthCallbackReceived(new OAuthCallbackReceivedEvent { Provider = transaction.Provider, Status = transaction.Status });
-
-                    return;
-                }
-
-                _eventAggregator.PublishOAuthCallbackReceived(new OAuthCallbackReceivedEvent());
-            }
-            catch (Exception ex)
-            {
-                _logger.Error(ex, "Could not verify integration callback.");
-            }
-        }
-
     }
 }

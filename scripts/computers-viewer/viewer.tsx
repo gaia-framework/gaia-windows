@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import { WorkspaceGuiClient } from '@gaia-framework/browser-sdk';
+import { connectDesktopBridge } from './bridge';
 import { WorkspaceDesktop } from './workspace-desktop';
 
 interface Reply {
@@ -13,19 +14,19 @@ interface Reply {
   data?: string;
 }
 
-const native = (globalThis as typeof globalThis & { chrome?: { webview?: { postMessage(raw: string): void } } });
-let androidPort: MessagePort | undefined;
-const send = (value: object) => {
-  const raw = JSON.stringify(value);
-  if (native.chrome?.webview) native.chrome.webview.postMessage(raw);
-  else androidPort?.postMessage(raw);
-};
-
 const callbacks = new Map<string, (reply: Reply) => void>();
 const realSocket = globalThis.WebSocket;
 
-function receive(reply: Reply) {
-  callbacks.get(reply.id)?.(reply);
+function receive(data: unknown) {
+  let reply: Partial<Reply>;
+  try {
+    reply = typeof data === 'string' ? JSON.parse(data) : data as Partial<Reply>;
+  } catch {
+    return;
+  }
+  if (typeof reply?.id === 'string' && typeof reply.type === 'string') {
+    callbacks.get(reply.id)?.(reply as Reply);
+  }
 }
 
 class DesktopSocket {
@@ -141,21 +142,8 @@ function Viewer({ workspaceId }: { workspaceId: string }) {
 
 const root = createRoot(document.getElementById('desktop')!);
 Object.assign(globalThis, {
-  gaiaReceiveDesktop: receive,
   gaiaOpenDesktop(workspaceId: string) { root.render(<Viewer key={workspaceId} workspaceId={workspaceId} />); },
   gaiaCloseDesktop() { root.unmount(); },
 });
-(native.chrome?.webview as unknown as EventTarget | undefined)?.addEventListener('message', event => {
-  const detail = (event as MessageEvent<string>).data;
-  receive(typeof detail === 'string' ? JSON.parse(detail) : detail);
-});
-if (native.chrome?.webview) {
-  send({ type: 'ready' });
-} else {
-  window.addEventListener('message', event => {
-    if (androidPort || event.data !== 'gaia-desktop' || event.ports.length !== 1) return;
-    androidPort = event.ports[0];
-    androidPort.onmessage = ({ data }) => receive(JSON.parse(data));
-    send({ type: 'ready' });
-  });
-}
+
+const send = connectDesktopBridge(receive);

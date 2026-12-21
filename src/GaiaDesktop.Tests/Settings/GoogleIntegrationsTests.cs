@@ -1,6 +1,9 @@
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Integrations;
+using GaiaDesktop.Services.Events;
 using GaiaDesktop.Services.Integrations;
+using GaiaDesktop.Shared.Events;
+using GaiaDesktop.WinUI.Services.Navigation;
 using Gaia.Sdk.Contracts.Models.Integrations;
 using GaiaDesktop.Shared.Models.Integrations;
 using Gaia.Sdk.Contracts.Services.Common;
@@ -512,6 +515,63 @@ public sealed class GoogleIntegrationsTests
         Assert.Null(await service.CompleteProviderCallbackAsync(callback));
     }
 
+    [Theory]
+    [InlineData("google", "gmail.read")]
+    [InlineData("microsoft", "outlook.read")]
+    public async Task DeepLinkPublishesOnlyAfterVerificationAndIgnoresReplay(string provider, string capability)
+    {
+        var lookup = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = CreateService(CreateClient(request => request.Method == HttpMethod.Post
+            ? Task.FromResult(Json("""{"txnId":"known","url":"https://provider.example/authorize"}"""))
+            : lookup.Task));
+        var events = new EventAggregator();
+        var received = new List<OAuthCallbackReceivedEvent>();
+        events.OAuthCallbackReceived += (_, callback) => received.Add(callback);
+        var handler = new IntegrationCallbackHandler(events, service, new Logger(), new McpAuthorization("app.test"));
+        var url = $"gaia://oauth-callback?integrationProvider={provider}&integrationTxnId=known&integrationStatus=connected";
+
+        await service.StartProviderIntegrationAsync(provider, [capability]);
+
+        var pending = handler.ProcessAsync(url);
+
+        Assert.False(pending.IsCompleted);
+        Assert.Empty(received);
+
+        lookup.SetResult(Json($$"""{"txnId":"known","provider":"{{provider}}","status":"failed"}"""));
+        await pending;
+        await handler.ProcessAsync(url);
+
+        var verified = Assert.Single(received);
+        Assert.Equal(provider, verified.Provider);
+        Assert.Equal("failed", verified.Status);
+    }
+
+    [Fact]
+    public async Task DeepLinkObservesVerificationFailureWithoutPublishingOrBlockingLegacyCallbacks()
+    {
+        using var service = CreateService(CreateClient(request => request.Method == HttpMethod.Post
+            ? Task.FromResult(Json("""{"txnId":"known","url":"https://provider.example/authorize"}"""))
+            : Task.FromException<HttpResponseMessage>(new HttpRequestException("Offline"))));
+        var events = new EventAggregator();
+        var received = new List<OAuthCallbackReceivedEvent>();
+        events.OAuthCallbackReceived += (_, callback) => received.Add(callback);
+        var logger = new Logger();
+        var handler = new IntegrationCallbackHandler(events, service, logger, new McpAuthorization("app.test"));
+
+        await service.StartGoogleIntegrationAsync(["gmail.read"]);
+        await handler.ProcessAsync("gaia://oauth-callback?integrationProvider=google&integrationTxnId=known&integrationStatus=connected");
+        await handler.ProcessAsync("https://oauth-callback");
+
+        Assert.Equal("Could not verify integration callback.", Assert.Single(logger.Errors));
+        Assert.Empty(received);
+
+        await handler.ProcessAsync("gaia://installation-callback");
+
+        var legacy = Assert.Single(received);
+        Assert.Null(legacy.Provider);
+        Assert.Null(legacy.Status);
+    }
+
     private static IntegrationsClient CreateClient(Func<HttpRequestMessage, Task<HttpResponseMessage>> action)
         => new(new HttpClient(new Handler(action)), new Endpoint(), new Token(), new Refresh());
 
@@ -545,6 +605,8 @@ public sealed class GoogleIntegrationsTests
     }
     private sealed class Logger : ILoggerService
     {
+        public List<string> Errors { get; } = [];
+
         public void Debug(string message)
         {
         }
@@ -561,9 +623,7 @@ public sealed class GoogleIntegrationsTests
         {
         }
 
-        public void Error(Exception ex, string message)
-        {
-        }
+        public void Error(Exception ex, string message) => Errors.Add(message);
 
         public void Fatal(string message)
         {
