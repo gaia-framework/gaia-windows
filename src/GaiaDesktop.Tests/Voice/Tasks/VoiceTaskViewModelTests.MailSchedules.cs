@@ -25,6 +25,39 @@ public sealed partial class VoiceTaskViewModelTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task RenderedDecisionDoesNotFollowALaterMailRequest(bool approve, bool replaceId)
+    {
+        using var host = new ScheduleHost();
+        var data = StopSchedule("briefing");
+        var task = new VoiceTaskViewModel("run", data, new Dispatcher()) { MailSchedules = host.Session() };
+        await task.RefreshAsync(CancellationToken.None);
+        var held = approve ? task.ApproveCommand : task.RejectCommand;
+        await task.RefreshAsync(CancellationToken.None);
+        Assert.Same(held, approve ? task.ApproveCommand : task.RejectCommand);
+        Assert.True(held.CanExecute(null));
+
+        data.Current.PendingApproval = StopSchedule("followUp").Current.PendingApproval;
+        if (replaceId)
+            data.Current.PendingApproval!.ApprovalRequestId = "replacement";
+
+        data.Current.LatestSequence++;
+        await task.RefreshAsync(CancellationToken.None);
+        Assert.False(held.CanExecute(null));
+        await held.ExecuteAsync(null);
+        Assert.Equal(0, data.Decisions);
+
+        var current = approve ? task.ApproveCommand : task.RejectCommand;
+        Assert.True(current.CanExecute(null));
+        await current.ExecuteAsync(null);
+        Assert.Equal(1, data.Decisions);
+        Assert.Equal(approve, data.Approved);
+    }
+
+    [Theory]
     [InlineData("briefing", "Outlook · work", "08:30 · UTC")]
     [InlineData("followUp", "Gmail · home", "alex@example.test")]
     public async Task ChatAndVoiceRequireTheOwnersMatchingMailSchedule(string type, string mailbox, string detail)

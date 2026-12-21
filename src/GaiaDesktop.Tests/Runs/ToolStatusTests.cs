@@ -2087,6 +2087,23 @@ public sealed partial class ToolStatusTests
     }
 
     [Fact]
+    public void VoiceDeskLinksRouteThroughTheirHostSoActivityCanCloseBeforeTheNextDialog()
+    {
+        var views = Path.Combine(Path.GetDirectoryName(GetChatPageXamlPath())!, "..");
+        var activity = XDocument.Load(Path.Combine(views, "Dialogs", "VoiceActivityDialog.xaml"));
+        var panel = XDocument.Load(Path.Combine(views, "Controls", "Voice", "LiveVoicePanel.xaml"));
+
+        static string? ReviewHandler(XDocument document)
+        {
+            var content = Assert.Single(document.Descendants(), element => element.Name.LocalName == "VoiceTaskContent");
+            return (string?)content.Attribute("DeskReviewRequested");
+        }
+
+        Assert.Equal("RequestDesk", ReviewHandler(activity));
+        Assert.Equal("OpenDesk", ReviewHandler(panel));
+    }
+
+    [Fact]
     public void ApprovalTemplate_UsesVisibleTimelineWithoutGlobalSpacingChangesAndRecoveryHasNoFormControls()
     {
         var document = XDocument.Load(GetChatPageXamlPath());

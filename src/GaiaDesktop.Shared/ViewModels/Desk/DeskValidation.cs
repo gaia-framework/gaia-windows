@@ -1,6 +1,6 @@
 using Gaia.Sdk.Integrations.Desk;
+using GaiaDesktop.Shared.Models.Integrations;
 using System.Globalization;
-using System.Net.Mail;
 
 namespace GaiaDesktop.Shared.ViewModels.Desk;
 
@@ -163,6 +163,5 @@ internal static class DeskValidation
     private static bool UnsafeLabel(string value) => value.Any(c => char.IsControl(c)
         || c is >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069');
 
-    internal static bool InvalidAddress(string value) => Missing(value) || value.Length > 254 || UnsafeLabel(value)
-        || !MailAddress.TryCreate(value, out var address) || address.Address != value;
+    internal static bool InvalidAddress(string value) => !DeskEmailAddress.IsValid(value);
 }

@@ -71,7 +71,7 @@
                                         AcceptsReturn="True" TextWrapping="Wrap" MaxLength="8000" AutomationProperties.AutomationId="VoiceClarificationAnswer" />
                                     <Button Content="Send answer" Command="{x:Bind AnswerCommand}" AutomationProperties.AutomationId="VoiceClarificationSend" />
                                 </StackPanel>
-                                <local:VoiceTaskContent ViewModel="{x:Bind}" />
+                                <local:VoiceTaskContent ViewModel="{x:Bind}" DeskReviewRequested="RequestDesk" />
                                 <TextBlock Text="{x:Bind Error, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
                         </DataTemplate>
@@ -83,6 +83,7 @@
             <Button x:Name="SubagentButton" Content="Subagents" Click="Subagents_Click" Visibility="Collapsed" AutomationProperties.Name="Inspect selected task subagents" />
             <TextBlock x:Name="ChildStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <TextBlock x:Name="DecisionTarget" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
+            <Button x:Name="ReviewUpdated" Content="Review updated request" Click="ReviewUpdated_Click" Visibility="Collapsed" />
             <Button x:Name="CancelTaskButton" Content="Cancel task" HorizontalAlignment="Left" Visibility="Collapsed" />
         </StackPanel>
     </Grid>

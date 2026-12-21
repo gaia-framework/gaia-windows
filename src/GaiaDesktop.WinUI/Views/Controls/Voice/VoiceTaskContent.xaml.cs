@@ -1,6 +1,7 @@
 using GaiaDesktop.Shared.ViewModels.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using System;
 
 namespace GaiaDesktop.WinUI.Views.Controls.Voice;
 
@@ -14,9 +15,13 @@ public sealed partial class VoiceTaskContent : UserControl
         set => SetValue(ViewModelProperty, value);
     }
 
-    private async void OpenDesk(object sender, RoutedEventArgs args)
-        => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
-            (sender as FrameworkElement)?.Tag as string);
+    public event EventHandler<VoiceDeskReview>? DeskReviewRequested;
+
+    private void OpenDesk(object sender, RoutedEventArgs args)
+    {
+        if (ViewModel is { } task && sender is FrameworkElement { Tag: string id })
+            DeskReviewRequested?.Invoke(this, new(task, id));
+    }
 
     public VoiceTaskContent() => InitializeComponent();
 }

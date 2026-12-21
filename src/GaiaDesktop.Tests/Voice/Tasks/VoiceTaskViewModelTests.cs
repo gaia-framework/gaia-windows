@@ -111,6 +111,16 @@ public sealed partial class VoiceTaskViewModelTests
         Assert.Null(model.Content[0].Item.DeskReviewId);
         Assert.Equal(id, model.Content[1].Item.DeskReviewId);
         Assert.False(model.CanSubmitApproval);
+
+        var review = new VoiceDeskReview(model, id);
+        Assert.True(review.IsCurrent([model]));
+        Assert.False(review.IsCurrent([Create(data)]));
+        Assert.False(review.IsCurrent([]));
+
+        // The task may refresh while Voice Activity is closing. Never open a superseded result.
+        data.Current.PartialMessage.ContentItems = [];
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.False(review.IsCurrent([model]));
     }
 
     private static readonly string[] SyntheticMailRecipients = ["recipient@example.test"];

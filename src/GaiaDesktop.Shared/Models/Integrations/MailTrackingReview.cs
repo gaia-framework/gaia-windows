@@ -1,6 +1,5 @@
 using Gaia.Sdk.Contracts.Dto.Chat;
 using System.Globalization;
-using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 
@@ -89,7 +88,7 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
         if (input.GetPropertyCount() != 7 || MessageId(input) is not { } message
             || Text(input, "version", 1024) is not { } version
             || Text(input, "expectedEmail", 254) is not { } email
-            || !MailAddress.TryCreate(email, out var address) || address.Address != email)
+            || !DeskEmailAddress.IsValid(email))
             return null;
 
         if (Text(input, "dueAt") is not { } due

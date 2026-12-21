@@ -5,6 +5,29 @@ namespace GaiaDesktop.Tests.Desk;
 
 public sealed partial class DeskTests
 {
+    [Theory]
+    [InlineData("person@company", false)]
+    [InlineData("a..b@example.com", false)]
+    [InlineData("name@-example.com", false)]
+    [InlineData("user@example.c", false)]
+    [InlineData("Alex <user@example.com>", false)]
+    [InlineData("alex@example.test\n", false)]
+    [InlineData("o'neil.test+desk@sub.EXAMPLE.co", true)]
+    [InlineData("person_a@company-name.test", true)]
+    public void ContactAndMailReviewsUseTheSameAddressRulesAsTheServer(string address, bool allowed)
+    {
+        var contact = new DeskInput("contact", "local", "Alex") { Email = address };
+        var mail = new DeskInput("send", "google", "Test")
+        {
+            ProviderAccountId = Google.Id,
+            To = [address],
+            Body = "For review"
+        };
+
+        Assert.Equal(allowed, DeskValidation.Error(contact) == null);
+        Assert.Equal(allowed, DeskValidation.Error(mail) == null);
+    }
+
     private static DeskInput ProposedReply(string kind) => new(kind, "google", "Re: Proposal")
     {
         ProviderAccountId = Google.Id,

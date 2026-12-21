@@ -131,7 +131,7 @@
                                 <StackPanel Spacing="8" Margin="0,0,0,16">
                                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <TextBlock Text="{x:Bind DisplayStatus, Mode=OneWay}" />
-                                    <local:VoiceTaskContent ViewModel="{x:Bind}" />
+                                    <local:VoiceTaskContent ViewModel="{x:Bind}" DeskReviewRequested="OpenDesk" />
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

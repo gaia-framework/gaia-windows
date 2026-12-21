@@ -2,7 +2,6 @@ using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Insights;
 using System.Globalization;
-using System.Net.Mail;
 
 namespace GaiaDesktop.Shared.Models.Integrations;
 
@@ -102,8 +101,7 @@ internal sealed class MailScheduleSession(InsightsClient client, Func<bool> curr
     private static MailTrackingField[] Describe(MailFollowUp item)
     {
         if (item.DueAt == default || MailTrackingReview.SafeText(item.MessageId, 512) == null
-            || MailTrackingReview.SafeText(item.ExpectedEmail, 254) == null
-            || !MailAddress.TryCreate(item.ExpectedEmail, out var address) || address.Address != item.ExpectedEmail)
+            || !DeskEmailAddress.IsValid(item.ExpectedEmail))
             throw new InvalidDataException();
 
         var mailbox = Mailbox(item.Provider, item.ProviderAccountId, item.TimeZone);

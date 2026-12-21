@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Shared.ViewModels.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,9 +13,11 @@ public sealed partial class VoiceActivityDialog : ContentDialog
 {
     private readonly LiveCallViewModel owner;
     private VoiceTaskViewModel? selected;
+    private IAsyncRelayCommand? reviewedApproval;
     private bool wide;
     private readonly string? preferredRunId;
     public VoiceTaskViewModel? SubagentTask { get; private set; }
+    public VoiceDeskReview? DeskReview { get; private set; }
 
     public VoiceActivityDialog(LiveCallViewModel owner, string? preferredRunId = null)
     {
@@ -68,6 +71,7 @@ public sealed partial class VoiceActivityDialog : ContentDialog
             selected.PropertyChanged -= SelectedChanged;
 
         selected = TaskList.SelectedItem as VoiceTaskViewModel;
+        reviewedApproval = null;
 
         if (selected != null)
             selected.PropertyChanged += SelectedChanged;
@@ -82,17 +86,44 @@ public sealed partial class VoiceActivityDialog : ContentDialog
 
     private void UpdateActions()
     {
-        var multiple = owner.Tasks.Count > 1;
-        PrimaryButtonText = selected?.PendingApproval == true ? multiple ? "Approve selected" : "Approve" : "";
-        SecondaryButtonText = selected?.PendingApproval == true ? multiple ? "Reject selected" : "Reject" : "";
-        DecisionTarget.Text = selected == null ? "" : $"Decision applies to: {selected.ActivityTitle}";
-        DecisionTarget.Visibility = multiple && selected?.PendingApproval == true ? Visibility.Visible : Visibility.Collapsed;
-        IsPrimaryButtonEnabled = selected?.ApproveCommand.CanExecute(null) == true;
-        IsSecondaryButtonEnabled = selected?.RejectCommand.CanExecute(null) == true;
+        UpdateDecision();
         CancelTaskButton.Command = selected?.CancelCommand;
         CancelTaskButton.Visibility = selected?.Active == true ? Visibility.Visible : Visibility.Collapsed;
         SubagentButton.Visibility = selected?.Subagents is { } children && (children.HasWorkers || children.Error.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
         SubagentButton.Content = selected?.Subagents?.Label ?? "Subagents";
+    }
+
+    private void UpdateDecision()
+    {
+        if (selected is not { PendingApproval: true } task)
+        {
+            PrimaryButtonText = "";
+            SecondaryButtonText = "";
+            IsPrimaryButtonEnabled = false;
+            IsSecondaryButtonEnabled = false;
+            ReviewUpdated.Visibility = Visibility.Collapsed;
+            DecisionTarget.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        reviewedApproval ??= task.ApproveCommand;
+        var changed = reviewedApproval != task.ApproveCommand;
+        var multiple = owner.Tasks.Count > 1;
+        PrimaryButtonText = multiple ? "Approve selected" : "Approve";
+        SecondaryButtonText = multiple ? "Reject selected" : "Reject";
+        ReviewUpdated.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+        DecisionTarget.Text = changed ? "The request changed. Review the new details before deciding."
+            : $"Decision applies to: {task.ActivityTitle}";
+        DecisionTarget.Visibility = multiple || changed ? Visibility.Visible : Visibility.Collapsed;
+        IsPrimaryButtonEnabled = !changed && task.ApproveCommand.CanExecute(null);
+        IsSecondaryButtonEnabled = !changed && task.RejectCommand.CanExecute(null);
+    }
+
+    private void ReviewUpdated_Click(object sender, RoutedEventArgs args)
+    {
+        reviewedApproval = null;
+        DetailScroller.ChangeView(null, 0, null);
+        UpdateActions();
     }
 
     private void Resize()
@@ -117,6 +148,16 @@ public sealed partial class VoiceActivityDialog : ContentDialog
     {
         TaskList.SelectedItem = null;
         TaskList.Focus(FocusState.Programmatic);
+    }
+
+    private void RequestDesk(object? sender, VoiceDeskReview review)
+    {
+        if (review.Task != selected || !review.IsCurrent(owner.Tasks))
+            return;
+
+        // A XamlRoot can host only one ContentDialog. The panel opens Desk after ShowAsync returns.
+        DeskReview = review;
+        Hide();
     }
 
     private async void Subagents_Click(object sender, RoutedEventArgs args)
@@ -146,7 +187,7 @@ public sealed partial class VoiceActivityDialog : ContentDialog
 
         var task = selected;
 
-        if (task == null)
+        if (task == null || !owner.Tasks.Contains(task) || reviewedApproval != task.ApproveCommand)
             return;
 
         var command = approve ? task.ApproveCommand : task.RejectCommand;

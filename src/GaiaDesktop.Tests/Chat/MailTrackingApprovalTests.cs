@@ -82,6 +82,8 @@ public sealed class MailTrackingApprovalTests
     [InlineData("track_mail_reply", "version", "")]
     [InlineData("track_mail_reply", "messageId", "..")]
     [InlineData("track_mail_reply", "expectedEmail", "ambiguous")]
+    [InlineData("track_mail_reply", "expectedEmail", "person@company")]
+    [InlineData("track_mail_reply", "expectedEmail", "a..b@example.com")]
     [InlineData("schedule_mail_briefing", "timeZone", "unknown/zone")]
     [InlineData("schedule_mail_briefing", "localTime", "24:10")]
     [InlineData("schedule_mail_briefing", "provider", "unsupported")]

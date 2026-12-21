@@ -11,6 +11,13 @@ using System.Collections.ObjectModel;
 
 namespace GaiaDesktop.Shared.ViewModels.Voice;
 
+/// <summary>A voice review link is valid only while its task and result are still present.</summary>
+public sealed record VoiceDeskReview(VoiceTaskViewModel Task, string ReviewId)
+{
+    public bool IsCurrent(IEnumerable<VoiceTaskViewModel> tasks) => tasks.Contains(Task)
+        && !string.IsNullOrEmpty(ReviewId) && Task.Content.Any(row => row.Item.DeskReviewId == ReviewId);
+}
+
 public sealed class VoiceTaskViewModel : ObservableObject
 {
     private readonly IVoiceSessionDataService data;
@@ -26,6 +33,7 @@ public sealed class VoiceTaskViewModel : ObservableObject
     private string error = "";
     private string? contentVersion;
     private string? approvalVersion;
+    private long decisionGeneration;
     private VerifiedMailSchedules? verifiedSchedules;
     internal MailScheduleSession? MailSchedules { get; init; }
     private readonly ToolInvocationReconciler toolInvocations = new();
@@ -125,9 +133,9 @@ public sealed class VoiceTaskViewModel : ObservableObject
 
     public bool Active => Status is not ("completed" or "failed" or "cancelled");
 
-    public IAsyncRelayCommand ApproveCommand { get; }
+    public IAsyncRelayCommand ApproveCommand { get; private set; }
 
-    public IAsyncRelayCommand RejectCommand { get; }
+    public IAsyncRelayCommand RejectCommand { get; private set; }
 
     public IAsyncRelayCommand CancelCommand { get; }
 
@@ -144,9 +152,20 @@ public sealed class VoiceTaskViewModel : ObservableObject
         this.dispatcher = dispatcher;
         this.conversationId = conversationId;
         AnswerCommand = new AsyncRelayCommand(AnswerAsync, () => busy == 0 && NeedsClarification && !AnswerPending && !string.IsNullOrWhiteSpace(AnswerDraft));
-        ApproveCommand = new AsyncRelayCommand(() => DecideAsync(true), () => busy == 0 && CanSubmitApproval);
-        RejectCommand = new AsyncRelayCommand(() => DecideAsync(false), () => busy == 0 && PendingApproval);
+        (ApproveCommand, RejectCommand) = CreateDecisionCommands();
         CancelCommand = new AsyncRelayCommand(async () => await ExecuteAsync(() => data.CancelTaskAsync(RunId)), () => busy == 0 && Active);
+    }
+
+    private (IAsyncRelayCommand Approve, IAsyncRelayCommand Reject) CreateDecisionCommands()
+    {
+        // A queued click must never follow the task to a replacement request, even if its ID is reused.
+        var generation = ++decisionGeneration;
+
+        IAsyncRelayCommand Bind(bool approve) => new AsyncRelayCommand(
+            () => generation == decisionGeneration ? DecideAsync(approve) : Task.CompletedTask,
+            () => generation == decisionGeneration && busy == 0 && (approve ? CanSubmitApproval : PendingApproval));
+
+        return (Bind(true), Bind(false));
     }
 
     public Task RefreshAsync(CancellationToken cancellationToken)
@@ -186,6 +205,10 @@ public sealed class VoiceTaskViewModel : ObservableObject
         {
             if (cancellationToken.IsCancellationRequested)
                 return;
+
+            var approvalChanged = approval != approvalVersion;
+            if (approvalChanged)
+                (ApproveCommand, RejectCommand) = CreateDecisionCommands();
 
             snapshot = next;
             Status = next.Status;
@@ -235,7 +258,7 @@ public sealed class VoiceTaskViewModel : ObservableObject
             foreach (var row in Content)
                 row.RefreshTaskStatus(Status);
 
-            if (approval != approvalVersion)
+            if (approvalChanged)
             {
                 approvalVersion = approval;
                 verifiedSchedules = schedules;
@@ -243,6 +266,9 @@ public sealed class VoiceTaskViewModel : ObservableObject
 
                 foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
                     ApprovalCalls.Add(new(tool, schedules));
+
+                OnPropertyChanged(nameof(ApproveCommand));
+                OnPropertyChanged(nameof(RejectCommand));
             }
 
             var envelopeError = next.PendingApproval is { Status: "pending" } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
