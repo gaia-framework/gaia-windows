@@ -52,12 +52,12 @@
         <ProgressBar IsIndeterminate="{Binding Busy}" Visibility="{Binding Busy, Converter={StaticResource Show}}" />
         <ScrollViewer x:Name="Scroll" Grid.Row="1" HorizontalScrollMode="Disabled" Padding="0,0,16,0" IsEnabled="{Binding CanInteract}">
             <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Availability}" Style="{StaticResource Note}"
+                           Visibility="{Binding Availability, Converter={StaticResource IfText}}" />
                 <StackPanel Visibility="{Binding Home, Converter={StaticResource Show}}" Spacing="12">
                     <TextBlock Text="Contacts, email and files" Style="{StaticResource Heading}" />
                     <TextBlock Text="Start a new request or review one prepared in chat or on a call. Only you can confirm a change here."
                                Style="{StaticResource Note}" />
-                    <TextBlock Text="{Binding Availability}" Style="{StaticResource Note}"
-                               Visibility="{Binding Availability, Converter={StaticResource IfText}}" />
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <ComboBox x:Name="Operation" AutomationProperties.Name="New Desk request"
                                   ItemsSource="{Binding Operations}" DisplayMemberPath="Label"
@@ -65,8 +65,8 @@
                         <Button Content="Start" Command="{Binding CreateCommand}" IsEnabled="{Binding Ready}"
                                 CommandParameter="{Binding SelectedItem, ElementName=Operation}" Style="{ThemeResource AccentButtonStyle}" />
                         <Button Content="Find contacts" AccessKey="F" Command="{Binding BrowsePeopleCommand}" IsEnabled="{Binding Ready}" />
-                        <Button Content="Inbox briefings" Command="{Binding OpenBriefingsCommand}" IsEnabled="{Binding Ready}" />
-                        <Button Content="Mail follow-ups" Command="{Binding OpenFollowUpsCommand}" IsEnabled="{Binding Ready}" />
+                        <Button Content="Inbox briefings" Command="{Binding OpenBriefingsCommand}" IsEnabled="{Binding CanOpenMail}" />
+                        <Button Content="Mail follow-ups" Command="{Binding OpenFollowUpsCommand}" IsEnabled="{Binding CanOpenMail}" />
                         <Button Content="Refresh" Command="{Binding RefreshCommand}" />
                     </toolkit:WrapPanel>
                     <TextBlock Text="Reviews and results" FontWeight="SemiBold" />
@@ -185,7 +185,7 @@
                 <StackPanel Visibility="{Binding Editing, Converter={StaticResource Show}}" Spacing="12">
                     <TextBlock Text="{Binding Editor.Heading}" Style="{StaticResource Heading}" />
                     <TextBlock Text="{Binding Editor.Message}" Style="{StaticResource Note}" />
-                    <TextBlock Text="Enable the required access for a connected account in Integrations first."
+                    <TextBlock Text="No eligible accounts listed yet. Check access in Integrations."
                                Visibility="{Binding Editor.NoAccounts, Converter={StaticResource Show}}" TextWrapping="Wrap" />
                     <ComboBox Header="Account" PlaceholderText="Choose an account" Style="{StaticResource Picker}"
                               ItemsSource="{Binding Editor.Accounts}" SelectedItem="{Binding Editor.Account, Mode=TwoWay}" />
@@ -322,8 +322,8 @@
                         <Button Content="Attach to a draft" Command="{Binding ReuseDocumentCommand}" CommandParameter="draft"
                                 Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
                         <Button Content="Check mailbox draft" Command="{Binding CheckDraftCommand}" Visibility="{Binding Review.CanCheckDraft, Converter={StaticResource Show}}" />
-                        <Button Content="Create draft copy" Command="{Binding CopyDraftCommand}" Visibility="{Binding Review.IsDraft, Converter={StaticResource Show}}" />
-                        <Button Content="Prepare to send" Command="{Binding UseDraftCommand}" Visibility="{Binding Review.IsDraft, Converter={StaticResource Show}}" />
+                        <Button Content="Create draft copy" Command="{Binding CopyDraftCommand}" Visibility="{Binding CanUseDraft, Converter={StaticResource Show}}" />
+                        <Button Content="Prepare to send" Command="{Binding UseDraftCommand}" Visibility="{Binding CanUseDraft, Converter={StaticResource Show}}" />
                         <Button Content="Check status" Command="{Binding OpenCommand}" CommandParameter="{Binding Review.Item.Id}" />
                         <Button Content="Back to Desk" AccessKey="B" Command="{Binding RefreshCommand}" />
                     </toolkit:WrapPanel>

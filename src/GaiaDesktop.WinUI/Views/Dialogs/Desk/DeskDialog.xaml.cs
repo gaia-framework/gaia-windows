@@ -59,10 +59,7 @@ public sealed partial class DeskDialog : ContentDialog
             authority.AuthorizationChanged += SessionChanged;
 
         vm.PropertyChanged += Updated;
-        await vm.RefreshAsync();
-
-        if (reviewId != null && vm.Current && vm.Ready)
-            await vm.OpenAsync(reviewId);
+        await vm.InitializeAsync(reviewId);
     }
 
     private void ClosingDesk(ContentDialog sender, ContentDialogClosingEventArgs args) => Clear();

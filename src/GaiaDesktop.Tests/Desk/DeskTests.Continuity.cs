@@ -14,6 +14,104 @@ public sealed partial class DeskTests
     };
 
     [Fact]
+    public async Task DelayedProviderDoesNotBlockVoiceReviewOrResetPrivateEdits()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new Host { WaitingOnGoogle = gate };
+        using var desk = host.Create();
+        var loading = desk.InitializeAsync(ReviewId);
+        await host.GoogleStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(desk.Busy);
+        Assert.True(desk.CheckingAccounts);
+        Assert.Equal(ReviewId, desk.Review?.Item.Id);
+        desk.Edit();
+        var editor = Assert.IsType<DeskEditor>(desk.Editor);
+        editor.Title = "New name";
+
+        gate.SetResult();
+        await loading;
+
+        Assert.Same(editor, desk.Editor);
+        Assert.Same(DeskAccount.Private, editor.Account);
+        Assert.Equal("New name", editor.Title);
+        Assert.Equal(3, editor.Accounts.Count);
+        Assert.False(desk.CheckingAccounts);
+        Assert.Empty(host.Decisions);
+    }
+
+    [Fact]
+    public async Task LateAccountStatusKeepsTheSelectedRecipientAndSearch()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new Host { WaitingOnGoogle = gate };
+        using var desk = host.Create();
+        var loading = desk.RefreshAsync();
+        await host.GoogleStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        desk.Create(DeskOperation.Find("draft")!);
+        var editor = desk.Editor!;
+        editor.To = "owner@example.test";
+        desk.Choose("people");
+        desk.Query = "Sarah";
+        await desk.SearchAsync();
+        var match = Assert.Single(desk.Results);
+        var choices = desk.Sources;
+
+        gate.SetResult();
+        await loading;
+
+        Assert.Same(choices, desk.Sources);
+        Assert.Same(DeskAccount.Private, desk.Source);
+        Assert.Same(match, Assert.Single(desk.Results));
+        Assert.Equal(3, choices.Count);
+        Assert.Equal("owner@example.test", editor.To);
+        Assert.Equal("Sarah", desk.Query);
+    }
+
+    [Fact]
+    public async Task StaleProviderResponseCannotAppendAnAccountToALaterVisit()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new Host { WaitingOnGoogle = gate };
+        using var desk = host.Create();
+        var previous = desk.RefreshAsync();
+        await host.GoogleStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        host.WaitingOnGoogle = null;
+        await desk.RefreshAsync();
+        desk.Create(DeskOperation.Find("draft")!);
+
+        gate.SetResult();
+        await previous;
+
+        Assert.Equal(3, desk.Editor!.Accounts.Count);
+        Assert.True(desk.CanOpenMail);
+        Assert.Empty(desk.Availability);
+    }
+
+    [Fact]
+    public async Task ClosingDeskDuringAMailboxCheckDiscardsTheResult()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new Host { DraftCheck = "unchanged", WaitingOnDraft = gate };
+        host.Pending = host.Pending with
+        {
+            Status = "completed",
+            Input = new DeskInput("draft", "google", "Project") { ProviderAccountId = "user", Body = "Saved text" }
+        };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+
+        var checking = desk.CheckDraftAsync();
+        await host.DraftStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        desk.Dispose();
+        gate.SetResult();
+        await checking;
+
+        Assert.Null(desk.Review);
+        Assert.Empty(desk.Message);
+    }
+
+    [Fact]
     public async Task ChooseOneContactAddressWithItsOriginalVersion()
     {
         using var host = new Host { Contacts = [Person] };

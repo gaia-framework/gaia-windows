@@ -887,6 +887,10 @@ public sealed partial class DeskTests
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
         public bool Timeout { get; init; }
         public bool TimeoutOnGoogleAccounts { get; init; }
+        public TaskCompletionSource? WaitingOnGoogle { get; set; }
+        public TaskCompletionSource GoogleStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? WaitingOnDraft { get; init; }
+        public TaskCompletionSource DraftStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool SwitchOnRead { get; set; }
         public string? FileName { get; private set; }
         public string? Saved { get; private set; }
@@ -936,6 +940,12 @@ public sealed partial class DeskTests
             if (path.EndsWith("/accounts", StringComparison.Ordinal))
             {
                 var account = path.Contains("google", StringComparison.Ordinal) ? Google : Microsoft;
+                if (account == Google && WaitingOnGoogle is { } gate)
+                {
+                    GoogleStarted.TrySetResult();
+                    await gate.Task.WaitAsync(cancellationToken);
+                }
+
                 if (account == Google && TimeoutOnGoogleAccounts)
                     throw new TaskCanceledException();
 
@@ -954,6 +964,12 @@ public sealed partial class DeskTests
             {
                 Assert.Equal(HttpMethod.Post, request.Method);
                 Assert.Equal("{}", body);
+                if (WaitingOnDraft != null)
+                {
+                    DraftStarted.TrySetResult();
+                    await WaitingOnDraft.Task.WaitAsync(cancellationToken);
+                }
+
                 return Json(new { status = DraftCheck });
             }
 

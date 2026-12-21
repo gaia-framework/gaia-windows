@@ -6,6 +6,8 @@ Open **Desk** from Activity, **Open Desk** from Integrations, or **Desk** in the
 
 Keep an item private by selecting **Private · GAIA**. It belongs to your GAIA account and can appear on your other signed-in devices. For connected operations, open Integrations and enable the specific Google or Microsoft access you want. Save the selection, then reconnect if new consent is needed. A provider may grant broader OAuth access than the selected operation. The app lists an account for a connected action only when it has the relevant saved access and provider grants.
 
+Private Desk items and voice review links open while connected accounts load. You can start a private draft immediately. Account choices appear as each service responds. Mailbox schedules and edits to existing connected items wait for the account checks.
+
 Press Alt to see access keys. Use F for **Find contacts**, Q for the search field, D for **Done** or B for **Back to Desk** when available. Enter in the search field starts a search. There is no default send action.
 
 ## Common tasks

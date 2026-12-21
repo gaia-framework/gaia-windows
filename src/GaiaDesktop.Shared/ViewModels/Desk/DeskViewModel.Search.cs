@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Integrations.Desk;
@@ -22,7 +23,7 @@ public sealed partial class DeskViewModel
     private DeskEntry[] results = [];
 
     [ObservableProperty]
-    private DeskAccount[] sources = [];
+    private ObservableCollection<DeskAccount> sources = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SearchHint))]
@@ -74,13 +75,22 @@ public sealed partial class DeskViewModel
         };
         Sources = purpose switch
         {
-            "people" => Editor.PeopleSources.ToArray(),
-            "link" => Editor.PeopleSources.Where(source => source != DeskAccount.Private).ToArray(),
+            "people" => [.. Editor.PeopleSources],
+            "link" => [.. Editor.PeopleSources.Where(source => source != DeskAccount.Private)],
             _ => Editor.Account == null ? [] : [Editor.Account]
         };
         Source = Sources.FirstOrDefault();
         Message = "";
         Choosing = true;
+    }
+
+    private void AddPeopleSources(DeskAccount[] added)
+    {
+        if (!Choosing || target is not ("people" or "link" or "browse"))
+            return;
+
+        foreach (var account in added.Where(account => account.CanSearch("contacts")))
+            Sources.Add(account);
     }
 
     [RelayCommand]

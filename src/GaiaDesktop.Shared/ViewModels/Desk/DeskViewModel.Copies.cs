@@ -24,7 +24,7 @@ public sealed partial class DeskViewModel
     [RelayCommand]
     public void CopyDraft()
     {
-        if (!CanInteract || Review?.IsDraft != true)
+        if (!CanInteract || !CanUseDraft || Review == null)
             return;
 
         Editor = DeskEditor.NewCopy(accounts, Reviews, Review.Item.Input);

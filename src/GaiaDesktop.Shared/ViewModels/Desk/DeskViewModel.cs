@@ -27,6 +27,7 @@ public sealed partial class DeskViewModel(
     private DeskAccount[] accounts = [];
     private DeskEntry[] people = [];
     private bool disposed;
+    private int loadGeneration;
 
     public bool Current => !disposed && server == endpoint.ApiBaseUrl && generation == authority?.AuthorizationGeneration;
 
@@ -40,7 +41,13 @@ public sealed partial class DeskViewModel(
 
     public bool Empty => Ready && Reviews.Length == 0;
 
-    public bool CanEdit => Review is { IsPending: true, Operation: not null } review
+    public bool CanOpenMail => Ready && !CheckingAccounts;
+
+    private bool OriginalAvailable => !CheckingAccounts || Review?.Item.Input.Provider == "local";
+
+    public bool CanUseDraft => Review?.IsDraft == true && OriginalAvailable;
+
+    public bool CanEdit => OriginalAvailable && Review is { IsPending: true, Operation: not null } review
         && review.Item.Input.UnrecognizedFields is not { Count: > 0 }
         && CanCancel;
 
@@ -57,8 +64,12 @@ public sealed partial class DeskViewModel(
     private bool busy;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Empty))]
+    [NotifyPropertyChangedFor(nameof(Empty), nameof(CanOpenMail))]
     private bool ready;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanOpenMail), nameof(CanEdit), nameof(CanUseDraft))]
+    private bool checkingAccounts;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Empty))]
@@ -69,7 +80,7 @@ public sealed partial class DeskViewModel(
     private DeskEditor? editor;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Home), nameof(Reviewing), nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
+    [NotifyPropertyChangedFor(nameof(Home), nameof(Reviewing), nameof(CanUseDraft), nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
     private DeskReview? review;
 
     [ObservableProperty]
@@ -82,10 +93,55 @@ public sealed partial class DeskViewModel(
     [ObservableProperty]
     private string availability = string.Empty;
 
-    [RelayCommand]
-    public Task RefreshAsync() => RunAsync(async token =>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    public Task RefreshAsync() => InitializeAsync(null);
+
+    public async Task InitializeAsync(string? reviewId)
+    {
+        if (!CanInteract)
+            return;
+
+        var generationAtStart = ++loadGeneration;
+        await RunAsync(LoadOverviewAsync);
+
+        if (!Current || !Ready || generationAtStart != loadGeneration)
+            return;
+
+        if (reviewId != null)
+            await OpenAsync(reviewId);
+
+        if (Current && generationAtStart == loadGeneration)
+            await LoadConnectedAccountsAsync(generationAtStart);
+    }
+
+    private async Task LoadConnectedAccountsAsync(int generationAtStart)
+    {
+        var unavailable = new List<string>();
+        var pending = Providers.Select(provider => LoadAccountsAsync(provider, lifetime.Token));
+
+        await foreach (var completed in Task.WhenEach(pending))
+        {
+            var result = await completed;
+            if (!Current || generationAtStart != loadGeneration)
+                return;
+
+            if (result.Unavailable != null)
+                unavailable.Add(result.Unavailable);
+
+            accounts = [.. accounts, .. result.Enabled];
+            Editor?.AddAccounts(result.Enabled);
+            AddPeopleSources(result.Enabled);
+        }
+
+        CheckingAccounts = false;
+        Availability = unavailable.Count == 0 ? "" : $"Couldn't check {string.Join(" or ", unavailable)}. Check access in Integrations.";
+    }
+
+    private async Task LoadOverviewAsync(CancellationToken token)
     {
         Ready = false;
+        CheckingAccounts = false;
+        Availability = "";
         Editor = null;
         Review = null;
         CloseSearch();
@@ -96,35 +152,33 @@ public sealed partial class DeskViewModel(
 
         var overview = await client.GetOverviewAsync(token);
         EnsureCurrent(token);
-        var connections = await Task.WhenAll(Providers.Select(provider => LoadAccountsAsync(provider, token)));
-        EnsureCurrent(token);
 
-        accounts = [DeskAccount.Private, .. connections.SelectMany(connection => connection.Enabled)];
-        var unavailable = connections.Select(connection => connection.Unavailable).OfType<string>().ToArray();
-        Availability = unavailable.Length == 0 ? "" : $"Couldn't check {string.Join(" or ", unavailable)}. Check access in Integrations.";
+        accounts = [DeskAccount.Private];
         people = overview.Contacts;
         Reviews = overview.Items.OrderByDescending(item => item.Status == "pending")
             .ThenByDescending(item => item.CreatedAt).Select(item => new DeskReview(item)).ToArray();
+        CheckingAccounts = true;
+        Availability = "Checking connected accounts. Private items are available.";
         Ready = true;
-    });
+    }
 
     private async Task<(DeskAccount[] Enabled, string? Unavailable)> LoadAccountsAsync(string provider, CancellationToken token)
     {
-        EnsureCurrent(token);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
         try
         {
+            EnsureCurrent(token);
             var result = await integrations.GetProviderAccountsAsync(provider, timeout.Token);
             var enabled = result.Accounts.Where(account => !account.ReconnectRequired && !account.RevocationPending
                     && !string.IsNullOrWhiteSpace(account.ProviderAccountId))
                 .Select(account => DeskAccount.From(provider, account)).ToArray();
             return (enabled, null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or GaiaApiException or OperationCanceledException)
+        catch (Exception)
         {
-            EnsureCurrent(token);
+            // Provider failures are isolated. The caller discards results after teardown or a newer visit.
             return ([], provider == "google" ? "Google" : "Microsoft");
         }
     }
@@ -166,7 +220,7 @@ public sealed partial class DeskViewModel(
     [RelayCommand]
     public void UseDraft()
     {
-        if (!CanInteract || Review?.IsDraft != true)
+        if (!CanInteract || !CanUseDraft || Review == null)
             return;
 
         Editor = new DeskEditor(DeskOperation.Find("send")!, accounts, Reviews, Review.Item, asSend: true);
@@ -386,6 +440,7 @@ public sealed partial class DeskViewModel(
         lifetime.Cancel();
         lifetime.Dispose();
         Ready = false;
+        CheckingAccounts = false;
         accounts = [];
         people = [];
         ResetMail();

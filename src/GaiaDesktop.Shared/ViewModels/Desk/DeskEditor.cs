@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Integrations.Desk;
@@ -11,7 +12,8 @@ public sealed partial class DeskEditor : ObservableObject
     private readonly DeskReview[] reviews;
     private readonly string? unavailableAccountId;
     private readonly string? previousAttachmentId;
-    private readonly DeskAccount[] allAccounts;
+    private readonly List<DeskAccount> allAccounts = [];
+    private readonly ObservableCollection<DeskAccount> choices = [];
     private readonly List<DeskRecipientSource> recipientSources = [];
 
     public DeskEditor(
@@ -31,10 +33,8 @@ public sealed partial class DeskEditor : ObservableObject
         Operation = operation;
         original = edit;
         this.reviews = reviews;
-        allAccounts = accounts;
         documentSource = input?.SourceDocumentId == null ? null : input;
-        Accounts = accounts.Where(account => account.Supports(operation.Kind)
-            && (documentSource == null || (account.Provider == "local") == (documentSource.Provider == "local"))).ToArray();
+        AddAccounts(accounts);
         Account = input != null ? Accounts.FirstOrDefault(choice =>
             choice.Provider == input.Provider && choice.Id == input.ProviderAccountId)
             : Accounts.FirstOrDefault(choice => choice == DeskAccount.Private);
@@ -79,7 +79,21 @@ public sealed partial class DeskEditor : ObservableObject
 
     public DeskOperation Operation { get; }
 
-    public IReadOnlyList<DeskAccount> Accounts { get; }
+    public IReadOnlyList<DeskAccount> Accounts => choices;
+
+    internal void AddAccounts(DeskAccount[] accounts)
+    {
+        foreach (var account in accounts)
+        {
+            allAccounts.Add(account);
+            if (account.Supports(Operation.Kind)
+                && (documentSource == null || (account.Provider == "local") == (documentSource.Provider == "local")))
+                choices.Add(account);
+        }
+
+        OnPropertyChanged(nameof(NoAccounts));
+        OnPropertyChanged(nameof(CanLinkContact));
+    }
 
     public IReadOnlyList<DeskAccount> PeopleSources => allAccounts
         .Where(account => account == DeskAccount.Private || account.CanSearch("contacts")).ToArray();
