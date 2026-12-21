@@ -4,6 +4,7 @@
 
 - Inspect chat Runs and delegated work from messages and status rows. Review timings, token coverage and approval waits, submit optional feedback and save sanitized evaluation samples on compatible servers.
 - Gaia.Sdk 4.9.0 adds Run inspection, evaluation export, feedback and opt-in client experience methods with defaults for existing `IRunsClient` implementations.
+- Handle integration callbacks when Windows supplies only the protocol interface. The remote desktop viewer now communicates only through its Windows WebView2 host.
 - Keep a new voice call and its draft intact when the previous call finishes disconnecting. Desktop code can now await voice startup, shutdown and text sends.
 - Release cancellation resources when authentication refresh shuts down, a WebSocket renewal worker exits, or a recoverable voice call ends.
 - Ignore late memory results after closing settings and stop dictation when leaving a chat. Discard queued presence updates when their connection closes.
