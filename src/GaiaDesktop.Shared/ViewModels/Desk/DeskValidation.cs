@@ -19,7 +19,12 @@ internal static class DeskValidation
         }
 
         if (Missing(input.Title) || input.Title.Length > 200 || UnsafeLabel(input.Title))
-            return "Enter a title of at most 200 characters without control characters.";
+        {
+            var label = DeskOperation.Find(input.Kind)?.TitleLabel ?? "Title";
+            return Missing(input.Title)
+                ? $"{label} is required."
+                : $"{label} must be at most 200 characters without control characters.";
+        }
 
         if (input.Body?.Length > 32000)
             return "Use up to 32,000 characters.";

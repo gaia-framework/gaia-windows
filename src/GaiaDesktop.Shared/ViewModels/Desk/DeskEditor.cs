@@ -100,9 +100,6 @@ public sealed partial class DeskEditor : ObservableObject
 
     public IReadOnlyList<DeskChoice> Attachments { get; }
 
-    public IReadOnlyList<DeskChoice> Formats => Account?.Provider == "google"
-        ? [.. FileFormats, new("googleDoc", "Google Docs")] : FileFormats;
-
     private static readonly DeskChoice[] FileFormats =
     [
         new("text", "Plain text"),
@@ -110,15 +107,22 @@ public sealed partial class DeskEditor : ObservableObject
         new("docx", "Word document (.docx)")
     ];
 
-    public IReadOnlyList<DeskChoice> Actions =>
+    private static readonly DeskChoice[] GoogleFormats = [.. FileFormats, new("googleDoc", "Google Docs")];
+
+    private static readonly DeskChoice[] MailActions =
     [
         new("archive", "Archive"),
         new("read", "Mark as read"),
-        new("unread", "Mark as unread"),
-        .. Account?.Provider == "google"
-            ? new DeskChoice[] { new("label", "Apply label"), new("unlabel", "Remove label") }
-            : new DeskChoice[] { new("move", "Move to folder") }
+        new("unread", "Mark as unread")
     ];
+
+    private static readonly DeskChoice[] GmailActions = [.. MailActions, new("label", "Apply label"), new("unlabel", "Remove label")];
+
+    private static readonly DeskChoice[] OutlookActions = [.. MailActions, new("move", "Move to folder")];
+
+    public IReadOnlyList<DeskChoice> Formats => Account?.Provider == "google" ? GoogleFormats : FileFormats;
+
+    public IReadOnlyList<DeskChoice> Actions => Account?.Provider == "google" ? GmailActions : OutlookActions;
 
     public string DestinationLabel => Action?.Value is "label" or "unlabel" ? "Choose Gmail label" : "Choose Outlook folder";
 
@@ -254,7 +258,7 @@ public sealed partial class DeskEditor : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPickSource), nameof(CanPickFolder), nameof(Formats), nameof(Actions), nameof(ShowAlias), nameof(AccountHint), nameof(AccountReference))]
+    [NotifyPropertyChangedFor(nameof(CanPickSource), nameof(CanPickFolder), nameof(ShowAlias), nameof(AccountHint), nameof(AccountReference))]
     [NotifyPropertyChangedFor(nameof(CanLinkContact), nameof(Linked), nameof(LinkedAddress), nameof(CanAddEmails), nameof(CanRemoveLink))]
     private DeskAccount? account;
 
@@ -353,6 +357,11 @@ public sealed partial class DeskEditor : ObservableObject
         ClearResource();
         ClearDestination();
         Selected = [];
+
+        // WinUI clears a two-way selection when the combo box receives a new list.
+        // Publish the choices before selecting the new account’s defaults.
+        OnPropertyChanged(nameof(Formats));
+        OnPropertyChanged(nameof(Actions));
         Format = Formats.FirstOrDefault(option => IsCloudCopy && option.Value == documentSource?.Format) ?? Formats[0];
         Action = Actions[0];
     }

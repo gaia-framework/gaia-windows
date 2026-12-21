@@ -50,6 +50,19 @@ public sealed partial class DeskTests
     }
 
     [Theory]
+    [InlineData("contact", "Full name")]
+    [InlineData("draft", "Subject")]
+    [InlineData("document", "File name")]
+    [InlineData("compare", "Review title")]
+    public void TitleFeedbackUsesTheVisibleFieldName(string kind, string label)
+    {
+        var input = new DeskInput(kind, "local", "");
+        Assert.Equal($"{label} is required.", DeskValidation.Error(input));
+        Assert.StartsWith(label, DeskValidation.Error(input with { Title = new string('a', 201) }));
+        Assert.StartsWith(label, DeskValidation.Error(input with { Title = "invalid\nname" }));
+    }
+
+    [Theory]
     [InlineData("pending", "draft")]
     [InlineData("completed", "send")]
     public async Task MissingAccountAndAttachmentRequireTwoExplicitChoices(string status, string operation)
@@ -552,6 +565,41 @@ public sealed partial class DeskTests
     }
 
     [Theory]
+    [InlineData("organize")]
+    [InlineData("document")]
+    public void AccountChangesSelectDefaultsAfterThePickerRefreshes(string kind)
+    {
+        var editor = new DeskEditor(DeskOperation.Find(kind)!, [Google, Microsoft], []);
+
+        // A two-way ComboBox clears SelectedItem when its ItemsSource changes.
+        editor.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(editor.Actions))
+                editor.Action = null;
+            if (change.PropertyName == nameof(editor.Formats))
+                editor.Format = null;
+        };
+
+        foreach (var account in new[] { Google, Microsoft, Google })
+        {
+            editor.Account = account;
+            var input = editor.Build();
+            if (kind == "organize")
+            {
+                Assert.Same(editor.Actions[0], editor.Action);
+                Assert.Equal("archive", input.Action);
+                editor.Action = editor.Actions[^1];
+            }
+            else
+            {
+                Assert.Same(editor.Formats[0], editor.Format);
+                Assert.Equal("text", input.Format);
+                editor.Format = editor.Formats[^1];
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("label", "Apply label (1)")]
     [InlineData("unlabel", "Remove label (1)")]
     public void GmailChangesRequireCustomLabelAndResetWhenAccountChanges(string action, string approval)
@@ -689,9 +737,13 @@ public sealed partial class DeskTests
         await desk.RefreshAsync();
         await desk.OpenFollowUpsAsync();
         Assert.True(desk.CanSetFollowUp);
+        Assert.False(desk.HasMailbox);
         desk.Mailbox = desk.Mailboxes.Single(account => account.Provider == "google");
+        Assert.True(desk.HasMailbox);
         await desk.FindSentAsync();
+        Assert.Contains("Choose one", desk.Message);
         desk.SelectedSent = Assert.Single(desk.SentMessages);
+        Assert.Empty(desk.Message);
         Assert.True(desk.HasSentMessage);
         desk.FollowDate = host.Now.AddDays(1);
         desk.FollowTime = TimeSpan.FromHours(14);
@@ -716,11 +768,16 @@ public sealed partial class DeskTests
         desk.Mailbox = desk.Mailboxes.First();
         await desk.FindSentAsync();
         desk.SelectedSent = Assert.Single(desk.SentMessages);
+        desk.FollowDate = null;
+        await desk.FollowAsync();
+        Assert.Contains("due date", desk.Message);
+        Assert.Empty(desk.FollowUps);
         desk.FollowDate = host.Now.AddDays(100);
         await desk.FollowAsync();
         Assert.Contains("90 days", desk.Message);
         desk.Mailbox = desk.Mailboxes.Last();
         Assert.False(desk.HasSentMessage);
+        Assert.Empty(desk.Message);
         await desk.FollowAsync();
         Assert.Empty(desk.FollowUps);
     }

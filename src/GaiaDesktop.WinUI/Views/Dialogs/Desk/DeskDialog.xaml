@@ -26,6 +26,15 @@
         </Style>
         <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
             <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+        </Style>
+        <Style x:Key="DeskCard" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="Margin" Value="0,0,0,6" />
         </Style>
         <Style x:Key="ItemButton" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -42,7 +51,8 @@
         <DataTemplate x:Key="Result">
             <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" />
+                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}"
+                           Visibility="{Binding Detail, Converter={StaticResource IfText}}" />
                 <TextBlock Text="{Binding Email}" TextWrapping="Wrap" Visibility="{Binding Email, Converter={StaticResource IfText}}" />
             </StackPanel>
         </DataTemplate>
@@ -56,20 +66,28 @@
                            Visibility="{Binding Availability, Converter={StaticResource IfText}}" />
                 <StackPanel Visibility="{Binding Home, Converter={StaticResource Show}}" Spacing="12">
                     <TextBlock Text="Contacts, email and files" Style="{StaticResource Heading}" />
-                    <TextBlock Text="Start a new request or review one prepared in chat or on a call. Only you can confirm a change here."
+                    <TextBlock Text="Start a request or review one from a chat or call. Only you can confirm changes."
                                Style="{StaticResource Note}" />
-                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <ComboBox x:Name="Operation" AutomationProperties.Name="New Desk request"
                                   ItemsSource="{Binding Operations}" DisplayMemberPath="Label"
-                                  MinWidth="190" PlaceholderText="Choose an action" SelectedIndex="0" />
-                        <Button Content="Start" Command="{Binding CreateCommand}" IsEnabled="{Binding Ready}"
+                                  HorizontalAlignment="Stretch" PlaceholderText="Choose an action" SelectedIndex="0" />
+                        <Button Grid.Column="1" Content="Start" Command="{Binding CreateCommand}" IsEnabled="{Binding Ready}"
                                 CommandParameter="{Binding SelectedItem, ElementName=Operation}" Style="{ThemeResource AccentButtonStyle}" />
+                    </Grid>
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <Button Content="Find contacts" AccessKey="F" Command="{Binding BrowsePeopleCommand}" IsEnabled="{Binding Ready}" />
                         <Button Content="Inbox briefings" Command="{Binding OpenBriefingsCommand}" IsEnabled="{Binding CanOpenMail}" />
                         <Button Content="Mail follow-ups" Command="{Binding OpenFollowUpsCommand}" IsEnabled="{Binding CanOpenMail}" />
-                        <Button Content="Refresh" Command="{Binding RefreshCommand}" />
                     </toolkit:WrapPanel>
-                    <TextBlock Text="Reviews and results" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="Reviews and results" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level3" />
+                        <Button Grid.Column="1" Command="{Binding RefreshCommand}" Style="{StaticResource SubtleButtonStyle}"
+                                AutomationProperties.Name="Refresh Desk" ToolTipService.ToolTip="Refresh Desk">
+                            <FontIcon Glyph="&#xE72C;" FontSize="16" />
+                        </Button>
+                    </Grid>
                     <TextBlock Text="No requests yet." Style="{StaticResource Note}" Visibility="{Binding Empty, Converter={StaticResource Show}}" />
                     <ItemsControl ItemsSource="{Binding Reviews}">
                         <ItemsControl.ItemTemplate>
@@ -97,7 +115,7 @@
                     <ItemsControl ItemsSource="{Binding Briefings}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,6">
+                                <Border Style="{StaticResource DeskCard}">
                                     <StackPanel Spacing="5">
                                         <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding Account}" TextWrapping="Wrap" />
@@ -112,7 +130,7 @@
                     </ItemsControl>
                     <StackPanel Visibility="{Binding CanSetFollowUp, Converter={StaticResource Show}}" Spacing="12">
                         <TextBlock Text="Schedule an Inbox count" FontWeight="SemiBold" />
-                        <ComboBox Header="Choose a mailbox you enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
+                        <ComboBox Header="Choose a mailbox enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
                                   SelectedItem="{Binding Mailbox, Mode=TwoWay}" PlaceholderText="Choose a mailbox" />
                         <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
                             <TimePicker Header="Check at" Time="{Binding BriefingTime, Mode=TwoWay}" ClockIdentifier="24HourClock" />
@@ -123,13 +141,14 @@
                         <CheckBox Content="Only Monday through Friday" IsChecked="{Binding BriefingWeekdays, Mode=TwoWay}" />
                         <TextBlock Text="One schedule per mailbox. Counts up to 100 messages received in the selected time window."
                                    Style="{StaticResource Note}" />
-                        <Button Content="Schedule briefing" Command="{Binding ScheduleBriefingCommand}" Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Content="Schedule briefing" Command="{Binding ScheduleBriefingCommand}" IsEnabled="{Binding HasMailbox}"
+                                Style="{ThemeResource AccentButtonStyle}" />
                     </StackPanel>
                 </StackPanel>
 
                 <StackPanel Visibility="{Binding Following, Converter={StaticResource Show}}" Spacing="12">
                     <TextBlock Text="Mail follow-ups" Style="{StaticResource Heading}" />
-                    <TextBlock Text="Personal Insights checks one sent thread for a reply until your deadline and up to seven days afterward. GAIA never sends a follow-up automatically."
+                    <TextBlock Text="Insights checks for a reply until your deadline and for up to seven days afterward. GAIA never sends a follow-up automatically."
                                Style="{StaticResource Note}" />
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <Button Content="Back to Desk" Command="{Binding RefreshCommand}" />
@@ -138,14 +157,14 @@
                     <ItemsControl ItemsSource="{Binding FollowUps}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,6">
+                                <Border Style="{StaticResource DeskCard}">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding Record.ExpectedEmail}" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding Account}" Style="{StaticResource Note}" />
                                         <TextBlock Text="{Binding Schedule}" Style="{StaticResource Note}" />
                                         <TextBlock Text="{Binding LastCheck}" Style="{StaticResource Note}" />
-                                        <Button Content="Remove follow-up" Click="RemoveFollowUp" AutomationProperties.HelpText="{Binding Summary}" />
+                                        <Button Content="Remove follow-up" Click="RemoveFollowUp" AutomationProperties.HelpText="{Binding Record.ExpectedEmail}" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
@@ -153,9 +172,9 @@
                     </ItemsControl>
                     <StackPanel Visibility="{Binding CanSetFollowUp, Converter={StaticResource Show}}" Spacing="12">
                         <TextBlock Text="Follow a sent message" FontWeight="SemiBold" />
-                        <ComboBox Header="Choose a mailbox you enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
+                        <ComboBox Header="Choose a mailbox enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
                                   SelectedItem="{Binding Mailbox, Mode=TwoWay}" PlaceholderText="Choose a mailbox" />
-                        <Button Content="Find recent sent messages" Command="{Binding FindSentCommand}" />
+                        <Button Content="Find recent sent messages" Command="{Binding FindSentCommand}" IsEnabled="{Binding HasMailbox}" />
                         <ListView ItemsSource="{Binding SentMessages}" SelectedItem="{Binding SelectedSent, Mode=TwoWay}" MaxHeight="220"
                                   AutomationProperties.Name="Select a sent message" SelectionMode="Single">
                             <ListView.ItemTemplate>
@@ -171,11 +190,10 @@
                         <StackPanel Visibility="{Binding HasSentMessage, Converter={StaticResource Show}}" Spacing="8">
                             <TextBlock Text="Watch for a reply from" FontWeight="SemiBold" />
                             <TextBlock Text="{Binding SelectedSent.FollowUpEmail}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                            <TextBlock Text="Check by this time in your Insights time zone" Style="{StaticResource Note}" />
-                            <TextBlock Text="{Binding FollowZone}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource Note}"><Run Text="Insights time zone · " /><Run Text="{Binding FollowZone}" /></TextBlock>
                             <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
-                                <CalendarDatePicker Header="Date" Date="{Binding FollowDate, Mode=TwoWay}" />
-                                <TimePicker Header="Time" Time="{Binding FollowTime, Mode=TwoWay}" ClockIdentifier="24HourClock" />
+                                <CalendarDatePicker Header="Due date" Date="{Binding FollowDate, Mode=TwoWay}" />
+                                <TimePicker Header="Due time" Time="{Binding FollowTime, Mode=TwoWay}" ClockIdentifier="24HourClock" />
                             </toolkit:WrapPanel>
                             <Button Content="Follow this thread" Command="{Binding FollowCommand}" Style="{ThemeResource AccentButtonStyle}" />
                         </StackPanel>
@@ -299,8 +317,7 @@
                     <ItemsControl ItemsSource="{Binding Review.Fields}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                        Padding="12" CornerRadius="8" BorderThickness="1" Margin="0,0,0,6">
+                                <Border Style="{StaticResource DeskCard}">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding Value}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />

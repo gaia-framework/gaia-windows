@@ -13,6 +13,7 @@
 - Open private Desk items while Google and Microsoft load. Account lists update without resetting your work, and a slow provider can time out independently.
 - Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
 - Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
+- Desk shows the correct file format and mail action when switching accounts. Validation names the field to fix, and follow-ups distinguish the due time from your PC’s last check time.
 - Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. It also waits for live voice send cancellation to finish before releasing the connection. Existing integration calls remain available.
 
 ## v1.15.0 - 2026-12-19

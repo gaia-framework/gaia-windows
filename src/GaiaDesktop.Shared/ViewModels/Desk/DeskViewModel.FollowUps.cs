@@ -21,7 +21,9 @@ public sealed record FollowUpRow(MailFollowUp Record, string Account)
         ? $"Due {TimeZoneInfo.ConvertTime(Record.DueAt, zone):g} · {Record.TimeZone}"
         : $"Due {Record.DueAt.LocalDateTime:g} · this PC’s time zone";
 
-    public string LastCheck => Record.CheckedAt is { } at ? $"Last checked {at.LocalDateTime:g}" : "Not checked yet";
+    public string LastCheck => Record.CheckedAt is { } at
+        ? $"Last checked {at.LocalDateTime:g} · this PC’s time zone"
+        : "Not checked yet";
 }
 
 public sealed partial class DeskViewModel
@@ -37,6 +39,7 @@ public sealed partial class DeskViewModel
     private DeskAccount[] mailboxes = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMailbox))]
     private DeskAccount? mailbox;
 
     [ObservableProperty]
@@ -58,9 +61,17 @@ public sealed partial class DeskViewModel
     [ObservableProperty]
     private bool canSetFollowUp;
 
+    public bool HasMailbox => Mailbox != null;
+
     public bool HasSentMessage => SelectedSent != null;
 
-    partial void OnMailboxChanged(DeskAccount? value) => ClearSentMessages();
+    partial void OnMailboxChanged(DeskAccount? value)
+    {
+        ClearSentMessages();
+        Message = "";
+    }
+
+    partial void OnSelectedSentChanged(DeskEntry? value) => Message = "";
 
     private void ClearSentMessages()
     {
@@ -153,9 +164,15 @@ public sealed partial class DeskViewModel
     {
         if (!Following || !CanSetFollowUp || Mailbox is not { Id: not null } account
             || SelectedSent is not { Version: not null, FollowUpEmail: not null } message
-            || !SentMessages.Contains(message) || FollowDate == null
+            || !SentMessages.Contains(message)
             || !TimeZoneInfo.TryFindSystemTimeZoneById(FollowZone, out var zone))
             return;
+
+        if (FollowDate == null || FollowTime < TimeSpan.Zero || FollowTime >= TimeSpan.FromDays(1))
+        {
+            Message = "Choose a due date and time within the next 90 days.";
+            return;
+        }
 
         var local = DateTime.SpecifyKind(FollowDate.Value.Date + FollowTime, DateTimeKind.Unspecified);
         var now = time.GetUtcNow();

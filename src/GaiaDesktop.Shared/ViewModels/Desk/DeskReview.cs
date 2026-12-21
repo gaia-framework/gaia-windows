@@ -87,7 +87,14 @@ public sealed class DeskReview(DeskItem item)
         get
         {
             var input = item.Input;
-            yield return new("Account", input.Provider == "local" ? "Private · GAIA" : input.Provider);
+            yield return new("Account", input.Provider switch
+            {
+                "local" => DeskAccount.Private.Label,
+                "google" => "Google",
+                "microsoft" => "Microsoft",
+                _ => input.Provider
+            });
+
             foreach (var row in ReferenceFields(input))
                 yield return row;
 
