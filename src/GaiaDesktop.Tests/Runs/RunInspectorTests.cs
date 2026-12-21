@@ -1,0 +1,259 @@
+using System.Net;
+using System.Text.Json;
+using Gaia.Sdk.Contracts.Dto.Chat;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Runs;
+using GaiaDesktop.Shared.Services.Audio;
+using GaiaDesktop.Shared.Services.Runs;
+using GaiaDesktop.Shared.ViewModels;
+
+namespace GaiaDesktop.Tests;
+
+public sealed class RunInspectorTests
+{
+    private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch;
+
+    private static RunInspection Snapshot(string id) => new(id, "completed", Start, new(), new(InputTokens: 0),
+        [], [], CompletedAt: Start.AddSeconds(8), FeedbackEnabled: true);
+
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("cancelled")]
+    public void FailedTurnsWithoutAnswersHaveAnEntryPointOnlyWhenTheirUserTurnIsVisible(string status)
+    {
+        var run = new RunDto { Id = "r", TriggerMessageId = "turn", Status = status };
+        var visible = new HashSet<string> { "turn" };
+
+        Assert.False(RunStatusAnchors.NeedsStandaloneRow(run, null));
+        Assert.False(RunStatusAnchors.NeedsStandaloneRow(run, new HashSet<string>()));
+        Assert.True(RunStatusAnchors.NeedsStandaloneRow(run, visible));
+        run.ParentRunId = "parent";
+        Assert.False(RunStatusAnchors.NeedsStandaloneRow(run, visible));
+    }
+
+    [Fact]
+    public void ProjectionKeepsMissingCountsDistinctFromZeroAndMergesOverlappingApprovalIntervals()
+    {
+        var snapshot = Snapshot("parent") with
+        {
+            AdmissionTraceId = "not-a-trace-id",
+            Timeline =
+            [
+                new("approval", Start.AddSeconds(2), DecidedAt: Start.AddSeconds(4)),
+                new("approval", Start.AddSeconds(1), DecidedAt: Start.AddSeconds(3)),
+                new("reservation", Start.AddSeconds(4), ReservedCostMicroUnits: 99),
+                new("new_event", Start.AddSeconds(5)),
+            ],
+        };
+
+        var view = new RunInspectionView(snapshot);
+
+        Assert.Equal("0 in / — out", view.Tokens);
+        Assert.Equal("3 s", view.Context.Single(f => f.Label == "Approval wait").Value);
+        Assert.Equal("5 s", view.Context.Single(f => f.Label == "Other time").Value);
+        Assert.Equal("—", view.Usage.Single(f => f.Label == "Reported cost").Value);
+        Assert.Contains("99 micro-units held", view.Events[2].Detail);
+        Assert.Equal("New event", view.Events[3].Title);
+        Assert.Null(view.Loki);
+        Assert.True(view.CanRate);
+
+        var limited = new RunInspectionView(snapshot with { Gaps = ["records_limited"], Status = "running" });
+
+        Assert.False(limited.CanRate);
+        Assert.DoesNotContain(limited.Context, item => item.Label == "Approval wait");
+        Assert.Contains("partial", limited.Warning);
+    }
+
+    [Fact]
+    public void ProjectionPreservesOperationOverlapAndPreventsDoubleCountingChildUsage()
+    {
+        var view = new RunInspectionView(Snapshot("parent") with
+        {
+            AdmissionTraceId = new string('a', 32),
+            Tree = new([
+                new("child", "running", Start, new(InputTokens: 3), ParentRunId: "parent"),
+                new("parent", "completed", Start, new(InputTokens: 0)),
+                new("grandchild", "running", Start, new(InputTokens: 5), ParentRunId: "child"),
+            ], new(InputTokens: 8), true),
+            Diagnostics = new([
+                new("fallback", Start.AddSeconds(2), "rejected", HttpStatus: 429),
+                new("model", Start.AddSeconds(1), "completed", 2000),
+            ], true, ["missing_usage"], new Dictionary<string, double> { ["availableTokens"] = 11 }),
+        });
+
+        Assert.Equal("0 in / — out", view.Tokens);
+        Assert.Equal("8", view.TreeUsage.Single(f => f.Label == "Input tokens").Value);
+        Assert.False(view.Tree[0].CanInspect);
+        Assert.Equal("child", view.Tree[1].RunId);
+        Assert.Contains("1.1", view.Tree[2].Title);
+        Assert.Equal(0.125, view.Timing[0].Leading);
+        Assert.Equal(0.25, view.Timing[0].Length);
+        Assert.Equal(0.25, view.Timing[1].Leading);
+        Assert.Equal("HTTP 429", view.Timing[1].Detail);
+        Assert.Contains("incomplete", view.Warning);
+        Assert.Contains("Missing usage", view.Warning);
+        Assert.Contains("gaia_run_id", view.Loki);
+        Assert.Contains(view.Context, f => f.Label == "Available tokens" && f.Value == "11");
+    }
+
+    [Fact]
+    public async Task InspectorKeepsHistoryRejectsLateResultsAndDropsStateOnClose()
+    {
+        var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var configCount = 0;
+        var owner = new Owner();
+        var client = owner.Client(request =>
+        {
+            var id = request.RequestUri!.Segments[^2].TrimEnd('/');
+            if (id == "experience")
+            {
+                configCount++;
+                return Task.FromResult("""{"inspectionEnabled":true}""");
+            }
+
+            if (id == "slow")
+                return delayed.Task;
+
+            return Task.FromResult(JsonSerializer.Serialize(Snapshot(id), GaiaJson.Options));
+        });
+
+        using var service = new RunExperienceService(client, owner, owner);
+        using var vm = new RunInspectorViewModel(client, service);
+        await vm.InitializeAsync();
+        await vm.InitializeAsync();
+        Assert.Equal(1, configCount);
+
+        var stale = vm.OpenAsync("slow");
+        await vm.OpenAsync("current");
+        delayed.SetResult(JsonSerializer.Serialize(Snapshot("slow"), GaiaJson.Options));
+        await stale;
+
+        Assert.Equal("current", vm.Snapshot?.Source.RunId);
+        Assert.False(vm.IsBusy);
+
+        await vm.InspectChildAsync("child");
+        Assert.True(vm.CanGoBack);
+        await vm.BackCommand.ExecuteAsync(null);
+        Assert.Equal("current", vm.Snapshot?.Source.RunId);
+
+        vm.Close();
+        Assert.Null(vm.Snapshot);
+        Assert.False(vm.IsOpen);
+        owner.Switch();
+        Assert.False(vm.Valid);
+        await vm.OpenAsync("current");
+        Assert.False(vm.IsOpen);
+    }
+
+    [Fact]
+    public async Task MissingOptionalCapabilityNeverOpensAnInspectorOrCollectsSamples()
+    {
+        var owner = new Owner();
+        var client = owner.Client(_ => throw new HttpRequestException("unavailable"));
+        using var service = new RunExperienceService(client, owner, owner);
+        using var vm = new RunInspectorViewModel(client, service);
+
+        await vm.InitializeAsync();
+        await vm.OpenAsync("private");
+        vm.Timings.Send();
+        vm.Timings.Observe(new() { Id = "private" }, false);
+
+        Assert.False(vm.Valid);
+        Assert.False(vm.IsOpen);
+        Assert.Null(vm.Timings.RunId);
+    }
+
+    [Fact]
+    public async Task VisibleRowsAndActualPlaybackProduceOneBatchWithoutIdentifiers()
+    {
+        var batch = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new Owner();
+        var client = owner.Client(async request =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return """{"sampleRate":1,"inspectionEnabled":true}""";
+
+            batch.TrySetResult(await request.Content!.ReadAsStringAsync());
+            return """{"ok":true}""";
+        });
+
+        using var service = new RunExperienceService(client, owner, owner);
+        using var vm = new RunInspectorViewModel(client, service);
+        await vm.InitializeAsync();
+
+        var timings = vm.Timings;
+        var run = new RunDto { Id = "private-run", Status = "running" };
+        timings.Send();
+        timings.Observe(new() { Id = "child", ParentRunId = run.Id }, false);
+        Assert.Null(timings.RunId);
+        timings.Observe(run, false);
+        timings.Rendered("other", true, false, null);
+        timings.Rendered(run.Id, false, false, null);
+        timings.Rendered(run.Id, true, false, null);
+        timings.Rendered(run.Id, true, false, null);
+        timings.Approval(run.Id, "private-challenge");
+        timings.Rendered(run.Id, false, false, "private-challenge");
+        timings.Decision(run.Id);
+        timings.Observe(run, true);
+        timings.Observe(run, false);
+        timings.Observe(run, null);
+        var terminal = new object();
+        timings.Complete(run.Id, terminal);
+        timings.Rendered(run.Id, true, true, null, new object());
+        Assert.True(timings.AwaitingRender);
+        timings.Rendered(run.Id, true, true, null, terminal);
+        Assert.False(timings.AwaitingRender);
+
+        using var audio = new Player();
+        var playback = new PlaybackMeasurement(service);
+        playback.FirstChunk(audio);
+        playback.Observe(new(0, 500, 0));
+        playback.Observe(new(100, 400, 0));
+        playback.Observe(new(200, 300, 0));
+
+        var report = await batch.Task.WaitAsync(TimeSpan.FromSeconds(8));
+
+        Assert.DoesNotContain("private", report);
+        using var document = JsonDocument.Parse(report);
+        var samples = document.RootElement.GetProperty("samples").EnumerateArray().ToArray();
+        Assert.All(samples, sample => Assert.InRange(sample.GetProperty("durationMs").GetInt32(), 0, 3_600_000));
+        Assert.Equal(["first_activity", "first_text", "approval_visible", "caught_up", "approval_resume", "final_render", "voice_playback"],
+            samples.Select(s => s.GetProperty("stage").GetString()));
+    }
+
+    private sealed class Owner : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthorizationNotifications, IGaiaAuthRefreshHandler
+    {
+        public string ApiBaseUrl => "https://gaia.test";
+        public string GetAccessToken() => "token";
+        public long AuthorizationGeneration { get; private set; }
+        public event Action? AuthorizationChanged;
+
+        public RunsClient Client(Func<HttpRequestMessage, Task<string>> respond)
+            => new(new HttpClient(new Handler(respond)), this, this, this);
+
+        public void Switch()
+        {
+            AuthorizationGeneration++;
+            AuthorizationChanged?.Invoke();
+        }
+
+        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+    }
+
+    private sealed class Handler(Func<HttpRequestMessage, Task<string>> respond) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => new(HttpStatusCode.OK) { Content = new StringContent(await respond(request)) };
+    }
+
+    private sealed class Player : IAudioSessionService
+    {
+        public event Action<byte[]>? AudioChunkCaptured { add { } remove { } }
+        public Task StartRecordingAsync() => Task.CompletedTask;
+        public void StopRecording() { }
+        public void ClearPlayer() { }
+        public Task PlayAudioFromBase64(string base64Data) => Task.CompletedTask;
+        public Task WaitForPlaybackCompletionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+}

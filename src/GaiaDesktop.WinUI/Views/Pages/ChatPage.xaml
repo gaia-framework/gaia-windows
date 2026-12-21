@@ -27,7 +27,9 @@
             <Grid Margin="10,0,5,-2" ColumnSpacing="6" HorizontalAlignment="Left"
                   AutomationProperties.Name="Run status" AutomationProperties.LiveSetting="Off"
                   ToolTipService.ToolTip="Total time, including queued time and approval waits">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <HyperlinkButton Grid.Column="2" Content="Inspect run" FontSize="12" MinHeight="28" Padding="4,0"
+                                 Click="InspectStatus" Visibility="{Binding ShowInspection, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <Grid Width="6" Height="6" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                     <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Ellipse Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
@@ -39,7 +41,7 @@
                     <Ellipse Fill="{ThemeResource SystemFillColorCautionBrush}"
                              Visibility="{Binding IsCancelled, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </Grid>
-                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap"
+                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
         </DataTemplate>
@@ -1017,7 +1019,12 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
     </Page.Resources>
-    <Grid CornerRadius="12">
+    <Grid x:Name="ChatLayout" SizeChanged="InspectorHostResized">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+    <Grid x:Name="ChatSurface" CornerRadius="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -1716,5 +1723,25 @@
         </Grid>
         </ContentControl>
         </Border>
+    </Grid>
+        <Grid x:Name="InspectionHost" Grid.Column="1" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Thumb x:Name="InspectionResize" Width="12" VerticalAlignment="Stretch" IsTabStop="True"
+                   AutomationProperties.Name="Resize run inspector" ToolTipService.ToolTip="Drag or use left and right arrows to resize"
+                   DragDelta="ResizeDragged" KeyDown="ResizeKeyDown">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent">
+                            <Border Width="3" Height="42" CornerRadius="2" Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+            <ContentControl x:Name="InspectionContent" Grid.Column="1"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        </Grid>
     </Grid>
 </Page>

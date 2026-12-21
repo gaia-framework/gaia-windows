@@ -362,7 +362,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ILoggerService? loggerService = null,
             GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null,
             GaiaDesktop.Shared.Factories.Interfaces.IChatMessageViewModelFactory? chatMessageViewModelFactory = null,
-            ILiveCamera? liveCamera = null)
+            ILiveCamera? liveCamera = null,
+            GaiaDesktop.Shared.Services.Runs.RunExperienceService? experience = null)
         {
             _dispatcherService = dispatcherService ?? throw new ArgumentNullException(nameof(dispatcherService));
             _audioSession = audioSessionService;
@@ -382,7 +383,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _events.ChatUpdated += OnChatUpdated;
             }
 
-            LiveCall = new(dispatcherService, audioSessionService, voiceSessionData, callCoordinator, imageFiles, roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory, liveCamera);
+            LiveCall = new(dispatcherService, audioSessionService, voiceSessionData, callCoordinator, imageFiles, roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory, liveCamera, experience);
             LiveCall.PropertyChanged += (_, change) =>
             {
                 if (change.PropertyName == nameof(LiveCall.CaptionText))

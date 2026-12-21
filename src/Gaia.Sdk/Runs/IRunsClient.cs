@@ -4,6 +4,21 @@ namespace Gaia.Sdk.Runs;
 
 public interface IRunsClient
 {
+    Task<RunInspection> GetRunInspectionAsync(string runId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Run inspection is unavailable.");
+
+    Task<RunEvaluationSample> GetRunEvaluationSampleAsync(string runId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Run samples are unavailable.");
+
+    Task SubmitRunFeedbackAsync(string runId, RunFeedback feedback, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Run feedback is unavailable.");
+
+    Task<RunExperienceConfig> GetRunExperienceConfigAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(new RunExperienceConfig());
+
+    Task ReportRunExperienceAsync(string platform, IReadOnlyList<RunExperienceSample> samples, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Run experience reporting is unavailable.");
+
     Task<IReadOnlyList<RunDto>> ListRunsAsync(string conversationId, int limit = 50, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RunDto>> ListRunsAsync(string conversationId, int limit, bool activeOnly, CancellationToken cancellationToken = default)
