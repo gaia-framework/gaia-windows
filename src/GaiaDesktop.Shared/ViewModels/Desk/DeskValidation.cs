@@ -125,6 +125,9 @@ internal static class DeskValidation
         if (input.To?.Length > 25 || input.Cc?.Length > 25 || input.Bcc?.Length > 25)
             return "Use up to 25 addresses in each field.";
 
+        if (input.RecipientSources?.Length > 25)
+            return "Use up to 25 linked contact addresses across To, Cc and Bcc.";
+
         if (input.AttachmentId != null && !Guid.TryParseExact(input.AttachmentId, "D", out _))
             return "Choose a valid private document or remove the attachment.";
 
@@ -135,13 +138,13 @@ internal static class DeskValidation
             (input.To is not { Length: 1 } || input.Cc?.Length > 0 || input.Bcc?.Length > 0))
             return "Keep only the original sender for a threaded Outlook reply.";
 
+        var addresses = (input.To ?? []).Concat(input.Cc ?? []).Concat(input.Bcc ?? []).ToArray();
+
         if (input.RecipientSources?.Any(row => Missing(row.Id) || Missing(row.Version) || InvalidAddress(row.Email)
-            || input.To?.Contains(row.Email) != true
+            || !addresses.Contains(row.Email)
             || (row.Provider == "local" ? row.ProviderAccountId != null
                 : row.Provider is not ("google" or "microsoft") || Missing(row.ProviderAccountId))) == true)
-            return "Choose the contact again and verify the current To address.";
-
-        var addresses = (input.To ?? []).Concat(input.Cc ?? []).Concat(input.Bcc ?? []).ToArray();
+            return "Choose the contact again and verify its address in To, Cc or Bcc.";
 
         if (addresses.Any(InvalidAddress))
             return "Enter complete email addresses separated by commas.";

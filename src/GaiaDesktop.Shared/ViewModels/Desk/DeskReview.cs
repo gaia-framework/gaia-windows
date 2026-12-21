@@ -214,24 +214,30 @@ public sealed class DeskReview(DeskItem item)
         if (input.Phone != null)
             yield return new("Phone", input.Phone);
 
-        foreach (var address in input.To ?? [])
+        foreach (var field in RecipientFields(input, "To", input.To))
+            yield return field;
+
+        foreach (var field in RecipientFields(input, "Cc", input.Cc))
+            yield return field;
+
+        foreach (var field in RecipientFields(input, "Bcc · hidden recipient", input.Bcc))
+            yield return field;
+    }
+
+    private static IEnumerable<DeskField> RecipientFields(DeskInput input, string field, string[]? addresses)
+    {
+        foreach (var address in addresses ?? [])
         {
             var selected = input.RecipientSources?.FirstOrDefault(source => source?.Email == address);
             var label = selected?.Provider switch
             {
-                "local" => "To · private contact",
-                "google" => "To · Google contact",
-                "microsoft" => "To · Outlook contact",
-                _ => "To"
+                "local" => $"{field} · private contact",
+                "google" => $"{field} · Google contact",
+                "microsoft" => $"{field} · Outlook contact",
+                _ => field
             };
 
             yield return new(label, address);
         }
-
-        foreach (var address in input.Cc ?? [])
-            yield return new("Cc", address);
-
-        foreach (var address in input.Bcc ?? [])
-            yield return new("Bcc · hidden recipient", address);
     }
 }

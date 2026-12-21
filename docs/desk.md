@@ -55,6 +55,8 @@ Pending items can be edited or cancelled. Edits require a new preview. Return to
 
 Choosing a different reply thread replaces the recipient list and clears Cc and Bcc. Removing a reply source or changing its mailbox also clears those addresses. Keep the original subject and sender. Threaded Outlook replies allow an attachment but only the original recipient. Check the body and any attachment before preparing the new review.
 
+Moving a selected contact between To, Cc and Bcc keeps the contact and its version linked to that address. Selecting the same address again refreshes the contact in its current field. A Bcc recipient remains hidden from the other recipients. Switching sending accounts removes connected contacts from all three fields.
+
 Desk compares the attachment name, size and SHA-256 fingerprint with the private document before confirming an email. It also verifies the downloaded bytes before showing a file picker. If either check fails, reopen the document and prepare a fresh review.
 
 When creating a OneDrive file or folder, leave the destination blank to use GAIA’s app folder with creation access. If your account has read and write access without creation access, select an existing private folder. Search with a blank query to browse the root or enter an exact path such as `/Documents/Report.docx`.

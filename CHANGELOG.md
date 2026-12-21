@@ -16,6 +16,7 @@
 - Choose mail tools in Personal desk and use **Ask GAIA** to start a regular chat even if Fresh is your default. Review work from chat or voice, switch between sending and saving a draft before confirming, and open supported original messages in Gmail or Outlook.
 - Open a Desk review directly from voice Activity and return to the same task when you close Desk.
 - Check contact, recipient and follow-up addresses against the server’s email format before submitting.
+- Keep contact verification when moving a recipient between To, Cc and Bcc. Refreshing a hidden recipient leaves it in Bcc.
 - Review a replacement voice request before approving or rejecting it. A click on the previous request cannot decide the new one.
 - Keep Google and Microsoft permission changes, disconnects and calendar settings with the original account and server during sign-in refresh. Use the older request format when no Desk access is enabled or selected.
 - Stop reconnects and pending integration actions when the session or reviewed account changes. Keep contact verification when choosing a private draft’s first mailbox or changing only the domain’s capitalization in a reply. Switching between mailboxes still clears connected recipients.

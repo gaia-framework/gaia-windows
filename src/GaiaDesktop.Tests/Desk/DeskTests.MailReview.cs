@@ -6,6 +6,91 @@ namespace GaiaDesktop.Tests.Desk;
 public sealed partial class DeskTests
 {
     [Theory]
+    [InlineData("draft", "Cc")]
+    [InlineData("draft", "Bcc")]
+    [InlineData("send", "Cc")]
+    [InlineData("send", "Bcc")]
+    public async Task MovingAContactToACopyFieldKeepsTheVerifiedAddressAndReview(string kind, string field)
+    {
+        using var host = new Host();
+        var contact = new DeskRecipientSource("google", "person", "v7", "Alex@EXAMPLE.test", Google.Id);
+        host.Pending = host.Pending with
+        {
+            Input = new DeskInput(kind, "google", "Report")
+            {
+                ProviderAccountId = Google.Id, To = [contact.Email], RecipientSources = [contact], Body = "For review"
+            }
+        };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        desk.Edit();
+        var editor = Assert.IsType<DeskEditor>(desk.Editor);
+        editor.To = "team@example.test";
+        if (field == "Cc")
+            editor.Cc = "Alex@example.test";
+        else
+            editor.Bcc = "Alex@example.test";
+
+        await desk.PrepareAsync();
+        var input = Assert.IsType<DeskInput>(host.LastInput);
+        Assert.Equal(contact, Assert.Single(input.RecipientSources!));
+        Assert.Equal(contact.Email, Assert.Single((field == "Cc" ? input.Cc : input.Bcc)!));
+        Assert.True(desk.CanApprove);
+        var label = field == "Cc" ? "Cc · Google contact" : "Bcc · hidden recipient · Google contact";
+        Assert.Contains(desk.Review!.Fields, row => row.Label == label && row.Value == contact.Email);
+        Assert.Empty(host.Decisions);
+
+        desk.Edit();
+        editor = Assert.IsType<DeskEditor>(desk.Editor);
+        editor.Select("people", new(contact.Id, "Alex", "", contact.Email, "v8"), Google);
+        var refreshed = editor.Build();
+        Assert.Equal("team@example.test", Assert.Single(refreshed.To!));
+        Assert.Equal(contact.Email, Assert.Single((field == "Cc" ? refreshed.Cc : refreshed.Bcc)!));
+        Assert.Equal("v8", Assert.Single(refreshed.RecipientSources!).Version);
+    }
+
+    [Fact]
+    public void LimitAppliesAcrossAllRecipientFieldsWithoutDroppingContactVerification()
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [DeskAccount.Private], []) { Title = "Report" };
+        for (var index = 0; index < 26; index++)
+            editor.Select("people", new($"p{index}", "Example", "", $"p{index}@example.test", "v1"), DeskAccount.Private);
+
+        editor.To = "team@example.test";
+        editor.Cc = string.Join(", ", Enumerable.Range(0, 25).Select(index => $"p{index}@example.test"));
+        editor.Bcc = "p25@example.test";
+        var input = editor.Build();
+        Assert.Equal(26, input.RecipientSources!.Length);
+        Assert.Contains("25 linked", editor.PreparationError(input));
+
+        editor.Bcc = "";
+        Assert.Null(editor.PreparationError(editor.Build()));
+    }
+
+    [Fact]
+    public void ChangingMailboxesClearsOnlyConnectedRecipientsFromAllFields()
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [DeskAccount.Private, Google, Microsoft], []);
+        editor.Select("people", new("one", "Tom", "", "tom@example.test", "v1"), Google);
+        editor.Select("people", new("two", "Sarah", "", "sarah@example.test", "v2"), Google);
+        editor.Select("people", new("three", "Pat", "", "pat@example.test", "v3"), DeskAccount.Private);
+        editor.To = "other@example.test";
+        editor.Cc = "tom@EXAMPLE.test, typed@example.test";
+        editor.Bcc = "sarah@example.test, pat@EXAMPLE.test";
+        editor.Account = Google;
+        Assert.Equal(3, editor.Build().RecipientSources!.Length);
+
+        editor.Account = Microsoft;
+
+        Assert.Equal("other@example.test", editor.To);
+        Assert.Equal("typed@example.test", editor.Cc);
+        Assert.Equal("pat@EXAMPLE.test", editor.Bcc);
+        Assert.Equal("three", Assert.Single(editor.Build().RecipientSources!).Id);
+        editor.Bcc = "Pat@example.test";
+        Assert.Null(editor.Build().RecipientSources);
+    }
+
+    [Theory]
     [InlineData("person@company", false)]
     [InlineData("a..b@example.com", false)]
     [InlineData("name@-example.com", false)]

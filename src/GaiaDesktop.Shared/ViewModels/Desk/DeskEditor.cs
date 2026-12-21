@@ -359,8 +359,13 @@ public sealed partial class DeskEditor : ObservableObject
         if (previous.Count == 0)
             return;
 
+        string KeepOtherAddresses(string field) => string.Join(", ", (Split(field) ?? [])
+            .Where(email => !previous.Contains(RecipientKey(email))));
+
         recipientSources.RemoveAll(row => row.Provider != "local");
-        To = string.Join(", ", (Split(To) ?? []).Where(email => !previous.Contains(RecipientKey(email))));
+        To = KeepOtherAddresses(To);
+        Cc = KeepOtherAddresses(Cc);
+        Bcc = KeepOtherAddresses(Bcc);
     }
 
     partial void OnAccountChanged(DeskAccount? value)
@@ -510,13 +515,26 @@ public sealed partial class DeskEditor : ObservableObject
         recipientSources.RemoveAll(row => RecipientKey(row.Email) == key);
         recipientSources.Add(contact);
 
-        // Refreshing contact evidence must keep a threaded reply's original sender first.
-        var addresses = Split(To) ?? [];
-        var index = Array.FindIndex(addresses, address => RecipientKey(address) == key);
-        if (index >= 0)
-            addresses[index] = contact.Email;
+        // Refresh in place. Never move a hidden recipient to To or reorder a reply's sender.
+        if (RefreshAddress(To) is { } to)
+            To = to;
+        else if (RefreshAddress(Cc) is { } cc)
+            Cc = cc;
+        else if (RefreshAddress(Bcc) is { } bcc)
+            Bcc = bcc;
+        else
+            To = Addresses([.. Split(To) ?? [], contact.Email]);
 
-        To = Addresses(index >= 0 ? addresses : [.. addresses, contact.Email]);
+        string? RefreshAddress(string field)
+        {
+            var addresses = Split(field) ?? [];
+            var index = Array.FindIndex(addresses, address => RecipientKey(address) == key);
+            if (index < 0)
+                return null;
+
+            addresses[index] = contact.Email;
+            return Addresses(addresses);
+        }
     }
 
     // Preserve the selected spelling for provider verification. Only the domain is case insensitive.
@@ -537,12 +555,17 @@ public sealed partial class DeskEditor : ObservableObject
         return recipientSources.Find(source => RecipientKey(source.Email) == key)?.Email ?? address;
     }
 
+    private string[]? Recipients(string field) => Operation.IsMail
+        ? Split(field)?.Select(VerifiedSpelling).ToArray() : null;
+
     public DeskInput Build()
     {
-        var mail = Operation.IsMail;
         var contact = Operation.IsContact;
-        var to = mail ? Split(To)?.Select(VerifiedSpelling).ToArray() : null;
-        var selected = recipientSources.Where(source => Linked || to?.Contains(source.Email) == true).ToArray();
+        var to = Recipients(To);
+        var cc = Recipients(Cc);
+        var bcc = Recipients(Bcc);
+        var recipients = (to ?? []).Concat(cc ?? []).Concat(bcc ?? []).ToHashSet(StringComparer.Ordinal);
+        var selected = recipientSources.Where(source => Linked || recipients.Contains(source.Email)).ToArray();
 
         var currentAccount = Account != null && Accounts.Contains(Account) ? Account : null;
 
@@ -558,9 +581,9 @@ public sealed partial class DeskEditor : ObservableObject
             Phone = contact ? Optional(Phone) : null,
             To = to,
             RecipientSources = selected.Length == 0 ? null : selected,
-            Cc = mail ? Split(Cc) : null,
-            Bcc = mail ? Split(Bcc) : null,
-            AttachmentId = mail && !MissingAttachment ? Optional(Attachment?.Value) : null,
+            Cc = cc,
+            Bcc = bcc,
+            AttachmentId = Operation.IsMail && !MissingAttachment ? Optional(Attachment?.Value) : null,
             SourceDocumentId = documentSource?.SourceDocumentId,
             ReplyBody = HasReply ? Optional(ReplyBody) : null,
             ReplySubject = HasReply ? Optional(ReplySubject) : null,
