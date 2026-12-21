@@ -94,6 +94,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
             finally { Unloaded -= closeOnUnload; dialog.EndInspection(); }
         }
 
+        private void InteractiveLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is InteractiveAnswerView view) view.Connect(ChatViewModel);
+        }
+
         private void ToolHeaderLoaded(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement header)
@@ -701,6 +706,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             if (!ChatViewModel.IsActiveViewModel) return;
 
+            _ = ChatViewModel.DiscoverInteractiveAsync();
             ChatViewModel.SetComputerTarget(null);
             ToolTipService.SetToolTip(ComputerActionsButton, "Computer options");
             switch (_navigationParameter)

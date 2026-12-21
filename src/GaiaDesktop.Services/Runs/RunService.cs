@@ -1342,9 +1342,8 @@ namespace GaiaDesktop.Services.Runs
                 .Get<string>(UserSettings.SelectedTools)
                 ?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 ?? [];
-            selectedTools = selectedTools.Where(name => name != "edit_image" || !chatRequest.SuppressImageEditing).Distinct(StringComparer.Ordinal).ToArray();
-
-            var toolsEnabled = _userSettingsService.Get<bool>(UserSettings.ToolsEnabled);
+            selectedTools = GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveTools.RunNames(
+                selectedTools, _userSettingsService.Get<bool>(UserSettings.ToolsEnabled), chatRequest);
 
             return new CreateRunRequestDto
             {
@@ -1363,7 +1362,7 @@ namespace GaiaDesktop.Services.Runs
                 }).ToList(),
                 Model = string.IsNullOrWhiteSpace(chatRequest.Model) ? null : chatRequest.Model,
                 Instructions = null,
-                Tools = !chatRequest.SuppressClientTools && toolsEnabled && selectedTools.Length > 0
+                Tools = selectedTools.Length > 0
                     ? selectedTools.Select(name => new ToolReference { Name = name }).ToArray()
                     : null,
                 Settings = chatRequest.Settings.HasOverrides ? chatRequest.Settings : null,

@@ -395,7 +395,7 @@ public partial class ChatPageViewModel
                 _runService.CompleteApprovalRecovery(approval.RunId, approval.Approval.ApprovalRequestId);
 
                 if (_activeApprovalMessage == null)
-                    MarkActiveRunAssistantMessageComplete();
+                    MarkActiveRunAssistantMessageComplete(approval.RunId);
             });
         }
         catch (Exception ex)

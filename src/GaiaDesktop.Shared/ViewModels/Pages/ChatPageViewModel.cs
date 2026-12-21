@@ -190,8 +190,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             Gaia.Sdk.Images.IImagesClient? paintedImages = null,
             Gaia.Sdk.Core.IGaiaTokenProvider? tokens = null,
             Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
-            ILiveCamera? liveCamera = null)
+            ILiveCamera? liveCamera = null,
+            GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null)
         {
+            Interactive = interactive;
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
             _subagentsService = subagentsService;
@@ -262,7 +264,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             DeleteMessagesCommand = new AsyncRelayCommand(DeleteMessages, () => true);
             StopGeneratingResponseCommand = new AsyncRelayCommand(StopGeneratingResponseAsync, CanStopGeneratingResponse);
             SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable && MediaIssue == null);
-            RecordCommand = new AsyncRelayCommand(RecordAudio, () => true);
+            RecordCommand = new AsyncRelayCommand(RecordAudio);
             AttachVideoCommand = new AsyncRelayCommand(() => AttachFilesAsync("video"));
             AttachAudioCommand = new AsyncRelayCommand(() => AttachFilesAsync("audio"));
             AttachImageCommand = new AsyncRelayCommand(() => AttachFilesAsync("image"), () => true);
@@ -302,7 +304,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IsActiveViewModel = false;
             if (_userSessionService.ActiveConversationId == CurrentConversation?.Id)
                 _userSessionService.SetActiveConversation(null);
-            if (IsRecording) _ = DiscardDictationAsync();
             _ = StopGeneratingResponseAsync();
             _ = EndRealtimeCallAsync();
             LiveCall.MessageUpdated -= ApplyLiveTimelineMessage;
@@ -335,7 +336,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (detached)
             {
                 _messageReadAloudService.Stop();
-                if (IsRecording) _ = DiscardDictationAsync();
+                CancelDictation();
             }
             else
             {
@@ -435,6 +436,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             set
             {
+                if (!value)
+                    CancelDictation();
+
                 if (SetProperty(ref _isActiveViewModel, value))
                 {
                     if (!value) InvalidateApprovalContext();
@@ -454,7 +458,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (ReferenceEquals(_currentConversation, value))
                     return;
 
-                if (IsRecording) _ = DiscardDictationAsync();
+                CancelDictation();
                 StopSubagentRecovery();
                 ResetVoiceContext();
                 InvalidateApprovalContext();
@@ -465,6 +469,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
                 OnPropertyChanged(nameof(IdentityLabel));
+                InteractiveRequested = false;
                 UpdateRunStatusActivity();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
                 NotifyPaintedAreaChanged();
@@ -568,6 +573,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
                 OnPropertyChanged(nameof(ShowTextComposer));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
+                OnPropertyChanged(nameof(ShowInteractiveRequest));
                 NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
@@ -626,8 +632,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             NotifyModelInputChanged();
         }
 
-        private async Task RecordAudio()
+        private async Task RecordAudio(CancellationToken cancellationToken)
         {
+            if (_isDisposed || IsDetachedForCompanion)
+                return;
+
             var conversation = CurrentConversation;
             try
             {
@@ -639,7 +648,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!IsRecording)
                 {
                     await _audioService.RecordAudio();
-                    if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    if (cancellationToken.IsCancellationRequested || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
                     {
                         await DiscardDictationAsync();
                         return;
@@ -653,8 +662,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 IsRecording = false;
 
                 await using var stream = await _audioService.StopRecordingAudio();
-                var text = await _speechService.RecognizeSpeechAsync(stream);
-                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation)) return;
+                cancellationToken.ThrowIfCancellationRequested();
+                // A 401 can rotate credentials during recognition. Ignore late results without interrupting that refresh.
+                var text = await _speechService.RecognizeSpeechAsync(stream, CancellationToken.None);
+                if (cancellationToken.IsCancellationRequested || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    return;
 
                 if (string.IsNullOrWhiteSpace(text))
                 {
@@ -670,8 +682,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
-                if (!_isDisposed) _inAppNotificationService.Display(ex.Message);
+                if (!_isDisposed && !cancellationToken.IsCancellationRequested)
+                    _inAppNotificationService.Display(ex.Message);
             }
+        }
+
+        private void CancelDictation()
+        {
+            // Starting or transcribing is owned by the command. Between clicks the recorder is active.
+            if (RecordCommand is IAsyncRelayCommand command)
+                command.Cancel();
+
+            if (IsRecording)
+                _ = DiscardDictationAsync();
         }
 
         private async Task DiscardDictationAsync()
@@ -946,6 +969,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void OnUserSettingChanged(object? sender, string e)
         {
             if (e == UserSettings.ShowRunStatusAndDuration) UpdateRunStatusActivity();
+            if (e.StartsWith("Interactive.", StringComparison.Ordinal))
+            {
+                InteractiveRequested = false;
+                available = false;
+                OnPropertyChanged(nameof(ShowInteractiveRequest));
+                _ = DiscoverInteractiveAsync();
+            }
             OnPropertyChanged(nameof(ImageEditingGuidance));
             NotifyPaintedAreaChanged();
             OnPropertyChanged(nameof(ShowToolInvocations));
@@ -996,6 +1026,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     _pausedRun = null;
                     RunPauseMessage = "";
                     if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
+                    if (settledStatus == "completed" && chatResponseDto.RunId is { Length: > 0 } completedRun)
+                        _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == completedRun));
+
                     if (_activeRunAssistantMessage != null)
                     {
                         _activeRunAssistantMessage.IsAwaitingResponse = false;
@@ -1191,6 +1224,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // Creating a conversation, writing its title or preparing media may yield
             // while preferences load or change. A later opt-in applies to the next send.
             var consent = _expressiveConsent;
+            var interactive = UseInteractive;
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
@@ -1225,13 +1259,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (audioOptions != AudioOptions || fastMode != FastModeEnabled)
+            if (audioOptions != AudioOptions || fastMode != FastModeEnabled || interactive != UseInteractive)
             {
                 _inAppNotificationService.Display("Model settings changed. Check them before sending again.");
                 return;
             }
 
-            var retainUntilAccepted = selection != null || attachedImageUris.Any(IsClip)
+            var retainUntilAccepted = InteractiveRequested || selection != null || attachedImageUris.Any(IsClip)
                 || (attachedImageUris.Count + savedImages.Count > 0 && InputLimits != null);
             if (retainUntilAccepted && (MediaIssue != null || message != UserInput
                 || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
@@ -1248,6 +1282,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
                 if (painted != null && (!ReferenceEquals(painted, PaintedArea) || message != UserInput
                     || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
+                InteractiveRequested = false;
                 if (UserInput == message) UserInput = string.Empty;
                 foreach (var path in attachedImageUris) AttachedImages.Remove(path);
                 foreach (var image in savedImages) SavedImageReferences.Remove(image);
@@ -1259,7 +1294,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!retainUntilAccepted) ClearSubmittedDraft();
             CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
                 && !string.IsNullOrWhiteSpace(message);
-            await SendChatRequest(message, videoOptions, audioOptions, fastMode, attachedImageUris, savedImages, selection,
+            await SendChatRequest(message, videoOptions, audioOptions, fastMode, interactive, attachedImageUris, savedImages, selection,
                 !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
@@ -1415,7 +1450,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return null;
             }
 
-            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveTools.Regular).ToArray();
 
             return selectedTools.Length == 0 ? Array.Empty<ToolReference>() : selectedTools.Select(name => new ToolReference { Name = name }).ToArray();
         }
@@ -2366,11 +2403,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task<Gaia.Sdk.Contracts.Dto.Media.MediaDto?> LoadMediaForRefreshAsync(string mediaId)
         {
-            return await _mediaService.GetAsync(mediaId);
+            // History, delivery retries and opens can share this request across conversation changes.
+            return await _mediaService.GetAsync(mediaId, CancellationToken.None);
         }
 
         private async Task SendChatRequest(string message, VideoUnderstandingOptions? videoOptions,
-            AudioUnderstandingOptions? audioOptions, bool fastMode,
+            AudioUnderstandingOptions? audioOptions, bool fastMode, bool interactive,
             List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
             ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
         {
@@ -2425,6 +2463,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
+                    nativeRequest.Interactive = interactive && UseInteractive;
                     nativeRequest.ImageEditSelection = selection;
                     nativeRequest.VideoUnderstanding = videoOptions;
                     nativeRequest.AudioUnderstanding = audioOptions;
@@ -2528,9 +2567,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         _computerTarget = placementTarget with { WorkspaceId = null };
 
                     if (completedWithAssistantMessage)
-                    {
                         MarkActiveRunAssistantMessageComplete();
-                    }
                 });
             }
         }
@@ -3378,8 +3415,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             RemoveActiveRunAssistantMessage();
         }
 
-        private void MarkActiveRunAssistantMessageComplete()
+        private void MarkActiveRunAssistantMessageComplete(string? resumedRun = null)
         {
+            if (resumedRun != null)
+                _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == resumedRun));
+            else if (_activeRunAssistantMessage is { Answers.Count: > 0 } answer)
+                _ = AttachSavedAnswersAsync([answer]);
+
             if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
             {
                 _activeRunAssistantMessage.IsAwaitingResponse = false;

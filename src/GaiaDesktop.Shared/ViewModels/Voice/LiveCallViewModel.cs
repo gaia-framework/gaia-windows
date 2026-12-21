@@ -137,6 +137,8 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
     public string? SessionId { get; private set; }
 
+    internal bool IsDisplayingSession(ILiveVoiceSession candidate) => ReferenceEquals(session, candidate);
+
     public int PlaybackInterrupts { get; private set; }
     internal event Action<string>? PlaybackQueued;
 

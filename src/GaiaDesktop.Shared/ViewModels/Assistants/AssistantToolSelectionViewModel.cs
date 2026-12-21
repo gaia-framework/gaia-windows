@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using GaiaDesktop.Shared.Models.Chat.Interactive;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Models.Assistants;
 using Gaia.Sdk.Contracts.Services.Common;
@@ -133,7 +134,7 @@ namespace GaiaDesktop.Shared.ViewModels.Assistants
             if (selectedNames != null)
             {
                 _selectedNames.Clear();
-                foreach (var name in selectedNames.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.Ordinal))
+                foreach (var name in selectedNames.Where(name => !string.IsNullOrWhiteSpace(name) && InteractiveTools.Regular(name)).Distinct(StringComparer.Ordinal))
                 {
                     _selectedNames.Add(name);
                 }
@@ -157,9 +158,9 @@ namespace GaiaDesktop.Shared.ViewModels.Assistants
 
                 _allGroups.Clear();
                 _availableFunctionNames.Clear();
-                foreach (var tool in response.Tools.OrderBy(tool => tool.Id, StringComparer.CurrentCultureIgnoreCase))
+                foreach (var tool in response.Tools.Where(t => InteractiveTools.Regular(t.Id)).OrderBy(tool => tool.Id, StringComparer.CurrentCultureIgnoreCase))
                 {
-                    var functions = tool.Functions
+                    var functions = tool.Functions.Where(f => InteractiveTools.Regular(f.Name))
                         .OrderBy(function => function.Name, StringComparer.CurrentCultureIgnoreCase)
                         .Select(function =>
                         {
@@ -208,7 +209,7 @@ namespace GaiaDesktop.Shared.ViewModels.Assistants
 
         public List<AssistantToolReference> GetSelectedTools()
         {
-            return _selectedNames.Select(name => new AssistantToolReference { Name = name }).ToList();
+            return _selectedNames.Where(InteractiveTools.Regular).Select(name => new AssistantToolReference { Name = name }).ToList();
         }
 
         private void OnFunctionSelectionChanged(string functionName, bool isSelected)

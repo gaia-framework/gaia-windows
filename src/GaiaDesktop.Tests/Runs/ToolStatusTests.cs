@@ -19,6 +19,7 @@ using GaiaDesktop.Shared.Events;
 using GaiaDesktop.Shared.Factories.ViewModels;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Chat.Interactive;
 using Gaia.Sdk.Contracts.Models.Conversations;
 using GaiaDesktop.Shared.Models.Session;
 using GaiaDesktop.Shared.Services.Audio;
@@ -2907,7 +2908,8 @@ public sealed partial class ToolStatusTests
         public Settings Settings { get; } = new();
 
         public Fixture(Func<HttpRequestMessage, Task<HttpResponseMessage>>? callback = null,
-            IImageFileService? files = null, IModelManagerService? models = null, MediaCreationClient? mediaCreation = null)
+            IImageFileService? files = null, IModelManagerService? models = null, MediaCreationClient? mediaCreation = null,
+            InteractiveSession? interactive = null)
         {
             var settings = Settings;
             var logger = new Logger();
@@ -2919,10 +2921,13 @@ public sealed partial class ToolStatusTests
             })), new Endpoint(), null!, null!);
             Service = new RunService(files!, settings, Events, Client, logger, models, mediaCreation);
             // Unused collaborators stay absent so accidental I/O outside this workflow fails the test.
-            Page = CreatePage();
+            Page = CreatePage(interactive: interactive);
         }
 
-        public ChatPageViewModel CreatePage(IUserSettingsService? settings = null) => new(Dispatcher, settings ?? new Settings(), null!, null!, null!, null!, null!, new ReadAloud(), null!, Events, null!, new ChatMessageViewModelFactory(), null!, null!, null!, null!, new Logger(), null!, Service, Conversations, new UserSession(), null!, new AudioSession(), null!, null!)
+        public ChatPageViewModel CreatePage(IUserSettingsService? settings = null, InteractiveSession? interactive = null) =>
+            new(Dispatcher, settings ?? new Settings(), null!, null!, null!, null!, null!, new ReadAloud(), null!, Events,
+                null!, new ChatMessageViewModelFactory(), null!, null!, null!, null!, new Logger(), null!, Service,
+                Conversations, new UserSession(), null!, new AudioSession(), null!, null!, interactive: interactive)
         {
             CurrentConversation = new ConversationViewModel
             {
