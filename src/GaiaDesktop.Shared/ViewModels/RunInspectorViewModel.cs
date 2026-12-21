@@ -175,7 +175,7 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
     [RelayCommand]
     public void ChooseRating(string value)
     {
-        if (value is not ("positive" or "negative"))
+        if (value == Rating || value is not ("positive" or "negative"))
             return;
 
         Rating = value;
@@ -190,6 +190,8 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
         OnPropertyChanged(nameof(ShowReasons));
         OnPropertyChanged(nameof(HasRating));
     }
+
+    partial void OnReasonIndexChanged(int value) => Notice = null;
 
     [RelayCommand]
     public async Task SaveFeedbackAsync()

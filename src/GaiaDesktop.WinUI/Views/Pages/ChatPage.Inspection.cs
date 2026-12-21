@@ -15,6 +15,7 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 public sealed partial class ChatPage
 {
     private IGaiaAuthorizationNotifications? _inspectionAuthorization;
+    private Window? _measurementWindow;
     private double _inspectorWidth = 440;
     private bool _inspectionLoaded;
 
@@ -33,15 +34,35 @@ public sealed partial class ChatPage
 
         if (_inspectionLoaded && ChatViewModel.RenderTimings?.Sampling == true)
         {
+            if (_measurementWindow == null && App.MainWindow is { } window)
+            {
+                _measurementWindow = window;
+                window.Activated += MeasurementWindowActivated;
+            }
+
             ChatListView.LayoutUpdated -= ObserveRenderedRows;
             ChatListView.LayoutUpdated += ObserveRenderedRows;
         }
+    }
+
+    private void MeasurementWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        // A full trip to another app can occur between two layout passes.
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+            ChatViewModel.RenderTimings?.Reset();
     }
 
     private void DeactivateInspection(object sender, RoutedEventArgs args)
     {
         _inspectionLoaded = false;
         ChatListView.LayoutUpdated -= ObserveRenderedRows;
+        ChatViewModel.RenderTimings?.Reset();
+
+        if (_measurementWindow != null)
+        {
+            _measurementWindow.Activated -= MeasurementWindowActivated;
+            _measurementWindow = null;
+        }
 
         if (_inspectionAuthorization != null)
             _inspectionAuthorization.AuthorizationChanged -= InspectionAuthorizationChanged;
@@ -123,6 +144,9 @@ public sealed partial class ChatPage
 
         var narrow = ChatLayout.ActualWidth < 980;
         var cover = narrow && InspectionHost.Visibility == Visibility.Visible;
+        if (cover)
+            ChatViewModel.RenderTimings?.Reset();
+
         ChatSurface.Visibility = cover ? Visibility.Collapsed : Visibility.Visible;
         InspectionResize.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetColumn(InspectionHost, narrow ? 0 : 1);

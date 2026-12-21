@@ -146,6 +146,35 @@ public sealed class RunInspectorTests
     }
 
     [Fact]
+    public async Task RepeatedRatingKeepsSelectedReasonAndEditingClearsConfirmation()
+    {
+        var owner = new Owner();
+        var client = owner.Client(request => Task.FromResult(request.RequestUri!.Segments[^1] switch
+        {
+            "feedback" => """{"ok":true}""",
+            "config" => """{"inspectionEnabled":true}""",
+            _ => JsonSerializer.Serialize(Snapshot("run"), GaiaJson.Options),
+        }));
+
+        using var service = new RunExperienceService(client, owner, owner);
+        using var vm = new RunInspectorViewModel(client, service);
+        await vm.InitializeAsync();
+        await vm.OpenAsync("run");
+
+        vm.ChooseRating("negative");
+        vm.ReasonIndex = 2;
+        vm.ChooseRating("negative");
+        Assert.Equal(2, vm.ReasonIndex);
+
+        await vm.SaveFeedbackAsync();
+        Assert.Equal("Feedback saved.", vm.Notice);
+        vm.ReasonIndex = 3;
+        Assert.Null(vm.Notice);
+        vm.ChooseRating("positive");
+        Assert.Equal(0, vm.ReasonIndex);
+    }
+
+    [Fact]
     public async Task MissingOptionalCapabilityNeverOpensAnInspectorOrCollectsSamples()
     {
         var owner = new Owner();
