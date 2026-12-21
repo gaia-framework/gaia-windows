@@ -9,6 +9,8 @@ cp /viewer/build.ts /app/build-computers-viewer.mts
 node /app/build-computers-viewer.mts
 ```
 
-The app packages `index.html`, `theme.css`, `viewer.css`, `viewer.js` and the generated license notices. Keep the wrapper and generated assets at the same revision across Android and Windows. The backend selects HTTPS VP8 or LiveKit for the chosen profile.
+The app packages `index.html`, `theme.css`, `viewer.css`, `viewer.js` and the generated license notices. Keep the shared `viewer.tsx` and Framework revision in sync with the Android client. Each app builds its own `viewer.js` from its platform-specific `bridge.ts`. The backend selects HTTPS VP8 or LiveKit for the chosen profile.
 
-The WinUI bridge uses a restricted WebView2 virtual host and validates the source of incoming messages. The dialog cancels its requests and clears its WebView on close and sign-out. Generated assets live in `src/GaiaDesktop.WinUI/Assets/ComputerViewer`.
+The viewer connects only through WebView2 at `https://gaia-desktop.local/index.html`. Without that host, it stops before sending a ready message. The WinUI dialog validates the source of incoming messages, cancels requests and clears its WebView on close and sign-out. Generated assets live in `src/GaiaDesktop.WinUI/Assets/ComputerViewer`.
+
+Run `node --test scripts/computers-viewer/bridge.test.mjs` from the repository root with Node.js 22.18 or later. After rebuilding, open the desktop in WinUI, take and return control, then close and reopen the dialog to check the video connection.

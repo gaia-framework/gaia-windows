@@ -33,6 +33,7 @@
     <Compile Include="..\GaiaDesktop.WinUI.Controls\MarkdownRunChunks.cs" Link="Markdown\MarkdownRunChunks.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Helpers\DialogViewport.cs" Link="DialogViewport.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Views\Companion\DeferredCompanionAction.cs" Link="Companion\DeferredCompanionAction.cs" />
+    <Compile Include="..\GaiaDesktop.WinUI\Services\Navigation\IntegrationCallbackHandler.cs" Link="Navigation\IntegrationCallbackHandler.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceCompanionWindowState.cs" Link="Companion\VoiceCompanionWindowState.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Controls\GoogleDownloadOperation.cs" Link="GoogleDownloadOperation.cs" />
     <Compile Include="..\GaiaDesktop.WinUI\Services\Voice\VoiceRoomControlReceipt.cs" Link="VoiceRoomControlReceipt.cs" />
