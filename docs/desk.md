@@ -4,7 +4,7 @@ Open **Desk** from Activity, **Open Desk** from Integrations, or **Desk** in the
 
 ## Ask GAIA about email
 
-Choose **Mail → Ask GAIA** to open a new chat with an editable, unsent prompt. Your normal chat draft stays separate. No mailbox data is copied into the new chat. Use a regular chat or supported voice call with integrations enabled. Fresh chats and project-only conversations cannot prepare private Desk items.
+Choose **Mail → Ask GAIA** to open a new regular chat with an editable, unsent prompt. This chat uses your regular memory settings even if Fresh is your default. Your other chats, default setting and normal chat draft stay unchanged. No mailbox data is copied into the new chat. Use a regular chat or supported voice call with integrations enabled. Fresh chats and project-only conversations cannot prepare private Desk items.
 
 To choose what GAIA can use, expand **Mail tools**. Start with identifying connected accounts, finding Desk items and preparing email. Select additional functions for organizing, summaries, attachments or follow-ups as needed. Only tools offered by the current server appear. The main switch applies to all tools selected in Settings for regular chats and calls. Choices save immediately and do not grant mailbox permissions. Start a new call after changing tools.
 

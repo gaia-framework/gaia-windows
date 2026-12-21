@@ -207,6 +207,10 @@ public sealed partial class DeskViewModel(
     [RelayCommand]
     public Task OpenAsync(string id) => RunAsync(async token =>
     {
+        // A failed status check must leave the previous preview visible but non-actionable.
+        if (Review?.IsPending == true)
+            DecisionBlocked = true;
+
         var item = await client.GetItemAsync(id, token);
         EnsureCurrent(token);
 

@@ -230,6 +230,35 @@ public sealed partial class DeskTests
     }
 
     [Fact]
+    public async Task FailedStatusCheckLocksThePreviousPreviewUntilASuccessfulRead()
+    {
+        using var host = new Host();
+        host.Pending = host.Pending with { Input = ProposedReply("send") };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        var previous = desk.Review;
+        Assert.True(desk.CanApprove);
+
+        host.UnavailableReview = true;
+        await desk.OpenAsync(ReviewId);
+
+        Assert.Same(previous, desk.Review);
+        Assert.False(desk.CanApprove);
+        Assert.False(desk.CanCancel);
+        Assert.False(desk.CanEdit);
+        Assert.False(desk.CanChangeMailAction);
+
+        host.UnavailableReview = false;
+        await desk.ApproveAsync();
+        Assert.Empty(host.Decisions);
+        host.Pending = host.Pending with { Revision = 2, Input = ProposedReply("draft") };
+        await desk.OpenAsync(ReviewId);
+        Assert.Equal("draft", desk.Review!.Item.Input.Kind);
+        Assert.True(desk.CanApprove);
+        Assert.Empty(host.Decisions);
+    }
+
+    [Fact]
     public async Task ExpiryDuringReviewStopsDispatch()
     {
         using var host = new Host();
@@ -1104,6 +1133,7 @@ public sealed partial class DeskTests
         public TaskCompletionSource? WaitingOnDraft { get; init; }
         public TaskCompletionSource DraftStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool SwitchOnRead { get; set; }
+        public bool UnavailableReview { get; set; }
         public string? Link { get; set; }
         public int LinkRequests { get; private set; }
         public string? FileName { get; private set; }
@@ -1297,6 +1327,9 @@ public sealed partial class DeskTests
                 output.Headers.ContentDisposition = new("attachment") { FileName = "report.exe" };
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = output };
             }
+
+            if (UnavailableReview && path.EndsWith("/items/" + ReviewId, StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
 
             if (SwitchOnRead)
             {

@@ -63,7 +63,9 @@ public sealed class ChatImageDraftSettingsTests
         {
             await model.InitializeDeskMailChatAsync();
             Assert.Null(model.CurrentConversation.Id);
-            Assert.Null(model.CurrentConversation.Fresh);
+            Assert.False(model.CurrentConversation.Fresh);
+            Assert.Null(model.CurrentConversation.ProjectId);
+            Assert.True(string.IsNullOrEmpty(model.CurrentConversation.AssistantId));
             Assert.Empty(model.AttachedImages);
             Assert.Empty(model.Messages);
             Assert.Equal("Help me with my email. ", model.UserInput);
@@ -76,6 +78,21 @@ public sealed class ChatImageDraftSettingsTests
         var original = drafts.Take("new:default");
         Assert.Equal("Existing draft", original!.Text);
         Assert.Equal("private.jpg", Assert.Single(original.Uploads));
+    }
+
+    [Fact]
+    public async Task OnlyTheExplicitMailHandoffSelectsARegularChat()
+    {
+        using var model = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
+
+        await model.InitializeDeskMailChatAsync();
+        Assert.False(model.CurrentConversation.Fresh);
+
+        await model.InitializeInstantChat();
+        Assert.Null(model.CurrentConversation.Fresh);
+
+        await model.InitializeInstantChat(isolatedDraft: true);
+        Assert.Null(model.CurrentConversation.Fresh);
     }
 
     [Fact]

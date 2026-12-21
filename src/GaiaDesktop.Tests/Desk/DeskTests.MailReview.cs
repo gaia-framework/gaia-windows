@@ -81,6 +81,26 @@ public sealed partial class DeskTests
     }
 
     [Fact]
+    public async Task RefreshingTheOriginalContactKeepsAReplyInItsThread()
+    {
+        using var host = new Host();
+        var proposal = ProposedReply("send") with { To = ["test@example.test", "other@example.test"] };
+        host.Pending = host.Pending with { Input = proposal };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        desk.Edit();
+
+        desk.Editor!.Select("people", new("person", "Contact", "", "test@example.test", "v2"), DeskAccount.Private);
+        await desk.PrepareAsync();
+
+        var revised = Assert.IsType<DeskInput>(host.LastInput);
+        Assert.Equal(proposal.To, revised.To);
+        Assert.Equal(proposal.ResourceId, revised.ResourceId);
+        Assert.Equal("v2", Assert.Single(revised.RecipientSources!).Version);
+        Assert.Empty(host.Decisions);
+    }
+
+    [Fact]
     public async Task ExpiryAndConcurrentVoiceEditsCannotTurnIntoAnApproval()
     {
         using var host = new Host();

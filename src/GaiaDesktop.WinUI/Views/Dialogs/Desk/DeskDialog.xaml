@@ -88,11 +88,12 @@
                         <Button Content="Find contacts" AccessKey="F" Command="{Binding BrowsePeopleCommand}" IsEnabled="{Binding Ready}" />
                     </toolkit:WrapPanel>
                     <StackPanel Spacing="10" Visibility="{Binding MailSection, Converter={StaticResource Show}}">
-                        <TextBlock Text="Ask GAIA in a regular chat or call to draft a reply, summarize a thread or organize messages."
+                        <TextBlock Text="Ask GAIA to draft a reply, summarize a thread or organize messages. This opens a regular chat even if Fresh is your default. Nothing is sent automatically."
                                    Style="{StaticResource Note}" />
                         <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                             <Button Content="Ask GAIA" AccessKey="A" Click="AskAboutMail" Style="{ThemeResource AccentButtonStyle}"
-                                    ToolTipService.ToolTip="Start a chat about email. Nothing is sent automatically." />
+                                    AutomationProperties.HelpText="Start a regular chat about email even if Fresh is your default. Nothing is sent automatically."
+                                    ToolTipService.ToolTip="Start a regular chat about email" />
                             <Button Content="Follow-ups" Command="{Binding OpenFollowUpsCommand}" IsEnabled="{Binding CanOpenMail}" />
                             <Button Content="Inbox briefings" Command="{Binding OpenBriefingsCommand}" IsEnabled="{Binding CanOpenMail}" />
                         </toolkit:WrapPanel>

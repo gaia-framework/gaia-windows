@@ -739,12 +739,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public async Task InitializeDeskMailChatAsync()
         {
             // No account, recipient, provider text or selected review is copied to the composer.
-            await StartInstantChat(null, "new:desk:mail");
+            await StartInstantChat(null, "new:desk:mail", fresh: false);
             if (UserInput.Length == 0 && AttachedImages.Count == 0 && !HasSavedImageReferences)
                 UserInput = "Help me with my email. ";
         }
 
-        private Task StartInstantChat(PromptDto? promptDto, string draftKey)
+        private Task StartInstantChat(PromptDto? promptDto, string draftKey, bool? fresh = null)
         {
             var instructions = (promptDto != null && !string.IsNullOrEmpty(promptDto.Content)) ? promptDto.Content : null;
             var model = _userSettingsService.Get<string>(UserSettings.ChatModel) ?? ModelConstants.DefaultChatModel;
@@ -753,6 +753,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Title = "New Chat",
                 Model = model,
                 Id = null,
+                Fresh = fresh,
                 Instructions = instructions ?? string.Empty
             };
             _userSessionService.SetActiveConversation(null);

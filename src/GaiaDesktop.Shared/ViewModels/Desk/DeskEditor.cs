@@ -470,12 +470,7 @@ public sealed partial class DeskEditor : ObservableObject
                 if (entry.Email == null || entry.Version == null || source == null)
                     return;
 
-                var key = RecipientKey(entry.Email);
-                recipientSources.RemoveAll(row => RecipientKey(row.Email) == key);
-                recipientSources.Add(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
-                To = string.Join(", ", (Split(To) ?? [])
-                    .Where(address => RecipientKey(address) != key)
-                    .Append(entry.Email));
+                SelectRecipient(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
                 break;
             case "mailFolder":
             case "folder":
@@ -504,6 +499,21 @@ public sealed partial class DeskEditor : ObservableObject
 
                 break;
         }
+    }
+
+    private void SelectRecipient(DeskRecipientSource contact)
+    {
+        var key = RecipientKey(contact.Email);
+        recipientSources.RemoveAll(row => RecipientKey(row.Email) == key);
+        recipientSources.Add(contact);
+
+        // Refreshing contact evidence must keep a threaded reply's original sender first.
+        var addresses = Split(To) ?? [];
+        var index = Array.FindIndex(addresses, address => RecipientKey(address) == key);
+        if (index >= 0)
+            addresses[index] = contact.Email;
+
+        To = Addresses(index >= 0 ? addresses : [.. addresses, contact.Email]);
     }
 
     // Preserve the selected spelling for provider verification. Only the domain is case insensitive.

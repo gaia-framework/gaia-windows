@@ -13,11 +13,12 @@
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 - Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
-- Choose mail tools in Personal desk, start an unsent chat and review work from chat or voice. Switch between sending and saving a draft before confirming. Open supported original messages in Gmail or Outlook.
+- Choose mail tools in Personal desk and use **Ask GAIA** to start a regular chat even if Fresh is your default. Review work from chat or voice, switch between sending and saving a draft before confirming, and open supported original messages in Gmail or Outlook.
 - Keep Google and Microsoft permission changes, disconnects and calendar settings with the original account and server during sign-in refresh. Use the older request format when no Desk access is enabled or selected.
 - Stop reconnects and pending integration actions when the session or reviewed account changes. Keep selected contacts verified through email domain capitalization changes and clear their addresses when switching mailboxes.
 - See the account and version of each selected contact in Desk. Reviews with unsupported contact fields can be cancelled but cannot be approved.
-- Changing a reply clears its previous recipients. Reopened replies check the original sender and subject. Desk checks document fingerprints before sending an attachment or saving a download.
+- Changing a reply clears its previous recipients. Refreshing a contact keeps the original sender first. A failed status check locks pending decisions until Desk retrieves the latest review.
+- Reopened replies check the original sender and subject. Desk checks document fingerprints before sending an attachment or saving a download.
 - Desk explains which Google Docs text changes, where to edit Microsoft contacts and which file destinations are supported.
 - Choose among contact addresses, link private nicknames, check mailbox drafts and reuse reviewed documents for private revisions, cloud copies or separate email drafts. Each change still requires review.
 - Open private Desk items while Google and Microsoft load. Account lists update without resetting your work, and a slow provider can time out independently.
