@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using GaiaDesktop.Shared.ViewModels.Voice;
+using GaiaDesktop.WinUI.Views.Controls.Voice;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
@@ -150,8 +151,9 @@ public sealed partial class VoiceActivityDialog : ContentDialog
         TaskList.Focus(FocusState.Programmatic);
     }
 
-    private void RequestDesk(object? sender, VoiceDeskReview review)
+    private void RequestDesk(object? sender, DeskReviewRequestedEventArgs args)
     {
+        var review = args.Review;
         if (review.Task != selected || !review.IsCurrent(owner.Tasks))
             return;
 

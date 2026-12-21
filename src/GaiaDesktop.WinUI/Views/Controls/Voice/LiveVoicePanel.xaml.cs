@@ -190,10 +190,10 @@ public sealed partial class LiveVoicePanel : UserControl
 
     private async void Activity_Click(object sender, RoutedEventArgs args) => await ShowActivityAsync();
 
-    private async void OpenDesk(object? sender, VoiceDeskReview review)
+    private async void OpenDesk(object? sender, DeskReviewRequestedEventArgs args)
     {
-        if (!activityOpen && ViewModel is { } owner && review.IsCurrent(owner.Tasks))
-            await Dialogs.DeskDialog.ShowDeskAsync(this, review.ReviewId);
+        if (!activityOpen && ViewModel is { } owner)
+            await ShowDeskReviewAsync(owner, args.Review);
     }
 
     private async Task ShowActivityAsync()
@@ -217,7 +217,7 @@ public sealed partial class LiveVoicePanel : UserControl
                     break;
 
                 selectedRunId = dialog.DeskReview is { } review
-                    ? await ShowDeskFromActivityAsync(owner, review)
+                    ? await ShowDeskReviewAsync(owner, review)
                     : await ShowSubagentsAsync(owner, dialog.SubagentTask);
 
                 if (selectedRunId == null)
@@ -232,7 +232,7 @@ public sealed partial class LiveVoicePanel : UserControl
         }
     }
 
-    private async Task<string?> ShowDeskFromActivityAsync(LiveCallViewModel owner, VoiceDeskReview review)
+    private async Task<string?> ShowDeskReviewAsync(LiveCallViewModel owner, VoiceDeskReview review)
     {
         if (!review.IsCurrent(owner.Tasks))
             return null;
