@@ -105,6 +105,7 @@
                             <Button Content="Open Desk" Click="OpenDesk"
                                     ToolTipService.ToolTip="Review contacts, email and files" />
                             <Button x:Name="RefreshButton" AutomationProperties.Name="Refresh integrations"
+                                    Visibility="{Binding CanRefresh, Converter={StaticResource BoolToVis}}"
                                     Command="{Binding RetryCommand}" ToolTipService.ToolTip="Refresh integrations">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <SymbolIcon Symbol="Refresh" />
@@ -122,7 +123,8 @@
                             Severity="Error"
                             Title="Couldn’t load integrations">
                             <InfoBar.ActionButton>
-                                <Button Command="{Binding RetryCommand}" Content="Try again" />
+                                <Button Command="{Binding RetryCommand}" Content="Try again"
+                                        Visibility="{Binding CanRefresh, Converter={StaticResource BoolToVis}}" />
                             </InfoBar.ActionButton>
                         </InfoBar>
 

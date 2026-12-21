@@ -180,6 +180,40 @@ public sealed partial class SettingsCatalogTests
         Assert.Empty(service.VersionedUpdates);
     }
 
+    [Fact]
+    public async Task RefreshRemainsAvailableAfterAnOutageButStopsWhenTheSessionEnds()
+    {
+        var service = ContactService("google");
+        var session = new IntegrationSession();
+        using var model = CreateIntegrationsViewModel(service, session: session);
+        service.FailLoad = true;
+        await model.LoadAsync();
+
+        Assert.True(model.HasError);
+        Assert.True(model.CanRefresh);
+        Assert.True(model.RetryCommand.CanExecute(null));
+
+        service.FailLoad = false;
+        await model.RetryCommand.ExecuteAsync(null);
+        Assert.Single(model.Integrations);
+
+        var next = new TaskCompletionSource<GoogleIntegrationAccountsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.GoogleAccountsLoader = () => next.Task;
+        var pending = model.RetryCommand.ExecuteAsync(null);
+        Assert.True(model.IsLoading);
+
+        session.SwitchUser();
+        Assert.False(model.IsLoading);
+        Assert.False(model.CanRefresh);
+
+        next.SetResult(service.GoogleAccounts);
+        await pending;
+
+        Assert.False(model.RetryCommand.CanExecute(null));
+        Assert.Empty(model.Integrations);
+        Assert.Contains("Reopen Integrations", model.ErrorMessage);
+    }
+
     private static async Task ChangePageAsync(IntegrationsSettingsPageViewModel model, IntegrationSession session, string change)
     {
         switch (change)

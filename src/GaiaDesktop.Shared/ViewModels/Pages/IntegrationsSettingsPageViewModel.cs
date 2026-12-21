@@ -100,7 +100,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _server = endpoint.ApiBaseUrl;
             _generation = _authority?.AuthorizationGeneration;
 
-            LoadCommand = new AsyncRelayCommand(LoadAsync);
+            LoadCommand = new AsyncRelayCommand(LoadAsync, () => CanRefresh);
             RetryCommand = LoadCommand;
             _eventAggregator.OAuthCallbackReceived += EventAggregator_OAuthCallbackReceived;
             _permissionWrites.Changed += PermissionWritesChanged;
@@ -163,6 +163,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+        public bool CanRefresh => Current;
 
         public bool IsEmpty => !IsLoading && !HasError && !_integrationsService.SupportsMcpManagement && Integrations.Count == 0;
 
@@ -404,6 +406,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _permissionDrafts.Clear();
                 Integrations = [];
                 ConnectedAccountCount = 0;
+                IsLoading = false;
+                OnPropertyChanged(nameof(CanRefresh));
+                LoadCommand.NotifyCanExecuteChanged();
                 ErrorMessage = "Your session changed. Reopen Integrations to review this account.";
             });
         }
