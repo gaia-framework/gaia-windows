@@ -8,6 +8,9 @@ public sealed record DeskOverview(DeskItem[] Items, DeskEntry[] Contacts);
 
 public sealed record DeskSearch(DeskEntry[] Entries, bool Partial);
 
+/// <summary>Current provider status of the saved copy. No provider content is returned.</summary>
+public sealed record DeskDraftCheck(string Status);
+
 public sealed record DeskEntry(
     string Id,
     string Title,
@@ -17,7 +20,18 @@ public sealed record DeskEntry(
     string? Kind = null,
     string? Phone = null,
     string? Alias = null,
-    string? FollowUpEmail = null);
+    string? FollowUpEmail = null)
+{
+    public string[]? OtherEmails { get; init; }
+
+    public string? Relationship { get; init; }
+
+    public string? ImportantDate { get; init; }
+
+    public string? MailState { get; init; }
+
+    public bool? CanReply { get; init; }
+}
 
 public sealed record DeskRecipientSource(
     string Provider, string Id, string Version, string Email, string? ProviderAccountId = null);
@@ -29,6 +43,12 @@ public sealed record DeskInput(string Kind, string Provider, string Title)
     public string? Body { get; init; }
 
     public string? Email { get; init; }
+
+    public string[]? OtherEmails { get; init; }
+
+    public string? Relationship { get; init; }
+
+    public string? ImportantDate { get; init; }
 
     public string? Alias { get; init; }
 
@@ -55,6 +75,12 @@ public sealed record DeskInput(string Kind, string Provider, string Title)
     public string[]? Ids { get; init; }
 
     public string? AttachmentId { get; init; }
+
+    public string? SourceDocumentId { get; init; }
+
+    public string? ReplySubject { get; init; }
+
+    public string? ReplyBody { get; init; }
 
     public string? Id { get; init; }
 

@@ -85,8 +85,18 @@ public sealed partial class DeskDialog : ContentDialog
 
     private void Updated(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(vm.Home) or nameof(vm.Review) or nameof(vm.Choosing))
-            DispatcherQueue.TryEnqueue(() => Scroll.ChangeView(null, 0, null, true));
+        if (args.PropertyName is not (nameof(vm.Home) or nameof(vm.Review) or nameof(vm.Choosing)))
+            return;
+
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded)
+                return;
+
+            Scroll.ChangeView(null, 0, null, true);
+            if (vm.Choosing && vm.CanInteract)
+                SearchField.Focus(FocusState.Programmatic);
+        });
     }
 
     private async void OpenReview(object sender, RoutedEventArgs args)

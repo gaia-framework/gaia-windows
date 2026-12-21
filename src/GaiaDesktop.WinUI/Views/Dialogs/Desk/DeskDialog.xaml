@@ -64,7 +64,7 @@
                                   MinWidth="190" PlaceholderText="Choose an action" SelectedIndex="0" />
                         <Button Content="Start" Command="{Binding CreateCommand}" IsEnabled="{Binding Ready}"
                                 CommandParameter="{Binding SelectedItem, ElementName=Operation}" Style="{ThemeResource AccentButtonStyle}" />
-                        <Button Content="Find contacts" Command="{Binding BrowsePeopleCommand}" IsEnabled="{Binding Ready}" />
+                        <Button Content="Find contacts" AccessKey="F" Command="{Binding BrowsePeopleCommand}" IsEnabled="{Binding Ready}" />
                         <Button Content="Inbox briefings" Command="{Binding OpenBriefingsCommand}" IsEnabled="{Binding Ready}" />
                         <Button Content="Mail follow-ups" Command="{Binding OpenFollowUpsCommand}" IsEnabled="{Binding Ready}" />
                         <Button Content="Refresh" Command="{Binding RefreshCommand}" />
@@ -183,7 +183,7 @@
                 </StackPanel>
 
                 <StackPanel Visibility="{Binding Editing, Converter={StaticResource Show}}" Spacing="12">
-                    <TextBlock Text="{Binding Editor.Operation.Label}" Style="{StaticResource Heading}" />
+                    <TextBlock Text="{Binding Editor.Heading}" Style="{StaticResource Heading}" />
                     <TextBlock Text="{Binding Editor.Message}" Style="{StaticResource Note}" />
                     <TextBlock Text="Enable the required access for a connected account in Integrations first."
                                Visibility="{Binding Editor.NoAccounts, Converter={StaticResource Show}}" TextWrapping="Wrap" />
@@ -193,8 +193,16 @@
                                Visibility="{Binding Editor.AccountReference, Converter={StaticResource IfText}}" />
                     <TextBlock Text="{Binding Editor.AccountHint}" Style="{StaticResource Note}"
                                Visibility="{Binding Editor.AccountHint, Converter={StaticResource IfText}}" />
-                    <Button Content="{Binding Editor.FindLabel}" Visibility="{Binding Editor.CanPickSource, Converter={StaticResource Show}}"
-                            Command="{Binding ChooseCommand}" CommandParameter="source" />
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Visibility="{Binding Editor.CanPickSource, Converter={StaticResource Show}}">
+                        <Button Content="{Binding Editor.FindLabel}" Command="{Binding ChooseCommand}" CommandParameter="source" />
+                        <Button Content="Link a nickname" Command="{Binding ChooseCommand}" CommandParameter="link"
+                                Visibility="{Binding Editor.CanLinkContact, Converter={StaticResource Show}}" />
+                    </toolkit:WrapPanel>
+                    <StackPanel Spacing="6" Visibility="{Binding Editor.Linked, Converter={StaticResource Show}}">
+                        <TextBlock Text="{Binding Editor.LinkedAddress}" Style="{StaticResource Note}" />
+                        <Button Content="Remove link" Command="{Binding Editor.UnlinkCommand}"
+                                Visibility="{Binding Editor.CanRemoveLink, Converter={StaticResource Show}}" />
+                    </StackPanel>
                     <StackPanel Spacing="4" Visibility="{Binding Editor.HasResource, Converter={StaticResource Show}}">
                         <ContentPresenter Content="{Binding Editor.Resource}" ContentTemplate="{StaticResource Result}" />
                         <Button Content="Remove source" Command="{Binding Editor.ClearResourceCommand}" />
@@ -222,14 +230,25 @@
                                    Visibility="{Binding Editor.AttachmentReference, Converter={StaticResource IfText}}" />
                     </StackPanel>
                     <TextBox Header="{Binding Editor.Operation.TitleLabel}" Text="{Binding Editor.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             TextWrapping="Wrap" />
+                             IsReadOnly="{Binding Editor.IsCloudCopy}" TextWrapping="Wrap" />
                     <StackPanel Spacing="8" Visibility="{Binding Editor.Operation.IsContact, Converter={StaticResource Show}}">
-                        <TextBox Header="Email address" Text="{Binding Editor.Email, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Header="Email address" IsReadOnly="{Binding Editor.Linked}" Text="{Binding Editor.Email, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Header="Additional email addresses" PlaceholderText="Separate addresses with commas"
+                                 Visibility="{Binding Editor.CanAddEmails, Converter={StaticResource Show}}"
+                                 TextWrapping="Wrap" Text="{Binding Editor.OtherEmails, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <TextBox Header="Phone number" Text="{Binding Editor.Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBox Header="Nickname" Visibility="{Binding Editor.ShowAlias, Converter={StaticResource Show}}" Text="{Binding Editor.Alias, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <StackPanel Spacing="8" Visibility="{Binding Editor.ShowAlias, Converter={StaticResource Show}}">
+                            <TextBlock Text="Only in GAIA" Margin="0,6,0,0" FontWeight="SemiBold" />
+                            <TextBox Header="Nickname" Text="{Binding Editor.Alias, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Header="Relationship" Text="{Binding Editor.Relationship, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Header="Important date" PlaceholderText="YYYY-MM-DD" MaxLength="10"
+                                     Text="{Binding Editor.ImportantDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
                     </StackPanel>
                     <ComboBox Header="File format" Style="{StaticResource Picker}" ItemsSource="{Binding Editor.Formats}"
-                              SelectedItem="{Binding Editor.Format, Mode=TwoWay}" Visibility="{Binding Editor.Operation.IsDocument, Converter={StaticResource Show}}" />
+                              SelectedItem="{Binding Editor.Format, Mode=TwoWay}" Visibility="{Binding Editor.CanChooseFormat, Converter={StaticResource Show}}" />
+                    <TextBlock Text="{Binding Editor.Format.Label}" Style="{StaticResource Note}"
+                               Visibility="{Binding Editor.IsCloudCopy, Converter={StaticResource Show}}" />
                     <ComboBox Header="Change to make" Style="{StaticResource Picker}" ItemsSource="{Binding Editor.Actions}"
                               SelectedItem="{Binding Editor.Action, Mode=TwoWay}" Visibility="{Binding Editor.Operation.IsOrganize, Converter={StaticResource Show}}" />
                     <Button Content="{Binding Editor.DestinationLabel}" Command="{Binding ChooseCommand}" CommandParameter="mailFolder"
@@ -241,19 +260,27 @@
                         <TextBlock Text="{Binding Editor.Destination}" TextWrapping="Wrap" />
                         <Button Content="Clear destination" Command="{Binding Editor.ClearDestinationCommand}" />
                     </StackPanel>
-                    <TextBox Header="Content" Text="{Binding Editor.Body, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Header="Content" Text="{Binding Editor.Body, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Editor.IsCloudCopy}"
                              TextWrapping="Wrap" AcceptsReturn="True" MinHeight="156" MaxHeight="360" ScrollViewer.VerticalScrollBarVisibility="Auto"
                              Visibility="{Binding Editor.Operation.HasBody, Converter={StaticResource Show}}" />
+                    <StackPanel Spacing="8" Visibility="{Binding Editor.HasReply, Converter={StaticResource Show}}">
+                        <TextBlock Text="Suggested email · saved privately with this document" Style="{StaticResource Note}" />
+                        <TextBox Header="Subject" Text="{Binding Editor.ReplySubject, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Header="Message" TextWrapping="Wrap" MinHeight="96" MaxHeight="240" AcceptsReturn="True"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 Text="{Binding Editor.ReplyBody, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
                 </StackPanel>
 
                 <StackPanel Visibility="{Binding Choosing, Converter={StaticResource Show}}" Spacing="12">
                     <TextBlock Text="{Binding SearchHeading}" Style="{StaticResource Heading}" />
                     <ComboBox Header="Search in" Style="{StaticResource Picker}" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source, Mode=TwoWay}" />
-                    <TextBox Header="Search" PlaceholderText="Enter a search or leave blank to browse" MaxLength="200"
+                    <TextBlock Text="{Binding SearchHint}" Style="{StaticResource Note}" Visibility="{Binding SearchHint, Converter={StaticResource IfText}}" />
+                    <TextBox x:Name="SearchField" Header="Search" AccessKey="Q" PlaceholderText="Enter a search or leave blank to browse" MaxLength="200"
                              Text="{Binding Query, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchKeyDown" />
                     <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                         <Button Content="Search" Command="{Binding SearchCommand}" Style="{ThemeResource AccentButtonStyle}" />
-                        <Button Content="Done" Command="{Binding CloseSearchCommand}" />
+                        <Button Content="Done" AccessKey="D" Command="{Binding CloseSearchCommand}" />
                     </toolkit:WrapPanel>
                     <ItemsControl ItemsSource="{Binding Results}">
                         <ItemsControl.ItemTemplate>
@@ -288,9 +315,17 @@
                         <Button Content="Edit" Command="{Binding EditCommand}" Visibility="{Binding CanEdit, Converter={StaticResource Show}}" />
                         <Button Content="Cancel request" Command="{Binding CancelCommand}" Visibility="{Binding CanCancel, Converter={StaticResource Show}}" />
                         <Button Content="Save a copy to this PC" Command="{Binding ExportCommand}" Visibility="{Binding Review.CanExport, Converter={StaticResource Show}}" />
+                        <Button Content="Revise a copy" Command="{Binding ReuseDocumentCommand}" CommandParameter="revise"
+                                Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
+                        <Button Content="Save to cloud" Command="{Binding ReuseDocumentCommand}" CommandParameter="cloud"
+                                Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
+                        <Button Content="Attach to a draft" Command="{Binding ReuseDocumentCommand}" CommandParameter="draft"
+                                Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
+                        <Button Content="Check mailbox draft" Command="{Binding CheckDraftCommand}" Visibility="{Binding Review.CanCheckDraft, Converter={StaticResource Show}}" />
+                        <Button Content="Create draft copy" Command="{Binding CopyDraftCommand}" Visibility="{Binding Review.IsDraft, Converter={StaticResource Show}}" />
                         <Button Content="Prepare to send" Command="{Binding UseDraftCommand}" Visibility="{Binding Review.IsDraft, Converter={StaticResource Show}}" />
                         <Button Content="Check status" Command="{Binding OpenCommand}" CommandParameter="{Binding Review.Item.Id}" />
-                        <Button Content="Back to Desk" Command="{Binding RefreshCommand}" />
+                        <Button Content="Back to Desk" AccessKey="B" Command="{Binding RefreshCommand}" />
                     </toolkit:WrapPanel>
                 </StackPanel>
             </StackPanel>

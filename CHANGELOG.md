@@ -8,6 +8,9 @@
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 - Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
 - Changing a reply clears its previous recipients. Desk checks document fingerprints before sending an attachment or saving a download.
+- Desk explains which Google Docs text changes, where to edit Microsoft contacts and which file destinations are supported.
+- Choose among contact addresses, link private nicknames, check mailbox drafts and reuse reviewed documents for private revisions, cloud copies or separate email drafts. Each change still requires review.
+- Load Google and Microsoft accounts together in Desk and Integrations. A slow account lookup can time out while the other account stays available.
 - Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
 - Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
 - Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. It also waits for live voice send cancellation to finish before releasing the connection. Existing integration calls remain available.

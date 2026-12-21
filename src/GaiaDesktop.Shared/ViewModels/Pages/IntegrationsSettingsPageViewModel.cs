@@ -158,6 +158,26 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _ => $"{ConnectedAccountCount} accounts connected",
         };
 
+        private async Task<(GoogleIntegrationAccountsResponse? Accounts, string Error)> LoadAccountsAsync(
+            string provider, bool available)
+        {
+            if (!available)
+                return (null, string.Empty);
+
+            try
+            {
+                var accounts = await _integrationsService.GetProviderAccountsAsync(provider)
+                    .WaitAsync(TimeSpan.FromSeconds(10));
+                return (accounts, string.Empty);
+            }
+            catch (Exception ex)
+            {
+                var name = provider == "google" ? "Google" : "Microsoft";
+                _loggerService.Error(ex, $"Failed to load {name} integration accounts.");
+                return (null, $"{name} account status could not be refreshed. Retry to load current permissions.");
+            }
+        }
+
         public async Task LoadAsync()
         {
             var generation = Interlocked.Increment(ref _loadGeneration);
@@ -183,39 +203,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var connected = (await connectedTask).Integrations;
                 var googleAvailable = available.FirstOrDefault(item => item.Provider == "google");
                 var hasGoogleConnections = connected.Any(item => item.Provider == "google");
-                GoogleIntegrationAccountsResponse? google = null;
-                var googleLoadError = string.Empty;
-
-                if (googleAvailable?.Enabled == true || hasGoogleConnections)
-                {
-                    try
-                    {
-                        google = await _integrationsService.GetGoogleAccountsAsync();
-                    }
-                    catch (Exception ex)
-                    {
-                        _loggerService.Error(ex, "Failed to load Google integration accounts.");
-                        googleLoadError = "Google account status could not be refreshed. Retry to load its current accounts and permissions.";
-                    }
-                }
-
                 var microsoftAvailable = available.FirstOrDefault(item => item.Provider == "microsoft");
                 var hasMicrosoftConnections = connected.Any(item => item.Provider == "microsoft");
-                GoogleIntegrationAccountsResponse? microsoft = null;
-                var microsoftLoadError = string.Empty;
+                var googleTask = LoadAccountsAsync("google", googleAvailable?.Enabled == true || hasGoogleConnections);
+                var microsoftTask = LoadAccountsAsync("microsoft", microsoftAvailable?.Enabled == true || hasMicrosoftConnections);
 
-                if (microsoftAvailable?.Enabled == true || hasMicrosoftConnections)
-                {
-                    try
-                    {
-                        microsoft = await _integrationsService.GetProviderAccountsAsync("microsoft");
-                    }
-                    catch (Exception ex)
-                    {
-                        _loggerService.Error(ex, "Failed to load Microsoft accounts.");
-                        microsoftLoadError = "Microsoft account status could not be refreshed. Retry to load current permissions.";
-                    }
-                }
+                var (google, googleLoadError) = await googleTask;
+                var (microsoft, microsoftLoadError) = await microsoftTask;
 
                 var connectedByProvider = connected
                     .GroupBy(item => item.Provider, StringComparer.OrdinalIgnoreCase)

@@ -46,6 +46,11 @@ public sealed class DeskReview(DeskItem item)
     public bool IsDraft => item is { Status: "completed", Input.Kind: "draft" }
         && item.Input.UnrecognizedFields is not { Count: > 0 };
 
+    public bool CanCheckDraft => IsDraft && item.Input.Provider is "google" or "microsoft";
+
+    public bool CanReuseDocument => CanExport && Document != null
+        && !string.IsNullOrWhiteSpace(item.Input.Body) && item.Input.UnrecognizedFields is not { Count: > 0 };
+
     public bool CanDecide(DateTimeOffset now) => IsPending && item.ExpiresAt > now
         && item.Revision > 0 && Guid.TryParseExact(item.Id, "D", out _) && item.Digest is { Length: 64 } && item.Digest.All(char.IsAsciiHexDigitLower);
 
@@ -74,6 +79,9 @@ public sealed class DeskReview(DeskItem item)
     public bool Matches(DeskItem current)
         => JsonSerializer.Serialize(item, GaiaJson.Options) == JsonSerializer.Serialize(current, GaiaJson.Options);
 
+    internal bool MatchesCopy(DeskInput copy) => CanReuseDocument && copy.Title == Title && copy.Body == item.Input.Body
+        && (copy.Format ?? "text") == (item.Input.Format ?? "text");
+
     public IEnumerable<DeskField> Fields
     {
         get
@@ -89,6 +97,12 @@ public sealed class DeskReview(DeskItem item)
 
             if (input.Body != null)
                 yield return new("Content", input.Body);
+
+            if (input.ReplySubject != null)
+                yield return new("Suggested email subject · private", input.ReplySubject);
+
+            if (input.ReplyBody != null)
+                yield return new("Suggested email · prepare separately", input.ReplyBody);
 
             if (item.Details is { Length: > 0 } details)
             {
@@ -114,6 +128,9 @@ public sealed class DeskReview(DeskItem item)
 
         if (input.ResourceId != null)
             yield return new("Source", input.ResourceId);
+
+        if (input.SourceDocumentId != null)
+            yield return new("Original private document", input.SourceDocumentId);
 
         if (input.Version != null)
             yield return new("Source version", input.Version);
@@ -141,6 +158,21 @@ public sealed class DeskReview(DeskItem item)
     {
         if (input.Email != null)
             yield return new("Email", input.Email);
+
+        foreach (var email in input.OtherEmails ?? [])
+            yield return new("Additional email", email);
+
+        if (input.Relationship != null)
+            yield return new("Relationship · private", input.Relationship);
+
+        if (input.ImportantDate != null)
+            yield return new("Important date · private", input.ImportantDate);
+
+        if (input.Kind == "contact")
+        {
+            foreach (var source in input.RecipientSources ?? [])
+                yield return new("Linked contact", $"{source.Provider} · {source.ProviderAccountId} · {source.Email}");
+        }
 
         if (input.Alias != null)
             yield return new("Nickname", input.Alias);

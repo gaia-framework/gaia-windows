@@ -7,18 +7,18 @@ public sealed record DeskOperation(string Kind, string Label, string Action, str
 {
     public static IReadOnlyList<DeskOperation> All { get; } =
     [
-        new("contact", "Contact", "Save contact", "Save privately or choose a connected address book. Search to update an existing contact."),
-        new("draft", "Email draft", "Save draft", "A draft stays in the selected mailbox or in GAIA until you choose to send it."),
+        new("contact", "Contact", "Save contact", "Create a contact or edit one in GAIA or Google. Private details stay in GAIA."),
+        new("draft", "Email draft", "Save draft", "Save privately or create a draft in the selected mailbox. Sending a separate copy leaves the draft in place."),
         new("send", "Send email", "Send email", "This sends an email from the selected account. Check the recipients before sending."),
         new("summary", "Summarize messages", "Summarize messages", "Search and select the messages to summarize. No replies will be sent."),
         new("organize", "Organize mail", "Apply mail changes", "Only the selected messages will change. New mail is excluded."),
         new("document", "New document", "Create document", "Create a new copy. Choose GAIA to download it or attach it to an email later."),
-        new("edit", "Edit Google Doc", "Replace document text", "This replaces all text and formatting in the first tab. Choose New document to keep the original intact."),
+        new("edit", "Edit Google Doc", "Replace document text", "Enter the full text for a single-tab Google Doc. Only the changed range is replaced. Its formatting may change."),
         new("compare", "Compare files", "Compare files", "Select two private documents or two Google Docs. Only their text is compared."),
         new("folder", "New folder", "Create folder", "Create a folder under the selected parent. Check who can access that location."),
-        new("rename", "Rename file", "Rename file", "Find the file and enter a new name."),
-        new("copy", "Copy file", "Copy file", "Choose a file and destination. The copy may inherit access from its folder."),
-        new("move", "Move file", "Move file", "Moving a file may change who can see it. Check the destination before continuing.")
+        new("rename", "Rename file", "Rename file", "Choose a private OneDrive file. Keep the original file extension."),
+        new("copy", "Copy file", "Copy file", "Choose a private file and a private destination folder in the same drive."),
+        new("move", "Move file", "Move file", "Choose another private folder in the same OneDrive. Rename the file separately.")
     ];
 
     public static DeskOperation? Find(string kind) => All.FirstOrDefault(op => op.Kind == kind);

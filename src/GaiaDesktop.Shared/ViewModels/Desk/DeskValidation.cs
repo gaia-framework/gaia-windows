@@ -1,4 +1,5 @@
 using Gaia.Sdk.Integrations.Desk;
+using System.Globalization;
 using System.Net.Mail;
 
 namespace GaiaDesktop.Shared.ViewModels.Desk;
@@ -23,6 +24,25 @@ internal static class DeskValidation
         if (input.Body?.Length > 32000)
             return "Use up to 32,000 characters.";
 
+        if (input.Kind != "contact" && (input.OtherEmails != null || input.Relationship != null || input.ImportantDate != null))
+            return "Contact details require a contact review.";
+
+        if (input.SourceDocumentId != null && (input.Kind != "document" || !Guid.TryParseExact(input.SourceDocumentId, "D", out _)))
+            return "Choose a private document to copy.";
+
+        if (input.ReplySubject != null || input.ReplyBody != null)
+        {
+            if (input.Kind != "document" || input.Provider != "local")
+                return "Save the email suggestion with a private document only.";
+
+            if (Missing(input.ReplySubject) || Missing(input.ReplyBody))
+                return "Include both a subject and message or clear the suggested email.";
+
+            if (input.ReplySubject is { } subject && (subject.Length > 200 || UnsafeLabel(subject))
+                || input.ReplyBody?.Length > 32000)
+                return "Check the suggested email subject and message length.";
+        }
+
         if (input.Ids?.Length > 10)
             return "Select up to 10 items.";
 
@@ -37,9 +57,7 @@ internal static class DeskValidation
 
     private static string? ActionError(DeskInput input) => input.Kind switch
     {
-        "contact" when input.Provider != "local" && input.Alias != null => "Nicknames can only be stored in GAIA.",
-        "contact" when Missing(input.Email) && Missing(input.Phone) => "Enter an email or phone number.",
-        "contact" when input.Email != null && InvalidAddress(input.Email) => "Use a complete email address.",
+        "contact" => ContactError(input),
         "draft" or "send" => MailError(input),
         "document" when Missing(input.Body) => "Enter the document content.",
         "document" when input.Format == "googleDoc" && input.Provider != "google" => "Select Google Drive for Google Docs.",
@@ -53,6 +71,45 @@ internal static class DeskValidation
         _ => null
     };
 
+    private static string? ContactError(DeskInput input)
+    {
+        if (input.Provider != "local" && (input.Alias != null || input.Relationship != null
+            || input.ImportantDate != null || input.RecipientSources != null))
+            return "Nicknames, relationships, important dates and contact links stay in GAIA.";
+
+        if (Missing(input.Email) && Missing(input.Phone))
+            return "Enter an email or phone number.";
+
+        if (input.ImportantDate != null && !DateOnly.TryParseExact(input.ImportantDate,
+            "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return "Enter a valid date in YYYY-MM-DD format.";
+
+        if (input.OtherEmails is { Length: > 9 } || input.OtherEmails?.Length > 0 && Missing(input.Email))
+            return "Enter a primary address and up to nine additional addresses.";
+
+        if (input.Provider == "microsoft" && input.OtherEmails?.Length > 2)
+            return "Outlook supports up to three addresses per contact, including the primary address.";
+
+        if (new[] { input.Phone, input.Alias, input.Relationship }.Any(text => text != null && (text.Length > 200 || UnsafeLabel(text))))
+            return "Use up to 200 characters without control characters for each contact field.";
+
+        var emails = (input.OtherEmails ?? []).AsEnumerable();
+        if (input.Email != null)
+            emails = emails.Prepend(input.Email);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (emails.Any(address => InvalidAddress(address) || !seen.Add(address)))
+            return "Use complete, distinct email addresses.";
+
+        if (input.RecipientSources != null && (input.RecipientSources is not [var source]
+            || source.Provider is not ("google" or "microsoft") || Missing(source.ProviderAccountId)
+            || Missing(source.Id) || Missing(source.Version) || source.Email != input.Email || Missing(input.Alias)
+            || input.OtherEmails != null))
+            return "Enter a nickname and keep the linked email address or remove the link.";
+
+        return null;
+    }
+
     private static string? MailError(DeskInput input)
     {
         if (input.Kind == "send" && (input.To is not { Length: > 0 } || Missing(input.Body)))
@@ -65,8 +122,8 @@ internal static class DeskValidation
             return "Choose a valid private document or remove the attachment.";
 
         if (input.Provider == "microsoft" && input.ResourceId != null &&
-            (input.To is not { Length: 1 } || input.Cc?.Length > 0 || input.Bcc?.Length > 0 || input.AttachmentId != null))
-            return "Keep only the original sender and remove attachments for a threaded Outlook reply.";
+            (input.To is not { Length: 1 } || input.Cc?.Length > 0 || input.Bcc?.Length > 0))
+            return "Keep only the original sender for a threaded Outlook reply.";
 
         if (input.RecipientSources?.Any(row => Missing(row.Id) || Missing(row.Version) || InvalidAddress(row.Email)
             || input.To?.Contains(row.Email) != true

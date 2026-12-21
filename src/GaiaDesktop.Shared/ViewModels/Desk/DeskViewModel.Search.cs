@@ -25,7 +25,19 @@ public sealed partial class DeskViewModel
     private DeskAccount[] sources = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SearchHint))]
     private DeskAccount? source;
+
+    public string SearchHint => target switch
+    {
+        "people" or "browse" => "Choose the exact address. A contact may have more than one.",
+        "link" => "Choose one address for a private nickname. The connected contact stays unchanged.",
+        "source" when Editor?.Operation.IsMail == true => "Only messages that support a threaded reply can be selected.",
+        "source" when Editor?.Operation.IsOrganize == true => "Drafts and messages already marked as requested are hidden.",
+        _ when Source?.Provider == "microsoft" && (target == "folder" || Editor?.Operation.Source == "files")
+            => "Leave blank to browse OneDrive or enter an exact path, such as /Documents/Report.docx.",
+        _ => ""
+    };
 
     partial void OnSourceChanged(DeskAccount? value) => Results = [];
 
@@ -47,18 +59,25 @@ public sealed partial class DeskViewModel
     [RelayCommand]
     public void Choose(string purpose)
     {
-        if (!CanInteract || Editor == null || purpose is not ("people" or "folder" or "source" or "mailFolder"))
+        if (!CanInteract || Editor == null || purpose is not ("people" or "folder" or "source" or "mailFolder" or "link")
+            || purpose == "link" && !Editor.CanLinkContact)
             return;
 
         target = purpose;
         SearchHeading = purpose switch
         {
             "people" => "Add a recipient",
+            "link" => "Link a private nickname",
             "folder" => "Choose a destination",
             "mailFolder" => Editor.DestinationLabel,
             _ => Editor.FindLabel
         };
-        Sources = purpose == "people" ? Editor.PeopleSources.ToArray() : Editor.Account == null ? [] : [Editor.Account];
+        Sources = purpose switch
+        {
+            "people" => Editor.PeopleSources.ToArray(),
+            "link" => Editor.PeopleSources.Where(source => source != DeskAccount.Private).ToArray(),
+            _ => Editor.Account == null ? [] : [Editor.Account]
+        };
         Source = Sources.FirstOrDefault();
         Message = "";
         Choosing = true;
@@ -82,13 +101,13 @@ public sealed partial class DeskViewModel
     [RelayCommand]
     public Task SearchAsync() => RunAsync(async token =>
     {
-        if (!Choosing || Source == null || Editor == null)
+        if (!Choosing || Source == null || !Sources.Contains(Source) || Editor == null)
             return;
 
         Results = [];
         var name = target switch
         {
-            "people" or "browse" => "contacts",
+            "people" or "browse" or "link" => "contacts",
             "folder" => "files",
             "mailFolder" => "destinations",
             _ => Editor.Operation.Source!
@@ -98,7 +117,7 @@ public sealed partial class DeskViewModel
 
         if (selected == DeskAccount.Private && name == "contacts")
         {
-            Results = people.Where(entry => Allowed(entry) && Matches(entry, queryText)).ToArray();
+            Results = SearchResults(people.Where(entry => Matches(entry, queryText)));
         }
         else if (selected == DeskAccount.Private && name == "files" && Editor.Operation.Kind == "compare")
         {
@@ -115,7 +134,7 @@ public sealed partial class DeskViewModel
             if (Source != selected || queryText != Query.Trim() || !Choosing)
                 return;
 
-            Results = matches.Entries.Where(Allowed).ToArray();
+            Results = SearchResults(matches.Entries);
 
             if (matches.Partial)
                 Message = "Only some results are available. Try a more specific search.";
@@ -147,7 +166,7 @@ public sealed partial class DeskViewModel
             }
         }
 
-        if (target is "people" or "browse" && (Source == null || string.IsNullOrWhiteSpace(entry.Version)))
+        if (target is "people" or "browse" or "link" && (Source == null || string.IsNullOrWhiteSpace(entry.Version)))
         {
             Message = "Search for this contact again to confirm the current email address.";
             return;
@@ -168,6 +187,32 @@ public sealed partial class DeskViewModel
         Message = $"{Editor.Selected.Count} selected. Choose Done to review the selection.";
     }
 
+    private DeskEntry[] SearchResults(IEnumerable<DeskEntry> entries)
+    {
+        if (target is "people" or "browse" or "link")
+            entries = entries.SelectMany(Addresses);
+
+        return entries.Where(Allowed).ToArray();
+    }
+
+    private static IEnumerable<DeskEntry> Addresses(DeskEntry entry)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var address in (entry.OtherEmails ?? []).Prepend(entry.Email))
+        {
+            if (address == null || DeskValidation.InvalidAddress(address) || !seen.Add(address))
+                continue;
+
+            // A provider's detail can name the primary address, even when choosing another.
+            var detail = string.Join(" · ", new[] { entry.Alias, entry.Phone, entry.Relationship }
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
+            yield return entry with { Email = address, Detail = entry.OtherEmails?.Length > 0 ? detail : entry.Detail };
+        }
+
+        if (seen.Count == 0)
+            yield return entry;
+    }
+
     private bool Allowed(DeskEntry entry)
     {
         if (Editor == null || string.IsNullOrWhiteSpace(entry.Id))
@@ -178,7 +223,8 @@ public sealed partial class DeskViewModel
             "folder" => entry.Kind == "folder",
             "mailFolder" => entry.Kind == (Editor.Action?.Value is "label" or "unlabel" ? "label" : "folder"),
             "browse" => true,
-            "people" => entry.Email != null && !DeskValidation.InvalidAddress(entry.Email),
+            "people" or "link" => entry.Email != null && !DeskValidation.InvalidAddress(entry.Email),
+            "source" when !Editor.CanUseMessage(entry) => false,
             "source" when Editor.Operation.Kind == "compare" =>
                 entry.Kind == (Editor.Account == DeskAccount.Private ? "document" : "googleDoc")
                 && Editor.Selected.All(row => row.Id != entry.Id),
@@ -190,5 +236,6 @@ public sealed partial class DeskViewModel
     }
 
     private static bool Matches(DeskEntry entry, string text) =>
-        new[] { entry.Title, entry.Detail, entry.Email, entry.Phone, entry.Alias }.Any(value => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true);
+        new[] { entry.Title, entry.Detail, entry.Email, entry.Phone, entry.Alias, entry.Relationship, entry.ImportantDate }
+            .Concat(entry.OtherEmails ?? []).Any(value => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true);
 }

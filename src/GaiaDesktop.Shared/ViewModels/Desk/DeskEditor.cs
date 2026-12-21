@@ -7,6 +7,8 @@ namespace GaiaDesktop.Shared.ViewModels.Desk;
 public sealed partial class DeskEditor : ObservableObject
 {
     private readonly DeskItem? original;
+    private readonly DeskInput? documentSource;
+    private readonly DeskReview[] reviews;
     private readonly string? unavailableAccountId;
     private readonly string? previousAttachmentId;
     private readonly DeskAccount[] allAccounts;
@@ -15,12 +17,24 @@ public sealed partial class DeskEditor : ObservableObject
     public DeskEditor(
         DeskOperation operation, DeskAccount[] accounts, DeskReview[] reviews,
         DeskItem? edit = null, bool asSend = false)
+        : this(operation, accounts, reviews, asSend ? null : edit, edit?.Input)
+    {
+    }
+
+    internal static DeskEditor NewCopy(DeskAccount[] accounts, DeskReview[] reviews, DeskInput input)
+        => new(DeskOperation.Find(input.Kind)!, accounts, reviews, null, input);
+
+    private DeskEditor(
+        DeskOperation operation, DeskAccount[] accounts, DeskReview[] reviews,
+        DeskItem? edit, DeskInput? input)
     {
         Operation = operation;
-        original = asSend ? null : edit;
+        original = edit;
+        this.reviews = reviews;
         allAccounts = accounts;
-        Accounts = accounts.Where(account => account.Supports(operation.Kind)).ToArray();
-        var input = edit?.Input;
+        documentSource = input?.SourceDocumentId == null ? null : input;
+        Accounts = accounts.Where(account => account.Supports(operation.Kind)
+            && (documentSource == null || (account.Provider == "local") == (documentSource.Provider == "local"))).ToArray();
         Account = input != null ? Accounts.FirstOrDefault(choice =>
             choice.Provider == input.Provider && choice.Id == input.ProviderAccountId)
             : Accounts.FirstOrDefault(choice => choice == DeskAccount.Private);
@@ -35,7 +49,12 @@ public sealed partial class DeskEditor : ObservableObject
         Bcc = Addresses(input?.Bcc);
         Alias = input?.Alias ?? string.Empty;
         Email = input?.Email ?? string.Empty;
+        OtherEmails = Addresses(input?.OtherEmails);
+        Relationship = input?.Relationship ?? string.Empty;
+        ImportantDate = input?.ImportantDate ?? string.Empty;
         Phone = input?.Phone ?? string.Empty;
+        ReplySubject = input?.ReplySubject ?? string.Empty;
+        ReplyBody = input?.ReplyBody ?? string.Empty;
         Format = Formats.FirstOrDefault(option => option.Value == input?.Format) ?? Formats[0];
         Action = Actions.FirstOrDefault(option => option.Value == input?.Action) ?? Actions[0];
         Attachments = reviews.Where(review => review.CanExport && Guid.TryParseExact(review.Item.Id, "D", out _))
@@ -91,6 +110,25 @@ public sealed partial class DeskEditor : ObservableObject
 
     public bool ShowAlias => Operation.IsContact && Account == DeskAccount.Private;
 
+    public bool CanLinkContact => ShowAlias && !HasResource && PeopleSources.Any(source => source != DeskAccount.Private);
+
+    public bool Linked => ShowAlias && recipientSources.Count != 0;
+
+    public bool CanAddEmails => !Linked;
+
+    public bool CanRemoveLink => Linked && !HasResource;
+
+    public string LinkedAddress => Linked ? $"Linked to {recipientSources[0].Provider} · {recipientSources[0].Email}" : "";
+
+    public bool IsCloudCopy => documentSource != null && documentSource.Provider != "local";
+
+    public bool CanChooseFormat => Operation.IsDocument && !IsCloudCopy;
+
+    public string Heading => IsCloudCopy ? "Save a cloud copy"
+        : documentSource != null ? "Revise a private copy" : Operation.Label;
+
+    public bool HasReply => Operation.IsDocument && (!string.IsNullOrEmpty(ReplySubject) || !string.IsNullOrEmpty(ReplyBody));
+
     public string AccountReference => Account?.Id != null
         ? $"Account ID · {Account.Id}"
         : Account == null && unavailableAccountId != null
@@ -99,8 +137,8 @@ public sealed partial class DeskEditor : ObservableObject
 
     public string AccountHint => Account?.Provider switch
     {
-        "microsoft" when Operation.IsMail => "Threaded Outlook replies go only to the original sender and cannot include attachments.",
-        "microsoft" when Operation.IsContact => "Use Outlook to edit existing contacts.",
+        "microsoft" when Operation.IsMail => "Threaded Outlook replies go only to the original sender. Start a new message to add others.",
+        "microsoft" when Operation.IsContact => "Use up to three addresses. Edit existing contacts in Outlook.",
         "microsoft" when RequiresOneDriveFolder => "Choose a private destination folder. Saving to GAIA’s app folder requires OneDrive creation access.",
         "microsoft" when (Operation.IsDocument || Operation.Kind == "folder") && !CanPickFolder
             => "This will be saved in GAIA’s app folder in OneDrive.",
@@ -128,7 +166,26 @@ public sealed partial class DeskEditor : ObservableObject
         if (MissingAttachment)
             return "Choose the attachment again or explicitly select No attachment.";
 
+        if (IsCloudCopy && (input.Title != documentSource!.Title || input.Body != documentSource.Body
+            || input.Format != (documentSource.Format ?? "text")))
+            return "The copy must match the original document. Create a private revision to make changes.";
+
+        if (Operation.IsMail && Resource?.Email is { } sender && input.To?.FirstOrDefault() != sender)
+            return "Keep the original sender first or remove the reply source.";
+
+        if (Operation.IsOrganize && Selected.Any(entry => !CanUseMessage(entry)))
+            return "Remove drafts or messages that already have this status before continuing.";
+
         return DeskValidation.Error(input);
+    }
+
+    internal bool CanUseMessage(DeskEntry entry)
+    {
+        if (Operation.IsMail)
+            return entry.MailState != "draft" && entry.CanReply != false;
+
+        return !Operation.IsOrganize || entry.MailState != "draft"
+            && !(entry.MailState is "read" or "unread" && entry.MailState == Action?.Value);
     }
 
     public bool CanPickSource => ShowAlias || Operation.Kind == "compare" && Account == DeskAccount.Private
@@ -166,10 +223,25 @@ public sealed partial class DeskEditor : ObservableObject
         }
     }
 
-    public string Message => original == null ? Operation.Hint : "Editing this review replaces the previous version. It still needs your approval.";
+    public string Message
+    {
+        get
+        {
+            if (original != null)
+                return "Editing this review replaces the previous version. It still needs your approval.";
+
+            if (IsCloudCopy)
+                return "Choose a destination for an unchanged copy. Your private document stays in GAIA.";
+
+            return documentSource != null
+                ? "Save your changes as a new private document. The original stays in GAIA."
+                : Operation.Hint;
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanPickSource), nameof(CanPickFolder), nameof(Formats), nameof(Actions), nameof(ShowAlias), nameof(AccountHint), nameof(AccountReference))]
+    [NotifyPropertyChangedFor(nameof(CanLinkContact), nameof(Linked), nameof(LinkedAddress), nameof(CanAddEmails), nameof(CanRemoveLink))]
     private DeskAccount? account;
 
     [ObservableProperty]
@@ -194,6 +266,21 @@ public sealed partial class DeskEditor : ObservableObject
     private string email = string.Empty;
 
     [ObservableProperty]
+    private string otherEmails = string.Empty;
+
+    [ObservableProperty]
+    private string relationship = string.Empty;
+
+    [ObservableProperty]
+    private string importantDate = string.Empty;
+
+    [ObservableProperty]
+    private string replySubject = string.Empty;
+
+    [ObservableProperty]
+    private string replyBody = string.Empty;
+
+    [ObservableProperty]
     private string phone = string.Empty;
 
     [ObservableProperty]
@@ -215,7 +302,7 @@ public sealed partial class DeskEditor : ObservableObject
     private DeskChoice? action;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasResource))]
+    [NotifyPropertyChangedFor(nameof(HasResource), nameof(CanLinkContact), nameof(CanRemoveLink))]
     private DeskEntry? resource;
 
     [ObservableProperty]
@@ -241,10 +328,18 @@ public sealed partial class DeskEditor : ObservableObject
 
     partial void OnAccountChanged(DeskAccount? value)
     {
+        if (Operation.IsContact)
+        {
+            if (recipientSources.Count > 0 || Resource != null)
+                SetContact(null);
+
+            Unlink();
+        }
+
         ClearResource();
         ClearDestination();
         Selected = [];
-        Format = Formats[0];
+        Format = Formats.FirstOrDefault(option => IsCloudCopy && option.Value == documentSource?.Format) ?? Formats[0];
         Action = Actions[0];
     }
 
@@ -255,6 +350,9 @@ public sealed partial class DeskEditor : ObservableObject
     {
         if (Operation.IsMail && Resource != null)
             ClearReplyAddresses();
+
+        if (Operation.IsContact && Resource != null)
+            Unlink();
 
         Resource = null;
     }
@@ -277,10 +375,58 @@ public sealed partial class DeskEditor : ObservableObject
     [RelayCommand]
     private void Remove(DeskEntry entry) => Selected = Selected.Where(row => row.Id != entry.Id).ToArray();
 
+    [RelayCommand]
+    private void Unlink()
+    {
+        recipientSources.Clear();
+        NotifyLinkChanged();
+    }
+
+    private void NotifyLinkChanged()
+    {
+        OnPropertyChanged(nameof(Linked));
+        OnPropertyChanged(nameof(LinkedAddress));
+        OnPropertyChanged(nameof(CanAddEmails));
+        OnPropertyChanged(nameof(CanRemoveLink));
+    }
+
+    private void SelectContact(DeskEntry entry)
+    {
+        SetContact(entry);
+        recipientSources.Clear();
+        if (ShowAlias)
+        {
+            var saved = reviews.Select(review => review.Item).FirstOrDefault(item => item.Id == entry.Id
+                && item.Digest == entry.Version && item.Status == "completed"
+                && item.Input is { Provider: "local", Kind: "contact" });
+            if (saved?.Input.RecipientSources is [var linked] && entry.Email == linked.Email)
+                recipientSources.Add(linked);
+        }
+
+        NotifyLinkChanged();
+    }
+
+    private void SetContact(DeskEntry? entry)
+    {
+        Title = entry?.Title ?? "";
+        Email = entry?.Email ?? "";
+        OtherEmails = Addresses(entry?.OtherEmails);
+        Phone = entry?.Phone ?? "";
+        Alias = entry?.Alias ?? "";
+        Relationship = entry?.Relationship ?? "";
+        ImportantDate = entry?.ImportantDate ?? "";
+    }
+
     internal void Select(string target, DeskEntry entry, DeskAccount? source = null)
     {
         switch (target)
         {
+            case "link" when CanLinkContact && source?.Id != null && entry is { Email: not null, Version: not null }:
+                SetContact(new DeskEntry(entry.Id, entry.Title, "", entry.Email));
+                recipientSources.Clear();
+                recipientSources.Add(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
+                NotifyLinkChanged();
+                break;
             case "people":
                 if (entry.Email == null || entry.Version == null || source == null)
                     return;
@@ -305,11 +451,7 @@ public sealed partial class DeskEditor : ObservableObject
                 Title = entry.Title;
 
                 if (Operation.IsContact)
-                {
-                    Email = entry.Email ?? string.Empty;
-                    Phone = entry.Phone ?? string.Empty;
-                    Alias = entry.Alias ?? string.Empty;
-                }
+                    SelectContact(entry);
 
                 if (Operation.IsMail)
                 {
@@ -328,15 +470,18 @@ public sealed partial class DeskEditor : ObservableObject
         var mail = Operation.IsMail;
         var contact = Operation.IsContact;
         var to = mail ? Split(To) : null;
-        var selected = recipientSources.Where(source => to?.Contains(source.Email) == true).ToArray();
+        var selected = recipientSources.Where(source => Linked || to?.Contains(source.Email) == true).ToArray();
 
         var currentAccount = Account != null && Accounts.Contains(Account) ? Account : null;
 
-        return new DeskInput(Operation.Kind, currentAccount?.Provider ?? "", Title.Trim())
+        return new DeskInput(Operation.Kind, currentAccount?.Provider ?? "", IsCloudCopy ? Title : Title.Trim())
         {
             ProviderAccountId = currentAccount?.Id,
             Body = Operation.HasBody ? Body : null,
             Email = contact ? Optional(Email) : null,
+            OtherEmails = contact ? Split(OtherEmails) : null,
+            ImportantDate = ShowAlias ? Optional(ImportantDate) : null,
+            Relationship = ShowAlias ? Optional(Relationship) : null,
             Alias = ShowAlias ? Optional(Alias) : null,
             Phone = contact ? Optional(Phone) : null,
             To = to,
@@ -344,6 +489,9 @@ public sealed partial class DeskEditor : ObservableObject
             Cc = mail ? Split(Cc) : null,
             Bcc = mail ? Split(Bcc) : null,
             AttachmentId = mail && !MissingAttachment ? Optional(Attachment?.Value) : null,
+            SourceDocumentId = documentSource?.SourceDocumentId,
+            ReplyBody = HasReply ? Optional(ReplyBody) : null,
+            ReplySubject = HasReply ? Optional(ReplySubject) : null,
             ResourceId = Resource?.Id,
             Version = Resource?.Version,
             Format = Operation.IsDocument ? Format?.Value : null,

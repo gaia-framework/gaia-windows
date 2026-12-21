@@ -12,7 +12,7 @@ using GaiaDesktop.Shared.ViewModels.Desk;
 
 namespace GaiaDesktop.Tests.Desk;
 
-public sealed class DeskTests
+public sealed partial class DeskTests
 {
     private const string ReviewId = "b6ec8953-1427-4215-887a-2e822cfabaea";
     private const string DocumentId = "9d4d537a-b452-47aa-b8c8-24a9d93079c3";
@@ -880,6 +880,10 @@ public sealed class DeskTests
         public DeskItem? Document { get; set; }
         public DeskItem[]? Listing { get; set; }
         public DeskInput? LastInput { get; private set; }
+        public DeskEntry[]? Contacts { get; set; }
+        public DeskSearch? Matches { get; set; }
+        public string? DraftCheck { get; init; }
+        public string? SearchFailure { get; init; }
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
         public bool Timeout { get; init; }
         public bool TimeoutOnGoogleAccounts { get; init; }
@@ -944,7 +948,23 @@ public sealed class DeskTests
             }
 
             if (path.EndsWith("/desk", StringComparison.Ordinal))
-                return Json(new DeskOverview(Listing ?? [Pending], [new("c", "Sarah", "Nickname", "sar@example.test", "v1")]));
+                return Json(new DeskOverview(Listing ?? [Pending], Contacts ?? [new("c", "Sarah", "Nickname", "sar@example.test", "v1")]));
+
+            if (path.EndsWith($"/desk/items/{ReviewId}/check-draft", StringComparison.Ordinal))
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.Equal("{}", body);
+                return Json(new { status = DraftCheck });
+            }
+
+            if (path.EndsWith("/search", StringComparison.Ordinal) && SearchFailure != null)
+                return new HttpResponseMessage(HttpStatusCode.Forbidden)
+                {
+                    Content = JsonContent.Create(new { code = SearchFailure, message = Untrusted })
+                };
+
+            if (path.EndsWith("/search", StringComparison.Ordinal) && Matches != null)
+                return Json(Matches);
 
             if (Document != null && path.EndsWith("/items/" + DocumentId, StringComparison.Ordinal))
                 return Json(Document);

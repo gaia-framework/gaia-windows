@@ -95,37 +95,39 @@ public sealed partial class DeskViewModel(
         people = [];
 
         var overview = await client.GetOverviewAsync(token);
-        var enabled = new List<DeskAccount> { DeskAccount.Private };
-        var unavailable = new List<string>();
-
-        foreach (var provider in Providers)
-        {
-            EnsureCurrent(token);
-
-            try
-            {
-                var result = await integrations.GetProviderAccountsAsync(provider, token);
-                foreach (var account in result.Accounts)
-                {
-                    if (!account.ReconnectRequired && !account.RevocationPending && !string.IsNullOrWhiteSpace(account.ProviderAccountId))
-                        enabled.Add(DeskAccount.From(provider, account));
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or GaiaApiException or TaskCanceledException)
-            {
-                EnsureCurrent(token);
-                unavailable.Add(provider == "google" ? "Google" : "Microsoft");
-            }
-        }
-
         EnsureCurrent(token);
-        accounts = enabled.ToArray();
-        Availability = unavailable.Count == 0 ? "" : $"Couldn't check {string.Join(" or ", unavailable)}. Check access in Integrations.";
+        var connections = await Task.WhenAll(Providers.Select(provider => LoadAccountsAsync(provider, token)));
+        EnsureCurrent(token);
+
+        accounts = [DeskAccount.Private, .. connections.SelectMany(connection => connection.Enabled)];
+        var unavailable = connections.Select(connection => connection.Unavailable).OfType<string>().ToArray();
+        Availability = unavailable.Length == 0 ? "" : $"Couldn't check {string.Join(" or ", unavailable)}. Check access in Integrations.";
         people = overview.Contacts;
         Reviews = overview.Items.OrderByDescending(item => item.Status == "pending")
             .ThenByDescending(item => item.CreatedAt).Select(item => new DeskReview(item)).ToArray();
         Ready = true;
     });
+
+    private async Task<(DeskAccount[] Enabled, string? Unavailable)> LoadAccountsAsync(string provider, CancellationToken token)
+    {
+        EnsureCurrent(token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        try
+        {
+            var result = await integrations.GetProviderAccountsAsync(provider, timeout.Token);
+            var enabled = result.Accounts.Where(account => !account.ReconnectRequired && !account.RevocationPending
+                    && !string.IsNullOrWhiteSpace(account.ProviderAccountId))
+                .Select(account => DeskAccount.From(provider, account)).ToArray();
+            return (enabled, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or GaiaApiException or OperationCanceledException)
+        {
+            EnsureCurrent(token);
+            return ([], provider == "google" ? "Google" : "Microsoft");
+        }
+    }
 
     [RelayCommand]
     public Task OpenAsync(string id) => RunAsync(async token =>
@@ -224,15 +226,19 @@ public sealed partial class DeskViewModel(
             return;
         }
 
-        if (approve && item.Input.AttachmentId is { } id)
+        var copyId = item.Input.Provider == "local" ? null : item.Input.SourceDocumentId;
+        if (approve && (item.Input.AttachmentId ?? copyId) is { } id)
         {
             var file = new DeskReview(await client.GetItemAsync(id, token));
             EnsureCurrent(token);
 
             if (file.Item.Id != id || !file.CanExport || file.Document != displayed.Document
+                || copyId != null && !file.MatchesCopy(item.Input)
                 || !displayed.CanDecide(time.GetUtcNow()))
             {
-                Message = "The attachment or review changed. Check its status before trying again.";
+                Message = copyId == null
+                    ? "The attachment or review changed. Check its status before trying again."
+                    : "The original document or review changed. Check its status before trying again.";
                 return;
             }
         }
@@ -323,7 +329,7 @@ public sealed partial class DeskViewModel(
                 _ => null
             };
 
-            Message = status switch
+            Message = ProviderIssue(ex) ?? status switch
             {
                 HttpStatusCode.Forbidden when Following || BriefingsOpen
                     => "Enable this mailbox and follow-ups in Insights, then refresh.",
@@ -353,6 +359,15 @@ public sealed partial class DeskViewModel(
             Busy = false;
         }
     }
+
+    private static string? ProviderIssue(Exception error) => (error as GaiaApiException)?.Code switch
+    {
+        "desk_google_people_disabled" => "Ask your administrator to enable the Google People API for this integration.",
+        "desk_google_docs_disabled" => "Ask your administrator to enable the Google Docs API for this integration.",
+        "desk_onedrive_license_required" => "OneDrive is unavailable for this account. Choose an account with OneDrive access.",
+        "desk_onedrive_private_folder_required" => "Choose a private folder in OneDrive. Shared destinations are excluded.",
+        _ => null
+    };
 
     private void EnsureCurrent(CancellationToken token)
     {

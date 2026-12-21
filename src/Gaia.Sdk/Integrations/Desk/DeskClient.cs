@@ -21,6 +21,10 @@ public sealed class DeskClient(
     public Task<DeskItem> GetItemAsync(string id, CancellationToken token = default)
         => SendScopedAsync<DeskItem>(HttpMethod.Get, ItemPath(id), null, token);
 
+    /// <summary>Check the saved mailbox draft without sending, overwriting or fetching its contents.</summary>
+    public Task<DeskDraftCheck> CheckDraftAsync(string id, CancellationToken token = default)
+        => SendScopedAsync<DeskDraftCheck>(HttpMethod.Post, ItemPath(id) + "/check-draft", new { }, token);
+
     public Task<DeskSearch> SearchAsync(
         string source, string provider, string providerAccountId, string query, CancellationToken token = default)
     {

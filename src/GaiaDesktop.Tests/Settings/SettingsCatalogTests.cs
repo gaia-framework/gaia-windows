@@ -254,6 +254,37 @@ public sealed class SettingsCatalogTests
         Assert.True(github.HasDiscoveryAccounts);
     }
 
+    [Fact]
+    public async Task AccountRequestsStartIndependentlyAndOnlyTheFailedProviderShowsAnError()
+    {
+        var google = new TaskCompletionSource<GoogleIntegrationAccountsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var microsoftStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new FakeIntegrationsService(available:
+        [
+            new Integration { Provider = "google", Enabled = true },
+            new Integration { Provider = "microsoft", Enabled = true }
+        ])
+        {
+            GoogleAccountsLoader = () => google.Task,
+            MicrosoftAccountsLoader = () =>
+            {
+                microsoftStarted.SetResult();
+                return Task.FromResult(new GoogleIntegrationAccountsResponse());
+            }
+        };
+        using var model = CreateIntegrationsViewModel(service);
+        var load = model.LoadAsync();
+
+        await microsoftStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        google.SetException(new IOException("offline"));
+        await load;
+
+        Assert.False(model.IsLoading);
+        Assert.False(model.HasError);
+        Assert.True(model.Integrations.Single(row => row.ProviderKey == "google").HasAccountLoadError);
+        Assert.False(model.Integrations.Single(row => row.ProviderKey == "microsoft").HasAccountLoadError);
+    }
+
     [Theory]
     [InlineData("google")]
     [InlineData("microsoft")]
