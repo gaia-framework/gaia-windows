@@ -19,7 +19,9 @@ See [Windows UI layout](docs/windows-ui.md) for page, dialog and accessibility c
 
 ## Interactive answers preview
 
-Use a GAIA server and Runs workers with `GAIA_A2UI_PREVIEW=true` and the interactive answers capability enabled. Choose a personal chat model with function calling. In **Settings → Tools → Interactive answers**, select a mode for this Windows account and GAIA backend.
+The standard GAIA backend offers interactive answers by default. Administrators can disable them by setting `tools.capabilities.interactiveAnswers.enabled` to `false` in the YAML configuration for the API and all Runs workers.
+
+Choose a personal chat model with function calling. In **Settings → Tools → Interactive answers**, select a mode for this Windows account and GAIA backend.
 
 | Mode | What happens |
 | --- | --- |
