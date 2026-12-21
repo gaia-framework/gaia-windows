@@ -21,6 +21,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly IDispatcherService dispatcher;
+    internal GaiaDesktop.Shared.Models.Integrations.MailScheduleLookup? MailSchedules { get; init; }
     private VoicePresentationQueue presentation;
     private readonly IAudioSessionService audio;
     private readonly VoiceFailureDiagnostics diagnostics;
@@ -1126,6 +1127,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
         var task = new VoiceTaskViewModel(runId, data, dispatcher, conversationId, Tasks.Count + 1)
         {
+            MailSchedules = MailSchedules?.Bind(),
             Subagents = SupportsSubagents && conversationId != null
                 ? new(conversationId, runId, subagents!, messageFactory!, dispatcher, clipboard!) : null
         };

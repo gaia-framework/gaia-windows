@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class VoiceTaskViewModelTests
+public sealed partial class VoiceTaskViewModelTests
 {
     [Fact]
     public async Task ReasoningRemainsDisclosedAndCannotImpersonateExplicitParentProgress()

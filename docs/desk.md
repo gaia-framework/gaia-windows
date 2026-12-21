@@ -12,7 +12,7 @@ For example, ask “Draft a reply to Avery about Friday’s release and attach t
 
 Use **Edit** to fix a detail or choose **Save as draft** on a pending send to change the request. Select the destination, then choose **Prepare for review**. Only the new revision can be approved. **Prepare to send** on a pending draft works the same way. A previously saved draft stays available when preparing a separate send.
 
-Chat and voice can also request a reply follow-up, an inbox briefing or cancellation. Review the exact request on screen before approving it. Check the mailbox, time zone and timing for a new schedule. For cancellation, compare the type and schedule ID with the entry in **Follow-ups** or **Inbox briefings**. Incomplete or shortened approvals must be rejected and requested again.
+Chat and voice can also request a reply follow-up, an inbox briefing or cancellation. Review the exact request on screen before approving it. For cancellations, GAIA retrieves the matching record from your Insights schedules and displays its mailbox and timing. Check the expected recipient for a follow-up or the repeat days and unread count window for a briefing. If GAIA cannot verify the schedule or the displayed request conflicts with the approval, reject it and check **Follow-ups** or **Inbox briefings** in Desk.
 
 For supported replies, summaries, mail actions and follow-ups, **Open in Gmail** or **Open in Outlook** opens the original message in the browser. The link is requested from the signed-in server when you choose it. If access has changed, the server does not support links or the message is no longer available, check the original in your mailbox.
 

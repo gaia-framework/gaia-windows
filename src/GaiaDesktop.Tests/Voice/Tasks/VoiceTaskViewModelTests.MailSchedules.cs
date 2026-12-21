@@ -1,0 +1,188 @@
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Insights;
+using GaiaDesktop.Shared.Models.Integrations;
+using GaiaDesktop.Shared.ViewModels;
+using GaiaDesktop.Shared.ViewModels.Voice;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace GaiaDesktop.Tests;
+
+public sealed partial class VoiceTaskViewModelTests
+{
+    private const string ScheduleId = "160fb06e-47d5-4bd0-9d74-62cb5d868df3";
+
+    private static Data StopSchedule(string type)
+    {
+        var data = new Data();
+        var call = data.Current.PendingApproval!.GatedToolCalls.Single();
+        call.ToolName = "cancel_mail_tracking";
+        call.ApprovalCategory = "automation";
+        call.RequestedPayloadPreview = JsonSerializer.SerializeToElement(new { type, id = ScheduleId });
+        call.DisplayArguments = new() { Value = JsonSerializer.SerializeToElement(new { id = ScheduleId, type }) };
+        return data;
+    }
+
+    [Theory]
+    [InlineData("briefing", "Outlook · work", "08:30 · UTC")]
+    [InlineData("followUp", "Gmail · home", "alex@example.test")]
+    public async Task ChatAndVoiceRequireTheOwnersMatchingMailSchedule(string type, string mailbox, string detail)
+    {
+        var data = StopSchedule(type);
+        using var host = new ScheduleHost();
+        var session = host.Session();
+        var card = new ToolApprovalMessageViewModel("run", data.Current.PendingApproval!, 10);
+        card.ConfigureActions((_, _) => Task.CompletedTask, _ => { });
+        var task = new VoiceTaskViewModel("run", data, new Dispatcher()) { MailSchedules = session };
+
+        Assert.False(card.CanApproveDecision);
+        Assert.True(card.CanSubmitDecision);
+        await card.VerifyMailSchedulesAsync(session, CancellationToken.None);
+        await task.RefreshAsync(CancellationToken.None);
+        Assert.True(card.CanApproveDecision);
+        Assert.True(task.ApproveCommand.CanExecute(null));
+        var rows = Assert.Single(task.ApprovalCalls).Arguments.Select(row => row.Value).ToArray();
+        Assert.Equal(rows, Assert.Single(card.GatedToolCalls).Arguments!.VisibleRows.Select(row => row.DisplayValue));
+        Assert.Contains(mailbox, rows);
+        Assert.Contains(detail, rows);
+        Assert.Contains(ScheduleId, rows);
+
+        await task.RefreshAsync(CancellationToken.None);
+        Assert.Equal(2, host.Reads);
+        host.Owner.Renew(changeAccount: true);
+        Assert.False(card.CanApproveDecision);
+        Assert.False(task.ApproveCommand.CanExecute(null));
+        await task.ApproveCommand.ExecuteAsync(null);
+        Assert.Equal(0, data.Decisions);
+    }
+
+    [Theory]
+    [InlineData("briefing")]
+    [InlineData("followUp")]
+    public async Task VerifiedCancellationCanBeApprovedAlongsideAnOrdinaryTool(string type)
+    {
+        var data = StopSchedule(type);
+        using var host = new ScheduleHost();
+        var session = host.Session();
+        var approval = data.Current.PendingApproval!;
+        approval.GatedToolCalls.Add(new() { ToolName = "ordinary", ProviderCallId = "another" });
+        var card = new ToolApprovalMessageViewModel("run", approval, 10);
+        string? submitted = null;
+        card.ConfigureActions((_, decision) =>
+        {
+            submitted = decision;
+            return Task.CompletedTask;
+        }, _ => { });
+
+        var other = card.GatedToolCalls[1];
+        await card.VerifyMailSchedulesAsync(session, CancellationToken.None);
+        Assert.Same(other, card.GatedToolCalls[1]);
+        await ((IAsyncRelayCommand)card.ApproveCommand).ExecuteAsync(null);
+        Assert.Equal("approve", submitted);
+
+        var task = new VoiceTaskViewModel("run", data, new Dispatcher()) { MailSchedules = session };
+        await task.RefreshAsync(CancellationToken.None);
+        await task.ApproveCommand.ExecuteAsync(null);
+        Assert.Equal(1, data.Decisions);
+        Assert.True(data.Approved);
+        Assert.Equal("run:approval", data.DecisionTarget);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("different")]
+    [InlineData("duplicate")]
+    [InlineData("unavailable")]
+    [InlineData("switched")]
+    [InlineData("conflicting")]
+    public async Task UnverifiedMailScheduleRemainsRejectableInChatAndVoice(string issue)
+    {
+        var data = StopSchedule("briefing");
+        using var host = new ScheduleHost { Issue = issue };
+        var session = host.Session();
+        var approval = data.Current.PendingApproval!;
+        if (issue == "conflicting")
+            approval.GatedToolCalls.Single().DisplayArguments!.Value =
+                JsonSerializer.SerializeToElement(new { id = ScheduleId, type = "followUp" });
+
+        var decisions = new List<string>();
+        var card = new ToolApprovalMessageViewModel("run", approval, 10);
+        card.ConfigureActions((_, decision) =>
+        {
+            decisions.Add(decision);
+            return Task.CompletedTask;
+        }, _ => { });
+        var task = new VoiceTaskViewModel("run", data, new Dispatcher()) { MailSchedules = session };
+        await card.VerifyMailSchedulesAsync(session, CancellationToken.None);
+        await task.RefreshAsync(CancellationToken.None);
+
+        Assert.False(card.CanApproveDecision);
+        Assert.False(task.ApproveCommand.CanExecute(null));
+        Assert.True(task.RejectCommand.CanExecute(null));
+        Assert.NotNull(Assert.Single(task.ApprovalCalls).ApprovalError);
+        await ((IAsyncRelayCommand)card.ApproveCommand).ExecuteAsync(null);
+        await task.ApproveCommand.ExecuteAsync(null);
+        Assert.Empty(decisions);
+        Assert.Equal(0, data.Decisions);
+
+        if (issue == "conflicting")
+            Assert.Equal(0, host.Reads);
+        if (issue == "switched")
+            return;
+
+        await ((IAsyncRelayCommand)card.RejectCommand).ExecuteAsync(null);
+        await task.RejectCommand.ExecuteAsync(null);
+        Assert.Equal(["reject"], decisions);
+        Assert.Equal(1, data.Decisions);
+        Assert.False(data.Approved);
+    }
+
+    private sealed class ScheduleHost : HttpMessageHandler
+    {
+        public InteractiveAnswerSessionTests.Authority Owner { get; } = new();
+        public string? Issue { get; init; }
+        public int Reads { get; private set; }
+        private readonly HttpClient http;
+
+        public ScheduleHost() => http = new(this, disposeHandler: false);
+
+        public MailScheduleSession Session()
+            => new MailScheduleLookup(new InsightsClient(http, Owner, Owner, Owner), Owner, Owner).Bind();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Reads++;
+            Assert.Equal(HttpMethod.Get, request.Method);
+            if (Issue == "unavailable")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+            if (Issue == "switched")
+                Owner.Renew(changeAccount: true);
+
+            object record = request.RequestUri!.AbsolutePath switch
+            {
+                "/me/insights/mail-briefings" => new MailBriefing(Issue == "different" ? Guid.NewGuid().ToString() : ScheduleId,
+                    "microsoft", "work", "UTC", "08:30", 12, true, "scheduled"),
+                "/me/insights/mail-follow-ups" => new MailFollowUp(ScheduleId, "google", "home", "sent", "alex@example.test",
+                    DateTimeOffset.UnixEpoch.AddDays(20), "UTC", "waiting"),
+                _ => throw new InvalidOperationException()
+            };
+            object[] items = Issue switch
+            {
+                "missing" => [],
+                "duplicate" => [record, record],
+                _ => [record]
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { items }) });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                http.Dispose();
+
+            base.Dispose(disposing);
+        }
+    }
+}

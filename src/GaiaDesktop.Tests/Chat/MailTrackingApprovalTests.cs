@@ -15,7 +15,7 @@ public sealed class MailTrackingApprovalTests
     {
         ToolName = name,
         Summary = "Untrusted suggestion",
-        DisplayArguments = new() { Value = JsonSerializer.SerializeToElement(new { mailbox = "Wrong account" }) },
+        ApprovalCategory = "automation",
         RequestedPayloadPreview = name switch
         {
             "track_mail_reply" => JsonSerializer.SerializeToElement(new
@@ -35,7 +35,6 @@ public sealed class MailTrackingApprovalTests
     [Theory]
     [InlineData("track_mail_reply", "Track a reply", "person@example.test", 6)]
     [InlineData("schedule_mail_briefing", "Schedule an inbox briefing", "08:45 · " + Zone, 4)]
-    [InlineData("cancel_mail_tracking", "Stop mail tracking", Id, 2)]
     public void ChatAndVoiceUseTheCompleteTrackingRequestEvenInABatch(string name, string summary, string value, int fields)
     {
         var tool = Call(name);
@@ -53,6 +52,29 @@ public sealed class MailTrackingApprovalTests
             chat.Arguments.VisibleRows.Select(row => (row.Label, row.DisplayValue)));
         Assert.Equal(voice.ArgumentsJson, chat.Arguments.JsonDetails);
         Assert.DoesNotContain("Wrong account", voice.ArgumentsJson);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUpdatedMailPreviewWithTheSameRequestIdCannotReuseThePreviousApproval(bool changeFrozenInput)
+    {
+        const string tool = "schedule_mail_briefing";
+        var card = new ToolApprovalMessageViewModel("run", new() { ApprovalRequestId = Id, GatedToolCalls = [Call(tool)] }, 1);
+        card.ConfigureActions((_, _) => Task.CompletedTask, _ => { });
+        Assert.True(card.CanApproveDecision);
+        var changed = Call(tool);
+        var input = changed.RequestedPayloadPreview!.Value.Deserialize<Dictionary<string, object>>()!;
+        input["localTime"] = "05:30";
+        var revised = JsonSerializer.SerializeToElement(input);
+        if (changeFrozenInput)
+            changed.RequestedPayloadPreview = revised;
+
+        changed.DisplayArguments = new() { Value = revised };
+        card.CheckMailPreview(new() { ApprovalRequestId = Id, GatedToolCalls = [changed] });
+
+        Assert.False(card.CanApproveDecision);
+        Assert.True(card.CanSubmitDecision);
     }
 
     [Theory]
@@ -98,12 +120,18 @@ public sealed class MailTrackingApprovalTests
     public void RedactedOrMissingTrackingRequestBlocksApprovalInChatAndVoice(string name)
     {
         var tool = Call(name);
-        tool.DisplayArguments!.Collapsed.Add(new());
+        tool.DisplayArguments = new() { Value = JsonSerializer.SerializeToElement(new { mailbox = "Wrong account" }) };
+        AssertBlocked();
+        tool.DisplayArguments.Value = tool.RequestedPayloadPreview!.Value;
+        tool.DisplayArguments.Collapsed.Add(new());
         AssertBlocked();
         tool.DisplayArguments.Collapsed.Clear();
         tool.DisplayArguments.Redactions.Add(new());
         AssertBlocked();
         tool.DisplayArguments.Redactions.Clear();
+        tool.ApprovalCategory = "unrelated";
+        AssertBlocked();
+        tool.ApprovalCategory = "automation";
         tool.RequestedPayloadPreview = null;
         AssertBlocked();
 

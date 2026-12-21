@@ -26,9 +26,14 @@ public sealed class VoiceApprovalCallViewModel
     public IReadOnlyList<VoiceArgumentRow> Arguments { get; }
 
     public VoiceApprovalCallViewModel(RunApprovalGatedToolCallDto tool)
+        : this(tool, null)
+    {
+    }
+
+    internal VoiceApprovalCallViewModel(RunApprovalGatedToolCallDto tool, VerifiedMailSchedules? schedules)
     {
         ToolName = tool.ToolName ?? string.Empty;
-        var tracking = MailTrackingReview.Create(tool);
+        var tracking = MailTrackingReview.Create(tool, schedules);
         Summary = tracking?.Summary ?? tool.Summary;
         CalendarReview = CalendarApprovalReview.Create(ToolName, tool.RequestedPayloadPreview);
         MailPreviewError = tracking?.Error ?? IntegrationApprovalPolicy.MailPreviewError(ToolName, tool.RequestedPayloadPreview);

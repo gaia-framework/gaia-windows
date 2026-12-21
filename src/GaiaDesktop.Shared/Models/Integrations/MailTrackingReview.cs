@@ -11,22 +11,26 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
 {
     private const string Invalid = "The mail schedule preview is incomplete or invalid. Reject this request and ask for a new review.";
 
-    public string? Error => Fields.Length == 0 ? Invalid : null;
+    public MailScheduleTarget? Target { get; private init; }
+
+    public string? Error => Fields.Length > 0 ? null : Target == null ? Invalid
+        : "The schedule has not been verified. If details remain unavailable, reject this request and check Personal Desk.";
 
     public static bool Supports(string name) => name is "schedule_mail_briefing" or "track_mail_reply" or "cancel_mail_tracking";
 
-    public static MailTrackingReview? Create(RunApprovalGatedToolCallDto call)
+    public static MailTrackingReview? Create(RunApprovalGatedToolCallDto call, VerifiedMailSchedules? schedules = null)
     {
         if (!Supports(call.ToolName))
             return null;
 
         var invalid = new MailTrackingReview("Check the mail schedule");
-        if (call.RequestedPayloadPreview is not { ValueKind: JsonValueKind.Object } input
-            || call.DisplayArguments?.Redactions is { Count: > 0 } || call.DisplayArguments?.Collapsed is { Count: > 0 })
+        if (call.ApprovalCategory is not (null or "automation")
+            || call.RequestedPayloadPreview is not { ValueKind: JsonValueKind.Object } input
+            || !MatchesDisplay(call.DisplayArguments, input))
             return invalid;
 
         if (call.ToolName == "cancel_mail_tracking")
-            return Cancellation(input) ?? invalid;
+            return Cancellation(input, schedules) ?? invalid;
 
         var provider = Text(input, "provider");
         if (provider is not ("google" or "microsoft")
@@ -43,16 +47,26 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
         return review ?? invalid;
     }
 
-    private static MailTrackingReview? Cancellation(JsonElement input)
+    internal static bool MatchesDisplay(ToolArgumentDisplayDto? display, JsonElement frozen)
+        => display == null || display.Redactions is { Count: 0 } && display.Collapsed is { Count: 0 }
+            && display.Value.ValueKind == JsonValueKind.Object && JsonElement.DeepEquals(display.Value, frozen);
+
+    private static MailTrackingReview? Cancellation(JsonElement input, VerifiedMailSchedules? schedules)
     {
         var type = Text(input, "type");
         if (input.GetPropertyCount() != 2 || type is not ("briefing" or "followUp")
             || Text(input, "id") is not { Length: 36 } id || !Guid.TryParseExact(id, "D", out _))
             return null;
 
-        return new("Stop mail tracking",
+        var target = new MailScheduleTarget(type, id);
+        if (schedules?.Details(target) is not { } details)
+            return new("Check the mail schedule") { Target = target };
+
+        return new("Stop mail tracking", [
             new("type", "Stop checking", type == "briefing" ? "Inbox briefing" : "Reply follow-up"),
-            new("id", "Schedule ID", id));
+            .. details,
+            new("id", "Schedule ID", id)
+        ]);
     }
 
     private static MailTrackingReview? Briefing(JsonElement input, MailTrackingField mailbox, string zone)
@@ -104,9 +118,14 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
         if (!input.TryGetProperty(key, out var field) || field.ValueKind != JsonValueKind.String)
             return null;
 
-        var text = field.GetString();
+        return SafeText(field.GetString(), limit);
+    }
 
+    internal static string? SafeText(string? text, int limit = 200)
+    {
         return !string.IsNullOrWhiteSpace(text) && text.Length <= limit
+            && !text.Trim().Equals("[REDACTED]", StringComparison.OrdinalIgnoreCase)
+            && !text.Trim().Equals("[COLLAPSED]", StringComparison.OrdinalIgnoreCase)
             && !text.EnumerateRunes().Any(rune => Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format)
             ? text : null;
     }

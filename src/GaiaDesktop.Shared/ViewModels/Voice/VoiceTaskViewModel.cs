@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Integrations;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Voice;
 using System.Text.Json;
@@ -25,6 +26,8 @@ public sealed class VoiceTaskViewModel : ObservableObject
     private string error = "";
     private string? contentVersion;
     private string? approvalVersion;
+    private VerifiedMailSchedules? verifiedSchedules;
+    internal MailScheduleSession? MailSchedules { get; init; }
     private readonly ToolInvocationReconciler toolInvocations = new();
 
     public ObservableCollection<VoiceApprovalCallViewModel> ApprovalCalls { get; } = new();
@@ -93,6 +96,7 @@ public sealed class VoiceTaskViewModel : ObservableObject
     public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending" && data.GetPendingApprovalDecision(RunId) == null;
 
     public bool CanSubmitApproval => PendingApproval && !NeedsClarification
+        && verifiedSchedules?.Current != false
         && ToolApprovalEnvelopePolicy.Error(snapshot?.PendingApproval) == null && !ApprovalCalls.Any(call => call.ApprovalError != null);
 
     public bool NeedsAttention => Subagents?.NeedsAttention == true || Active && (snapshot?.PendingApproval?.Status == "pending" || NeedsClarification || snapshot?.StatusDetail is "waiting_for_voice_context" or "waiting_for_budget" or "waiting_for_recovery");
@@ -174,6 +178,10 @@ public sealed class VoiceTaskViewModel : ObservableObject
         if (completed?.Message is { ConversationId.Length: > 0 } resultMessage && resultMessage.ConversationId != next.ConversationId)
             throw new InvalidDataException("Result message does not belong to this conversation.");
 
+        var approval = JsonSerializer.Serialize(next.PendingApproval);
+        var schedules = approval != approvalVersion && MailSchedules != null && next.PendingApproval?.Status == "pending"
+            ? await MailSchedules.VerifyAsync(next.PendingApproval, cancellationToken) : null;
+
         await dispatcher.RunOnUIThreadAsync(() =>
         {
             if (cancellationToken.IsCancellationRequested)
@@ -227,15 +235,14 @@ public sealed class VoiceTaskViewModel : ObservableObject
             foreach (var row in Content)
                 row.RefreshTaskStatus(Status);
 
-            var approval = JsonSerializer.Serialize(next.PendingApproval);
-
             if (approval != approvalVersion)
             {
                 approvalVersion = approval;
+                verifiedSchedules = schedules;
                 ApprovalCalls.Clear();
 
                 foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
-                    ApprovalCalls.Add(new(tool));
+                    ApprovalCalls.Add(new(tool, schedules));
             }
 
             var envelopeError = next.PendingApproval is { Status: "pending" } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
