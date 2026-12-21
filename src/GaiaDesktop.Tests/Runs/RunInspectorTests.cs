@@ -264,6 +264,9 @@ public sealed class RunInspectorTests
         timings.Decision(run.Id, "a");
         timings.Observe(new(run, false));
         timings.Observe(waiting);
+        foreach (var detail in new[] { "waiting_for_budget", "waiting_for_recovery", "cancelling" })
+            timings.Observe(running with { Run = new() { Id = run.Id, Status = "running", StatusDetail = detail } });
+
         timings.Observe(waiting with { PendingApprovalId = "a" });
         timings.Approval(run.Id, "a");
         timings.DiscardDecision(run.Id, "a");

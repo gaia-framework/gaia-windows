@@ -26,7 +26,7 @@ For sampled turns the Windows app uses monotonic local time. Measurements are be
 | `first_activity` | Send to the first matching visible run activity, including status or typing |
 | `first_text` | Send to visible assistant answer layout |
 | `approval_visible` | Receipt of an actionable approval to visible form layout |
-| `approval_resume` | Decision submission to the first confirmed resumption, completion or distinct approval request, including recovered state. Unacknowledged submissions and duplicate prompts are excluded. |
+| `approval_resume` | Decision submission to the first confirmed resumption, completion or distinct approval request, including recovered state. Paused runs, unacknowledged submissions and duplicate prompts do not signal resumption. |
 | `caught_up` | Reconnection start to the stream reporting recovery |
 | `final_render` | Send to the terminal reply's visible layout |
 | `voice_playback` | First PCM queue to the first observed playback-counter advance in a live session. This includes the reporting interval. Room audio without this local counter is excluded. |

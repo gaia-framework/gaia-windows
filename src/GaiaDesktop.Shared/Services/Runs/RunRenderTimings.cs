@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Gaia.Sdk.Contracts.Dto.Chat;
 
 namespace GaiaDesktop.Shared.Services.Runs;
 
@@ -80,10 +81,12 @@ public sealed class RunRenderTimings(RunExperienceService experience)
         if (update.IsReconnecting != null && !update.IsRecoverySnapshot)
             return;
 
+        var run = update.Run;
         if (update.PendingApprovalId is { } pending)
             ResumeDecision(pending);
-        else if (update.Run.Status == "completed" ||
-            update.Run is { Status: "running", StatusDetail: not ("waiting_for_approval" or "cancelling") })
+        else if (run.Status == "completed" ||
+            (run is { Status: "running", StatusDetail: not ("waiting_for_approval" or "cancelling") } &&
+                !RunPauseDto.IsPaused(run.Status, run.StatusDetail)))
             ResumeDecision();
     }
 
