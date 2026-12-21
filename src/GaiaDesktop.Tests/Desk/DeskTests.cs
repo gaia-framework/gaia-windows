@@ -773,6 +773,10 @@ public sealed partial class DeskTests
         Assert.Null(editor.Build().RecipientSources);
         editor.To = source.Email;
         editor.Account = editor.Accounts.Single(row => row.Provider == "microsoft");
+        Assert.Equal(source.Email, editor.To);
+        Assert.Equal(source, Assert.Single(editor.Build().RecipientSources!));
+
+        editor.Account = editor.Accounts.Single(row => row.Provider == "google");
         Assert.Empty(editor.To);
         Assert.Null(editor.Build().RecipientSources);
     }

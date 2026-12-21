@@ -80,8 +80,10 @@ public sealed partial class DeskTests
         Assert.Empty(host.Decisions);
     }
 
-    [Fact]
-    public async Task RefreshingTheOriginalContactKeepsAReplyInItsThread()
+    [Theory]
+    [InlineData("test@example.test")]
+    [InlineData("test@EXAMPLE.test")]
+    public async Task RefreshingTheOriginalContactKeepsAReplyInItsThread(string email)
     {
         using var host = new Host();
         var proposal = ProposedReply("send") with { To = ["test@example.test", "other@example.test"] };
@@ -90,13 +92,58 @@ public sealed partial class DeskTests
         await desk.InitializeAsync(ReviewId);
         desk.Edit();
 
-        desk.Editor!.Select("people", new("person", "Contact", "", "test@example.test", "v2"), DeskAccount.Private);
+        desk.Editor!.Select("people", new("person", "Contact", "", email, "v2"), DeskAccount.Private);
         await desk.PrepareAsync();
 
         var revised = Assert.IsType<DeskInput>(host.LastInput);
-        Assert.Equal(proposal.To, revised.To);
+        Assert.Equal([email, "other@example.test"], revised.To!);
         Assert.Equal(proposal.ResourceId, revised.ResourceId);
-        Assert.Equal("v2", Assert.Single(revised.RecipientSources!).Version);
+        var contact = Assert.Single(revised.RecipientSources!);
+        Assert.Equal("v2", contact.Version);
+        Assert.Equal(email, contact.Email);
+        Assert.Empty(host.Decisions);
+    }
+
+    [Fact]
+    public void ChangingTheLocalPartStillBlocksAThreadedReply()
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [Google], []) { Account = Google };
+        editor.Select("source", new("thread", "Question", "", "alex@example.test", "v1"));
+        editor.To = "Alex@example.test";
+
+        Assert.Contains("original sender", editor.PreparationError(editor.Build()));
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("send")]
+    public async Task ChoosingTheFirstMailboxKeepsAPrivateDraftsVerifiedContact(string kind)
+    {
+        using var host = new Host();
+        var proof = new DeskRecipientSource("google", "person", "v2", "pat@EXAMPLE.test", Google.Id);
+        host.Pending = host.Pending with
+        {
+            Input = new DeskInput("draft", "local", "Report")
+            {
+                To = [proof.Email], RecipientSources = [proof], Body = "Please review."
+            }
+        };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        if (kind == "draft")
+            desk.Edit();
+        else
+            desk.ChangeMailAction();
+
+        var editor = Assert.IsType<DeskEditor>(desk.Editor);
+        editor.Account = editor.Accounts.Single(account => account.Provider == "google");
+        await desk.PrepareAsync();
+
+        var revised = Assert.IsType<DeskInput>(host.LastInput);
+        Assert.Equal(kind, revised.Kind);
+        Assert.Equal(Google.Id, revised.ProviderAccountId);
+        Assert.Equal(proof.Email, Assert.Single(revised.To!));
+        Assert.Equal(proof, Assert.Single(revised.RecipientSources!));
         Assert.Empty(host.Decisions);
     }
 

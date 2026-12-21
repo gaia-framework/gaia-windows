@@ -192,7 +192,7 @@ public sealed partial class DeskEditor : ObservableObject
 
         if (Operation.IsMail && Resource != null)
         {
-            if (Resource.Email == null || input.To?.FirstOrDefault() != Resource.Email)
+            if (!SameRecipient(Resource.Email, input.To?.FirstOrDefault()))
                 return "Keep the original sender first or remove the reply source.";
 
             if (ReplySubjectText(input.Title) != ReplySubjectText(Resource.Title))
@@ -345,11 +345,14 @@ public sealed partial class DeskEditor : ObservableObject
 
     partial void OnAccountChanging(DeskAccount? oldValue, DeskAccount? newValue)
     {
-        if (!Operation.IsMail || oldValue == null && unavailableAccountId == null
-            || oldValue != null && oldValue.Provider == newValue?.Provider && oldValue.Id == newValue?.Id)
+        if (!Operation.IsMail || Resource != null)
             return;
 
-        if (Resource != null)
+        // A private draft does not have a sender yet. Keep its verified contacts on first selection.
+        if (oldValue == DeskAccount.Private || oldValue == null && unavailableAccountId == null)
+            return;
+
+        if (oldValue != null && oldValue.Provider == newValue?.Provider && oldValue.Id == newValue?.Id)
             return;
 
         var previous = recipientSources.Where(row => row.Provider != "local").Select(row => RecipientKey(row.Email)).ToHashSet(StringComparer.Ordinal);
@@ -517,6 +520,9 @@ public sealed partial class DeskEditor : ObservableObject
     }
 
     // Preserve the selected spelling for provider verification. Only the domain is case insensitive.
+    private static bool SameRecipient(string? original, string? selected)
+        => original != null && selected != null && RecipientKey(original) == RecipientKey(selected);
+
     private static string RecipientKey(string address)
     {
         var separator = address.LastIndexOf('@');
