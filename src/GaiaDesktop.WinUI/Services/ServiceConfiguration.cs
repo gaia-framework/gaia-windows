@@ -154,6 +154,9 @@ namespace GaiaDesktop.WinUI.Services
             services.AddSingleton<IChatPageNavigationService, ChatPageNavigationService>();
             services.AddSingleton<IDispatcherService, DispatcherService>();
             services.AddSingleton<IToolService, ToolService>();
+            services.AddSingleton<GaiaDesktop.Shared.Models.Chat.Interactive.IAnswerStateClient, GaiaDesktop.Services.Chat.AnswerStateClient>();
+            services.AddTransient<GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession>();
+            services.AddSingleton<GaiaDesktop.Services.Chat.AnswerResources>();
             services.AddSingleton<IIntegrationsService, IntegrationsService>();
             services.AddSingleton<IUriLauncherService, UriLauncherService>();
             services.AddSingleton<IFileDownloadService, FileDownloadService>();

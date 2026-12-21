@@ -117,6 +117,7 @@ public partial class ChatPageViewModel
     private void NotifyModelInputChanged()
     {
         OnPropertyChanged(nameof(CurrentModelSupportsVision));
+        OnPropertyChanged(nameof(ShowInteractiveRequest));
         NotifyMediaChanged();
     }
 
