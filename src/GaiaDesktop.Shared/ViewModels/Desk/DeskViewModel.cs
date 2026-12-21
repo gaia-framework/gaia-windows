@@ -110,16 +110,27 @@ public sealed partial class DeskViewModel(
         if (reviewId != null)
             await OpenAsync(reviewId);
 
-        if (Current && generationAtStart == loadGeneration)
-            await LoadConnectedAccountsAsync(generationAtStart);
+        if (!Current || generationAtStart != loadGeneration)
+            return;
+
+        var token = lifetime.Token;
+
+        try
+        {
+            await LoadConnectedAccountsAsync(generationAtStart, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Closing the dialog also stops the asynchronous account results stream.
+        }
     }
 
-    private async Task LoadConnectedAccountsAsync(int generationAtStart)
+    private async Task LoadConnectedAccountsAsync(int generationAtStart, CancellationToken token)
     {
         var unavailable = new List<string>();
-        var pending = Providers.Select(provider => LoadAccountsAsync(provider, lifetime.Token));
+        var pending = Providers.Select(provider => LoadAccountsAsync(provider, token));
 
-        await foreach (var completed in Task.WhenEach(pending))
+        await foreach (var completed in Task.WhenEach(pending).WithCancellation(token))
         {
             var result = await completed;
             if (!Current || generationAtStart != loadGeneration)

@@ -89,6 +89,23 @@ public sealed partial class DeskTests
     }
 
     [Fact]
+    public async Task ClosingDeskWhileAccountsLoadCancelsTheResultStream()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new Host { WaitingOnGoogle = gate };
+        using var desk = host.Create();
+        var loading = desk.RefreshAsync();
+        await host.GoogleStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        desk.Dispose();
+        await loading.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(desk.Current);
+        Assert.False(desk.CheckingAccounts);
+        Assert.Empty(desk.Reviews);
+    }
+
+    [Fact]
     public async Task ClosingDeskDuringAMailboxCheckDiscardsTheResult()
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
