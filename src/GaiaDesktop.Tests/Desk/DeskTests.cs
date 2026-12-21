@@ -525,6 +525,28 @@ public sealed partial class DeskTests
         Assert.Equal(["local", "microsoft"], desk.Editor!.Accounts.Select(row => row.Provider));
     }
 
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("send")]
+    public void DomainCaseKeepsTheVerifiedAddressUntilTheMailboxChanges(string kind)
+    {
+        var editor = new DeskEditor(DeskOperation.Find(kind)!, [Google, Microsoft], []) { Account = Google };
+        var contact = new DeskEntry("first", "Alex", "", "alex@EXAMPLE.test", "v1");
+        editor.Select("people", contact, Google);
+        editor.To = "alex@example.test, Alex@example.test, typed@example.test";
+
+        var input = editor.Build();
+
+        Assert.Equal(["alex@EXAMPLE.test", "Alex@example.test", "typed@example.test"], input.To!);
+        Assert.Equal(new DeskRecipientSource("google", "first", "v1", "alex@EXAMPLE.test", "user"),
+            Assert.Single(input.RecipientSources!));
+
+        editor.Account = Microsoft;
+
+        Assert.Equal("Alex@example.test, typed@example.test", editor.To);
+        Assert.Null(editor.Build().RecipientSources);
+    }
+
     [Fact]
     public void SelectingTheSameContactAgainReplacesTheVersionWithoutDuplicatingRecipients()
     {

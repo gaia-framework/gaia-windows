@@ -17,7 +17,7 @@ using Newtonsoft.Json;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class SettingsCatalogTests
+public sealed partial class SettingsCatalogTests
 {
     [Theory]
     [InlineData(false)]
@@ -1112,8 +1112,14 @@ public sealed class SettingsCatalogTests
         Assert.False(unconfigured.ShowMcpManagement);
     }
 
-    private static IntegrationsSettingsPageViewModel CreateIntegrationsViewModel(IIntegrationsService integrationsService, IUriLauncherService? launcher = null, IntegrationPermissionWrites? permissionWrites = null)
+    private static IntegrationsSettingsPageViewModel CreateIntegrationsViewModel(
+        IIntegrationsService integrationsService,
+        IUriLauncherService? launcher = null,
+        IntegrationPermissionWrites? permissionWrites = null,
+        IntegrationSession? session = null)
     {
+        session ??= new IntegrationSession();
+
         return new IntegrationsSettingsPageViewModel(
             integrationsService,
             new ImmediateDispatcher(),
@@ -1122,7 +1128,9 @@ public sealed class SettingsCatalogTests
             new RecordingNotificationService(),
             new NullGithubInstallationsDialogService(),
             new EventAggregator(),
-            permissionWrites ?? new IntegrationPermissionWrites());
+            permissionWrites ?? new IntegrationPermissionWrites(),
+            session,
+            session);
     }
 
     private static RealtimeProviderInfoDto CreateRealtimeProvider(

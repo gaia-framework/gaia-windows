@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Events;
 using GaiaDesktop.Shared.Models.Integrations;
 using Gaia.Sdk.Contracts.Models.Integrations;
@@ -14,6 +15,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
     public sealed class IntegrationsSettingsPageViewModel : ObservableObject, IDisposable
     {
         private readonly IIntegrationsService _integrationsService;
+        private readonly IGaiaEndpointProvider _endpoint;
+        private readonly IGaiaAuthorizationNotifications? _authority;
+        private readonly string _server;
+        private readonly long? _generation;
         private readonly IDispatcherService _dispatcherService;
         private readonly IUriLauncherService _uriLauncherService;
         private readonly ILoggerService _loggerService;
@@ -28,7 +33,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private long _loadGeneration;
         private long _permissionStateVersion;
         private sealed record PermissionChoiceSnapshot(bool Saved, bool Selected);
-        private readonly Dictionary<(string Provider, string Account), Dictionary<string, PermissionChoiceSnapshot>> _permissionDrafts = [];
+        private readonly Dictionary<(string Provider, string Account, string Username), Dictionary<string, PermissionChoiceSnapshot>> _permissionDrafts = [];
         private readonly IntegrationPermissionWrites _permissionWrites;
         private string? _detailProvider;
 
@@ -77,7 +82,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IInAppNotificationService notificationService,
             IGithubInstallationsDialogService githubInstallationsDialogService,
             IEventAggregator eventAggregator,
-            IntegrationPermissionWrites permissionWrites)
+            IntegrationPermissionWrites permissionWrites,
+            IGaiaEndpointProvider endpoint,
+            IGaiaTokenProvider tokens)
         {
             _integrationsService = integrationsService ?? throw new ArgumentNullException(nameof(integrationsService));
             _dispatcherService = dispatcherService ?? throw new ArgumentNullException(nameof(dispatcherService));
@@ -88,10 +95,18 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _eventAggregator = eventAggregator ?? throw new ArgumentNullException(nameof(eventAggregator));
             _permissionWrites = permissionWrites ?? throw new ArgumentNullException(nameof(permissionWrites));
 
+            _endpoint = endpoint ?? throw new ArgumentNullException(nameof(endpoint));
+            _authority = tokens as IGaiaAuthorizationNotifications;
+            _server = endpoint.ApiBaseUrl;
+            _generation = _authority?.AuthorizationGeneration;
+
             LoadCommand = new AsyncRelayCommand(LoadAsync);
             RetryCommand = LoadCommand;
             _eventAggregator.OAuthCallbackReceived += EventAggregator_OAuthCallbackReceived;
             _permissionWrites.Changed += PermissionWritesChanged;
+
+            if (_authority != null)
+                _authority.AuthorizationChanged += AuthorizationChanged;
         }
 
         public IAsyncRelayCommand LoadCommand { get; }
@@ -178,13 +193,32 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public async Task LoadAsync()
+        private bool Current => !_isDisposed && _server == _endpoint.ApiBaseUrl && _generation == _authority?.AuthorizationGeneration;
+
+        private bool IsCurrentProvider(IntegrationProviderViewModel provider) => Current && Integrations.Contains(provider);
+
+        // AsyncRelayCommand.ExecuteAsync can be called programmatically without first querying CanExecute.
+        private static AsyncRelayCommand GuardedCommand(Func<Task> execute, Func<bool> allowed)
+            => new(() => allowed() ? execute() : Task.CompletedTask, allowed);
+
+        private bool IsCurrentRow(IntegrationAccountViewModel account)
+            => Current && Integrations.Any(provider => provider.Accounts.Contains(account) || provider.DiscoveryAccounts.Contains(account));
+
+        private bool IsLatestLoad(long generation) => Current && generation == Volatile.Read(ref _loadGeneration);
+
+        public Task LoadAsync() => ReloadAsync();
+
+        private async Task<bool> ReloadAsync()
         {
+            if (!Current)
+                return false;
+
             var generation = Interlocked.Increment(ref _loadGeneration);
+            var refreshed = false;
 
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                if (generation != Volatile.Read(ref _loadGeneration) || _isDisposed)
+                if (!IsLatestLoad(generation))
                     return;
 
                 CapturePermissionDrafts();
@@ -194,10 +228,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             try
             {
+                if (!IsLatestLoad(generation))
+                    return false;
+
                 var availableTask = _integrationsService.GetAvailableIntegrationsAsync();
                 var connectedTask = _integrationsService.GetUserConnectedIntegrationsAsync();
 
                 await Task.WhenAll(availableTask, connectedTask);
+
+                if (!IsLatestLoad(generation))
+                    return false;
 
                 var available = (await availableTask).Integrations;
                 var connected = (await connectedTask).Integrations;
@@ -261,7 +301,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    if (generation != Volatile.Read(ref _loadGeneration) || _isDisposed)
+                    if (!IsLatestLoad(generation))
                         return;
 
                     CapturePermissionDrafts();
@@ -269,6 +309,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     Integrations = new ObservableCollection<IntegrationProviderViewModel>(providers);
                     UpdateProviderNavigation();
                     ConnectedAccountCount = providers.Sum(provider => provider.Accounts.Count);
+                    refreshed = true;
                 });
             }
             catch (Exception ex)
@@ -276,7 +317,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _loggerService.Error(ex, "Failed to load integration settings.");
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    if (generation != Volatile.Read(ref _loadGeneration) || _isDisposed)
+                    if (!IsLatestLoad(generation))
                         return;
 
                     CapturePermissionDrafts();
@@ -293,13 +334,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         IsLoading = false;
                 });
             }
+
+            return refreshed && IsLatestLoad(generation);
         }
 
         private void CapturePermissionDrafts()
         {
             foreach (var account in Integrations.Where(provider => provider.IsManagedProvider).SelectMany(provider => provider.Accounts))
             {
-                var key = (account.ProviderKey, account.AccountId);
+                var key = (account.ProviderKey, account.AccountId, account.AccountUsername);
 
                 if (account.GoogleCapabilities.Any(capability => capability.HasUnsavedChanges))
                     _permissionDrafts[key] = account.GoogleCapabilities.ToDictionary(capability => capability.Id,
@@ -320,14 +363,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 verified.Add("microsoft");
 
             var accounts = providers.Where(provider => provider.IsManagedProvider).SelectMany(provider => provider.Accounts).ToArray();
-            var keys = accounts.Select(account => (account.ProviderKey, account.AccountId)).ToHashSet();
+            var keys = accounts.Select(account => (account.ProviderKey, account.AccountId, account.AccountUsername)).ToHashSet();
 
             foreach (var key in _permissionDrafts.Keys.Where(key => verified.Contains(key.Provider) && !keys.Contains(key)).ToArray())
                 _permissionDrafts.Remove(key);
 
             foreach (var account in accounts)
             {
-                var key = (account.ProviderKey, account.AccountId);
+                var key = (account.ProviderKey, account.AccountId, account.AccountUsername);
 
                 if (!_permissionDrafts.TryGetValue(key, out var draft))
                     continue;
@@ -348,6 +391,23 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 && account.GoogleCapabilities.All(capability => draft.TryGetValue(capability.Id, out var saved)
                     && saved.Saved == capability.SavedEnabled);
 
+        private void AuthorizationChanged()
+        {
+            if (Current)
+                return;
+
+            _ = _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (_isDisposed || Current)
+                    return;
+
+                _permissionDrafts.Clear();
+                Integrations = [];
+                ConnectedAccountCount = 0;
+                ErrorMessage = "Your session changed. Reopen Integrations to review this account.";
+            });
+        }
+
         public void Dispose()
         {
             if (_isDisposed)
@@ -360,6 +420,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             Interlocked.Increment(ref _loadGeneration);
             _eventAggregator.OAuthCallbackReceived -= EventAggregator_OAuthCallbackReceived;
             _permissionWrites.Changed -= PermissionWritesChanged;
+
+            if (_authority != null)
+                _authority.AuthorizationChanged -= AuthorizationChanged;
+
             GC.SuppressFinalize(this);
         }
 
@@ -390,10 +454,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 provider.GoogleCapabilities.Add(choice);
             }
 
-            provider.ConnectNewAccountCommand = new AsyncRelayCommand(() => ConnectAccountAsync(provider),
-                () => (!provider.IsManagedProvider || integration.Enabled && provider.GoogleCapabilities.Any(item => item.IsSelected)) && !provider.HasAccountLoadError);
-            provider.InstallAppCommand = new AsyncRelayCommand(() => InstallAppAsync(provider));
-            provider.EnableDiscoveryCommand = new AsyncRelayCommand(() => EnableDiscoveryAsync(provider));
+            provider.ConnectNewAccountCommand = GuardedCommand(() => ConnectAccountAsync(provider),
+                () => IsCurrentProvider(provider) && (!provider.IsManagedProvider || integration.Enabled && provider.GoogleCapabilities.Any(item => item.IsSelected)) && !provider.HasAccountLoadError);
+            provider.InstallAppCommand = GuardedCommand(() => InstallAppAsync(provider), () => IsCurrentProvider(provider));
+            provider.EnableDiscoveryCommand = GuardedCommand(() => EnableDiscoveryAsync(provider), () => IsCurrentProvider(provider));
 
             if (provider.IsManagedProvider || !connectedByProvider.TryGetValue(integration.Provider, out var accounts))
             {
@@ -491,46 +555,45 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 {
                     if (args.PropertyName == nameof(GoogleCapabilityViewModel.IsSelected))
                     {
-                        model.DefaultGmailCommand?.NotifyCanExecuteChanged();
-                        model.DefaultDriveCommand?.NotifyCanExecuteChanged();
-                        model.DefaultContactsCommand?.NotifyCanExecuteChanged();
-                        model.DefaultCalendarCommand?.NotifyCanExecuteChanged();
-                        model.LoadCalendarsCommand?.NotifyCanExecuteChanged();
-                        model.SaveDefaultCalendarCommand?.NotifyCanExecuteChanged();
+                        NotifyDefaultCommands(model);
                     }
                 };
                 model.GoogleCapabilities.Add(choice);
             }
 
-            bool CanWritePermissions() => !_isDisposed && authorizationEnabled && !account.RevocationPending
+            bool CanWritePermissions() => IsCurrentRow(model) && authorizationEnabled && !account.RevocationPending
                 && permissionStateVersion == Volatile.Read(ref _permissionStateVersion)
-                && !model.IsPermissionWritePending && !_permissionWrites.IsPending(provider, model.AccountId);
-            model.SaveGoogleCapabilitiesCommand = new AsyncRelayCommand(
-                () => CanWritePermissions() ? UpdatePermissionsAsync(model, reconnect: false) : Task.CompletedTask, CanWritePermissions);
-            model.ReconnectGoogleCommand = new AsyncRelayCommand(
-                () => CanWritePermissions() ? UpdatePermissionsAsync(model, reconnect: true) : Task.CompletedTask, CanWritePermissions);
-            model.DefaultGmailCommand = new AsyncRelayCommand(() => SetProviderDefaultAsync(provider, mail, model.AccountId),
-                () => model.CanDefaultGmail && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges));
-            model.DefaultDriveCommand = new AsyncRelayCommand(() => SetProviderDefaultAsync(provider, files, model.AccountId),
-                () => model.CanDefaultDrive && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges));
+                && !model.IsPermissionWritePending && !model.IsDisconnecting && !_permissionWrites.IsPending(provider, model.AccountId);
+
+            bool CanSetDefault() => CanWritePermissions() && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges);
+
+            model.SaveGoogleCapabilitiesCommand = GuardedCommand(() => UpdatePermissionsAsync(model, reconnect: false), CanWritePermissions);
+            model.ReconnectGoogleCommand = GuardedCommand(() => UpdatePermissionsAsync(model, reconnect: true), CanWritePermissions);
+            model.DefaultGmailCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, mail, model.AccountId),
+                () => model.CanDefaultGmail && CanSetDefault());
+            model.DefaultDriveCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, files, model.AccountId),
+                () => model.CanDefaultDrive && CanSetDefault());
             var contactsAvailable = authorizationEnabled && !account.ReconnectRequired && !account.RevocationPending
                 && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith("contacts.", StringComparison.Ordinal));
-            model.DefaultContactsCommand = new AsyncRelayCommand(() => SetProviderDefaultAsync(provider, "contacts", model.AccountId),
-                () => contactsAvailable && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges));
+            model.DefaultContactsCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, "contacts", model.AccountId),
+                () => contactsAvailable && CanSetDefault());
             model.GoogleStatus = model.GoogleStatus.Replace("Google", providerName, StringComparison.Ordinal);
             model.CalendarDefaultStatus = DefaultStatus("Calendar", defaults.GetValueOrDefault("calendar"), account.ProviderAccountId);
             model.PreferredCalendarStatus = "Preferred calendar: " + (account.PreferredCalendarId ?? "Not selected");
 
             var calendarAvailable = authorizationEnabled && !account.ReconnectRequired && !account.RevocationPending && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(value => value.StartsWith("calendar.", StringComparison.Ordinal));
 
-            bool CanCalendar() => calendarAvailable && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges);
-            model.DefaultCalendarCommand = new AsyncRelayCommand(() => SetProviderDefaultAsync(provider, "calendar", model.AccountId), CanCalendar);
-            model.LoadCalendarsCommand = new AsyncRelayCommand(() => GoogleActionAsync(async () =>
+            bool CanCalendar() => calendarAvailable && CanSetDefault();
+            model.DefaultCalendarCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, "calendar", model.AccountId), CanCalendar);
+            model.LoadCalendarsCommand = GuardedCommand(() => GoogleActionAsync(async () =>
             {
                 var calendars = await _integrationsService.GetProviderCalendarsAsync(provider, model.AccountId);
 
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
+                    if (!IsCurrentRow(model))
+                        return;
+
                     model.Calendars.Clear();
 
                     foreach (var calendar in calendars)
@@ -539,7 +602,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     model.SelectedCalendar = model.Calendars.FirstOrDefault(item => item.Id == account.PreferredCalendarId);
                 });
             }), CanCalendar);
-            model.SaveDefaultCalendarCommand = new AsyncRelayCommand(() => GoogleActionAsync(async () =>
+            model.SaveDefaultCalendarCommand = GuardedCommand(() => GoogleActionAsync(async () =>
             {
                 if (model.SelectedCalendar == null)
                     return;
@@ -561,6 +624,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return model;
         }
 
+        private static void NotifyDefaultCommands(IntegrationAccountViewModel model)
+        {
+            model.DefaultGmailCommand?.NotifyCanExecuteChanged();
+            model.DefaultDriveCommand?.NotifyCanExecuteChanged();
+            model.DefaultContactsCommand?.NotifyCanExecuteChanged();
+            model.DefaultCalendarCommand?.NotifyCanExecuteChanged();
+            model.LoadCalendarsCommand?.NotifyCanExecuteChanged();
+            model.SaveDefaultCalendarCommand?.NotifyCanExecuteChanged();
+        }
+
         private static bool IsCapability(string provider, string id) => WorkspaceCapabilities.Supports(provider, id);
 
         private Task SetProviderDefaultAsync(string provider, string service, string accountId) => GoogleActionAsync(async () =>
@@ -576,7 +649,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task UpdatePermissionsAsync(IntegrationAccountViewModel model, bool reconnect)
         {
-            if (_isDisposed || model.IsPermissionWritePending)
+            if (!IsCurrentRow(model) || model.IsPermissionWritePending || model.IsDisconnecting)
                 return;
 
             if (!_permissionWrites.TryBegin(model.ProviderKey, model.AccountId))
@@ -606,20 +679,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     else
                         await _integrationsService.UpdateProviderAccountAsync(model.ProviderKey, model.AccountId, selected);
 
-                    if (_isDisposed)
-                        return;
-
-                    await LoadAsync();
-
-                    if (!reconnect || _isDisposed)
-                        return;
-
-                    var url = await _integrationsService.StartProviderIntegrationAsync(model.ProviderKey, selected, model.AccountId);
-
-                    if (_isDisposed)
-                        return;
-
-                    await _uriLauncherService.LaunchUriAsync(url);
+                    if (await ReloadAsync() && reconnect)
+                        await ReconnectAsync(model, selected);
                 });
             }
             finally
@@ -628,10 +689,36 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
+        private async Task ReconnectAsync(IntegrationAccountViewModel original, string[] selected)
+        {
+            if (!Current)
+                return;
+
+            var account = Integrations.FirstOrDefault(provider => provider.ProviderKey == original.ProviderKey)?
+                .Accounts.SingleOrDefault(row => row.AccountId == original.AccountId);
+
+            // The write lock remains held through consent. Verify the server's saved choices, not a restored UI draft.
+            if (account is not { CanReconnectGoogle: true } || account.AccountUsername != original.AccountUsername
+                || !account.GoogleCapabilities.Where(choice => choice.SavedEnabled).Select(choice => choice.Id)
+                    .ToHashSet(StringComparer.Ordinal).SetEquals(selected))
+            {
+                _notificationService.Display("Could not confirm the saved permissions. Refresh the account before reconnecting.");
+                return;
+            }
+
+            var url = await _integrationsService.StartProviderIntegrationAsync(account.ProviderKey, selected, account.AccountId);
+
+            if (IsCurrentRow(account))
+                await _uriLauncherService.LaunchUriAsync(url);
+        }
+
         private void PermissionWritesChanged(object? sender, IntegrationPermissionWriteChangedEventArgs args)
         {
             // A replacement page may have loaded the old baseline while another page was saving.
             // Only a successful canonical reload may replace its latched, disabled account controls.
+            if (!Current)
+                return;
+
             if (args.IsPending)
             {
                 _ = NotifyPermissionWritesAsync(args.Provider, args.Account);
@@ -649,7 +736,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    if (_isDisposed)
+                    if (!Current)
                         return;
 
                     foreach (var model in Integrations.SelectMany(item => item.Accounts))
@@ -659,6 +746,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                         model.SaveGoogleCapabilitiesCommand?.NotifyCanExecuteChanged();
                         model.ReconnectGoogleCommand?.NotifyCanExecuteChanged();
+                        NotifyDefaultCommands(model);
                     }
                 });
             }
@@ -667,12 +755,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _loggerService.Error(ex, "Failed to refresh integration permission controls.");
             }
         }
-
-        private Task SetGoogleDefaultAsync(string service, string accountId) => GoogleActionAsync(async () =>
-        {
-            await _integrationsService.SetGoogleDefaultAsync(service, accountId);
-            await LoadAsync();
-        });
 
         private async Task GoogleActionAsync(Func<Task> action)
         {
@@ -688,9 +770,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ConnectAccountAsync(IntegrationProviderViewModel provider)
         {
-            if (_isDisposed)
-                return;
-
             if (provider.IsManagedProvider && !provider.GoogleCapabilities.Any(item => item.IsSelected))
             {
                 _notificationService.Display("Choose at least one access permission before connecting.");
@@ -706,10 +785,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     ? await _integrationsService.StartProviderIntegrationAsync(provider.ProviderKey, provider.GoogleCapabilities.Where(item => item.IsSelected).Select(item => item.Id).ToArray())
                     : await _integrationsService.GetIntegrationAuthUrlAsync(provider.ProviderKey, string.Empty);
 
-                if (_isDisposed)
-                    return;
-
-                await _uriLauncherService.LaunchUriAsync(authUrl);
+                if (IsCurrentProvider(provider))
+                    await _uriLauncherService.LaunchUriAsync(authUrl);
             }
             catch (Exception ex)
             {
@@ -729,7 +806,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 var installUrl = await _integrationsService.GetAppInstallAuthUrlAsync(provider.ProviderKey);
 
-                await _uriLauncherService.LaunchUriAsync(installUrl);
+                if (IsCurrentProvider(provider))
+                    await _uriLauncherService.LaunchUriAsync(installUrl);
             }
             catch (Exception ex)
             {
@@ -754,7 +832,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 var authUrl = await _integrationsService.GetGithubAppOAuthAuthUrlAsync();
 
-                await _uriLauncherService.LaunchUriAsync(authUrl);
+                if (IsCurrentProvider(provider))
+                    await _uriLauncherService.LaunchUriAsync(authUrl);
             }
             catch (Exception ex)
             {
@@ -768,6 +847,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public async Task DisconnectAccountAsync(IntegrationAccountViewModel account)
         {
+            if (!IsCurrentRow(account) || !account.CanDisconnect)
+                return;
+
             account.IsDisconnecting = true;
 
             try
@@ -795,6 +877,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task SetPrimaryAccountAsync(IntegrationAccountViewModel account)
         {
+            if (!IsCurrentRow(account))
+                return;
+
             account.IsSettingPrimary = true;
 
             try
@@ -814,7 +899,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ListGithubInstallationsAsync(IntegrationAccountViewModel discoveryAccount)
         {
-            if (!string.Equals(discoveryAccount.ProviderKey, "github", StringComparison.OrdinalIgnoreCase)
+            if (!IsCurrentRow(discoveryAccount) || !string.Equals(discoveryAccount.ProviderKey, "github", StringComparison.OrdinalIgnoreCase)
                 || discoveryAccount.IsListingInstallations)
             {
                 return;
@@ -825,6 +910,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             try
             {
                 var installations = await _integrationsService.GetGithubAppInstallationsAsync();
+                if (!IsCurrentRow(discoveryAccount))
+                    return;
+
                 var linkedIds = Integrations
                     .FirstOrDefault(provider => string.Equals(provider.ProviderKey, "github", StringComparison.OrdinalIgnoreCase))?
                     .Accounts
@@ -838,7 +926,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     installations.ToList(),
                     linkedIds);
 
-                if (selected == null)
+                if (selected == null || !IsCurrentRow(discoveryAccount))
                 {
                     return;
                 }
@@ -847,6 +935,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     selected.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     selected.AccountLogin ?? string.Empty,
                     selected.AccountType);
+                if (!Current)
+                    return;
+
                 _notificationService.Display("GitHub installation linked.");
                 await LoadAsync();
             }
@@ -862,6 +953,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void EventAggregator_OAuthCallbackReceived(object? sender, OAuthCallbackReceivedEvent e)
         {
+            if (!Current)
+                return;
+
             if (e.Provider is "google" or "microsoft")
             {
                 _notificationService.Display(e.Status switch
@@ -890,7 +984,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void ReportActionFailure(Exception exception, string message)
         {
             _loggerService.Error(exception, message);
-            _notificationService.Display(message);
+
+            if (Current)
+                _notificationService.Display(message);
         }
     }
 }

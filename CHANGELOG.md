@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop reconnects and pending integration actions when the session or reviewed account changes. Keep selected contacts verified through email domain capitalization changes and clear their addresses when switching mailboxes.
+
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
 - Stop pending device refreshes when leaving the media page.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.

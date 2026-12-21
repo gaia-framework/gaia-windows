@@ -347,12 +347,12 @@ public sealed partial class DeskEditor : ObservableObject
         if (Resource != null)
             return;
 
-        var previous = recipientSources.Where(row => row.Provider != "local").Select(row => row.Email).ToHashSet();
+        var previous = recipientSources.Where(row => row.Provider != "local").Select(row => RecipientKey(row.Email)).ToHashSet(StringComparer.Ordinal);
         if (previous.Count == 0)
             return;
 
         recipientSources.RemoveAll(row => row.Provider != "local");
-        To = string.Join(", ", (Split(To) ?? []).Where(email => !previous.Contains(email)));
+        To = string.Join(", ", (Split(To) ?? []).Where(email => !previous.Contains(RecipientKey(email))));
     }
 
     partial void OnAccountChanged(DeskAccount? value)
@@ -465,10 +465,11 @@ public sealed partial class DeskEditor : ObservableObject
                 if (entry.Email == null || entry.Version == null || source == null)
                     return;
 
-                recipientSources.RemoveAll(row => string.Equals(row.Email, entry.Email, StringComparison.OrdinalIgnoreCase));
+                var key = RecipientKey(entry.Email);
+                recipientSources.RemoveAll(row => RecipientKey(row.Email) == key);
                 recipientSources.Add(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
                 To = string.Join(", ", (Split(To) ?? [])
-                    .Where(address => !string.Equals(address, entry.Email, StringComparison.OrdinalIgnoreCase))
+                    .Where(address => RecipientKey(address) != key)
                     .Append(entry.Email));
                 break;
             case "mailFolder":
@@ -500,11 +501,26 @@ public sealed partial class DeskEditor : ObservableObject
         }
     }
 
+    // Preserve the selected spelling for provider verification. Only the domain is case insensitive.
+    private static string RecipientKey(string address)
+    {
+        var separator = address.LastIndexOf('@');
+
+        return separator < 0 ? address : address[..separator] + address[separator..].ToLowerInvariant();
+    }
+
+    private string VerifiedSpelling(string address)
+    {
+        var key = RecipientKey(address);
+
+        return recipientSources.Find(source => RecipientKey(source.Email) == key)?.Email ?? address;
+    }
+
     public DeskInput Build()
     {
         var mail = Operation.IsMail;
         var contact = Operation.IsContact;
-        var to = mail ? Split(To) : null;
+        var to = mail ? Split(To)?.Select(VerifiedSpelling).ToArray() : null;
         var selected = recipientSources.Where(source => Linked || to?.Contains(source.Email) == true).ToArray();
 
         var currentAccount = Account != null && Accounts.Contains(Account) ? Account : null;
