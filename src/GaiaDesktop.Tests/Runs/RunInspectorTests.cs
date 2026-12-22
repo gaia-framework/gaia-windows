@@ -193,6 +193,35 @@ public sealed class RunInspectorTests
     }
 
     [Fact]
+    public async Task CoveringChatDiscardsPendingAndLateApprovalRendersButKeepsSamplingEnabled()
+    {
+        var batch = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new Owner();
+        var client = owner.SamplingClient(batch);
+        using var service = new RunExperienceService(client, owner, owner);
+        using var vm = new RunInspectorViewModel(client, service);
+        await vm.InitializeAsync();
+
+        var timings = vm.Timings;
+        var run = new RunDto { Id = "covered", Status = "running" };
+        timings.Send();
+        timings.Observe(new(run, false));
+        timings.Approval(run.Id, "pending");
+        Assert.True(timings.AwaitingRender);
+
+        timings.Reset();
+        timings.Observe(new(run, false));
+        timings.Approval(run.Id, "late");
+        timings.Rendered(run.Id, false, false, "late");
+        Assert.False(timings.AwaitingRender);
+        Assert.Null(timings.RunId);
+
+        timings.Send();
+        timings.Observe(new(new() { Id = "next", Status = "running" }, false));
+        Assert.Equal("next", timings.RunId);
+    }
+
+    [Fact]
     public async Task VisibleRowsAndActualPlaybackProduceOneBatchWithoutIdentifiers()
     {
         var batch = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);

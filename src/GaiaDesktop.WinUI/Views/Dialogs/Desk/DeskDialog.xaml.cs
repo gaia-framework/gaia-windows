@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using System;
 using System.ComponentModel;
 using System.Threading.Tasks;
@@ -47,6 +48,9 @@ public sealed partial class DeskDialog : ContentDialog
 
         try
         {
+            // Both the chat and its inline voice panel can open Desk. Realized rows
+            // behind the modal are no longer evidence that an approval was visible.
+            ResetCoveredChatTimings(owner);
             await dialog.ShowAsync();
 
             if (dialog.askAboutMail && owner.IsLoaded && owner.XamlRoot == dialog.XamlRoot
@@ -61,6 +65,18 @@ public sealed partial class DeskDialog : ContentDialog
         finally
         {
             dialog.Clear();
+        }
+    }
+
+    private static void ResetCoveredChatTimings(DependencyObject owner)
+    {
+        for (DependencyObject? current = owner; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is not ChatPage chat)
+                continue;
+
+            chat.ChatViewModel.RenderTimings?.Reset();
+            return;
         }
     }
 
