@@ -8,7 +8,8 @@ public static class ImageResultProjection
 {
     public static IReadOnlyList<MessageContentItem> Read(string? function, string? status, JsonElement? result)
     {
-        return ReadMedia(function is "generate_image" or "edit_image", "image", status, result);
+        return ReadMedia(function is "generate_image" or "edit_image" or "layerize_image", "image", status, result,
+            preparedLayers: function == "layerize_image");
     }
 
     public static IReadOnlyList<MessageContentItem> ReadVideos(string? function, string? status, JsonElement? result) =>
@@ -17,7 +18,8 @@ public static class ImageResultProjection
     public static IReadOnlyList<MessageContentItem> ReadMusic(string? function, string? status, JsonElement? result) =>
         ReadMedia(function == "generate_music", "audio", status, result);
 
-    private static List<MessageContentItem> ReadMedia(bool supported, string kind, string? status, JsonElement? result)
+    private static List<MessageContentItem> ReadMedia(bool supported, string kind, string? status, JsonElement? result,
+        bool preparedLayers = false)
     {
         if (!supported || status != "completed" || !result.HasValue)
             return [];
@@ -25,6 +27,10 @@ public static class ImageResultProjection
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var wrapped)) value = wrapped;
         if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(kind == "audio" ? "audio" : kind + "s", out var images)
             || images.ValueKind != JsonValueKind.Array) return [];
+        var layerDocumentId = preparedLayers ? String(value, "layerDocumentId") : null;
+        if (preparedLayers && string.IsNullOrWhiteSpace(layerDocumentId))
+            return [];
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var output = new List<MessageContentItem>();
         foreach (var image in images.EnumerateArray())
@@ -37,12 +43,18 @@ public static class ImageResultProjection
             if (mime != null && !mime.StartsWith(kind + "/", StringComparison.OrdinalIgnoreCase) || !seen.Add(id)) continue;
             output.Add(new MessageContentItem
             {
-                Type = kind, MediaId = id, GenerationModel = String(image, "generationModel"), Url = String(image, "url"), FileName = String(image, "fileName"), MimeType = mime,
+                Type = kind,
+                MediaId = id,
+                LayerDocumentId = layerDocumentId,
+                GenerationModel = String(image, "generationModel"),
+                Url = String(image, "url"),
+                FileName = String(image, "fileName"),
+                MimeType = mime,
                 FileSize = image.TryGetProperty("fileSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var length) ? length : null,
                 UrlExpiresAt = DateTimeOffset.TryParse(String(image, "urlExpiresAt"), out var expiry) ? expiry : null,
             });
             // Client rendering is bounded even when an older/malformed server exceeds its output limit.
-            if (output.Count == 4) break;
+            if (preparedLayers || output.Count == 4) break;
         }
         return output;
     }

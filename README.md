@@ -48,9 +48,22 @@ Local storage is limited to client responsibilities:
 - user preferences;
 - DPAPI-protected refresh tokens and in-memory access tokens;
 - caches and temporary attachments;
+- image layer drafts saved on this device, separated by server, account, source image and layer model or chat document;
 - files explicitly saved through a folder picker.
 
 Generated media remains in the server-backed Media Library unless the user explicitly downloads it.
+
+### Image layers
+
+Open **Media Library → Edit → Edit layers** on a saved PNG, JPEG or WebP. You can also select **Edit layers** under a saved image in chat. The server determines which layer models are available. Nano Banana 3 images keep their original model selected by default.
+
+Choose **Ideogram 4.6** to separate objects and text. Leave the description blank for automatic detection or describe the layers to separate. Clear **Make detected text editable** to keep lettering as artwork. **Ideogram 3** separates text only. Preparing layers sends the image to the chosen provider and may incur a charge.
+
+To prepare layers from chat, enable **Image layers** in **Media tools** and ask GAIA to separate a saved image. Select **Open layers** on the completed tool result to retrieve that document without running extraction again.
+
+Drag a layer or focus the artwork and use the arrow keys to move it. Hold **Shift** for larger steps. Use **Ctrl+Z** to undo and **Ctrl+S** to save your draft on this device. Choose **Export** to save editable layers as SVG or a flat image as PNG. The original stays unchanged.
+
+### Music
 
 When the server offers music models, open **Media Library → Create music**. Choose a new track, upload or select an instrumental MP3 or WAV, or edit a compatible saved track. Describe the sound, lyrics and timing in the prompt. Edits create a new track. You can continue in the background and open the saved track from Notifications.
 

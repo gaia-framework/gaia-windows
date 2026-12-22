@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use **Edit layers** on PNG, JPEG and WebP images in the Media Library or chat. Compatible servers offer Ideogram 4.6 for automatic or guided separation of objects and text, and Ideogram 3 for text only. Nano Banana images keep their original editor. Open layers prepared in chat without repeating extraction.
+
 ## v1.16.0 - 2026-12-22
 
 ### Conversation and run inspection

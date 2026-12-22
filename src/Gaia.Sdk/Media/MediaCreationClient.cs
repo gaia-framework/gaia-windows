@@ -27,8 +27,12 @@ public sealed partial class MediaCreationClient : GaiaApiClient
     public Task<VideoGenerationResponse> GenerateVideoAsync(VideoGenerationRequest request, CancellationToken cancellation = default) =>
         SubmitOnceAsync<VideoGenerationResponse>("/videos", request, cancellation);
 
-    public async Task<string> CreateLayerDocumentAsync(string sourceMediaId, CancellationToken cancellation = default) =>
-        (await SubmitOnceAsync<LayerDocument>("/images/layer-documents", new { sourceMediaId }, cancellation)).Svg;
+    public Task<string> CreateLayerDocumentAsync(string sourceMediaId, CancellationToken cancellation = default) =>
+        PrepareLayerDocumentAsync(new LayerDocumentRequest(sourceMediaId), cancellation);
+
+    /// <summary>Prepares layers once, or opens a document previously prepared by a chat tool.</summary>
+    public async Task<string> PrepareLayerDocumentAsync(LayerDocumentRequest request, CancellationToken cancellation = default) =>
+        (await SubmitOnceAsync<LayerDocument>("/images/layer-documents", request, cancellation)).Svg;
 
     private async Task<TResult> SubmitOnceAsync<TResult>(string path, object request, CancellationToken cancellation)
     {
