@@ -4,9 +4,12 @@ using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.WinUI.Controls;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Models.Image;
 using GaiaDesktop.Shared.Services.Media;
+using GaiaDesktop.Shared.Services.Models;
+using GaiaDesktop.Shared.ViewModels.Media;
 using GaiaDesktop.WinUI.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -81,10 +84,10 @@ public sealed class SavedImageView : UserControl
         FontSize = 12,
         Opacity = .75
     };
-    private readonly StackPanel _actions = new()
+    private readonly WrapPanel _actions = new()
     {
-        Orientation = Orientation.Horizontal,
-        Spacing = 8
+        HorizontalSpacing = 8,
+        VerticalSpacing = 6
     };
     private readonly Button _edit = new()
     {
@@ -106,6 +109,7 @@ public sealed class SavedImageView : UserControl
     private CancellationTokenSource? _loading;
     private CancellationTokenSource? _exportCancellation;
     private string? _identity;
+    private string? _decodedType;
     private bool _loaded;
     private bool _exporting;
     private bool _viewing;
@@ -169,9 +173,9 @@ public sealed class SavedImageView : UserControl
         flyout.Items.Add(enlargeAction);
         flyout.Items.Add(saveAction);
         _preview.ContextFlyout = flyout;
+        _actions.Children.Add(_layers);
         _actions.Children.Add(_edit);
         _actions.Children.Add(_save);
-        _actions.Children.Add(_layers);
         _layers.Click += OpenLayers;
 
         var panel = new StackPanel
@@ -206,15 +210,27 @@ public sealed class SavedImageView : UserControl
 
     private async void OpenLayers(object sender, RoutedEventArgs e)
     {
-        if (!_loaded || Media?.MediaId is not { } id || _layerOpening != null) return;
+        if (!_loaded || Media is not { MediaId: { } id } item || _layerOpening != null) return;
         using var cancellation = new CancellationTokenSource();
         _layerOpening = cancellation;
         _layers.IsEnabled = false;
         try
         {
-            var media = await App.Current.ServiceHost.Services.GetRequiredService<IMediaService>().GetAsync(id, cancellation.Token);
-            if (cancellation.IsCancellationRequested || !_loaded || Media?.MediaId != id) return;
-            using var dialog = new Views.Dialogs.MediaLayerDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            var services = App.Current.ServiceHost.Services;
+            var media = await services.GetRequiredService<IMediaService>().GetAsync(id, cancellation.Token);
+            var documentId = item.LayerDocumentId;
+            IReadOnlyList<LayerSource> choices = [];
+
+            if (documentId == null)
+            {
+                var catalog = await services.GetRequiredService<IModelService>().GetImageModelsAsync();
+                choices = LayerSource.Choices(catalog, media.GenerationModel, media.MimeType);
+                if (choices.Count == 0) throw new InvalidDataException("No layer models support this image.");
+            }
+
+            if (cancellation.IsCancellationRequested || !_loaded || Media != item || item.MediaId != id) return;
+
+            using var dialog = new Views.Dialogs.MediaLayerDialog(media, choices, documentId) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
             await dialog.ShowAsync();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -231,13 +247,30 @@ public sealed class SavedImageView : UserControl
         }
     }
 
-    private async Task UpdateLayerActionAsync(string? model, CancellationToken token)
+    private async Task UpdateLayerActionAsync()
     {
-        if (string.IsNullOrEmpty(model) || !AllowEdit || !ShowActions) return;
+        _layers.Visibility = Visibility.Collapsed;
+
+        if (!AllowEdit || !ShowActions || Media is not { HasSavedImage: true } item) return;
+
+        if (item.LayerDocumentId != null)
+        {
+            _layers.Content = "Open layers";
+            _layers.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            ToolTipService.SetToolTip(_layers, "Open the layers prepared in chat without a new extraction.");
+            _layers.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _layers.Content = "Edit layers";
+        _layers.ClearValue(StyleProperty);
+        ToolTipService.SetToolTip(_layers, "Choose a model to separate layers or reopen saved edits.");
+
         try
         {
-            var catalog = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Models.IModelService>().GetImageModelsAsync();
-            if (!token.IsCancellationRequested && _loaded && Media?.GenerationModel == model && catalog.Exists(m => m.Id == model && m.Capabilities?.SupportsLayerEditor == true))
+            var catalog = await App.Current.ServiceHost.Services.GetRequiredService<IModelService>().GetImageModelsAsync();
+            if (_loaded && Media == item && AllowEdit && ShowActions
+                && LayerSource.Choices(catalog, item.GenerationModel, _decodedType ?? item.MimeType).Count > 0)
                 _layers.Visibility = Visibility.Visible;
         }
         catch (Exception) { /* Existing saved-image actions remain available when model discovery fails. */ }
@@ -274,6 +307,7 @@ public sealed class SavedImageView : UserControl
             _edit.Visibility = AllowEdit ? Visibility.Visible : Visibility.Collapsed;
             _edit.IsEnabled = true;
             _save.IsEnabled = !_exporting;
+            _ = UpdateLayerActionAsync();
         }
         else if (_loaded)
             _ = LoadAsync();
@@ -308,6 +342,7 @@ public sealed class SavedImageView : UserControl
 
         if (_identity == identity && (_image.Source != null || _loading is { IsCancellationRequested: false }))
         {
+            if (_image.Source != null) _ = UpdateLayerActionAsync();
             if (_image.Source != null && !Equals(_requestedSelection, Media.EditSelection))
                 await LoadSelectionAsync();
             return;
@@ -320,7 +355,7 @@ public sealed class SavedImageView : UserControl
         _loading = cancellation;
         _identity = identity;
         _layers.Visibility = Visibility.Collapsed;
-        _ = UpdateLayerActionAsync(Media?.GenerationModel, cancellation.Token);
+        _decodedType = null;
         _image.Source = null;
         _metadata.Text = string.Empty;
         _actions.Visibility = _metadata.Visibility = ShowActions ? Visibility.Visible : Visibility.Collapsed;
@@ -344,6 +379,7 @@ public sealed class SavedImageView : UserControl
                 var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, cancellation.Token);
                 var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
+                _decodedType = file.MimeType;
                 _image.Source = bitmap;
                 _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
             }
@@ -356,6 +392,8 @@ public sealed class SavedImageView : UserControl
                 _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
                 _edit.IsEnabled = true;
                 _save.IsEnabled = true;
+                _decodedType = file.MimeType;
+                _ = UpdateLayerActionAsync();
             }
 
             _preview.Visibility = Visibility.Visible;

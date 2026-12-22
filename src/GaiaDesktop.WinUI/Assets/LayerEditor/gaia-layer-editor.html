@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-u3S7EtCkaExai7S8xn2PxdG8AddxCpCreK1uEuw8IFE='; style-src 'sha256-Cxpl6KpPucFlwk5vudvhrf/0kRNiewVk37BQp9KzYAo='; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5gTc2ZlbFA9c051AvmKoQaC71paINZaThjOpgE8q6do='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Edit layers</title>
 <style>
 :root {
@@ -83,7 +83,7 @@ main {
   gap: .5rem;
 }
 .toolbar { justify-content: space-between; }
-#selection-caption { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+#selection-caption { min-width: 0; flex: 1 1 9rem; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 600; }
 #selection-box { position: absolute; pointer-events: none; border: 2px solid var(--accent); box-shadow: inset 0 0 0 1px #222, 0 0 0 1px white; }
 .stage {
   flex: 1;
@@ -113,6 +113,7 @@ aside {
 }
 label, .group { display: grid; gap: .4rem; min-width: 0; font-size: .92rem; font-weight: 600; }
 label input, label select { width: 100%; font-weight: 400; }
+#group { overflow-wrap: anywhere; }
 #group:empty { display: none; }
 .color-row { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr); gap: .5rem; }
 #color { padding: .25rem; cursor: pointer; }
@@ -147,12 +148,12 @@ label input, label select { width: 100%; font-weight: 400; }
   <section class="preview" aria-label="Layer preview">
     <div class="toolbar">
       <span id="selection-caption" role="status" aria-live="polite"></span>
-      <div class="row"><button id="original" type="button">View original</button><button id="undo" type="button">Undo</button></div>
+      <div class="row"><button id="original" type="button">View original</button><button id="undo" type="button" aria-keyshortcuts="Control+Z">Undo</button></div>
     </div>
     <div class="stage" id="stage">
       <button type="button" id="surface" aria-label="Select or move a layer" aria-describedby="canvas-help"><img id="picture" alt="Edited image"><span id="selection-box" hidden aria-hidden="true"></span></button>
     </div>
-    <p class="help" id="canvas-help">Drag a layer to move it. Use the arrow keys for fine adjustments.</p>
+    <p class="help" id="canvas-help">Drag to move. Use arrow keys for fine adjustments or Shift+arrow for a larger step.</p>
   </section>
   <aside aria-label="Layer properties">
     <div class="group">
@@ -194,6 +195,10 @@ function accept(tag, key, value) {
         return false;
     if (key === 'id')
         return idPattern.test(value);
+    if (tag === 'text' && key === 'textLength')
+        return scalar.test(value) && Number(value) > 0 && Number(value) <= 16384;
+    if (tag === 'text' && key === 'lengthAdjust')
+        return value === 'spacing' || value === 'spacingAndGlyphs';
     if (paints.has(key))
         return color.test(value) || reference.test(value);
     if (resources.has(key))
@@ -294,6 +299,24 @@ function readScene(xml) {
         throw new Error('The provider returned no editable layers.');
     return { root, elements: all, layers, width, height };
 }
+function editText(element, original, replacement) {
+    const text = replacement.slice(0, 4000);
+    element.textContent = text;
+
+    // Ideogram marks the width of the original lettering. Keep its anchor and
+    // cap longer labels, but don't stretch a short replacement across that box.
+    if (!element.hasAttribute('textLength')) return;
+    if (!text || !original) {
+        element.removeAttribute('textLength');
+        element.removeAttribute('lengthAdjust');
+        return;
+    }
+
+    const ratio = Array.from(text).length / Array.from(original).length;
+    const width = Number(element.getAttribute('textLength'));
+    element.setAttribute('textLength', String(width * Math.min(1, ratio)));
+}
+
 function editedRoot(scene, edits) {
     const root = scene.root.cloneNode(true);
     const elements = root.querySelectorAll('*');
@@ -303,7 +326,7 @@ function editedRoot(scene, edits) {
             continue;
         const el = elements[layer.index];
         if (layer.text !== undefined && typeof edit.text === 'string')
-            el.textContent = edit.text.slice(0, 4000);
+            editText(el, layer.text, edit.text);
         if (layer.paintAttribute && edit.color && /^#[\da-f]{6}$/i.test(edit.color))
             el.setAttribute(layer.paintAttribute, edit.color);
         const { x = 0, y = 0 } = edit;
@@ -490,10 +513,13 @@ async function pickLayer(scene, edits, x, y, signal, visibleInstance = false) {
 
 const byId = id => document.getElementById(id);
 const picker = byId('layer');
+const textOptions = new Map();
 const surface = byId('surface');
 const picture = byId('picture');
 let scene, original, edits, savedEdits, submitted, selected, previewUrl, gesture;
 let undoStack = [];
+let typing = false;
+let textRefresh;
 let visibleLayers, layerByElement, referencedById, textProperty, paintProperty, selectionRevision = 0, pngBusy = false;
 let linking = false;
 
@@ -541,11 +567,16 @@ function preparePicker() {
     ['Shared text and color', scene.layers.filter(item => scene.elements[item.index].closest('defs') && (item.text !== undefined || item.paintAttribute))]
   ];
   picker.replaceChildren();
+  textOptions.clear();
   for (const [name, items] of groups) {
     if (!items.length) continue;
     const group = document.createElement('optgroup');
     group.label = name;
-    group.append(...items.map(item => new Option(item.label, String(item.index))));
+    for (const item of items) {
+      const option = new Option(item.label, String(item.index));
+      if (item.text !== undefined) textOptions.set(item, option);
+      group.append(option);
+    }
     picker.append(group);
   }
   const subjects = primary.filter(item => !/(?:^|[ _-])(background|bg|glow|shadow|lettering|title|text)(?:$|[ _-])/i.test(item.label));
@@ -596,13 +627,18 @@ async function outlineSelection(revision) {
       left = Math.min(left,x); top = Math.min(top,y); right = Math.max(right,x); bottom = Math.max(bottom,y);
     }
     if (right < left) return;
-    box.style.left = (left/c.width*100)+'%';
-    box.style.top = (top/c.height*100)+'%';
-    box.style.width = ((right-left+1)/c.width*100)+'%';
-    box.style.height = ((bottom-top+1)/c.height*100)+'%';
+    const inset = fraction => 'max(0px, calc(' + fraction * 100 + '% - 5px))';
+    box.style.left = inset(left / c.width);
+    box.style.top = inset(top / c.height);
+    box.style.right = inset((c.width - right - 1) / c.width);
+    box.style.bottom = inset((c.height - bottom - 1) / c.height);
     box.hidden = false;
   } catch { /* Keep the accessible selection caption if pixel sampling is unavailable. */ }
   finally { URL.revokeObjectURL(url); }
+}
+
+function labelFor(layer) {
+  return edits[layer.index]?.text?.trim() || layer.label;
 }
 
 function setFields() {
@@ -612,9 +648,15 @@ function setFields() {
   const shared = !!scene.elements[selected].closest('defs');
   textProperty = editableText(layer);
   paintProperty = layer.paintAttribute ? layer : textProperty;
-  byId('selection-caption').textContent = 'Selected: ' + layer.label;
+  for (const [item, option] of textOptions) {
+    const label = labelFor(item);
+    if (option.text !== label) option.text = label;
+  }
+  const caption = byId('selection-caption');
+  caption.textContent = caption.title = 'Selected: ' + labelFor(layer);
   byId('textField').hidden = !textProperty;
-  byId('textValue').value = textProperty ? edits[textProperty.index]?.text ?? textProperty.text : '';
+  const text = textProperty ? edits[textProperty.index]?.text ?? textProperty.text : '';
+  if (byId('textValue').value !== text) byId('textValue').value = text;
   byId('paintField').hidden = !paintProperty?.paintAttribute;
   byId('paintLabel').textContent = paintProperty?.paintAttribute === 'stroke' ? 'Stroke color' : 'Fill color';
   const context = document.createElement('canvas').getContext('2d');
@@ -623,7 +665,7 @@ function setFields() {
   byId('color').value = byId('hex').value = hex;
   for (const axis of ['x', 'y']) byId(axis).value = String(current[axis] ?? 0);
   const group = peers(edits, selected).filter(index => index !== selected);
-  const companions = scene.layers.filter(item => group.includes(item.index)).map(item => item.label);
+  const companions = scene.layers.filter(item => group.includes(item.index)).map(labelFor);
   byId('group').textContent = companions.length ? 'Linked to ' + companions.join(', ') : '';
   byId('unlink').hidden = !group.length;
   const canFindPeer = !shared && visibleLayers.some(item => canLink(scene, edits, selected, item.index));
@@ -640,15 +682,16 @@ function setFields() {
 }
 
 function changed() {
+  clearTimeout(textRefresh);
   setFields();
   showImage(edits);
-  const dirty = edits !== savedEdits;
-  notify({ type: 'dirty', dirty });
-  say(dirty ? 'Unsaved changes' : 'Saved on this device');
+  notify({ type: 'dirty', dirty: edits !== savedEdits });
+  say('');
 }
 
 function commit(next) {
   if (next === edits) return;
+  typing = false;
   undoStack = [...undoStack.slice(-39), edits];
   edits = next;
   changed();
@@ -677,6 +720,8 @@ function cancelGesture() {
 function open({svg, edits: draft}) {
   try {
     cancelGesture();
+    clearTimeout(textRefresh);
+    typing = false;
     scene = readScene(svg);
     original = renderScene(scene, {});
     const restored = {};
@@ -713,6 +758,7 @@ window.gaiaLayers = Object.freeze({
   open,
   command(name) {
     if (!scene) return false;
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     if (name === 'save' && !submitted && edits !== savedEdits) {
       submitted = edits;
       notify({type:'save', svg:original, edits:submitted});
@@ -749,11 +795,39 @@ byId('link').onclick = () => {
 byId('unlink').onclick = () => commit(unlinkLayer(edits, selected));
 byId('undo').onclick = () => {
   if (!undoStack.length) return;
+  typing = false;
   edits = undoStack.pop();
   linking = false;
   changed();
 };
-byId('textValue').onchange = event => { if (textProperty) commit({...edits, [textProperty.index]: {...edits[textProperty.index], text: event.target.value}}); };
+// Keep edits available for Save immediately. Redrawing a large embedded image can wait until typing pauses.
+const textInput = byId('textValue');
+textInput.onblur = () => { typing = false; };
+textInput.oninput = textInput.onchange = () => {
+  if (!textProperty) return;
+  const index = textProperty.index;
+  if (textInput.value === (edits[index]?.text ?? textProperty.text)) return;
+  if (!typing) undoStack = [...undoStack.slice(-39), edits];
+  typing = true;
+  edits = {...edits, [index]: {...edits[index], text: textInput.value}};
+  byId('undo').disabled = false;
+  notify({ type: 'dirty', dirty: true });
+  clearTimeout(textRefresh);
+  textRefresh = setTimeout(changed, 180);
+};
+
+document.addEventListener('keydown', event => {
+  if (!scene || !event.ctrlKey || event.shiftKey || event.altKey || event.isComposing) return;
+  if (event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    if (event.target instanceof HTMLInputElement) event.target.blur();
+    if (!event.repeat) notify({type:'saveShortcut'});
+  } else if (event.key.toLowerCase() === 'z' && !(event.target instanceof HTMLInputElement)) {
+    event.preventDefault();
+    byId('undo').click();
+  }
+});
+
 function applyColor(event) {
   if (/^#[0-9a-f]{6}$/i.test(event.target.value)) {
     if (paintProperty) commit({...edits, [paintProperty.index]: {...edits[paintProperty.index], color: event.target.value}});
@@ -836,7 +910,7 @@ async function exportPng() {
     const data = canvas.toDataURL('image/png').split(',')[1];
     if (!data) throw new Error('No PNG data');
     notify({type:'export',format:'png',data});
-  } catch { say('PNG export failed. You can still export the SVG.'); }
+  } catch { notify({type:'exportError'}); }
   finally { URL.revokeObjectURL(url); pngBusy = false; }
 }
 notify({type:'ready'});

@@ -10,6 +10,8 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
 {
     public ToolFunctionSelectionViewModel? Generation { get; private set; }
     public ToolFunctionSelectionViewModel? Editing { get; private set; }
+    public ToolFunctionSelectionViewModel? Layering { get; private set; }
+    public bool LayeringAvailable => Layering != null;
     public ToolFunctionSelectionViewModel? Video { get; private set; }
     public ToolFunctionSelectionViewModel? Music { get; private set; }
     public bool MusicAvailable => Music != null;
@@ -37,6 +39,7 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
             Music = functions.FirstOrDefault(function => function.FunctionName == "generate_music");
             Video = functions.FirstOrDefault(function => function.FunctionName == "generate_video");
             Editing = functions.FirstOrDefault(function => function.FunctionName == "edit_image");
+            Layering = functions.FirstOrDefault(function => function.FunctionName == "layerize_image");
             HasLoadError = tools.HasError;
             ErrorMessage = tools.HasError ? tools.ErrorMessage : Generation == null || Editing == null || Video == null
                 ? "Some media tools are unavailable on this server. Disabled options cannot be enabled here." : "";
@@ -46,6 +49,7 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
             HasLoadError = true;
             Generation = null;
             Editing = null;
+            Layering = null;
             Video = null;
             Music = null;
             ErrorMessage = "Media tools could not load. Try again when the server is available.";

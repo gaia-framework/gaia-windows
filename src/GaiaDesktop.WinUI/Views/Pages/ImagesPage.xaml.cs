@@ -21,6 +21,7 @@ using Microsoft.UI.Xaml.Navigation;
 using System.Threading;
 using System.Threading.Tasks;
 using Gaia.Sdk.Contracts.Dto.Media;
+using Gaia.Sdk.Contracts.Models.Model;
 using Windows.Media.Playback;
 using GaiaDesktop.WinUI.Views.Dialogs;
 
@@ -53,7 +54,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             DispatcherQueue.TryEnqueue(async () => { if (_active) await ViewModel.LoadAsync(); });
         }
 
-        private HashSet<string> _layerModels = [];
+        private List<ModelInfo> _layerModels = [];
         private static VideoRenderService Renders => App.Current.ServiceHost.Services.GetRequiredService<VideoRenderService>();
 
         private List<MusicModel> _musicModels = [];
@@ -97,23 +98,21 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             if (sender is not FrameworkElement { DataContext: MediaDto media } button) return;
             var menu = new MenuFlyout();
-            if (_layerModels.Contains(media.GenerationModel ?? ""))
+            var choices = LayerSource.Choices(_layerModels, media.GenerationModel, media.MimeType);
+            if (media.IsImage && choices.Count > 0)
             {
-                var layers = new MenuFlyoutItem { Text = "Edit layers" };
-                layers.Click += (_, args) => EditLayersClicked(button, args);
+                var layers = new MenuFlyoutItem { Text = "Edit layers", Icon = new FontIcon { Glyph = "\uE81E" } };
+                layers.Click += async (_, _) =>
+                {
+                    using var dialog = new MediaLayerDialog(media, choices) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+                    await dialog.ShowAsync();
+                };
                 menu.Items.Add(layers);
             }
-            var chat = new MenuFlyoutItem { Text = "Edit in chat" };
+            var chat = new MenuFlyoutItem { Text = "Edit in chat", Icon = new SymbolIcon(Symbol.Message) };
             chat.Click += (_, args) => UseImageForEdit_Click(button, args);
             menu.Items.Add(chat);
             menu.ShowAt(button);
-        }
-
-        private async void EditLayersClicked(object sender, RoutedEventArgs e)
-        {
-            if (sender is not FrameworkElement { DataContext: MediaDto media } || !_layerModels.Contains(media.GenerationModel ?? "")) return;
-            using var dialog = new MediaLayerDialog(media) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-            await dialog.ShowAsync();
         }
 
         private async Task OpenPhotoAsync(object sender)
@@ -188,10 +187,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var musicCatalog = DiscoverMusicModelsAsync(services);
             try
             {
-                var catalog = await services.GetRequiredService<IModelService>().GetImageModelsAsync();
-                _layerModels = catalog.Where(m => m.Capabilities?.SupportsLayerEditor == true).Select(m => m.Id).ToHashSet();
+                _layerModels = await services.GetRequiredService<IModelService>().GetImageModelsAsync();
             }
-            catch (Exception) { _layerModels.Clear(); }
+            catch (Exception) { _layerModels = []; }
             if (!_active) return;
             await ViewModel.LoadAsync();
             if (!string.IsNullOrEmpty(_requestedMediaId))
