@@ -13,7 +13,7 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
     public MailScheduleTarget? Target { get; private init; }
 
     public string? Error => Fields.Length > 0 ? null : Target == null ? Invalid
-        : "The schedule has not been verified. If details remain unavailable, reject this request and check Personal Desk.";
+        : "The schedule has not been verified. If details remain unavailable, reject this request and check Desk.";
 
     public static bool Supports(string name) => name is "schedule_mail_briefing" or "track_mail_reply" or "cancel_mail_tracking";
 

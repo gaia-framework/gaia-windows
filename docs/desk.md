@@ -1,6 +1,6 @@
 # Desk for contacts, email and files
 
-Open **Desk** from Activity, **Open Desk** from Integrations, or **Desk** in the chat actions menu. In Voice chat select **Review in Desk**. Personal desk groups contacts, mail and files into three tabs. Each tab separates pending reviews and uncertain operations from saved items and recent activity. Desk requires a server that supports the authenticated integrations desk API.
+Open **Desk** from Activity, **Open Desk** from Integrations, or **Desk** in the chat actions menu. In Voice chat select **Review in Desk**. Use the **People**, **Mail** and **Files** tabs to review your work. Each tab separates pending reviews and uncertain operations from saved items and recent activity. Desk requires a server that supports the authenticated integrations desk API.
 
 ## Ask GAIA about email
 
