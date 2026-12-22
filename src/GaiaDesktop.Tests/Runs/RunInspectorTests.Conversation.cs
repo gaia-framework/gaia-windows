@@ -28,12 +28,24 @@ public sealed partial class RunInspectorTests
         Assert.Equal("Tokens · 8 in / — out", summary.Tokens);
         Assert.Equal("25 reported · — estimated", summary.Costs);
         Assert.Equal("10", summary.ChildUsage.Single(row => row.Label == "Reported cost").Value);
-        Assert.Equal("1 model request · 1 model switch", summary.Details);
+        Assert.Equal("1 model reservation · 1 model switch", summary.Details);
         Assert.Equal("Model unavailable", Assert.Single(summary.Models).Title);
         Assert.Contains("partial", summary.Warning);
         Assert.Contains("no price", summary.Warning);
-        Assert.Equal("Initial context · 0 tokens · 1 message", Assert.Single(summary.Turns).Context);
+        var turn = Assert.Single(summary.Turns);
+        Assert.Equal("0 context tokens · 1 message in history", turn.Context);
+        Assert.Equal("1 reservation · 2 tool requests · 1 child run", turn.Activity);
         Assert.False(new RunInspectionView(Snapshot("old")).HasVersions);
+    }
+
+    [Fact]
+    public void TurnWithoutAContextMeasurementStillShowsRecordedHistory()
+    {
+        var page = Page();
+        var turn = Assert.Single(page.Turns) with { InputContextTokens = null, HistoryMessages = 2 };
+        var summary = new ConversationInspectionView(page with { Turns = [turn] }, 1);
+
+        Assert.Equal("2 messages in history", Assert.Single(summary.Turns).Context);
     }
 
     [Fact]

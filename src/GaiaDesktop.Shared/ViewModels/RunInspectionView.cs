@@ -278,7 +278,7 @@ public sealed partial class RunInspectionView
         _ => $"{Math.Floor(ms.Value / 60000)} min {Math.Floor(ms.Value % 60000 / 1000)} s",
     };
 
-    private static string Join(params string?[] values) => string.Join(" · ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
+    internal static string Join(params string?[] values) => string.Join(" · ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
 
     [GeneratedRegex("([a-z0-9])([A-Z])", RegexOptions.CultureInvariant)]
     private static partial Regex WordBreak();

@@ -9,9 +9,9 @@ The inspector opens beside wide chats. Drag the divider or focus it and press th
 In a saved chat, choose **Chat actions → Inspect conversation** when the server supports it. Select a turn to open **Inspect run**, then use **Back** to return to the same page. **Older** and **Newer** move between pages of up to 100 turns, newest first. Refresh the newest page to see recent work.
 
 - Each summary covers the current page. It counts child runs once. **Usage and cost** shows their contribution separately, and **Usage by model** groups requests by model.
-- A model switch compares neighboring turns with known models. A tool request can be rejected, so its presence alone does not prove the tool ran.
+- A model switch compares neighboring turns with known models. A reservation records capacity set aside for a model request. Reservations can outnumber completed calls. Tool requests can also be rejected.
 - Costs use micro-units. Reported amounts and estimates for unreported requests stay separate. A dash means unavailable. Warnings identify missing records, missing token reports or requests without a price.
-- The turn's initial context records the starting history when available. In **Inspect run → Versions**, compare the release, agent, instructions, tools and settings labels recorded at the start. This section only appears when the server has revision data. It does not reveal instruction text.
+- Context tokens show the first retained input measurement for the turn. History counts show how many messages the run started with. Either can be missing. In **Inspect run → Versions**, compare the release, agent, instructions, tools and settings labels recorded at the start. This section only appears when the server has revision data. It does not reveal instruction text.
 
 ## Read the evidence
 

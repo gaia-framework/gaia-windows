@@ -199,7 +199,7 @@
                         <Expander Header="Usage and cost" Style="{StaticResource Section}"
                                   Visibility="{Binding Conversation.HasTurns, Converter={StaticResource Show}}">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="Page totals include child runs once. Tool requests include declined calls." Style="{StaticResource Hint}" />
+                                <TextBlock Text="Page totals include child runs once. Tool requests include declined calls. Context tokens show the first retained input measurement for the turn." Style="{StaticResource Hint}" />
                                 <ItemsControl ItemsSource="{Binding Conversation.Usage}" ItemTemplate="{StaticResource Fact}" />
                                 <StackPanel Spacing="4" Visibility="{Binding Conversation.HasChildren, Converter={StaticResource Show}}">
                                     <TextBlock Text="Child runs" Style="{StaticResource BodyStrongTextBlockStyle}" />
