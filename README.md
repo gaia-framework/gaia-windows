@@ -1,5 +1,7 @@
 # GAIA Windows
 
+[![CI](https://github.com/gaia-framework/gaia-windows/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gaia-framework/gaia-windows/actions/workflows/ci.yml) [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=gaia-framework_gaia-windows&metric=alert_status)](https://sonarcloud.io/dashboard?id=gaia-framework_gaia-windows)
+
 GAIA Desktop is the Windows App SDK client for the GAIA platform. It targets .NET 10 and uses WinUI 3 with CommunityToolkit.Mvvm.
 
 <a href="docs/windows-demo.md">
