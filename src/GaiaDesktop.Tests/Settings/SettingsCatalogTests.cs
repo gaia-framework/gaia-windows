@@ -1474,6 +1474,11 @@ public sealed partial class SettingsCatalogTests
 
         public bool FailGoogleDisconnect { get; set; }
 
+        public Func<string, string, Task>? DisconnectProvider { get; set; }
+
+        public Task DisconnectProviderAccountAsync(string provider, string accountId)
+            => DisconnectProvider?.Invoke(provider, accountId) ?? DisconnectGoogleAccountAsync(accountId);
+
         public Task DisconnectGoogleAccountAsync(string accountId)
         {
             if (!FailGoogleDisconnect)

@@ -29,7 +29,10 @@
 - Open private Desk items while Google and Microsoft load. Account lists update without resetting your work, and a slow provider can time out independently.
 - Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
 - Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
-- Verify the mailbox and schedule before approving a cancellation in chat or voice. Missing schedules and conflicting previews leave rejection available.
+- Verify the mailbox and schedule before approving a cancellation in chat or voice. Missing schedules, missing repeat days and conflicting previews leave rejection available.
+- Stop mail schedule decisions after an account or server switch. If a recovered chat approval changes any action in the batch, review it again.
+- Keep queued Desk decisions with the displayed revision and require a full review for mail tools in older voice sessions. Run decisions, recovery and results stop on a session change during authentication refresh.
+- Wait for an account disconnect to finish before saving permissions or reconnecting from another Integrations page.
 - Desk shows the correct file format and mail action when switching accounts. Validation names the field to fix, and follow-ups distinguish the due time from your PC’s last check time.
 - Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. It also waits for live voice send cancellation to finish before releasing the connection. Existing integration calls remain available.
 

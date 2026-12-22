@@ -69,6 +69,7 @@ public sealed partial class DeskViewModel(
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanInteract))]
+    [NotifyCanExecuteChangedFor(nameof(ApproveCommand), nameof(CancelCommand))]
     private bool busy;
 
     [ObservableProperty]
@@ -91,10 +92,12 @@ public sealed partial class DeskViewModel(
     [NotifyPropertyChangedFor(nameof(Home), nameof(Reviewing), nameof(CanUseDraft), nameof(CanEdit), nameof(CanApprove), nameof(CanCancel))]
     [NotifyPropertyChangedFor(nameof(CanChangeMailAction), nameof(AlternateMailAction))]
     [NotifyPropertyChangedFor(nameof(OriginalMessages), nameof(MailboxLabel))]
+    [NotifyPropertyChangedFor(nameof(ApproveCommand), nameof(CancelCommand))]
     private DeskReview? review;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEdit), nameof(CanApprove), nameof(CanCancel), nameof(CanChangeMailAction))]
+    [NotifyCanExecuteChangedFor(nameof(ApproveCommand), nameof(CancelCommand))]
     private bool decisionBlocked;
 
     [ObservableProperty]
@@ -273,10 +276,29 @@ public sealed partial class DeskViewModel(
         ShowReview(item);
     });
 
-    [RelayCommand]
+    private IAsyncRelayCommand? approveCommand;
+    private IAsyncRelayCommand? cancelCommand;
+
+    public IAsyncRelayCommand ApproveCommand => approveCommand ??= DecisionCommand(Review, approve: true);
+
+    public IAsyncRelayCommand CancelCommand => cancelCommand ??= DecisionCommand(Review, approve: false);
+
+    partial void OnReviewChanged(DeskReview? value)
+    {
+        approveCommand = null;
+        cancelCommand = null;
+    }
+
+    // A queued click on a stale draft must not authorize the send that replaced it.
+    private AsyncRelayCommand DecisionCommand(DeskReview? displayed, bool approve)
+    {
+        bool MatchesReview() => displayed != null && displayed == Review && CanInteract && (approve ? CanApprove : CanCancel);
+
+        return new AsyncRelayCommand(() => MatchesReview() ? DecideAsync(approve) : Task.CompletedTask, MatchesReview);
+    }
+
     public Task ApproveAsync() => DecideAsync(true);
 
-    [RelayCommand]
     public Task CancelAsync() => DecideAsync(false);
 
     private Task DecideAsync(bool approve) => RunAsync(async token =>

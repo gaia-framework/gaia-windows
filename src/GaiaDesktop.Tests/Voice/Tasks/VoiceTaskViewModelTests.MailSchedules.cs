@@ -25,6 +25,46 @@ public sealed partial class VoiceTaskViewModelTests
     }
 
     [Theory]
+    [InlineData("track_mail_reply")]
+    [InlineData("schedule_mail_briefing")]
+    [InlineData("cancel_mail_tracking")]
+    public async Task MailDecisionsStayWithTheOriginalSessionEvenWithoutAScheduleLookup(string name)
+    {
+        using var host = new ScheduleHost();
+        var session = host.Session();
+        var data = StopSchedule("briefing");
+        var approval = data.Current.PendingApproval!;
+        if (name != "cancel_mail_tracking")
+            approval.GatedToolCalls = [MailTrackingApprovalTests.Call(name)];
+
+        var card = new ToolApprovalMessageViewModel("run", approval, 10);
+        var decisions = new List<string>();
+        card.ConfigureActions((_, decision) =>
+        {
+            decisions.Add(decision);
+            return Task.CompletedTask;
+        }, _ => { });
+        var task = new VoiceTaskViewModel("run", data, new Dispatcher()) { MailSchedules = session };
+        await card.VerifyMailSchedulesAsync(session, CancellationToken.None);
+        await task.RefreshAsync(CancellationToken.None);
+        host.Owner.Renew(changeAccount: false);
+        Assert.True(card.CanApproveDecision);
+        Assert.True(task.ApproveCommand.CanExecute(null));
+        Assert.Equal(name == "cancel_mail_tracking" ? 2 : 0, host.Reads);
+
+        host.Owner.Renew(changeAccount: true);
+        await ((IAsyncRelayCommand)card.ApproveCommand).ExecuteAsync(null);
+        await ((IAsyncRelayCommand)card.RejectCommand).ExecuteAsync(null);
+        await task.ApproveCommand.ExecuteAsync(null);
+        await task.RejectCommand.ExecuteAsync(null);
+        Assert.Empty(decisions);
+        Assert.Equal(0, data.Decisions);
+        Assert.False(card.CanSubmitDecision);
+        Assert.False(task.ApproveCommand.CanExecute(null));
+        Assert.False(task.RejectCommand.CanExecute(null));
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -126,10 +166,11 @@ public sealed partial class VoiceTaskViewModelTests
     [InlineData("missing")]
     [InlineData("different")]
     [InlineData("duplicate")]
+    [InlineData("missingRepeat")]
     [InlineData("unavailable")]
     [InlineData("switched")]
     [InlineData("conflicting")]
-    public async Task UnverifiedMailScheduleRemainsRejectableInChatAndVoice(string issue)
+    public async Task UnverifiedMailScheduleRemainsRejectableOnlyInTheOriginalSession(string issue)
     {
         var data = StopSchedule("briefing");
         using var host = new ScheduleHost { Issue = issue };
@@ -152,7 +193,8 @@ public sealed partial class VoiceTaskViewModelTests
 
         Assert.False(card.CanApproveDecision);
         Assert.False(task.ApproveCommand.CanExecute(null));
-        Assert.True(task.RejectCommand.CanExecute(null));
+        Assert.Equal(issue != "switched", task.RejectCommand.CanExecute(null));
+        Assert.Equal(issue != "switched", card.CanSubmitDecision);
         Assert.NotNull(Assert.Single(task.ApprovalCalls).ApprovalError);
         await ((IAsyncRelayCommand)card.ApproveCommand).ExecuteAsync(null);
         await task.ApproveCommand.ExecuteAsync(null);
@@ -161,11 +203,16 @@ public sealed partial class VoiceTaskViewModelTests
 
         if (issue == "conflicting")
             Assert.Equal(0, host.Reads);
-        if (issue == "switched")
-            return;
 
         await ((IAsyncRelayCommand)card.RejectCommand).ExecuteAsync(null);
         await task.RejectCommand.ExecuteAsync(null);
+        if (issue == "switched")
+        {
+            Assert.Empty(decisions);
+            Assert.Equal(0, data.Decisions);
+            return;
+        }
+
         Assert.Equal(["reject"], decisions);
         Assert.Equal(1, data.Decisions);
         Assert.False(data.Approved);
@@ -204,6 +251,16 @@ public sealed partial class VoiceTaskViewModelTests
             object[] items = Issue switch
             {
                 "missing" => [],
+                "missingRepeat" => [new
+                {
+                    id = ScheduleId,
+                    provider = "microsoft",
+                    providerAccountId = "work",
+                    timeZone = "UTC",
+                    localTime = "08:30",
+                    lookbackHours = 12,
+                    status = "scheduled"
+                }],
                 "duplicate" => [record, record],
                 _ => [record]
             };

@@ -11,7 +11,7 @@ public sealed class MailTrackingApprovalTests
     private const string Zone = "America/New_York";
     private const string Id = "27a2836c-6805-4d94-af67-42f7456e3310";
 
-    private static RunApprovalGatedToolCallDto Call(string name) => new()
+    internal static RunApprovalGatedToolCallDto Call(string name) => new()
     {
         ToolName = name,
         Summary = "Untrusted suggestion",
@@ -31,6 +31,49 @@ public sealed class MailTrackingApprovalTests
             _ => JsonSerializer.SerializeToElement(new { type = "briefing", id = Id })
         }
     };
+
+    [Theory]
+    [InlineData("arguments")]
+    [InlineData("hash")]
+    [InlineData("checkpoint")]
+    public async Task ChangesToAnyPartOfAMailApprovalBatchRequireAnotherReview(string field)
+    {
+        var companion = new RunApprovalGatedToolCallDto
+        {
+            ToolName = "ordinary",
+            ProviderCallId = "companion",
+            RequestedPayloadPreview = JsonSerializer.SerializeToElement(new { recipient = "first@example.test" })
+        };
+        var original = new PendingRunApprovalDto
+        {
+            ApprovalRequestId = Id,
+            CheckpointId = "original",
+            GatedToolCalls = [Call("schedule_mail_briefing"), companion]
+        };
+        var card = new ToolApprovalMessageViewModel("run", original, 1);
+        string? submitted = null;
+        card.ConfigureActions((_, decision) =>
+        {
+            submitted = decision;
+            return Task.CompletedTask;
+        }, _ => { });
+        var recovered = JsonSerializer.SerializeToElement(original).Deserialize<PendingRunApprovalDto>()!;
+        card.CheckMailPreview(recovered);
+        Assert.True(card.CanApproveDecision);
+
+        if (field == "arguments")
+            recovered.GatedToolCalls[1].RequestedPayloadPreview = JsonSerializer.SerializeToElement(new { recipient = "other@example.test" });
+        else if (field == "hash")
+            recovered.GatedToolCalls[0].ToolArgumentsHash = "different";
+        else
+            recovered.CheckpointId = "replacement";
+
+        card.CheckMailPreview(recovered);
+        await ((IAsyncRelayCommand)card.ApproveCommand).ExecuteAsync(null);
+        Assert.Null(submitted);
+        Assert.False(card.CanApproveDecision);
+        Assert.True(card.CanSubmitDecision);
+    }
 
     [Theory]
     [InlineData("track_mail_reply", "Track a reply", "person@example.test", 6)]

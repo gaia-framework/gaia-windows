@@ -20,13 +20,16 @@ namespace GaiaDesktop.Shared.ViewModels
         private bool _needsRecovery;
         private bool _decisionResolved;
         private bool _isRecovering;
-        private VerifiedMailSchedules? _schedules;
+        private readonly JsonElement? _mailBatch;
+        private MailScheduleSession? _mailSession;
+        private bool _schedulesVerified;
         private bool _mailPreviewChanged;
 
         public ToolApprovalMessageViewModel(string runId, PendingRunApprovalDto approval, int? latestSequence)
         {
             RunId = runId;
             Approval = approval;
+            _mailBatch = MailBatch(approval);
             LatestSequence = latestSequence;
             Role = "assistant";
             Content = new ObservableCollection<MessageContentItem>();
@@ -56,19 +59,33 @@ namespace GaiaDesktop.Shared.ViewModels
         public bool IsPending => !_decisionResolved && (string.IsNullOrWhiteSpace(Approval.Status)
             || string.Equals(Approval.Status, "pending", StringComparison.OrdinalIgnoreCase));
 
-        public bool CanSubmitDecision => IsPending && !NeedsRecovery && !_isRecovering && !IsDecisionInFlight && _decisionHandler != null;
+        public bool CanSubmitDecision => IsPending && !NeedsRecovery && !_isRecovering && !IsDecisionInFlight
+            && _decisionHandler != null && _mailSession?.Current != false;
 
         public bool CanApproveDecision => CanSubmitDecision && ToolApprovalEnvelopePolicy.Error(Approval) == null
-            && _schedules?.Current != false && !_mailPreviewChanged && MatchesMailPreview(Approval)
+            && !_mailPreviewChanged && MatchesMailPreview(Approval)
             && !GatedToolCalls.Any(call => call.ApprovalError != null);
+
+        // One click authorizes the entire checkpoint, including any accompanying tools.
+        private static JsonElement? MailBatch(PendingRunApprovalDto approval)
+        {
+            if (approval.GatedToolCalls is not { } calls
+                || !calls.Any(call => call != null && MailTrackingReview.Supports(call.ToolName)))
+                return null;
+
+            if (calls.Any(call => call == null || call.RequestedPayloadPreview?.ValueKind == JsonValueKind.Undefined
+                || call.DisplayArguments?.Value.ValueKind == JsonValueKind.Undefined))
+                return default(JsonElement);
+
+            return JsonSerializer.SerializeToElement(new { approval.ApprovalRequestId, approval.CheckpointId, calls });
+        }
 
         private bool MatchesMailPreview(PendingRunApprovalDto approval)
         {
-            if (!GatedToolCalls.Any(row => MailTrackingReview.Supports(row.ToolName)))
-                return approval.GatedToolCalls?.Any(call => call != null && MailTrackingReview.Supports(call.ToolName)) != true;
-
-            return approval.GatedToolCalls?.Count == GatedToolCalls.Count
-                && GatedToolCalls.Zip(approval.GatedToolCalls).All(pair => pair.First.MatchesMailPreview(pair.Second));
+            var current = MailBatch(approval);
+            return _mailBatch == null ? current == null
+                : _mailBatch is { ValueKind: JsonValueKind.Object } frozen
+                && current is { ValueKind: JsonValueKind.Object } batch && JsonElement.DeepEquals(frozen, batch);
         }
 
         internal void CheckMailPreview(PendingRunApprovalDto approval)
@@ -83,15 +100,16 @@ namespace GaiaDesktop.Shared.ViewModels
 
         internal async Task VerifyMailSchedulesAsync(MailScheduleSession session, CancellationToken token)
         {
-            if (!IsPending || _schedules != null || ToolApprovalEnvelopePolicy.Error(Approval) != null)
+            if (!IsPending || _mailBatch == null || _schedulesVerified || ToolApprovalEnvelopePolicy.Error(Approval) != null)
                 return;
 
-            var verified = await session.VerifyAsync(Approval, token);
+            _mailSession ??= session;
+            var verified = await _mailSession.VerifyAsync(Approval, token);
             if (verified == null || token.IsCancellationRequested || !IsPending || !verified.Current
                 || _mailPreviewChanged || !MatchesMailPreview(Approval))
                 return;
 
-            _schedules = verified;
+            _schedulesVerified = true;
             for (var i = 0; i < Approval.GatedToolCalls.Count; i++)
             {
                 var call = Approval.GatedToolCalls[i];
@@ -315,20 +333,6 @@ namespace GaiaDesktop.Shared.ViewModels
         public bool HasMailPreviewError => MailPreviewError != null;
         public string? ApprovalError => CalendarReview?.Error ?? MailPreviewError;
 
-        private JsonElement? FrozenMailInput { get; init; }
-
-        internal bool MatchesMailPreview(RunApprovalGatedToolCallDto? call)
-        {
-            if (call == null || ToolName != call.ToolName)
-                return false;
-
-            return !MailTrackingReview.Supports(ToolName)
-                || call.ProviderCallId == ProviderCallId && call.ApprovalCategory is null or "automation"
-                && FrozenMailInput is { ValueKind: JsonValueKind.Object } frozen
-                && call.RequestedPayloadPreview is { ValueKind: JsonValueKind.Object } current
-                && JsonElement.DeepEquals(frozen, current) && MailTrackingReview.MatchesDisplay(call.DisplayArguments, frozen);
-        }
-
         public string? ExecutionStatus { get; }
 
         public bool IsExpandedByDefault { get; }
@@ -404,7 +408,6 @@ namespace GaiaDesktop.Shared.ViewModels
             {
                 CalendarReview = CalendarApprovalReview.Create(toolName, call.RequestedPayloadPreview),
                 MailPreviewError = tracking?.Error ?? IntegrationApprovalPolicy.MailPreviewError(toolName, call.RequestedPayloadPreview),
-                FrozenMailInput = tracking == null ? null : call.RequestedPayloadPreview,
             };
         }
 

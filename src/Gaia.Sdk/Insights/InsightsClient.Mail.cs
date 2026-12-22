@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Gaia.Sdk.Insights;
 
 public sealed record MailFollowUp(string Id, string Provider, string ProviderAccountId, string MessageId,
@@ -10,7 +12,7 @@ public sealed record MailBriefingRequest(string Provider, string ProviderAccount
     string LocalTime, int LookbackHours, bool WeekdaysOnly);
 
 public sealed record MailBriefing(string Id, string Provider, string ProviderAccountId, string TimeZone,
-    string LocalTime, int LookbackHours, bool WeekdaysOnly, string Status, DateTimeOffset? CheckedAt = null,
+    string LocalTime, int LookbackHours, [property: JsonRequired] bool WeekdaysOnly, string Status, DateTimeOffset? CheckedAt = null,
     int? Unread = null, bool? Partial = null);
 
 public sealed partial class InsightsClient

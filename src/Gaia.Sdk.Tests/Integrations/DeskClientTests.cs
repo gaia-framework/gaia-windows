@@ -74,6 +74,37 @@ public sealed class DeskClientTests
         Assert.Equal(2, transport.Requests);
     }
 
+    [Theory]
+    [InlineData("approve", true)]
+    [InlineData("reject", false)]
+    [InlineData("recovery", true)]
+    [InlineData("result", false)]
+    public async Task RunReviewsCannotRetryAcrossAccountOrServerChanges(string operation, bool serverChanged)
+    {
+        using var transport = new Transport { RequireRefresh = true };
+        transport.OnRefresh = () =>
+        {
+            if (serverChanged)
+                transport.ApiBaseUrl = "https://other.invalid/api/v1";
+            else
+                transport.SwitchAccounts();
+        };
+        transport.Respond = _ => Task.FromResult(JsonContent.Create(new { }));
+        using var http = new HttpClient(transport);
+        var client = new Gaia.Sdk.Runs.RunsClient(http, transport, transport, transport);
+        Task PerformAsync() => operation switch
+        {
+            "approve" => client.ApproveRunApprovalAsync("run", Id),
+            "reject" => client.RejectRunApprovalAsync("run", Id),
+            "result" => client.GetRunResultAsync("run"),
+            "recovery" => client.GetRunRecoveryAsync("run"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(PerformAsync);
+        Assert.Equal(1, transport.Requests);
+    }
+
     [Fact]
     public async Task RefreshingTheSameSessionPreservesThePermissionUpdate()
     {

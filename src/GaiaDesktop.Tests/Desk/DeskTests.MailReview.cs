@@ -333,6 +333,59 @@ public sealed partial class DeskTests
         Assert.Empty(host.Decisions);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeskDecisionAvailabilityUpdatesAfterLoadingAndAtExpiry(bool approve)
+    {
+        using var host = new Host();
+        using var desk = host.Create();
+        var availability = new List<bool>();
+        desk.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName != nameof(desk.Review) || desk.Review == null)
+                return;
+
+            var command = approve ? desk.ApproveCommand : desk.CancelCommand;
+            availability.Add(command.CanExecute(null));
+            command.CanExecuteChanged += (_, _) => availability.Add(command.CanExecute(null));
+        };
+
+        await desk.InitializeAsync(ReviewId);
+        Assert.False(availability.First());
+        Assert.True(availability.Last());
+        host.Now = host.Pending.ExpiresAt;
+        desk.CheckReviewExpiry();
+        Assert.False(availability.Last());
+        Assert.Empty(host.Decisions);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QueuedDeskDecisionCannotTargetAReplacementReview(bool approve)
+    {
+        using var host = new Host();
+        host.Pending = host.Pending with { Input = ProposedReply("draft") };
+        using var desk = host.Create();
+        await desk.InitializeAsync(ReviewId);
+        var queued = approve ? desk.ApproveCommand : desk.CancelCommand;
+        Assert.True(queued.CanExecute(null));
+
+        host.Pending = host.Pending with { Input = ProposedReply("send"), Revision = 2 };
+        await desk.ApproveAsync();
+        Assert.Empty(host.Decisions);
+        Assert.Equal("send", desk.Review!.Item.Input.Kind);
+        await queued.ExecuteAsync(null);
+        Assert.Empty(host.Decisions);
+        Assert.False(queued.CanExecute(null));
+
+        var current = approve ? desk.ApproveCommand : desk.CancelCommand;
+        Assert.True(current.CanExecute(null));
+        await current.ExecuteAsync(null);
+        Assert.Equal(approve ? "approve" : "cancel", Assert.Single(host.Decisions).GetProperty("decision").GetString());
+    }
+
     [Fact]
     public async Task OpeningOnlyAReviewedMessageResolvesTheMailboxLinkOnDemand()
     {

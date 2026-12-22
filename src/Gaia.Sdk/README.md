@@ -273,7 +273,7 @@ The signed-in owner can opt into either feature with `Gaia.Sdk.Insights.Insights
 
 ## Private Desk reviews
 
-Resolve `Gaia.Sdk.Integrations.Desk.DeskClient` through `AddGaiaSdk`. Calls use the signed-in user's current GAIA server and session. Existing integration methods keep their previous payloads. Google and Microsoft permission changes, disconnects and calendar settings stop if the endpoint or the authorization generation supplied by `IGaiaAuthorizationNotifications` changes during refresh or pagination.
+Resolve `Gaia.Sdk.Integrations.Desk.DeskClient` through `AddGaiaSdk`. Calls use the signed-in user's current GAIA server and session. Existing integration methods keep their previous payloads. Google and Microsoft permission changes, disconnects and calendar settings stop if the endpoint or the authorization generation supplied by `IGaiaAuthorizationNotifications` changes during refresh or pagination. Run recovery, results and approval decisions use the same check. On a session change these calls can throw `OperationCanceledException`. Recover the original Run in its owner's session before retrying a decision.
 
 Use `UpdateProviderCapabilitiesV2Async` only from a full editor that understands the current account capability list, when a Desk permission is selected or already enabled. This includes removing the last Desk permission. For legacy permissions alone, use `UpdateProviderAccountAsync` to stay compatible with older servers. Keep granted and enabled permissions separate.
 

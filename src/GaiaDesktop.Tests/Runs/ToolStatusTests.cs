@@ -1509,6 +1509,37 @@ public sealed partial class ToolStatusTests
         Assert.Empty(fixture.Requests);
     }
 
+    [Theory]
+    [InlineData("prepare_desk_item", false)]
+    [InlineData("prepare_desk_mail", true)]
+    [InlineData("prepare_desk_action", true)]
+    [InlineData("track_mail_reply", false)]
+    [InlineData("schedule_mail_briefing", false)]
+    [InlineData("cancel_mail_tracking", false)]
+    [InlineData("cancel_mail_tracking", true)]
+    public async Task NativeVoiceApproval_CannotApproveDeskOrMailToolsInline(string tool, bool batch)
+    {
+        var fixture = new Fixture();
+        var session = new VoiceSession();
+        typeof(ChatPageViewModel).GetField("_realtimeVoiceSession", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(fixture.Page, session);
+        var item = Tool("requires_approval");
+        if (!batch)
+            item.FunctionName = tool;
+
+        item.PendingApproval = new PendingRunApprovalDto
+        {
+            ApprovalRequestId = "voice-request",
+            GatedToolCalls = batch ? [new() { ToolName = "ordinary" }, new() { ToolName = tool }] : []
+        };
+        fixture.Page.Messages.Add(new ChatMessageViewModel { ConversationId = "chat", Content = [item] });
+        await fixture.Page.ApproveRealtimeToolApprovalCommand.ExecuteAsync(item);
+        Assert.Empty(session.Decisions);
+        Assert.False(fixture.Page.ApproveRealtimeToolApprovalCommand.CanExecute(item));
+        await fixture.Page.RejectRealtimeToolApprovalCommand.ExecuteAsync(item);
+        Assert.Equal(("voice-request", "reject"), Assert.Single(session.Decisions));
+        Assert.Empty(fixture.Requests);
+    }
+
     [Fact]
     public async Task ViewModel_OlderRecoveryCannotAuthorizeRetry()
     {

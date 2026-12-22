@@ -32,6 +32,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private bool _isDisposed;
         private long _loadGeneration;
         private long _permissionStateVersion;
+        private Task _permissionReload = Task.CompletedTask;
         private sealed record PermissionChoiceSnapshot(bool Saved, bool Selected);
         private readonly Dictionary<(string Provider, string Account, string Username), Dictionary<string, PermissionChoiceSnapshot>> _permissionDrafts = [];
         private readonly IntegrationPermissionWrites _permissionWrites;
@@ -732,7 +733,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             // Invalidate old command closures before awaiting the queued UI refresh.
             Interlocked.Increment(ref _permissionStateVersion);
-            _ = SafeReloadAsync();
+            _permissionReload = SafeReloadAsync();
         }
 
         private async Task NotifyPermissionWritesAsync(string provider, string account)
@@ -855,27 +856,35 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!IsCurrentRow(account) || !account.CanDisconnect)
                 return;
 
+            var managed = account.IsManagedProvider;
+            if (managed && !_permissionWrites.TryBegin(account.ProviderKey, account.AccountId))
+                return;
+
             account.IsDisconnecting = true;
 
             try
             {
-                if (account.IsManagedProvider)
+                if (managed)
                     await _integrationsService.DisconnectProviderAccountAsync(account.ProviderKey, account.AccountId);
                 else
+                {
                     await _integrationsService.DisconnectIntegration(account.ProviderKey, account.AccountUsername);
-
-                await LoadAsync();
+                    await LoadAsync();
+                }
             }
             catch (Exception ex)
             {
-                // A failed Google revoke still disables local access on the backend.
-                if (account.IsManagedProvider)
-                    await LoadAsync();
-
                 ReportActionFailure(ex, "Could not disconnect the account.");
             }
             finally
             {
+                if (managed)
+                {
+                    // Even a failed revoke can disable access. Completion reloads every open page.
+                    _permissionWrites.Complete(account.ProviderKey, account.AccountId);
+                    await _permissionReload;
+                }
+
                 account.IsDisconnecting = false;
             }
         }

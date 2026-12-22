@@ -34,7 +34,6 @@ public sealed class VoiceTaskViewModel : ObservableObject
     private string? contentVersion;
     private string? approvalVersion;
     private long decisionGeneration;
-    private VerifiedMailSchedules? verifiedSchedules;
     internal MailScheduleSession? MailSchedules { get; init; }
     private readonly ToolInvocationReconciler toolInvocations = new();
 
@@ -101,10 +100,13 @@ public sealed class VoiceTaskViewModel : ObservableObject
     public string ApprovalArguments => string.Join("\n", snapshot?.PendingApproval?.GatedToolCalls?.Where(tool => tool != null)
         .Select(tool => $"{tool.ToolName}: {tool.DisplayArguments?.Value.ToString() ?? tool.RequestedPayloadPreview?.ToString() ?? tool.Summary}") ?? []);
 
-    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending" && data.GetPendingApprovalDecision(RunId) == null;
+    private bool CurrentMailSession => !ApprovalCalls.Any(call => MailTrackingReview.Supports(call.ToolName))
+        || MailSchedules?.Current != false;
+
+    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending"
+        && CurrentMailSession && data.GetPendingApprovalDecision(RunId) == null;
 
     public bool CanSubmitApproval => PendingApproval && !NeedsClarification
-        && verifiedSchedules?.Current != false
         && ToolApprovalEnvelopePolicy.Error(snapshot?.PendingApproval) == null && !ApprovalCalls.Any(call => call.ApprovalError != null);
 
     public bool NeedsAttention => Subagents?.NeedsAttention == true || Active && (snapshot?.PendingApproval?.Status == "pending" || NeedsClarification || snapshot?.StatusDetail is "waiting_for_voice_context" or "waiting_for_budget" or "waiting_for_recovery");
@@ -261,7 +263,6 @@ public sealed class VoiceTaskViewModel : ObservableObject
             if (approvalChanged)
             {
                 approvalVersion = approval;
-                verifiedSchedules = schedules;
                 ApprovalCalls.Clear();
 
                 foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
@@ -375,6 +376,12 @@ public sealed class VoiceTaskViewModel : ObservableObject
                 throw new InvalidOperationException("An earlier approval decision is still awaiting confirmation.");
 
             await dispatcher.RunOnUIThreadAsync(RefreshCommands);
+            if (!CurrentMailSession)
+            {
+                data.ClearApprovalDecision(RunId, viewed.ApprovalRequestId);
+                return;
+            }
+
             await data.DecideApprovalAsync(RunId, viewed.ApprovalRequestId, approved);
         });
     }

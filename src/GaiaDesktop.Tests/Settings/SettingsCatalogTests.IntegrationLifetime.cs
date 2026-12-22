@@ -1,5 +1,6 @@
 using Gaia.Sdk.Contracts.Models.Integrations;
 using Gaia.Sdk.Core;
+using GaiaDesktop.Shared.Services.Integrations;
 using GaiaDesktop.Shared.ViewModels;
 using GaiaDesktop.Shared.ViewModels.Pages;
 
@@ -52,6 +53,42 @@ public sealed partial class SettingsCatalogTests
             service.MicrosoftAccounts = response;
 
         return service;
+    }
+
+    [Theory]
+    [InlineData("google")]
+    [InlineData("microsoft")]
+    public async Task PendingDisconnectBlocksOtherAccountWritesAcrossPageReplacement(string provider)
+    {
+        var service = ContactService(provider);
+        var writes = new IntegrationPermissionWrites();
+        using var first = CreateIntegrationsViewModel(service, permissionWrites: writes);
+        using var replacement = CreateIntegrationsViewModel(service, permissionWrites: writes);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disconnects = 0;
+        service.DisconnectProvider = (_, _) => ++disconnects == 1 ? finish.Task : Task.CompletedTask;
+        await first.LoadAsync();
+        var pending = first.DisconnectAccountAsync(Assert.Single(Assert.Single(first.Integrations).Accounts));
+        first.Dispose();
+        await replacement.LoadAsync();
+        var row = Assert.Single(Assert.Single(replacement.Integrations).Accounts);
+        await row.SaveGoogleCapabilitiesCommand!.ExecuteAsync(null);
+        await row.ReconnectGoogleCommand!.ExecuteAsync(null);
+        await row.DefaultContactsCommand!.ExecuteAsync(null);
+        await replacement.DisconnectAccountAsync(row);
+        finish.SetResult();
+        await pending;
+
+        Assert.Empty(service.VersionedUpdates);
+        Assert.Equal(0, service.GoogleStarts);
+        Assert.Empty(service.GoogleAccounts.Defaults);
+        Assert.Empty(service.MicrosoftAccounts.Defaults);
+        Assert.Equal(1, disconnects);
+        Assert.False(row.CanDisconnect);
+        Assert.False(writes.IsPending(provider, "work"));
+        var refreshed = Assert.Single(Assert.Single(replacement.Integrations).Accounts);
+        Assert.True(refreshed.CanDisconnect);
+        Assert.True(refreshed.ReconnectGoogleCommand!.CanExecute(null));
     }
 
     [Theory]

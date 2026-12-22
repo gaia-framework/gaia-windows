@@ -31,6 +31,8 @@ internal sealed class VerifiedMailSchedules(
 
 internal sealed class MailScheduleSession(InsightsClient client, Func<bool> current)
 {
+    internal bool Current => current();
+
     internal async Task<VerifiedMailSchedules?> VerifyAsync(PendingRunApprovalDto? approval, CancellationToken token)
     {
         if (approval?.GatedToolCalls is not { Count: > 0 } calls || !current())

@@ -2702,9 +2702,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await ContinueAcknowledgedApprovalAsync(approvalMessage, contextVersion, cancellationToken);
         }
 
-        // A legacy inline call has no verified schedule details. Mail changes require the full Run review.
-        private static bool CanApproveInline(MessageContentItem? item) => item?.PendingApproval?.GatedToolCalls?
-            .Any(call => call != null && MailTrackingReview.Supports(call.ToolName)) != true;
+        // Legacy voice calls can name a single tool without supplying a gated call list.
+        private static bool CanApproveInline(MessageContentItem? item)
+        {
+            static bool RequiresReview(string? tool) => ToolApprovalEnvelopePolicy.IsDeskPreparation(tool)
+                || tool != null && MailTrackingReview.Supports(tool);
+
+            return !RequiresReview(item?.FunctionName) && item?.PendingApproval?.GatedToolCalls?
+                .Any(call => RequiresReview(call?.ToolName)) != true;
+        }
 
         private async Task ProcessInlineRealtimeToolApprovalDecisionAsync(MessageContentItem? contentItem, string decision)
         {
