@@ -1,8 +1,17 @@
-# Inspect a chat run on Windows
+# Inspect chat conversations and runs on Windows
 
 Choose **Inspect run** below an assistant message, from its context menu or on a run status row. When status rows are enabled, an unsuccessful run with a visible user turn can still be inspected without a saved assistant reply. The button appears when the server advertises inspection and the run is identifiable.
 
 The inspector opens beside wide chats. Drag the divider or focus it and press the arrow keys to adjust its width. In smaller windows the inspector uses the chat area. Choose **Close** or press **Esc** to return. **Refresh** fetches a new snapshot. There is no polling for inspection details.
+
+## Compare turns
+
+In a saved chat, choose **Chat actions → Inspect conversation** when the server supports it. Select a turn to open **Inspect run**, then use **Back** to return to the same page. **Older** and **Newer** move between pages of up to 100 turns, newest first. Refresh the newest page to see recent work.
+
+- Each summary covers the current page. It counts child runs once. **Usage and cost** shows their contribution separately, and **Usage by model** groups requests by model.
+- A model switch compares neighboring turns with known models. A tool request can be rejected, so its presence alone does not prove the tool ran.
+- Costs use micro-units. Reported amounts and estimates for unreported requests stay separate. A dash means unavailable. Warnings identify missing records, missing token reports or requests without a price.
+- The turn's initial context records the starting history when available. In **Inspect run → Versions**, compare the release, agent, instructions, tools and settings labels recorded at the start. This section only appears when the server has revision data. It does not reveal instruction text.
 
 ## Read the evidence
 
@@ -31,4 +40,8 @@ For sampled turns the Windows app uses monotonic local time. Measurements are be
 | `final_render` | Send to the terminal reply's visible layout |
 | `voice_playback` | First PCM queue to the first observed playback-counter advance in a live session. This includes the reporting interval. Room audio without this local counter is excluded. |
 
-Reports contain the platform, stage names and integer milliseconds. They carry no conversation or run IDs, user content, media or tool details. Batches are capped at 24 samples and sent in the background after a short delay. Dropped samples are never retried or persisted. These measurements describe client experience and should not be used for billing.
+Reports contain the platform, stage names and integer milliseconds. If the server also advertises `coverageEnabled`, the client counts sampled stages that started, stages discarded before a usable measurement and completed measurements dropped when the queue was full. The server counts timings it actually receives. Unsampled turns send no counts.
+
+Each background batch holds up to 24 timings and 21 grouped counts. A stage can start in one batch and finish in another. The app schedules delivery after two seconds and never retries or persists a batch. Network failures, a session change or closing the app can lose unsent data. These counts describe measurement coverage and cannot prove that every timing was delivered.
+
+Reports carry no conversation or run IDs, user content, media or tool details. These measurements describe client experience and should not be used for billing.

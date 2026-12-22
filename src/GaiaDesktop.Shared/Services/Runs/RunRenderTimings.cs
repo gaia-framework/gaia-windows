@@ -7,7 +7,7 @@ namespace GaiaDesktop.Shared.Services.Runs;
 public sealed class RunRenderTimings(RunExperienceService experience)
 {
     private readonly RunExperienceService.Scope _owner = experience.Current;
-    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _active = new(StringComparer.Ordinal);
     private double _sampleRate;
     private long? _sent;
     private long? _receivedApproval;
@@ -20,8 +20,8 @@ public sealed class RunRenderTimings(RunExperienceService experience)
 
     public string? RunId { get; private set; }
 
-    public bool AwaitingRender => _sent != null && RunId != null && (!_seen.Contains("first_activity") ||
-        !_seen.Contains("first_text") || _receivedApproval != null || _terminal != null);
+    public bool AwaitingRender => _sent != null && RunId != null && (_active.Contains("first_activity") ||
+        _active.Contains("first_text") || _receivedApproval != null || _terminal != null);
 
     internal void Enable(double sampleRate)
     {
@@ -31,7 +31,10 @@ public sealed class RunRenderTimings(RunExperienceService experience)
 
     public void Reset()
     {
-        _seen.Clear();
+        foreach (var stage in _active)
+            experience.Discarded(_owner, stage);
+
+        _active.Clear();
         RunId = null;
         _sent = null;
         _receivedApproval = null;
@@ -44,8 +47,20 @@ public sealed class RunRenderTimings(RunExperienceService experience)
     internal void Send()
     {
         Reset();
-        if (_sampleRate > 0 && Random.Shared.NextDouble() < _sampleRate && experience.Current == _owner)
-            _sent = Stopwatch.GetTimestamp();
+        if (_sampleRate <= 0 || Random.Shared.NextDouble() >= _sampleRate || experience.Current != _owner)
+            return;
+
+        _sent = Stopwatch.GetTimestamp();
+        Start("first_activity");
+        Start("first_text");
+        Start("final_render");
+    }
+
+    internal void DiscardUnboundSend()
+    {
+        // Validation or upload can end the send before any run starts. Ignore unrelated later metadata.
+        if (_sent != null && RunId == null)
+            Reset();
     }
 
     internal void Observe(RunMetadataUpdate update)
@@ -61,18 +76,30 @@ public sealed class RunRenderTimings(RunExperienceService experience)
         if (run.Id != RunId)
             return;
 
-        if (reconnecting == true)
-            _reconnecting ??= Stopwatch.GetTimestamp();
-        else if (reconnecting == false && _reconnecting != null)
-        {
-            Measure("caught_up", _reconnecting);
-            _reconnecting = null;
-        }
+        ObserveConnection(update);
 
         if (run.Status is "failed" or "cancelled")
             Reset();
         else if (_decision != null)
             ObserveDecision(update);
+    }
+
+    private void ObserveConnection(RunMetadataUpdate update)
+    {
+        var settled = update.IsRecoverySnapshot && (update.PendingApprovalId != null ||
+            update.Run.Status is "completed" or "failed" or "cancelled" ||
+            RunPauseDto.IsPaused(update.Run.Status, update.Run.StatusDetail));
+
+        if (update.IsReconnecting == true && !settled && _reconnecting == null)
+        {
+            Start("caught_up");
+            _reconnecting = Stopwatch.GetTimestamp();
+        }
+        else if ((update.IsReconnecting == false || settled) && _reconnecting != null)
+        {
+            Measure("caught_up", _reconnecting);
+            _reconnecting = null;
+        }
     }
 
     private void ObserveDecision(RunMetadataUpdate update)
@@ -96,20 +123,27 @@ public sealed class RunRenderTimings(RunExperienceService experience)
             return;
 
         ResumeDecision(requestId);
+        Start("approval_visible");
         _receivedApproval = Stopwatch.GetTimestamp();
         _approvalId = requestId;
     }
 
     internal void Decision(string id, string requestId)
     {
-        if (id == RunId)
-            _decision = (requestId, Stopwatch.GetTimestamp());
+        if (id != RunId)
+            return;
+
+        Start("approval_resume");
+        _decision = (requestId, Stopwatch.GetTimestamp());
     }
 
     internal void DiscardDecision(string id, string requestId)
     {
         if (id == RunId && _decision?.RequestId == requestId)
+        {
+            Discard("approval_resume");
             _decision = null;
+        }
     }
 
     private void ResumeDecision(string? pendingId = null)
@@ -132,10 +166,9 @@ public sealed class RunRenderTimings(RunExperienceService experience)
         if (_sent == null || RunId != id)
             return;
 
-        if (_seen.Add("first_activity"))
-            Measure("first_activity", _sent);
+        Measure("first_activity", _sent);
 
-        if (text && _seen.Add("first_text"))
+        if (text)
             Measure("first_text", _sent);
 
         if (_receivedApproval != null && _approvalId != null && approvalId == _approvalId)
@@ -151,13 +184,29 @@ public sealed class RunRenderTimings(RunExperienceService experience)
         }
     }
 
+    private void Start(string stage)
+    {
+        if (!_active.Add(stage))
+            experience.Discarded(_owner, stage);
+
+        experience.Started(_owner, stage);
+    }
+
+    private void Discard(string stage)
+    {
+        if (_active.Remove(stage))
+            experience.Discarded(_owner, stage);
+    }
+
     private void Measure(string stage, long? start)
     {
-        if (start == null)
+        if (start == null || !_active.Remove(stage))
             return;
 
         var ms = Stopwatch.GetElapsedTime(start.Value).TotalMilliseconds;
         if (ms is >= 0 and <= 3_600_000)
             experience.Record(_owner, new(stage, (int)Math.Round(ms)));
+        else
+            experience.Discarded(_owner, stage);
     }
 }

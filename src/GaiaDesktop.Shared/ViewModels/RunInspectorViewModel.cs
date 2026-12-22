@@ -20,6 +20,8 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
     public partial bool IsOpen { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPageOlder))]
+    [NotifyPropertyChangedFor(nameof(CanPageNewer))]
     public partial bool IsBusy { get; private set; }
 
     [ObservableProperty]
@@ -68,6 +70,7 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
             return;
 
         Available = config.InspectionEnabled;
+        ConversationAvailable = Available && config.ConversationInspectionEnabled;
         Timings.Enable(config.SampleRate);
     }
 
@@ -77,6 +80,7 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
     {
         _disabled = true;
         Available = false;
+        ConversationAvailable = false;
         Timings.Enable(0);
         Close();
     }
@@ -85,6 +89,7 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
     public void Close()
     {
         CancelPending();
+        ClearConversation();
         _history.Clear();
         _runId = null;
         CanGoBack = false;
@@ -101,6 +106,7 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
         if (!Valid || string.IsNullOrWhiteSpace(id))
             return Task.CompletedTask;
 
+        ClearConversation();
         _history.Clear();
         return NavigateAsync(id);
     }
@@ -123,12 +129,25 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
     }
 
     [RelayCommand]
-    private Task BackAsync() => !IsBusy && _history.TryPop(out var id) ? NavigateAsync(id) : Task.CompletedTask;
+    private Task BackAsync()
+    {
+        if (!Valid || !IsOpen || IsBusy)
+            return Task.CompletedTask;
+
+        if (_history.TryPop(out var id))
+            return NavigateAsync(id);
+
+        if (Conversation != null)
+            ShowConversation();
+
+        return Task.CompletedTask;
+    }
 
     private Task NavigateAsync(string id)
     {
         _runId = id;
-        CanGoBack = _history.Count > 0;
+        IsConversation = false;
+        CanGoBack = _history.Count > 0 || Conversation != null;
         ExpandedHistory = false;
         Snapshot = null;
         IsOpen = true;
@@ -138,6 +157,12 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
     [RelayCommand]
     public async Task RefreshAsync()
     {
+        if (IsConversation)
+        {
+            await LoadConversationAsync(_before, PageChange.Refresh);
+            return;
+        }
+
         if (!Valid || _runId == null)
             return;
 

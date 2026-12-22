@@ -2892,6 +2892,14 @@ public static class RunsRequests
         return new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/budget/extend") { Content = content };
     }
 
+    /// <summary>Builds GET /api/v1/runs/conversations/{conversationId}/inspection.</summary>
+    public static HttpRequestMessage GetConversationInspection(string conversationId, string? before = null)
+    {
+        var queryParts = new List<string>();
+        if (before is not null) queryParts.Add("before=" + Uri.EscapeDataString(before));
+        return new HttpRequestMessage(HttpMethod.Get, $"runs/conversations/{Segment(conversationId)}/inspection" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
     /// <summary>Builds GET /api/v1/runs/{runId}.</summary>
     public static HttpRequestMessage GetRun(string runId)
     {

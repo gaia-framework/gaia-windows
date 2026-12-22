@@ -87,6 +87,13 @@ public sealed partial class ChatPage
         });
     }
 
+    private async void InspectConversation(object sender, RoutedEventArgs args)
+    {
+        if (ChatViewModel.CanInspectConversation && ChatViewModel.Inspector is { } inspector &&
+            ChatViewModel.CurrentConversation.Id is { } id)
+            await inspector.OpenConversationAsync(id);
+    }
+
     private async void InspectStatus(object sender, RoutedEventArgs args)
     {
         if (sender is FrameworkElement { DataContext: RunStatusViewModel row } && ChatViewModel.Inspector is { } inspector)
@@ -111,6 +118,8 @@ public sealed partial class ChatPage
 
         if (inspector.IsOpen && InspectionContent.Content is RunInspectorPane pane &&
             (args.PropertyName == nameof(inspector.IsOpen) ||
+            args.PropertyName == nameof(inspector.IsConversation) ||
+            args.PropertyName == nameof(inspector.Conversation) ||
             (args.PropertyName == nameof(inspector.Snapshot) && inspector.Snapshot == null)))
             DispatcherQueue.TryEnqueue(() =>
             {

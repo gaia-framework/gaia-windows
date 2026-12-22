@@ -214,6 +214,7 @@ public partial class ChatPageViewModel
             return;
 
         await Inspector.InitializeAsync();
+        OnPropertyChanged(nameof(CanInspectConversation));
         if (Inspector.Valid)
             RefreshRunStatusRows();
     }

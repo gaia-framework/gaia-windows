@@ -159,6 +159,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public RunRenderTimings? RenderTimings => Inspector?.Timings;
 
+        public bool CanInspectConversation => Inspector is { Valid: true, ConversationAvailable: true } &&
+            !string.IsNullOrWhiteSpace(CurrentConversation?.Id);
+
         public bool IsRenderWindowActive => _appNotificationService.IsWindowActive;
 
         public ChatPageViewModel(
@@ -478,6 +481,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Inspector?.Close();
                 RenderTimings?.Reset();
                 _currentConversation = value;
+                OnPropertyChanged(nameof(CanInspectConversation));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
                 OnPropertyChanged(nameof(IdentityLabel));
@@ -1151,6 +1155,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             finally
             {
                 Interlocked.Exchange(ref _composerOperationActive, 0);
+                RenderTimings?.DiscardUnboundSend();
                 NotifyComposerAvailability();
             }
         }
@@ -2285,6 +2290,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             conversation.Id = newConversation.Id;
             conversation.Fresh = newConversation.Fresh;
             conversation.WorkUpdates = newConversation.WorkUpdates;
+            OnPropertyChanged(nameof(CanInspectConversation));
             OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
             conversation.Title = newConversation.Title;

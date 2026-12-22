@@ -27,29 +27,43 @@ internal sealed class PlaybackMeasurement
             Random.Shared.NextDouble() >= _configuration.Result.SampleRate)
             return;
 
+        _service.Started(_owner, "voice_playback");
         try
         {
             var position = audio.GetPlaybackPosition();
             if (position.QueuedSamples != 0)
+            {
+                _service.Discarded(_owner, "voice_playback");
                 return;
+            }
 
             _initial = position.PlayedSamples;
-            Volatile.Write(ref _queued, Stopwatch.GetTimestamp());
+            if (Interlocked.CompareExchange(ref _queued, Stopwatch.GetTimestamp(), 0) != 0)
+                _service.Discarded(_owner, "voice_playback");
         }
         catch (Exception)
         {
             // An unavailable playback counter must never interrupt playback.
+            _service.Discarded(_owner, "voice_playback");
         }
+    }
+
+    public void Stop()
+    {
+        if (Interlocked.Exchange(ref _queued, -1) > 0)
+            _service.Discarded(_owner, "voice_playback");
     }
 
     public void Observe(AudioPlaybackPosition position)
     {
         var start = Volatile.Read(ref _queued);
-        if (start == 0 || position.PlayedSamples <= _initial || Interlocked.Exchange(ref _queued, 0) != start)
+        if (start <= 0 || position.PlayedSamples <= _initial || Interlocked.CompareExchange(ref _queued, -1, start) != start)
             return;
 
         var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         if (elapsed is >= 0 and <= 3_600_000)
             _service.Record(_owner, new("voice_playback", (int)Math.Round(elapsed)));
+        else
+            _service.Discarded(_owner, "voice_playback");
     }
 }
