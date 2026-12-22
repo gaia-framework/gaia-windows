@@ -17,7 +17,7 @@
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 - Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
-- Choose mail tools in Personal desk and use **Ask GAIA** to start a regular chat even if Fresh is your default. Review work from chat or voice, switch between sending and saving a draft before confirming, and open supported original messages in Gmail or Outlook.
+- Choose mail tools in **Desk** and use **Ask GAIA** to start a regular chat even if Fresh is your default. Review work from chat or voice, switch between sending and saving a draft before confirming, and open supported original messages in Gmail or Outlook.
 - Open a Desk review directly from voice Activity and return to the same task when you close Desk.
 - Check contact, recipient and follow-up addresses against the server’s email format before submitting.
 - Keep contact verification when moving a recipient between To, Cc and Bcc. Refreshing a hidden recipient leaves it in Bcc.

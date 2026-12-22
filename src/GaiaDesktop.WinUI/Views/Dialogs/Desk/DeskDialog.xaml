@@ -10,7 +10,7 @@
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
     CloseButtonText="Close"
     DefaultButton="None"
-    Title="Personal desk"
+    Title="Desk"
     Opened="OpenedDesk"
     Closing="ClosingDesk">
     <ContentDialog.Resources>
