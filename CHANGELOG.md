@@ -16,6 +16,28 @@
 - Gaia.Sdk waits for live voice send cancellation to finish before releasing the connection.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
+- Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
+- Choose mail tools in Personal desk and use **Ask GAIA** to start a regular chat even if Fresh is your default. Review work from chat or voice, switch between sending and saving a draft before confirming, and open supported original messages in Gmail or Outlook.
+- Open a Desk review directly from voice Activity and return to the same task when you close Desk.
+- Check contact, recipient and follow-up addresses against the server’s email format before submitting.
+- Keep contact verification when moving a recipient between To, Cc and Bcc. Refreshing a hidden recipient leaves it in Bcc.
+- Review a replacement voice request before approving or rejecting it. A click on the previous request cannot decide the new one.
+- Keep Google and Microsoft permission changes, disconnects and calendar settings with the original account and server during sign-in refresh. Use the older request format when no Desk access is enabled or selected.
+- Stop reconnects and pending integration actions when the session or reviewed account changes. Keep contact verification when choosing a private draft’s first mailbox or changing only the domain’s capitalization in a reply. Switching between mailboxes still clears connected recipients.
+- See the account and version of each selected contact in Desk. Reviews with unsupported contact fields can be cancelled but cannot be approved.
+- Choosing a reply keeps contact verification for the original sender and clears other recipients, including in draft copies. A failed status check locks pending decisions until Desk retrieves the latest review.
+- Reopened replies check the original sender and subject. Desk checks document fingerprints before sending an attachment or saving a download.
+- Desk explains which Google Docs text changes, where to edit Microsoft contacts and which file destinations are supported.
+- Choose among contact addresses, link private nicknames, check mailbox drafts and reuse reviewed documents for private revisions, cloud copies or separate email drafts. Each change still requires review.
+- Open private Desk items while Google and Microsoft load. Account lists update without resetting your work, and a slow provider can time out independently.
+- Desk review links update as chat and voice results arrive. You can open Desk while the voice companion is active.
+- Follow an individual sent message or schedule a private unread Inbox count in Desk with an explicitly enabled Insights mailbox.
+- Verify the mailbox and schedule before approving a cancellation in chat or voice. Missing schedules, missing repeat days and conflicting previews leave rejection available.
+- Stop mail schedule decisions after an account or server switch. If a recovered chat approval changes any action in the batch, review it again.
+- Keep queued Desk decisions with the displayed revision and require a full review for mail tools in older voice sessions. Run decisions, recovery and results stop on a session change during authentication refresh.
+- Wait for an account disconnect to finish before saving permissions or reconnecting from another Integrations page.
+- Desk shows the correct file format and mail action when switching accounts. Validation names the field to fix, and follow-ups distinguish the due time from your PC’s last check time.
+- Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. Existing integration calls remain available.
 
 ## v1.15.0 - 2026-12-19
 

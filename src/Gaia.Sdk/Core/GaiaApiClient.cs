@@ -28,26 +28,36 @@ public abstract class GaiaApiClient
         _refreshHandler = refreshHandler;
     }
 
-    // Keep scoped data and reviewed changes with the original endpoint and owner, including a 401 retry.
-    private protected async Task<T> SendScopedAsync<T>(HttpMethod method, string path, object? body, CancellationToken token)
+    private protected (string Endpoint, long? Generation) CurrentScope =>
+        (_endpointProvider.ApiBaseUrl, (_tokenProvider as IGaiaAuthorizationNotifications)?.AuthorizationGeneration);
+
+    // Keep the original endpoint and owner across 401 retries and continuation pages.
+    private protected async Task<T> SendScopedAsync<T>(HttpMethod method, string path, object? body, CancellationToken token,
+        (string Endpoint, long? Generation)? scope = null)
     {
-        var authority = _tokenProvider as IGaiaAuthorizationNotifications;
-        var generation = authority?.AuthorizationGeneration;
+        var json = await SendScopedAsync(method, path, body, token, scope);
+        return JsonSerializer.Deserialize<T>(json, GaiaJson.Options) ?? throw new JsonException("Missing scoped response.");
+    }
+
+    private protected async Task<string> SendScopedAsync(HttpMethod method, string path, object? body, CancellationToken token,
+        (string Endpoint, long? Generation)? scope = null)
+    {
+        var expected = scope ?? CurrentScope;
         var destination = BuildUri(path);
         using var response = await SendAsync(bearer =>
         {
             var request = CreateJsonRequest(method, path, body, bearer);
-            if (request.RequestUri == destination && generation == authority?.AuthorizationGeneration)
+            if (request.RequestUri == destination && expected == CurrentScope)
                 return request;
 
             request.Dispose();
             throw new OperationCanceledException("The GAIA session changed.", token);
         }, token);
         var json = await response.Content.ReadAsStringAsync(token);
-        if (generation != authority?.AuthorizationGeneration || destination != BuildUri(path))
+        if (expected != CurrentScope)
             throw new OperationCanceledException("The GAIA session changed.", token);
 
-        return JsonSerializer.Deserialize<T>(json, GaiaJson.Options) ?? throw new JsonException("Missing scoped response.");
+        return json;
     }
 
     protected Task<T?> GetJsonOrDefaultAsync<T>(string relativePath, CancellationToken cancellationToken = default)

@@ -3,12 +3,20 @@ using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Integrations;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Voice;
 using System.Text.Json;
 using System.Collections.ObjectModel;
 
 namespace GaiaDesktop.Shared.ViewModels.Voice;
+
+/// <summary>A voice review link is valid only while its task and result are still present.</summary>
+public sealed record VoiceDeskReview(VoiceTaskViewModel Task, string ReviewId)
+{
+    public bool IsCurrent(IEnumerable<VoiceTaskViewModel> tasks) => tasks.Contains(Task)
+        && !string.IsNullOrEmpty(ReviewId) && Task.Content.Any(row => row.Item.DeskReviewId == ReviewId);
+}
 
 public sealed class VoiceTaskViewModel : ObservableObject
 {
@@ -25,6 +33,8 @@ public sealed class VoiceTaskViewModel : ObservableObject
     private string error = "";
     private string? contentVersion;
     private string? approvalVersion;
+    private long decisionGeneration;
+    internal MailScheduleSession? MailSchedules { get; init; }
     private readonly ToolInvocationReconciler toolInvocations = new();
 
     public ObservableCollection<VoiceApprovalCallViewModel> ApprovalCalls { get; } = new();
@@ -90,7 +100,11 @@ public sealed class VoiceTaskViewModel : ObservableObject
     public string ApprovalArguments => string.Join("\n", snapshot?.PendingApproval?.GatedToolCalls?.Where(tool => tool != null)
         .Select(tool => $"{tool.ToolName}: {tool.DisplayArguments?.Value.ToString() ?? tool.RequestedPayloadPreview?.ToString() ?? tool.Summary}") ?? []);
 
-    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending" && data.GetPendingApprovalDecision(RunId) == null;
+    private bool CurrentMailSession => !ApprovalCalls.Any(call => MailTrackingReview.Supports(call.ToolName))
+        || MailSchedules?.Current != false;
+
+    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending"
+        && CurrentMailSession && data.GetPendingApprovalDecision(RunId) == null;
 
     public bool CanSubmitApproval => PendingApproval && !NeedsClarification
         && ToolApprovalEnvelopePolicy.Error(snapshot?.PendingApproval) == null && !ApprovalCalls.Any(call => call.ApprovalError != null);
@@ -121,9 +135,9 @@ public sealed class VoiceTaskViewModel : ObservableObject
 
     public bool Active => Status is not ("completed" or "failed" or "cancelled");
 
-    public IAsyncRelayCommand ApproveCommand { get; }
+    public IAsyncRelayCommand ApproveCommand { get; private set; }
 
-    public IAsyncRelayCommand RejectCommand { get; }
+    public IAsyncRelayCommand RejectCommand { get; private set; }
 
     public IAsyncRelayCommand CancelCommand { get; }
 
@@ -140,9 +154,20 @@ public sealed class VoiceTaskViewModel : ObservableObject
         this.dispatcher = dispatcher;
         this.conversationId = conversationId;
         AnswerCommand = new AsyncRelayCommand(AnswerAsync, () => busy == 0 && NeedsClarification && !AnswerPending && !string.IsNullOrWhiteSpace(AnswerDraft));
-        ApproveCommand = new AsyncRelayCommand(() => DecideAsync(true), () => busy == 0 && CanSubmitApproval);
-        RejectCommand = new AsyncRelayCommand(() => DecideAsync(false), () => busy == 0 && PendingApproval);
+        (ApproveCommand, RejectCommand) = CreateDecisionCommands();
         CancelCommand = new AsyncRelayCommand(async () => await ExecuteAsync(() => data.CancelTaskAsync(RunId)), () => busy == 0 && Active);
+    }
+
+    private (IAsyncRelayCommand Approve, IAsyncRelayCommand Reject) CreateDecisionCommands()
+    {
+        // A queued click must never follow the task to a replacement request, even if its ID is reused.
+        var generation = ++decisionGeneration;
+
+        IAsyncRelayCommand Bind(bool approve) => new AsyncRelayCommand(
+            () => generation == decisionGeneration ? DecideAsync(approve) : Task.CompletedTask,
+            () => generation == decisionGeneration && busy == 0 && (approve ? CanSubmitApproval : PendingApproval));
+
+        return (Bind(true), Bind(false));
     }
 
     public Task RefreshAsync(CancellationToken cancellationToken)
@@ -174,10 +199,18 @@ public sealed class VoiceTaskViewModel : ObservableObject
         if (completed?.Message is { ConversationId.Length: > 0 } resultMessage && resultMessage.ConversationId != next.ConversationId)
             throw new InvalidDataException("Result message does not belong to this conversation.");
 
+        var approval = JsonSerializer.Serialize(next.PendingApproval);
+        var schedules = approval != approvalVersion && MailSchedules != null && next.PendingApproval?.Status == "pending"
+            ? await MailSchedules.VerifyAsync(next.PendingApproval, cancellationToken) : null;
+
         await dispatcher.RunOnUIThreadAsync(() =>
         {
             if (cancellationToken.IsCancellationRequested)
                 return;
+
+            var approvalChanged = approval != approvalVersion;
+            if (approvalChanged)
+                (ApproveCommand, RejectCommand) = CreateDecisionCommands();
 
             snapshot = next;
             Status = next.Status;
@@ -227,15 +260,16 @@ public sealed class VoiceTaskViewModel : ObservableObject
             foreach (var row in Content)
                 row.RefreshTaskStatus(Status);
 
-            var approval = JsonSerializer.Serialize(next.PendingApproval);
-
-            if (approval != approvalVersion)
+            if (approvalChanged)
             {
                 approvalVersion = approval;
                 ApprovalCalls.Clear();
 
                 foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
-                    ApprovalCalls.Add(new(tool));
+                    ApprovalCalls.Add(new(tool, schedules));
+
+                OnPropertyChanged(nameof(ApproveCommand));
+                OnPropertyChanged(nameof(RejectCommand));
             }
 
             var envelopeError = next.PendingApproval is { Status: "pending" } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
@@ -342,6 +376,12 @@ public sealed class VoiceTaskViewModel : ObservableObject
                 throw new InvalidOperationException("An earlier approval decision is still awaiting confirmation.");
 
             await dispatcher.RunOnUIThreadAsync(RefreshCommands);
+            if (!CurrentMailSession)
+            {
+                data.ClearApprovalDecision(RunId, viewed.ApprovalRequestId);
+                return;
+            }
+
             await data.DecideApprovalAsync(RunId, viewed.ApprovalRequestId, approved);
         });
     }

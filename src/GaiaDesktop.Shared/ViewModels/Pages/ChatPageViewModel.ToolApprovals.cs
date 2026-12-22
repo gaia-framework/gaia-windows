@@ -2,6 +2,7 @@ using Gaia.Sdk.Contracts.Dto.Chat;
 using GaiaDesktop.Shared.Events;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Integrations;
 using GaiaDesktop.Shared.Services.Runs;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages;
@@ -14,6 +15,7 @@ public partial class ChatPageViewModel
     private string? _currentRunId;
     private readonly Dictionary<(string ConversationId, string RunId), (int Sequence, string RequestId)> _approvalRevisions = new();
     private readonly HashSet<ToolApprovalMessageViewModel> _approvalObservers = new();
+    private readonly MailScheduleSession? _mailSchedules;
 
     private async Task ObservePendingApprovalAsync(ToolApprovalMessageViewModel approval)
     {
@@ -25,6 +27,9 @@ public partial class ChatPageViewModel
 
         try
         {
+            if (_mailSchedules != null)
+                await approval.VerifyMailSchedulesAsync(_mailSchedules, cancellationToken);
+
             while (IsCurrentApproval(approval, version) && approval.IsPending && !approval.NeedsRecovery)
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
@@ -62,7 +67,10 @@ public partial class ChatPageViewModel
         var recovery = await _runService.RecoverRunApprovalAsync(approval.RunId, approval.ConversationId, approval.Approval.ApprovalRequestId, approval.LatestSequence, cancellationToken);
 
         if (recovery.PendingApproval?.ApprovalRequestId == approval.Approval.ApprovalRequestId && recovery.PendingApproval.Status == "pending")
+        {
+            approval.CheckMailPreview(recovery.PendingApproval);
             return;
+        }
 
         if (recovery.StatusDetail == "waiting_for_approval" && recovery.PendingApproval == null)
             throw new InvalidOperationException("Recovery is missing the pending approval.");
@@ -328,6 +336,7 @@ public partial class ChatPageViewModel
                     if (recovery.Status != "running" || recovery.StatusDetail != "waiting_for_approval" || _runService.GetApprovalSubmissionState(approval.RunId, pending.ApprovalRequestId) != RunApprovalSubmissionState.None)
                         throw new InvalidOperationException("The pending approval cannot yet be retried.");
 
+                    approval.CheckMailPreview(pending);
                     approval.MarkPendingRecovered();
                     _ = ObservePendingApprovalAsync(approval);
                     retryAllowed = true;

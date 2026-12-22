@@ -6,6 +6,7 @@
     xmlns:chat="using:GaiaDesktop.WinUI.Controls"
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
     <UserControl.Resources>
+        <converters:StringNullOrEmptyToVisibilityConverter x:Key="DeskLink" />
         <converters:BooleanToVisibilityConverter x:Key="Visible" />
         <converters:BooleanToInverseVisibilityConverter x:Key="NotVisible" />
         <converters:ContentSpacingToMarginConverter x:Key="ContentMargin" />
@@ -31,6 +32,8 @@
                         <StackPanel Spacing="6" Visibility="{x:Bind IsTool, Converter={StaticResource Visible}}">
                             <TextBlock Text="{x:Bind Item.ToolDisplayName, Mode=OneWay}" FontWeight="SemiBold" />
                             <TextBlock Text="{x:Bind ToolStatusLabel, Mode=OneWay}" />
+                            <Button Content="Review in Desk" Tag="{x:Bind Item.DeskReviewId, Mode=OneWay}" Click="OpenDesk"
+                                    Visibility="{x:Bind Item.DeskReviewId, Mode=OneWay, Converter={StaticResource DeskLink}}" />
                             <Expander Header="Tool details" HorizontalAlignment="Stretch" Visibility="{x:Bind Item.HasToolDetails, Mode=OneWay, Converter={StaticResource Visible}}">
                                 <StackPanel Spacing="8">
                                     <TextBlock Text="{x:Bind Item.DisplayArgumentsJson, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />

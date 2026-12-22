@@ -1509,6 +1509,37 @@ public sealed partial class ToolStatusTests
         Assert.Empty(fixture.Requests);
     }
 
+    [Theory]
+    [InlineData("prepare_desk_item", false)]
+    [InlineData("prepare_desk_mail", true)]
+    [InlineData("prepare_desk_action", true)]
+    [InlineData("track_mail_reply", false)]
+    [InlineData("schedule_mail_briefing", false)]
+    [InlineData("cancel_mail_tracking", false)]
+    [InlineData("cancel_mail_tracking", true)]
+    public async Task NativeVoiceApproval_CannotApproveDeskOrMailToolsInline(string tool, bool batch)
+    {
+        var fixture = new Fixture();
+        var session = new VoiceSession();
+        typeof(ChatPageViewModel).GetField("_realtimeVoiceSession", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(fixture.Page, session);
+        var item = Tool("requires_approval");
+        if (!batch)
+            item.FunctionName = tool;
+
+        item.PendingApproval = new PendingRunApprovalDto
+        {
+            ApprovalRequestId = "voice-request",
+            GatedToolCalls = batch ? [new() { ToolName = "ordinary" }, new() { ToolName = tool }] : []
+        };
+        fixture.Page.Messages.Add(new ChatMessageViewModel { ConversationId = "chat", Content = [item] });
+        await fixture.Page.ApproveRealtimeToolApprovalCommand.ExecuteAsync(item);
+        Assert.Empty(session.Decisions);
+        Assert.False(fixture.Page.ApproveRealtimeToolApprovalCommand.CanExecute(item));
+        await fixture.Page.RejectRealtimeToolApprovalCommand.ExecuteAsync(item);
+        Assert.Equal(("voice-request", "reject"), Assert.Single(session.Decisions));
+        Assert.Empty(fixture.Requests);
+    }
+
     [Fact]
     public async Task ViewModel_OlderRecoveryCannotAuthorizeRetry()
     {
@@ -2087,6 +2118,23 @@ public sealed partial class ToolStatusTests
     }
 
     [Fact]
+    public void VoiceDeskLinksRouteThroughTheirHostSoActivityCanCloseBeforeTheNextDialog()
+    {
+        var views = Path.Combine(Path.GetDirectoryName(GetChatPageXamlPath())!, "..");
+        var activity = XDocument.Load(Path.Combine(views, "Dialogs", "VoiceActivityDialog.xaml"));
+        var panel = XDocument.Load(Path.Combine(views, "Controls", "Voice", "LiveVoicePanel.xaml"));
+
+        static string? ReviewHandler(XDocument document)
+        {
+            var content = Assert.Single(document.Descendants(), element => element.Name.LocalName == "VoiceTaskContent");
+            return (string?)content.Attribute("DeskReviewRequested");
+        }
+
+        Assert.Equal("RequestDesk", ReviewHandler(activity));
+        Assert.Equal("OpenDesk", ReviewHandler(panel));
+    }
+
+    [Fact]
     public void ApprovalTemplate_UsesVisibleTimelineWithoutGlobalSpacingChangesAndRecoveryHasNoFormControls()
     {
         var document = XDocument.Load(GetChatPageXamlPath());
@@ -2241,7 +2289,10 @@ public sealed partial class ToolStatusTests
 
         var independentContent = root.Elements().Where(element => element != header).ToArray();
 
-        Assert.Equal(7, independentContent.Length);
+        Assert.Equal(8, independentContent.Length);
+        var desk = Assert.Single(independentContent, element => (string?)element.Attribute("Content") == "Review in Desk");
+        Assert.Contains("DeskReviewId", (string?)desk.Attribute("Visibility"));
+        Assert.Equal("{Binding DeskReviewId}", (string?)desk.Attribute("Tag"));
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolMusic", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("IsMusicToolRunning", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolVideos", StringComparison.Ordinal) == true);

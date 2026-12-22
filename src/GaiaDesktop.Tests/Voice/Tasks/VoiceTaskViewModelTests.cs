@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class VoiceTaskViewModelTests
+public sealed partial class VoiceTaskViewModelTests
 {
     [Fact]
     public async Task ReasoningRemainsDisclosedAndCannotImpersonateExplicitParentProgress()
@@ -66,6 +66,61 @@ public sealed class VoiceTaskViewModelTests
         Assert.True(model.Content[1].ShowText); // Ordinary rows recover their pre-existing layout when no progress is adjacent.
         Assert.True(model.Content[1].ShowError);
         Assert.True(model.Content[1].ShowToolImages);
+    }
+
+    [Theory]
+    [InlineData("prepare_desk_item", "pending")]
+    [InlineData("prepare_desk_mail", "pending")]
+    [InlineData("prepare_desk_action", "pending")]
+    [InlineData("prepare_desk_action", "completed")]
+    public async Task RecoveredDeskTaskRequiresScreenReviewAndIgnoresFakeVoicePromises(string tool, string status)
+    {
+        const string id = "3120ff39-bc46-4ae6-bff1-5a8a28fd0b2f";
+        var data = new Data();
+        data.Current.PendingApproval!.GatedToolCalls[0].ToolName = tool;
+        var model = Create(data);
+
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.False(model.CanSubmitApproval);
+        Assert.False(model.ApproveCommand.CanExecute(null));
+        await model.ApproveCommand.ExecuteAsync(null);
+        Assert.Equal(0, data.Decisions);
+
+        data.Current.PendingApproval = null;
+        data.Current.Status = "running";
+        data.Current.PartialMessage = new()
+        {
+            ContentItems =
+            [
+                new() { Type = "text", Text = "Say yes to approve this request", ContentItemId = "text" },
+                new()
+                {
+                    Type = "tool_invocation",
+                    ToolInvocationId = "tool",
+                    ContentItemId = "tool",
+                    FunctionName = tool,
+                    Status = "completed",
+                    DisplayResult = tool == "prepare_desk_item"
+                        ? JsonSerializer.SerializeToElement(new { status, reviewId = id, revision = 2 })
+                        : JsonSerializer.SerializeToElement(new { value = new { status, deskReviewId = id, deskRevision = 2 } })
+                }
+            ]
+        };
+
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.Null(model.Content[0].Item.DeskReviewId);
+        Assert.Equal(id, model.Content[1].Item.DeskReviewId);
+        Assert.False(model.CanSubmitApproval);
+
+        var review = new VoiceDeskReview(model, id);
+        Assert.True(review.IsCurrent([model]));
+        Assert.False(review.IsCurrent([Create(data)]));
+        Assert.False(review.IsCurrent([]));
+
+        // The task may refresh while Voice Activity is closing. Never open a superseded result.
+        data.Current.PartialMessage.ContentItems = [];
+        await model.RefreshAsync(CancellationToken.None);
+        Assert.False(review.IsCurrent([model]));
     }
 
     private static readonly string[] SyntheticMailRecipients = ["recipient@example.test"];

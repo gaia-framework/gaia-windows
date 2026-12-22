@@ -17,6 +17,9 @@ namespace GaiaDesktop.Shared.Services.Integrations
         Task UpdateProviderAccountAsync(string provider, string accountId, IReadOnlyCollection<string> capabilities)
             => provider == "google" ? UpdateGoogleAccountAsync(accountId, capabilities) : throw new NotSupportedException();
 
+        Task UpdateProviderCapabilitiesV2Async(string provider, string accountId, IReadOnlyCollection<string> capabilities)
+            => throw new NotSupportedException();
+
         Task SetProviderDefaultAsync(string provider, string service, string accountId)
             => provider == "google" ? SetGoogleDefaultAsync(service, accountId) : throw new NotSupportedException();
 

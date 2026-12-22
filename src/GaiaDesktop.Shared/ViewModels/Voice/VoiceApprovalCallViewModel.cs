@@ -26,27 +26,39 @@ public sealed class VoiceApprovalCallViewModel
     public IReadOnlyList<VoiceArgumentRow> Arguments { get; }
 
     public VoiceApprovalCallViewModel(RunApprovalGatedToolCallDto tool)
+        : this(tool, null)
+    {
+    }
+
+    internal VoiceApprovalCallViewModel(RunApprovalGatedToolCallDto tool, VerifiedMailSchedules? schedules)
     {
         ToolName = tool.ToolName ?? string.Empty;
-        Summary = tool.Summary;
+        var tracking = MailTrackingReview.Create(tool, schedules);
+        Summary = tracking?.Summary ?? tool.Summary;
         CalendarReview = CalendarApprovalReview.Create(ToolName, tool.RequestedPayloadPreview);
-        MailPreviewError = IntegrationApprovalPolicy.MailPreviewError(ToolName, tool.RequestedPayloadPreview);
+        MailPreviewError = tracking?.Error ?? IntegrationApprovalPolicy.MailPreviewError(ToolName, tool.RequestedPayloadPreview);
 
         var value = IntegrationApprovalPolicy.RequiresFullPreview(ToolName)
             ? tool.RequestedPayloadPreview
             : tool.DisplayArguments?.Value ?? tool.RequestedPayloadPreview;
 
-        if (value is { ValueKind: not JsonValueKind.Undefined } details)
+        if (value is { ValueKind: not JsonValueKind.Undefined } details && tracking?.Error == null)
         {
             ArgumentsJson = JsonSerializer.Serialize(details, Indented);
-            Arguments = details.ValueKind == JsonValueKind.Object ? details.EnumerateObject().Select(property => new VoiceArgumentRow(property.Name, property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() ?? "" : property.Value.ToString())).ToArray() : [new("Value", details.ToString())];
+            Arguments = tracking == null ? Rows(details)
+                : tracking.Fields.Select(field => new VoiceArgumentRow(field.Label, field.Value)).ToArray();
         }
         else
         {
-            ArgumentsJson = "No arguments supplied";
+            ArgumentsJson = tracking?.Error ?? "No arguments supplied";
             Arguments = [];
         }
     }
+
+    private static VoiceArgumentRow[] Rows(JsonElement details) => details.ValueKind == JsonValueKind.Object
+        ? details.EnumerateObject().Select(property => new VoiceArgumentRow(
+            property.Name, property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() ?? "" : property.Value.ToString())).ToArray()
+        : [new("Value", details.ToString())];
 }
 
 public sealed record VoiceArgumentRow(string Name, string Value);

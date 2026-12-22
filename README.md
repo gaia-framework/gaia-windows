@@ -130,6 +130,7 @@ The target framework selects stable C# 14. The repository intentionally does not
 
 ## Feature guides
 
+- [Desk for contacts, email and files](docs/desk.md)
 - [Connected-device video](docs/realtime-media.md) and [Computers viewer builds](scripts/computers-viewer/README.md)
 - [LiveKit voice bridge](tools/voice-audio/README.md)
 - [Scheduled tasks](docs/scheduled-tasks.md) and [subagents](docs/subagents.md)

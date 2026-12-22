@@ -12,6 +12,10 @@ namespace GaiaDesktop.WinUI.Views.Pages
     {
         private VoiceChatViewModel? ViewModel => DataContext as VoiceChatViewModel;
 
+        private async void OpenDesk(object sender, RoutedEventArgs args)
+            => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
+                (sender as FrameworkElement)?.Tag as string);
+
         public VoiceChatPage()
         {
             this.InitializeComponent();

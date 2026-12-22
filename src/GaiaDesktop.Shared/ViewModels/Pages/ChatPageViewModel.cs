@@ -20,6 +20,7 @@ using GaiaDesktop.Shared.Models.Settings;
 using GaiaDesktop.Shared.Models.Realtime;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Integrations;
 using GaiaDesktop.Shared.Services.Files;
 using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.Mappers.Interfaces;
@@ -199,10 +200,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ILiveCamera? liveCamera = null,
             GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null,
             Gaia.Sdk.Runs.IRunsClient? inspectionClient = null,
-            RunExperienceService? experience = null)
+            RunExperienceService? experience = null,
+            MailScheduleLookup? mailSchedules = null)
         {
             Inspector = inspectionClient != null && experience != null ? new(inspectionClient, experience) : null;
             Interactive = interactive;
+            _mailSchedules = mailSchedules?.Bind();
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
             _subagentsService = subagentsService;
@@ -238,7 +241,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged += OnModelOptionsChanged;
             voiceCatalog = realtimeProviderService;
             voiceCallCoordinator = callCoordinator;
-            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera, experience);
+            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService,
+                roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera, experience)
+            {
+                MailSchedules = mailSchedules
+            };
             LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
             CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
             {
@@ -281,7 +288,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             EditChatCommand = new AsyncRelayCommand(EditChat, () => true);
             StartRealtimeCallCommand = new AsyncRelayCommand(StartRealtimeCallAsync, () => CanStartRealtimeCall);
             EndRealtimeCallCommand = new AsyncRelayCommand(EndRealtimeCallAsync, () => CanEndRealtimeCall);
-            ApproveRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "approve"));
+            ApproveRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(
+                contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "approve"), CanApproveInline);
             RejectRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "reject"));
         }
 
@@ -746,6 +754,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
+            => StartInstantChat(promptDto, isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+
+        public async Task InitializeDeskMailChatAsync()
+        {
+            // No account, recipient, provider text or selected review is copied to the composer.
+            await StartInstantChat(null, "new:desk:mail", fresh: false);
+            if (UserInput.Length == 0 && AttachedImages.Count == 0 && !HasSavedImageReferences)
+                UserInput = "Help me with my email. ";
+        }
+
+        private Task StartInstantChat(PromptDto? promptDto, string draftKey, bool? fresh = null)
         {
             var instructions = (promptDto != null && !string.IsNullOrEmpty(promptDto.Content)) ? promptDto.Content : null;
             var model = _userSettingsService.Get<string>(UserSettings.ChatModel) ?? ModelConstants.DefaultChatModel;
@@ -754,10 +773,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Title = "New Chat",
                 Model = model,
                 Id = null,
+                Fresh = fresh,
                 Instructions = instructions ?? string.Empty
             };
             _userSessionService.SetActiveConversation(null);
-            RestoreComposerDraft(isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+            RestoreComposerDraft(draftKey);
             OnPropertyChanged(nameof(IsAssistantChat));
             NotifyModelInputChanged();
 
@@ -2615,6 +2635,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (existing != null)
             {
                 ApplyKnownApprovalSubmission(existing);
+                existing.CheckMailPreview(approvalMessage.Approval);
 
                 if (!approvalMessage.IsPending)
                     existing.MarkDecisionRecorded(approvalMessage.Approval.Status);
@@ -2700,8 +2721,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await ContinueAcknowledgedApprovalAsync(approvalMessage, contextVersion, cancellationToken);
         }
 
+        // Legacy voice calls can name a single tool without supplying a gated call list.
+        private static bool CanApproveInline(MessageContentItem? item)
+        {
+            static bool RequiresReview(string? tool) => ToolApprovalEnvelopePolicy.IsDeskPreparation(tool)
+                || tool != null && MailTrackingReview.Supports(tool);
+
+            return !RequiresReview(item?.FunctionName) && item?.PendingApproval?.GatedToolCalls?
+                .Any(call => RequiresReview(call?.ToolName)) != true;
+        }
+
         private async Task ProcessInlineRealtimeToolApprovalDecisionAsync(MessageContentItem? contentItem, string decision)
         {
+            if (decision == "approve" && !CanApproveInline(contentItem))
+                return;
+
             var contextVersion = _approvalContextVersion;
             var session = _realtimeVoiceSession;
             var approvalRequestId = contentItem?.PendingApproval?.ApprovalRequestId;

@@ -17,7 +17,7 @@ using Newtonsoft.Json;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class SettingsCatalogTests
+public sealed partial class SettingsCatalogTests
 {
     [Theory]
     [InlineData(false)]
@@ -254,6 +254,37 @@ public sealed class SettingsCatalogTests
         Assert.True(github.HasDiscoveryAccounts);
     }
 
+    [Fact]
+    public async Task AccountRequestsStartIndependentlyAndOnlyTheFailedProviderShowsAnError()
+    {
+        var google = new TaskCompletionSource<GoogleIntegrationAccountsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var microsoftStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new FakeIntegrationsService(available:
+        [
+            new Integration { Provider = "google", Enabled = true },
+            new Integration { Provider = "microsoft", Enabled = true }
+        ])
+        {
+            GoogleAccountsLoader = () => google.Task,
+            MicrosoftAccountsLoader = () =>
+            {
+                microsoftStarted.SetResult();
+                return Task.FromResult(new GoogleIntegrationAccountsResponse());
+            }
+        };
+        using var model = CreateIntegrationsViewModel(service);
+        var load = model.LoadAsync();
+
+        await microsoftStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        google.SetException(new IOException("offline"));
+        await load;
+
+        Assert.False(model.IsLoading);
+        Assert.False(model.HasError);
+        Assert.True(model.Integrations.Single(row => row.ProviderKey == "google").HasAccountLoadError);
+        Assert.False(model.Integrations.Single(row => row.ProviderKey == "microsoft").HasAccountLoadError);
+    }
+
     [Theory]
     [InlineData("google")]
     [InlineData("microsoft")]
@@ -475,6 +506,59 @@ public sealed class SettingsCatalogTests
         Assert.True(saved.DefaultDriveCommand!.CanExecute(null));
         Assert.All(saved.GoogleCapabilities, item => Assert.False(item.HasUnsavedChanges));
         Assert.Equal(1, service.GoogleSaves);
+    }
+
+    [Theory]
+    [InlineData("google", false, false)]
+    [InlineData("google", true, false)]
+    [InlineData("google", false, true)]
+    [InlineData("google", true, true)]
+    [InlineData("microsoft", false, false)]
+    [InlineData("microsoft", true, false)]
+    [InlineData("microsoft", false, true)]
+    [InlineData("microsoft", true, true)]
+    public async Task PermissionVersionFollowsSavedAndSelectedDeskAccess(string provider, bool saved, bool selected)
+    {
+        var response = new GoogleIntegrationAccountsResponse
+        {
+            Accounts = [new()
+            {
+                ProviderAccountId = "account",
+                EnabledCapabilities = saved ? ["contacts.read"] : [],
+                GrantedCapabilities = ["calendar.read", "contacts.read"]
+            }]
+        };
+        var service = new FakeIntegrationsService(available: [new Integration
+        {
+            Provider = provider, Enabled = true,
+            Capabilities = [new() { Id = "calendar.read" }, new() { Id = "contacts.read" }]
+        }]);
+        if (provider == "google")
+            service.GoogleAccounts = response;
+        else
+            service.MicrosoftAccounts = response;
+
+        using var model = CreateIntegrationsViewModel(service);
+        await model.LoadAsync();
+        var account = Assert.Single(Assert.Single(model.Integrations).Accounts);
+        account.GoogleCapabilities.Single(item => item.Id == "calendar.read").IsSelected = true;
+        account.GoogleCapabilities.Single(item => item.Id == "contacts.read").IsSelected = selected;
+        await account.SaveGoogleCapabilitiesCommand!.ExecuteAsync(null);
+
+        if (saved || selected)
+        {
+            Assert.Equal(0, service.GoogleSaves);
+            var update = Assert.Single(service.VersionedUpdates);
+            Assert.Equal(provider, update.Provider);
+            Assert.Equal("account", update.AccountId);
+            Assert.Contains("calendar.read", update.Capabilities);
+            Assert.Equal(selected, update.Capabilities.Contains("contacts.read"));
+        }
+        else
+        {
+            Assert.Equal(1, service.GoogleSaves);
+            Assert.Empty(service.VersionedUpdates);
+        }
     }
 
     [Theory]
@@ -1028,8 +1112,14 @@ public sealed class SettingsCatalogTests
         Assert.False(unconfigured.ShowMcpManagement);
     }
 
-    private static IntegrationsSettingsPageViewModel CreateIntegrationsViewModel(IIntegrationsService integrationsService, IUriLauncherService? launcher = null, IntegrationPermissionWrites? permissionWrites = null)
+    private static IntegrationsSettingsPageViewModel CreateIntegrationsViewModel(
+        IIntegrationsService integrationsService,
+        IUriLauncherService? launcher = null,
+        IntegrationPermissionWrites? permissionWrites = null,
+        IntegrationSession? session = null)
     {
+        session ??= new IntegrationSession();
+
         return new IntegrationsSettingsPageViewModel(
             integrationsService,
             new ImmediateDispatcher(),
@@ -1038,7 +1128,9 @@ public sealed class SettingsCatalogTests
             new RecordingNotificationService(),
             new NullGithubInstallationsDialogService(),
             new EventAggregator(),
-            permissionWrites ?? new IntegrationPermissionWrites());
+            permissionWrites ?? new IntegrationPermissionWrites(),
+            session,
+            session);
     }
 
     private static RealtimeProviderInfoDto CreateRealtimeProvider(
@@ -1331,6 +1423,13 @@ public sealed class SettingsCatalogTests
         public Func<string, IReadOnlyCollection<string>, Task>? GoogleAccountUpdater { get; set; }
         public int GoogleStarts { get; private set; }
         public int GoogleSaves { get; private set; }
+        public List<(string Provider, string AccountId, IReadOnlyCollection<string> Capabilities)> VersionedUpdates { get; } = [];
+
+        public Task UpdateProviderCapabilitiesV2Async(string provider, string accountId, IReadOnlyCollection<string> capabilities)
+        {
+            VersionedUpdates.Add((provider, accountId, capabilities));
+            return Task.CompletedTask;
+        }
 
         public Task<string> StartGoogleIntegrationAsync(IReadOnlyCollection<string> capabilities, string? accountId = null)
         {
@@ -1374,6 +1473,11 @@ public sealed class SettingsCatalogTests
         public Task SetGoogleDefaultAsync(string service, string accountId) => Task.CompletedTask;
 
         public bool FailGoogleDisconnect { get; set; }
+
+        public Func<string, string, Task>? DisconnectProvider { get; set; }
+
+        public Task DisconnectProviderAccountAsync(string provider, string accountId)
+            => DisconnectProvider?.Invoke(provider, accountId) ?? DisconnectGoogleAccountAsync(accountId);
 
         public Task DisconnectGoogleAccountAsync(string accountId)
         {

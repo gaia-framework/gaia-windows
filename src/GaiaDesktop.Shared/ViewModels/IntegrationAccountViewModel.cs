@@ -83,6 +83,9 @@ namespace GaiaDesktop.Shared.ViewModels
         public string FileServiceName => ProviderKey == "microsoft" ? "OneDrive" : "Drive";
         public string UseForMailLabel => $"Use for {MailServiceName}";
         public string UseForFilesLabel => $"Use for {FileServiceName}";
+        public bool SupportsContacts => GoogleCapabilities.Any(item => item.Id is "contacts.read" or "contacts.write");
+        public string ContactsDefaultStatus { get; set; } = string.Empty;
+        public IAsyncRelayCommand? DefaultContactsCommand { get; set; }
         public string CalendarDefaultStatus { get; set; } = string.Empty;
         public string PreferredCalendarStatus { get; set; } = string.Empty;
         public IAsyncRelayCommand? DefaultCalendarCommand { get; set; }
@@ -100,7 +103,7 @@ namespace GaiaDesktop.Shared.ViewModels
         public bool ReconnectRequired { get; set; }
         public bool CanReconnectGoogle { get; set; } = true;
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(CanEditGoogleCapabilities))]
+        [NotifyPropertyChangedFor(nameof(CanEditGoogleCapabilities), nameof(CanDisconnect))]
         private bool isPermissionWritePending;
         public bool CanEditGoogleCapabilities => CanReconnectGoogle && !IsPermissionWritePending;
         public string DisconnectLabel { get; set; } = "Disconnect";
@@ -111,7 +114,7 @@ namespace GaiaDesktop.Shared.ViewModels
         public IAsyncRelayCommand? DefaultGmailCommand { get; set; }
         public IAsyncRelayCommand? DefaultDriveCommand { get; set; }
 
-        public bool CanDisconnect => !IsDisconnecting;
+        public bool CanDisconnect => !IsDisconnecting && !IsPermissionWritePending;
 
         public bool IsAppInstallation => string.Equals(AuthType, "app_installation", StringComparison.OrdinalIgnoreCase);
 
