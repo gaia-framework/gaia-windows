@@ -2,21 +2,34 @@
 
 ## Unreleased
 
+## v1.16.0 - 2026-12-22
+
+### Conversation and run inspection
+
 - Use **Chat actions → Inspect conversation** to compare turns, token usage and costs by model. Open a turn to review its run and recorded versions. Gaia.Sdk also supports conversation pages and optional aggregate timing coverage.
 - Inspect chat Runs and delegated work from messages and status rows. Review timings, token coverage and approval waits, submit optional feedback and save sanitized evaluation samples on compatible servers.
 - Gaia.Sdk 4.9.0 adds Run inspection, evaluation export, feedback and opt-in client experience methods with defaults for existing `IRunsClient` implementations.
+
+### Interactive answers
+
+- Personal chats can show native interactive answers with charts, controls, private saved choices and linked revisions. Choose **On request** or **Automatic** in **Settings → Tools** on a server offering the preview. The default is **Off**.
+- Resume private choices after a tool approval and cancel pending answer requests when switching accounts.
+- Keep saved slider selections when a revised interactive answer changes only the slider label, including after a model switch.
+
+### Calls, desktop and SDK reliability
+
 - Handle integration callbacks when Windows supplies only the protocol interface. The remote desktop viewer now communicates only through its Windows WebView2 host.
 - Keep a new voice call and its draft intact when the previous call finishes disconnecting. Desktop code can now await voice startup, shutdown and text sends.
 - Release cancellation resources when authentication refresh shuts down, a WebSocket renewal worker exits, or a recoverable voice call ends.
 - Ignore late memory results after closing settings and stop dictation when leaving a chat. Discard queued presence updates when their connection closes.
-- Personal chats can show native interactive answers with charts, controls, private saved choices and linked revisions. Choose **On request** or **Automatic** in **Settings → Tools** on a server offering the preview. The default is **Off**.
-- Resume private choices after a tool approval and cancel pending answer requests when switching accounts.
-- Keep saved slider selections when a revised interactive answer changes only the slider label, including after a model switch.
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
 - Stop pending device refreshes when leaving the media page.
 - Gaia.Sdk waits for live voice send cancellation to finish before releasing the connection.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
+
+### Desk
+
 - Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
 - Choose mail tools in **Desk** and use **Ask GAIA** to start a regular chat even if Fresh is your default. Review work from chat or voice, switch between sending and saving a draft before confirming, and open supported original messages in Gmail or Outlook.
 - Open a Desk review directly from voice Activity and return to the same task when you close Desk.
