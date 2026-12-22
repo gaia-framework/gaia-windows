@@ -363,6 +363,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GaiaDesktop.Shared.Services.Subagents.ISubagentsService? subagentsService = null,
             GaiaDesktop.Shared.Factories.Interfaces.IChatMessageViewModelFactory? chatMessageViewModelFactory = null,
             ILiveCamera? liveCamera = null,
+            GaiaDesktop.Shared.Services.Runs.RunExperienceService? experience = null,
             GaiaDesktop.Shared.Models.Integrations.MailScheduleLookup? mailSchedules = null)
         {
             _dispatcherService = dispatcherService ?? throw new ArgumentNullException(nameof(dispatcherService));
@@ -384,7 +385,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             LiveCall = new(dispatcherService, audioSessionService, voiceSessionData, callCoordinator, imageFiles,
-                roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory, liveCamera)
+                roomAudioFactory, loggerService, windowsClipboardService, subagentsService, chatMessageViewModelFactory, liveCamera, experience)
             {
                 MailSchedules = mailSchedules
             };

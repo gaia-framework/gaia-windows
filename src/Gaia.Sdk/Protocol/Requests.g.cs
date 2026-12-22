@@ -2898,10 +2898,28 @@ public static class RunsRequests
         return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}");
     }
 
+    /// <summary>Builds GET /api/v1/runs/{runId}/inspection/sample.</summary>
+    public static HttpRequestMessage GetRunEvaluationSample(string runId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}/inspection/sample");
+    }
+
     /// <summary>Builds GET /api/v1/runs/{runId}/execution.</summary>
     public static HttpRequestMessage GetRunExecutionStatus(string runId)
     {
         return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}/execution");
+    }
+
+    /// <summary>Builds GET /api/v1/runs/experience/config.</summary>
+    public static HttpRequestMessage GetRunExperienceConfig()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "runs/experience/config");
+    }
+
+    /// <summary>Builds GET /api/v1/runs/{runId}/inspection.</summary>
+    public static HttpRequestMessage GetRunInspection(string runId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}/inspection");
     }
 
     /// <summary>Builds GET /api/v1/runs/{runId}/recovery.</summary>
@@ -2932,6 +2950,20 @@ public static class RunsRequests
         if (activeOnly is not null) queryParts.Add("activeOnly=" + Uri.EscapeDataString(activeOnly));
         if (hasSubagents is not null) queryParts.Add("hasSubagents=" + Uri.EscapeDataString(hasSubagents));
         return new HttpRequestMessage(HttpMethod.Get, "runs" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds POST /api/v1/runs/{runId}/feedback.</summary>
+    public static HttpRequestMessage RateRun(string runId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/feedback") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/runs/experience.</summary>
+    public static HttpRequestMessage RecordRunExperience(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "runs/experience") { Content = content };
     }
 
     /// <summary>Builds POST /api/v1/runs/{runId}/approvals/{approvalRequestId}/reject.</summary>

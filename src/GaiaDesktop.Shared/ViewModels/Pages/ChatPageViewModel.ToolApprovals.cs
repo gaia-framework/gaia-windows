@@ -119,6 +119,7 @@ public partial class ChatPageViewModel
     {
         ResetVoiceContext();
         _discardComposerDraft = true;
+        Inspector?.Dispose();
         SavedImageReferences.Clear();
         AttachedImages.Clear();
         UserInput = string.Empty;

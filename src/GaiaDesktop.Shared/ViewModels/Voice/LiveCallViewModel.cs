@@ -189,6 +189,9 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
     public VoiceInputViewModel Input { get; }
 
+    private readonly GaiaDesktop.Shared.Services.Runs.RunExperienceService? _experience;
+    private GaiaDesktop.Shared.Services.Runs.PlaybackMeasurement? _playbackMeasurement;
+
     public LiveCallViewModel(
         IDispatcherService dispatcher,
         IAudioSessionService audio,
@@ -200,8 +203,10 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         IWindowsClipboardService? clipboard = null,
         ISubagentsService? subagents = null,
         IChatMessageViewModelFactory? messageFactory = null,
-        ILiveCamera? camera = null)
+        ILiveCamera? camera = null,
+        GaiaDesktop.Shared.Services.Runs.RunExperienceService? experience = null)
     {
+        _experience = experience;
         this.camera = camera;
         this.dispatcher = dispatcher;
         this.audio = audio;
@@ -230,7 +235,10 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
             outputMuted = !outputMuted;
 
             if (outputMuted)
+            {
+                _playbackMeasurement = null;
                 audio.ClearPlayer();
+            }
 
             roomAudio?.SetControls(Ready, microphoneMuted, outputMuted);
             OnPropertyChanged(nameof(OutputLabel));
@@ -321,6 +329,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         presentation = new VoicePresentationQueue(dispatcher);
         data?.StopReplay();
         session = current;
+        _playbackMeasurement = current != null && _experience != null ? new(_experience) : null;
         textAllowed = true;
         cameraModelId = selectedModel is { IsLive: true, Capabilities.ContinuousVideo: true } ? selectedModel.Id : null;
         catalogStreamFps = selectedModel?.Capabilities?.VideoStreamFps is > 0 and <= 60
@@ -594,6 +603,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
                 discardedSamples += Convert.FromBase64String(pcm).Length / 2;
             else
             {
+                _playbackMeasurement?.FirstChunk(audio);
                 await audio.PlayAudioFromBase64(pcm);
                 PlaybackQueued?.Invoke(pcm);
             }
@@ -604,6 +614,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         if (type == "voice.playback.clear")
         {
             audio.ClearPlayer();
+            _playbackMeasurement = null;
             PlaybackInterrupts++;
             UpdateCaptionPreview(value, "assistant", null, "");
 
@@ -802,6 +813,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
     private void PauseAudio(string nextStatus)
     {
+        _playbackMeasurement = null;
         Status = nextStatus;
         Ready = false;
         recording = false;
@@ -832,6 +844,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         if (session is { IsOpen: true } current && receivedSequence >= 0)
         {
             var position = audio.GetPlaybackPosition();
+            _playbackMeasurement?.Observe(position);
             await current.ReportPlaybackAsync(new(receivedSequence, position.PlayedSamples, position.QueuedSamples, position.DiscardedSamples + discardedSamples), cancellationToken);
         }
     }

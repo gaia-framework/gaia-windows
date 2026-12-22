@@ -146,6 +146,7 @@ public partial class ChatPageViewModel
     private void ObserveRunMetadata(RunMetadataUpdate update)
     {
         var run = update.Run;
+        RenderTimings?.Observe(update);
         if (_conversationRecoveryOwnsTyping && _pausedRun?.RunId == run.Id && RunStatusViewModel.IsActiveRun(run)
             && !RunPauseDto.IsPaused(run.Status, run.StatusDetail) && run.StatusDetail != "cancelling")
         {
@@ -207,6 +208,16 @@ public partial class ChatPageViewModel
         }
     }
 
+    public async Task InitializeInspectorAsync()
+    {
+        if (Inspector == null)
+            return;
+
+        await Inspector.InitializeAsync();
+        if (Inspector.Valid)
+            RefreshRunStatusRows();
+    }
+
     private void RefreshRunStatusRows()
     {
         if (!CanShowRunStatus || _runMetadata == null)
@@ -223,6 +234,7 @@ public partial class ChatPageViewModel
         }
 
         var runs = _runMetadata.Snapshot;
+        var showInspection = Inspector?.Valid == true;
         var now = DateTimeOffset.UtcNow;
 
         foreach (var run in runs)
@@ -236,6 +248,7 @@ public partial class ChatPageViewModel
             var pendingApproval = Messages.OfType<ToolApprovalMessageViewModel>()
                 .Any(approval => approval.RunId == run.Id && approval.IsPending);
 
+            row.ShowInspection = showInspection;
             row.Update(run, now, pendingApproval, _reconnectingRunIds.Contains(run.Id));
         }
 
@@ -249,8 +262,12 @@ public partial class ChatPageViewModel
         var anchoredIds = anchors.Values.Select(run => run.Id).ToHashSet();
         var voiceIds = Messages.Where(message => message.Voice != null || !string.IsNullOrEmpty(message.RealtimeSessionId))
             .Select(message => message.SourceRunId ?? runs.FirstOrDefault(run => run.ResultMessageId == message.Id)?.Id).ToHashSet();
-        var pending = runs.Where(run => RunStatusViewModel.IsActiveRun(run) && !anchoredIds.Contains(run.Id)
-            && !voiceIds.Contains(run.Id) && !IsRealtimeCallActive).Select(run => _runStatusRows[run.Id]).ToList();
+        var triggers = showInspection
+            ? Messages.Where(message => message.IsUser).Select(message => message.Id).ToHashSet()
+            : null;
+        var pending = runs.Where(run => !anchoredIds.Contains(run.Id) && !voiceIds.Contains(run.Id)
+                && !IsRealtimeCallActive && RunStatusAnchors.NeedsStandaloneRow(run, triggers))
+            .Select(run => _runStatusRows[run.Id]).ToList();
 
         var pendingIds = pending.Select(row => row.RunId).ToHashSet();
         foreach (var id in _pendingStatusMessages.Keys.Where(id => !pendingIds.Contains(id)).ToArray())

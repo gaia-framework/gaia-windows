@@ -182,6 +182,8 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<IAudioCommunicationsCapture, CommunicationsAudioCapture>();
             services.AddTransient<IAudioSessionService, AudioSessionService>();
             services.AddSingleton<IRunService, RunService>();
+            services.AddSingleton<RunExperienceService>();
+
             services.AddSingleton<GaiaDesktop.Shared.Services.Subagents.ISubagentsService, GaiaDesktop.Services.Subagents.SubagentsService>();
             services.AddSingleton<IConversationService, ConversationService>();
             services.AddSingleton<INotificationService, NotificationService>();

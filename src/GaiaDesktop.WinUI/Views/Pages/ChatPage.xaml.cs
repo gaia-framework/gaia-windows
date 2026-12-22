@@ -131,6 +131,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
             KeyDown += ChatPage_KeyDown;
             GotFocus += ChatPage_GotFocus;
             Loaded += RunStatusPageLoaded;
+            Loaded += ActivateInspection;
+            Unloaded += DeactivateInspection;
             Unloaded += RunStatusPageUnloaded;
         }
 
@@ -165,6 +167,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void ChatPage_KeyDown(object sender, KeyRoutedEventArgs e)
         {
             _userSessionService.ReportInteraction();
+            if (e.Key == VirtualKey.Escape && ChatViewModel.Inspector is { IsOpen: true } inspector)
+            {
+                inspector.Close();
+                e.Handled = true;
+            }
         }
 
         private void ChatPage_GotFocus(object sender, RoutedEventArgs e)

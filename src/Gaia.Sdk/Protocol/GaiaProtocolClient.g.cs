@@ -688,8 +688,17 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CoreRun> GetRunAsync(string runId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreRun>(() => RunsRequests.GetRun(runId), cancellationToken: cancellationToken);
 
+    public Task<Wire.GetRunEvaluationSampleResponse> GetRunEvaluationSampleAsync(string runId, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetRunEvaluationSampleResponse>(() => RunsRequests.GetRunEvaluationSample(runId), cancellationToken: cancellationToken);
+
     public Task<Wire.CoreRunExecutionStatus> GetRunExecutionStatusAsync(string runId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreRunExecutionStatus>(() => RunsRequests.GetRunExecutionStatus(runId), cancellationToken: cancellationToken);
+
+    public Task<Wire.GetRunExperienceConfigResponse> GetRunExperienceConfigAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetRunExperienceConfigResponse>(() => RunsRequests.GetRunExperienceConfig(), cancellationToken: cancellationToken);
+
+    public Task<Wire.CoreRunInspection> GetRunInspectionAsync(string runId, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.CoreRunInspection>(() => RunsRequests.GetRunInspection(runId), cancellationToken: cancellationToken);
 
     public Task<Wire.CoreRunRecovery> GetRunRecoveryAsync(string runId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreRunRecovery>(() => RunsRequests.GetRunRecovery(runId), cancellationToken: cancellationToken);
@@ -1234,6 +1243,9 @@ public sealed partial class GaiaProtocolClient
     public Task PutMediaUploadPartAsync(string uploadId, string index, Func<HttpContent> createContent, CancellationToken cancellationToken = default) =>
         SendEmptyAsync(() => MediaRequests.PutMediaUploadPart(uploadId, index, createContent()), cancellationToken: cancellationToken);
 
+    public Task<Wire.RateRunResponse> RateRunAsync(string runId, Wire.RateRunBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.RateRunResponse>(() => RunsRequests.RateRun(runId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<HttpResponseMessage> RecognizeSpeechAsync(Wire.RecognizeSpeechForm form, CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => SpeechRequests.RecognizeSpeech(form.ToContent()), cancellationToken: cancellationToken);
 
@@ -1245,6 +1257,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.ProactiveInsight> RecordInsightFeedbackAsync(string id, Wire.RecordInsightFeedbackBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ProactiveInsight>(() => InsightsRequests.RecordInsightFeedback(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
+    public Task<Wire.RecordRunExperienceResponse> RecordRunExperienceAsync(Wire.RecordRunExperienceBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.RecordRunExperienceResponse>(() => RunsRequests.RecordRunExperience(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.RedeemDeviceEnrollmentResponse> RedeemDeviceEnrollmentAsync(Wire.RedeemDeviceEnrollmentBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.RedeemDeviceEnrollmentResponse>(() => ConnectedDevicesRequests.RedeemDeviceEnrollment(JsonContent.Create(body, options: GaiaJson.Options)), useBearer: false, cancellationToken: cancellationToken);

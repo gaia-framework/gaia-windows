@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Gaia.Sdk.Runs;
 
-public sealed class RunsClient : GaiaApiClient, IRunsClient
+public sealed partial class RunsClient : GaiaApiClient, IRunsClient
 {
     public RunsClient(
         HttpClient httpClient,

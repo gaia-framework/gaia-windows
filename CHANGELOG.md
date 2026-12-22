@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect chat Runs and delegated work from messages and status rows. Review timings, token coverage and approval waits, submit optional feedback and save sanitized evaluation samples on compatible servers.
+- Gaia.Sdk 4.9.0 adds Run inspection, evaluation export, feedback and opt-in client experience methods with defaults for existing `IRunsClient` implementations.
 - Handle integration callbacks when Windows supplies only the protocol interface. The remote desktop viewer now communicates only through its Windows WebView2 host.
 - Keep a new voice call and its draft intact when the previous call finishes disconnecting. Desktop code can now await voice startup, shutdown and text sends.
 - Release cancellation resources when authentication refresh shuts down, a WebSocket renewal worker exits, or a recoverable voice call ends.
@@ -11,6 +13,7 @@
 - Keep saved slider selections when a revised interactive answer changes only the slider label, including after a model switch.
 - Prevent an interrupted voice call from taking over another call or creating an empty chat during prompt lookup. Ignore delayed audio and timer updates after hangup.
 - Stop pending device refreshes when leaving the media page.
+- Gaia.Sdk waits for live voice send cancellation to finish before releasing the connection.
 - Use the Windows system copy of `schtasks.exe` when cleaning up the legacy Local Agent startup task.
 - Limit the time spent formatting subagent previews and avoid backtracking when checking prompt variables, MCP settings and device registration messages.
 - Review contacts, email and files in Desk from Integrations, Activity, chat or a call. Choose account permissions separately, inspect the exact change and confirm it on screen.
@@ -34,7 +37,7 @@
 - Keep queued Desk decisions with the displayed revision and require a full review for mail tools in older voice sessions. Run decisions, recovery and results stop on a session change during authentication refresh.
 - Wait for an account disconnect to finish before saving permissions or reconnecting from another Integrations page.
 - Desk shows the correct file format and mail action when switching accounts. Validation names the field to fix, and follow-ups distinguish the due time from your PC’s last check time.
-- Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. It also waits for live voice send cancellation to finish before releasing the connection. Existing integration calls remain available.
+- Gaia.Sdk 4.9.0 adds an optional Desk client for searches, private previews, decisions and downloads. Existing integration calls remain available.
 
 ## v1.15.0 - 2026-12-19
 
