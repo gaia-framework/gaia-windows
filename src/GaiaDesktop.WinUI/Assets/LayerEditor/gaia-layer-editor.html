@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PQS+k0fJeU7i8bp65gKgRyAxuMI7fcv+UIcepEllaBc='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Tg+1b2Z39MC0EAi1Sbz6viz1GM61nu+PJ+yDhZpJlGQ='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Edit layers</title>
 <style>
 :root {
@@ -873,7 +873,12 @@ surface.onpointerdown = async event => {
   surface.setPointerCapture(event.pointerId);
   try {
     const hit = await pickLayer(scene, edits, (start.x-area.left)/area.width, (start.y-area.top)/area.height, controller.signal, true);
-    if (gesture !== current || hit === undefined) return;
+    if (gesture !== current) return;
+    if (hit === undefined) {
+      gesture = undefined;
+      return;
+    }
+
     if (!linking) select(hit);
     const initial = edits;
     current.update = () => {
@@ -892,11 +897,15 @@ surface.onpointerdown = async event => {
     };
     current.update();
   } catch {
+    if (gesture === current) gesture = undefined;
     if (!controller.signal.aborted) say('Use the layer list to select this object.');
   }
 };
+
 surface.onpointermove = surface.onpointerup = event => {
-  if (!gesture || gesture.pointer !== event.pointerId) return;
+  // Alpha hit testing may finish after pointerup. Ignore hover until the saved release is applied.
+  if (!gesture || gesture.released || gesture.pointer !== event.pointerId) return;
+
   // movementX/Y can be zero for a captured touch, so measure from its original point.
   const current = gesture;
   current.dx = event.clientX - current.origin.x;
@@ -904,7 +913,14 @@ surface.onpointermove = surface.onpointerup = event => {
   current.released = event.type === 'pointerup';
   current.update();
 };
-surface.onpointercancel = () => { cancelGesture(); showImage(edits); setFields(); };
+
+surface.onpointercancel = surface.onlostpointercapture = event => {
+  if (!gesture || gesture.released || gesture.pointer !== event.pointerId) return;
+
+  cancelGesture();
+  showImage(edits);
+  setFields();
+};
 
 byId('original').onclick = () => notify({type:'original'});
 async function exportPng() {
