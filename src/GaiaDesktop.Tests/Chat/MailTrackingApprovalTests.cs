@@ -76,6 +76,29 @@ public sealed class MailTrackingApprovalTests
     }
 
     [Theory]
+    [InlineData("2030-05-07T16:30Z")]
+    [InlineData("2030-05-07T16:30:00.123Z")]
+    [InlineData("2030-05-07T16:30:00.000123456Z")]
+    [InlineData("2030-05-07T16:30:59.999999999Z")]
+    public void ChatAndVoiceKeepExactUtcDeadlineWithoutRoundingTheLocalMinute(string due)
+    {
+        var tool = Call("track_mail_reply");
+        var input = tool.RequestedPayloadPreview!.Value.Deserialize<Dictionary<string, object>>()!;
+        input["dueAt"] = due;
+        tool.RequestedPayloadPreview = JsonSerializer.SerializeToElement(input);
+
+        var chat = ToolApprovalCallViewModel.FromGated(tool, compactArguments: true);
+        var voice = new VoiceApprovalCallViewModel(tool);
+        Assert.Null(chat.ApprovalError);
+        Assert.Null(voice.ApprovalError);
+        Assert.Contains(due, voice.Arguments.Select(row => row.Value));
+        Assert.Contains(due, chat.Arguments!.VisibleRows.Select(row => row.DisplayValue));
+        var utc = new DateTimeOffset(2030, 5, 7, 16, 30, 0, TimeSpan.Zero);
+        var local = TimeZoneInfo.ConvertTime(utc, TimeZoneInfo.FindSystemTimeZoneById(Zone));
+        Assert.Contains($"{local:g} · {Zone}", voice.Arguments.Select(row => row.Value));
+    }
+
+    [Theory]
     [InlineData("track_mail_reply", "Track a reply", "person@example.test", 6)]
     [InlineData("schedule_mail_briefing", "Schedule an inbox briefing", "08:45 · " + Zone, 4)]
     public void ChatAndVoiceUseTheCompleteTrackingRequestEvenInABatch(string name, string summary, string value, int fields)
@@ -122,6 +145,9 @@ public sealed class MailTrackingApprovalTests
 
     [Theory]
     [InlineData("track_mail_reply", "dueAt", "2030-05-07T16:30:00")]
+    [InlineData("track_mail_reply", "dueAt", "2030-05-07T16:30:00.Z")]
+    [InlineData("track_mail_reply", "dueAt", "2030-05-07T16:30:00.1234567x9Z")]
+    [InlineData("track_mail_reply", "dueAt", "2030-05-07T16:30:00.123456789+01:00")]
     [InlineData("track_mail_reply", "version", "")]
     [InlineData("track_mail_reply", "messageId", "..")]
     [InlineData("track_mail_reply", "expectedEmail", "ambiguous")]

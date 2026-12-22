@@ -91,9 +91,7 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
             || !DeskEmailAddress.IsValid(email))
             return null;
 
-        if (Text(input, "dueAt") is not { } due
-            || !DateTimeOffset.TryParseExact(due, ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", "yyyy-MM-dd'T'HH:mm'Z'"],
-                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var deadline))
+        if (Text(input, "dueAt") is not { } due || !TryPreviewDeadline(due, out var deadline))
             return null;
 
         return new("Track a reply", mailbox,
@@ -102,6 +100,27 @@ internal sealed record MailTrackingReview(string Summary, params MailTrackingFie
             new("dueAt", "Exact time (UTC)", due),
             new("messageId", "Sent message ID", message),
             new("version", "Message version", version));
+    }
+
+    private static bool TryPreviewDeadline(string due, out DateTimeOffset deadline)
+    {
+        // The API accepts fractional seconds beyond .NET tick precision. Validate
+        // every digit, then use whole seconds only for the local minute preview.
+        // The original UTC text stays in the approval and its exact-time row.
+        if (due.Length > 20 && due[19] == '.' && due.EndsWith('Z'))
+        {
+            var fraction = due.AsSpan(20, due.Length - 21);
+            if (fraction.IsEmpty || fraction.ContainsAnyExceptInRange('0', '9'))
+            {
+                deadline = default;
+                return false;
+            }
+
+            due = due[..19] + "Z";
+        }
+
+        return DateTimeOffset.TryParseExact(due, ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'"],
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out deadline);
     }
 
     private static string? MessageId(JsonElement input)
