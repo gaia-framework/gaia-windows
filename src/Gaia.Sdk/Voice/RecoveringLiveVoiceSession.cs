@@ -13,6 +13,8 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
     private readonly Func<string?, CancellationToken, Task<ILiveVoiceSession>> connect;
     private readonly Func<string, CancellationToken, Task> authorize;
     private readonly CancellationTokenSource lifetime = new();
+    private readonly CancellationToken lifetimeToken;
+    private int lifetimeStopped;
     private readonly TimeSpan[] delays;
     private readonly TimeSpan startupTimeout;
     private readonly Action<string, Exception>? diagnostic;
@@ -42,6 +44,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         bool websocketFallbackEnabled = false,
         Action<string, Exception>? diagnostic = null)
     {
+        lifetimeToken = lifetime.Token;
         this.websocketFallbackEnabled = websocketFallbackEnabled;
         this.diagnostic = diagnostic;
         physical = initial;
@@ -75,7 +78,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
     public async Task<RealtimeVoiceSessionMessage> ReceiveAsync(CancellationToken cancellationToken = default)
     {
-        using var receiveLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, cancellationToken);
+        using var receiveLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken, cancellationToken);
         await configured.Task.WaitAsync(receiveLifetime.Token).ConfigureAwait(false);
 
         while (!ended)
@@ -201,7 +204,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         try
         {
             // Track removal can precede GAIA's closing event. Keep control receiving within the existing startup deadline.
-            await Task.Delay(startupTimeout, lifetime.Token).ConfigureAwait(false);
+            await Task.Delay(startupTimeout, lifetimeToken).ConfigureAwait(false);
 
             if (ended || closing || !ReferenceEquals(physical, current))
                 return;
@@ -222,7 +225,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
             await InterruptAsync(current).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
         {
         }
         catch (Exception error)
@@ -398,8 +401,9 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
         var current = physical;
 
+        // A ready session still needs to receive final usage and close events.
         if (!ready)
-            lifetime.Cancel();
+            StopLifetime();
 
         ready = false;
 
@@ -411,7 +415,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         finally
         {
             ended = true;
-            lifetime.Cancel();
+            StopLifetime();
         }
     }
 
@@ -419,12 +423,29 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
     {
         ended = true;
         ready = false;
-        lifetime.Cancel();
+        StopLifetime();
 
         var current = Interlocked.Exchange(ref physical, null);
 
         if (current != null)
             await current.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private void StopLifetime()
+    {
+        // Close and disposal can overlap. Only the caller running the cancellation callbacks
+        // can release their source. Signal pending reads and reconnects before transport teardown.
+        if (Interlocked.Exchange(ref lifetimeStopped, 1) != 0)
+            return;
+
+        try
+        {
+            lifetime.Cancel();
+        }
+        finally
+        {
+            lifetime.Dispose();
+        }
     }
 }
 

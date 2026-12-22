@@ -165,7 +165,10 @@ public sealed class ConversationRunMetadata : IDisposable
 
             while (!token.IsCancellationRequested)
             {
-                while (_wake.Wait(0)) { }
+                while (await _wake.WaitAsync(0, CancellationToken.None))
+                {
+                    // Coalesce queued signals into this refresh. The wait for new work below observes cancellation.
+                }
 
                 string[] ids;
 

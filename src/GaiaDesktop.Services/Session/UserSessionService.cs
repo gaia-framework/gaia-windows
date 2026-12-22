@@ -52,6 +52,7 @@ namespace GaiaDesktop.Services.Session
         private CancellationTokenSource? _lifecycleCts;
         private Task? _lifecycleTask;
         private ClientWebSocket? _socket;
+        private CancellationToken _presenceToken;
         private string _sessionId = Guid.NewGuid().ToString();
         private string? _activeConversationId;
         private DateTimeOffset _lastInteractionAt = DateTimeOffset.UtcNow;
@@ -139,6 +140,7 @@ namespace GaiaDesktop.Services.Session
                 _lifecycleCts = null;
                 _lifecycleTask = null;
                 _socket = null;
+                _presenceToken = default;
                 _sessionId = Guid.NewGuid().ToString();
                 _lastInsightUserEventSequence = 0;
             }
@@ -182,7 +184,7 @@ namespace GaiaDesktop.Services.Session
 
             if (changed)
             {
-                _ = SendPresenceUpdateAsync("presence.update", force: true);
+                _ = SendPresenceChangeAsync(force: true);
             }
         }
 
@@ -197,7 +199,7 @@ namespace GaiaDesktop.Services.Session
 
             if (changed)
             {
-                _ = SendPresenceUpdateAsync("presence.update", force: true);
+                _ = SendPresenceChangeAsync(force: true);
             }
         }
 
@@ -212,7 +214,7 @@ namespace GaiaDesktop.Services.Session
 
             if (changed)
             {
-                _ = SendPresenceUpdateAsync("presence.update", force: true);
+                _ = SendPresenceChangeAsync(force: true);
             }
         }
 
@@ -223,7 +225,36 @@ namespace GaiaDesktop.Services.Session
                 _lastInteractionAt = DateTimeOffset.UtcNow;
             }
 
-            _ = SendPresenceUpdateAsync("presence.update", force: false);
+            _ = SendPresenceChangeAsync(force: false);
+        }
+
+        private async Task SendPresenceChangeAsync(bool force)
+        {
+            ClientWebSocket? socket;
+            CancellationToken cancellationToken;
+            lock (_syncRoot)
+            {
+                socket = _socket;
+                cancellationToken = _presenceToken;
+            }
+
+            if (socket == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await SendPresenceUpdateAsync(socket, "presence.update", force, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The connection closed before this update could be sent.
+            }
+            catch (Exception ex)
+            {
+                _loggerService.Error(ex, "Failed to send user session presence update");
+            }
         }
 
         private async Task RunLifecycleAsync(CancellationToken cancellationToken)
@@ -256,6 +287,7 @@ namespace GaiaDesktop.Services.Session
 
                     var connectedSocket = socket;
                     renewal = _renewalFactory?.Create((payload, ct) => SendJsonAsync(connectedSocket, payload, ct), connectedSocket.Abort, token, authorizationGeneration);
+                    using var presenceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     lock (_syncRoot)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -264,31 +296,33 @@ namespace GaiaDesktop.Services.Session
                             throw new OperationCanceledException(cancellationToken);
 
                         _socket = socket;
+                        _presenceToken = presenceCts.Token;
                         _sessionId = Guid.NewGuid().ToString();
                         _presenceSequence = 0;
                         _lastPresenceUpdateAt = DateTimeOffset.MinValue;
                     }
 
-                    SetConnectionState(UserSessionConnectionState.Open);
-                    retryAttempt = 0;
-                    await SendUserEventsSubscribeAsync(cancellationToken);
-                    await SendPresenceUpdateAsync("presence.hello", force: true, cancellationToken);
-
-                    using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    var heartbeatTask = RunHeartbeatLoopAsync(heartbeatCts.Token);
-
+                    Task? heartbeatTask = null;
                     try
                     {
+                        SetConnectionState(UserSessionConnectionState.Open);
+                        retryAttempt = 0;
+                        await SendUserEventsSubscribeAsync(cancellationToken);
+                        await SendPresenceUpdateAsync(socket, "presence.hello", force: true, cancellationToken);
+
+                        heartbeatTask = RunHeartbeatLoopAsync(socket, presenceCts.Token);
                         await ReceiveLoopAsync(socket, renewal, cancellationToken);
                     }
                     finally
                     {
-                        // A lost receive must also stop its heartbeat before another connection starts.
-                        heartbeatCts.Cancel();
+                        // Automatic reconnects share a lifecycle, but each socket owns its pending presence sends.
+                        await presenceCts.CancelAsync();
 
                         try
                         {
-                            await heartbeatTask;
+                            // The initial subscription or hello may have failed before the heartbeat started.
+                            if (heartbeatTask != null)
+                                await heartbeatTask;
                         }
                         catch (OperationCanceledException)
                         {
@@ -325,6 +359,7 @@ namespace GaiaDesktop.Services.Session
                         if (ReferenceEquals(_socket, socket))
                         {
                             _socket = null;
+                            _presenceToken = default;
                         }
                     }
 
@@ -749,13 +784,13 @@ namespace GaiaDesktop.Services.Session
             return conversation;
         }
 
-        private async Task RunHeartbeatLoopAsync(CancellationToken cancellationToken)
+        private async Task RunHeartbeatLoopAsync(ClientWebSocket socket, CancellationToken cancellationToken)
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(12));
 
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                await SendPresenceUpdateAsync("presence.heartbeat", force: true, cancellationToken);
+                await SendPresenceUpdateAsync(socket, "presence.heartbeat", force: true, cancellationToken);
             }
         }
 
@@ -795,13 +830,12 @@ namespace GaiaDesktop.Services.Session
             return SendJsonAsync(envelope, cancellationToken);
         }
 
-        private async Task SendPresenceUpdateAsync(string messageType, bool force, CancellationToken cancellationToken = default)
+        private async Task SendPresenceUpdateAsync(ClientWebSocket socket, string messageType, bool force, CancellationToken cancellationToken)
         {
-            ClientWebSocket? socket;
             object envelope;
             lock (_syncRoot)
             {
-                if (_socket == null || _socket.State != WebSocketState.Open)
+                if (!ReferenceEquals(_socket, socket) || socket.State != WebSocketState.Open)
                 {
                     return;
                 }
@@ -815,7 +849,6 @@ namespace GaiaDesktop.Services.Session
 
                 _presenceSequence += 1;
                 _lastPresenceUpdateAt = now;
-                socket = _socket;
 
                 var isVisible = _windowVisible;
                 var hasFocus = isVisible && _windowActive;
@@ -840,10 +873,7 @@ namespace GaiaDesktop.Services.Session
                 };
             }
 
-            if (socket != null)
-            {
-                await SendJsonAsync(socket, envelope, cancellationToken);
-            }
+            await SendJsonAsync(socket, envelope, cancellationToken);
         }
 
         private Task SendJsonAsync(object payload, CancellationToken cancellationToken)

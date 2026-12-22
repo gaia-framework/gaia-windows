@@ -58,10 +58,22 @@ public sealed class ToolInvocationReconciler
         original.ContentItemId ??= update.ContentItemId;
         original.ToolId = string.IsNullOrWhiteSpace(update.ToolId) ? original.ToolId : update.ToolId;
         original.FunctionName = string.IsNullOrWhiteSpace(update.FunctionName) ? original.FunctionName : update.FunctionName;
+        var wasCompleted = original.Status == "completed";
         original.Status = update.Status ?? original.Status;
         original.DisplayArguments = MergeDetails(original.DisplayArguments, update.DisplayArguments);
-        original.DisplayResult = MergeDetails(original.DisplayResult, update.DisplayResult);
-        original.PendingApproval = original.Status == "requires_approval" ? update.PendingApproval ?? original.PendingApproval : null;
+        // A completion must not promote an earlier partial display payload into a live surface.
+        if (Interactive.AnswerDocument.Completed(original))
+        {
+            original.DisplayResult = wasCompleted && update.Status == null
+                ? original.DisplayResult : update.Status == "completed" ? update.DisplayResult : null;
+            original.PendingApproval = update.PendingApproval;
+        }
+        else
+        {
+            original.DisplayResult = MergeDetails(original.DisplayResult, update.DisplayResult);
+            original.PendingApproval = original.Status == "requires_approval" ? update.PendingApproval ?? original.PendingApproval : null;
+        }
+
         original.NotifyToolInvocationChanged();
 
         return true;

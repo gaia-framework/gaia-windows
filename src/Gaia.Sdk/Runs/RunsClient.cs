@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Gaia.Sdk.Runs;
 
-public sealed class RunsClient : GaiaApiClient, IRunsClient
+public sealed partial class RunsClient : GaiaApiClient, IRunsClient
 {
     public RunsClient(
         HttpClient httpClient,
@@ -58,22 +58,22 @@ public sealed class RunsClient : GaiaApiClient, IRunsClient
 
     public Task<RunResultResponseDto> GetRunResultAsync(string runId, CancellationToken cancellationToken = default)
     {
-        return GetJsonAsync<RunResultResponseDto>($"/runs/{Uri.EscapeDataString(runId)}/result", cancellationToken);
+        return SendScopedAsync<RunResultResponseDto>(HttpMethod.Get, $"/runs/{Uri.EscapeDataString(runId)}/result", null, cancellationToken);
     }
 
     public Task<RunRecoveryResponseDto> GetRunRecoveryAsync(string runId, CancellationToken cancellationToken = default)
     {
-        return GetJsonAsync<RunRecoveryResponseDto>($"/runs/{Uri.EscapeDataString(runId)}/recovery", cancellationToken);
+        return SendScopedAsync<RunRecoveryResponseDto>(HttpMethod.Get, $"/runs/{Uri.EscapeDataString(runId)}/recovery", null, cancellationToken);
     }
 
     public Task ApproveRunApprovalAsync(string runId, string approvalRequestId, CancellationToken cancellationToken = default)
     {
-        return SendForSuccessAsync(HttpMethod.Post, $"/runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(approvalRequestId)}/approve", null, cancellationToken);
+        return SendScopedAsync(HttpMethod.Post, $"/runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(approvalRequestId)}/approve", null, cancellationToken);
     }
 
     public Task RejectRunApprovalAsync(string runId, string approvalRequestId, CancellationToken cancellationToken = default)
     {
-        return SendForSuccessAsync(HttpMethod.Post, $"/runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(approvalRequestId)}/reject", null, cancellationToken);
+        return SendScopedAsync(HttpMethod.Post, $"/runs/{Uri.EscapeDataString(runId)}/approvals/{Uri.EscapeDataString(approvalRequestId)}/reject", null, cancellationToken);
     }
 
     public async Task AnswerVoiceClarificationAsync(

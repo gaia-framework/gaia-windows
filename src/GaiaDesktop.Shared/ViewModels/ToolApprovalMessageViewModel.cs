@@ -20,11 +20,16 @@ namespace GaiaDesktop.Shared.ViewModels
         private bool _needsRecovery;
         private bool _decisionResolved;
         private bool _isRecovering;
+        private readonly JsonElement? _mailBatch;
+        private MailScheduleSession? _mailSession;
+        private bool _schedulesVerified;
+        private bool _mailPreviewChanged;
 
         public ToolApprovalMessageViewModel(string runId, PendingRunApprovalDto approval, int? latestSequence)
         {
             RunId = runId;
             Approval = approval;
+            _mailBatch = MailBatch(approval);
             LatestSequence = latestSequence;
             Role = "assistant";
             Content = new ObservableCollection<MessageContentItem>();
@@ -54,10 +59,73 @@ namespace GaiaDesktop.Shared.ViewModels
         public bool IsPending => !_decisionResolved && (string.IsNullOrWhiteSpace(Approval.Status)
             || string.Equals(Approval.Status, "pending", StringComparison.OrdinalIgnoreCase));
 
-        public bool CanSubmitDecision => IsPending && !NeedsRecovery && !_isRecovering && !IsDecisionInFlight && _decisionHandler != null;
+        public bool CanSubmitDecision => IsPending && !NeedsRecovery && !_isRecovering && !IsDecisionInFlight
+            && _decisionHandler != null && _mailSession?.Current != false;
 
         public bool CanApproveDecision => CanSubmitDecision && ToolApprovalEnvelopePolicy.Error(Approval) == null
+            && !_mailPreviewChanged && MatchesMailPreview(Approval)
             && !GatedToolCalls.Any(call => call.ApprovalError != null);
+
+        // One click authorizes the entire checkpoint, including any accompanying tools.
+        private static JsonElement? MailBatch(PendingRunApprovalDto approval)
+        {
+            if (approval.GatedToolCalls is not { } calls
+                || !calls.Any(call => call != null && MailTrackingReview.Supports(call.ToolName)))
+                return null;
+
+            if (calls.Any(call => call == null || call.RequestedPayloadPreview?.ValueKind == JsonValueKind.Undefined
+                || call.DisplayArguments?.Value.ValueKind == JsonValueKind.Undefined))
+                return default(JsonElement);
+
+            return JsonSerializer.SerializeToElement(new { approval.ApprovalRequestId, approval.CheckpointId, calls });
+        }
+
+        private bool MatchesMailPreview(PendingRunApprovalDto approval)
+        {
+            var current = MailBatch(approval);
+            return _mailBatch == null ? current == null
+                : _mailBatch is { ValueKind: JsonValueKind.Object } frozen
+                && current is { ValueKind: JsonValueKind.Object } batch && JsonElement.DeepEquals(frozen, batch);
+        }
+
+        internal void CheckMailPreview(PendingRunApprovalDto approval)
+        {
+            if (_mailPreviewChanged || MatchesMailPreview(approval))
+                return;
+
+            _mailPreviewChanged = true;
+            OnPropertyChanged(nameof(DecisionSummary));
+            OnPropertyChanged(nameof(CanApproveDecision));
+        }
+
+        internal async Task VerifyMailSchedulesAsync(MailScheduleSession session, CancellationToken token)
+        {
+            if (!IsPending || _mailBatch == null || _schedulesVerified || ToolApprovalEnvelopePolicy.Error(Approval) != null)
+                return;
+
+            _mailSession ??= session;
+            var verified = await _mailSession.VerifyAsync(Approval, token);
+            if (verified == null || token.IsCancellationRequested || !IsPending || !verified.Current
+                || _mailPreviewChanged || !MatchesMailPreview(Approval))
+                return;
+
+            _schedulesVerified = true;
+            for (var i = 0; i < Approval.GatedToolCalls.Count; i++)
+            {
+                var call = Approval.GatedToolCalls[i];
+                if (call.ToolName != "cancel_mail_tracking")
+                    continue;
+
+                var row = ToolApprovalCallViewModel.FromGated(call, GatedToolCalls.Count > 1, verified);
+                if (_copyJsonHandler != null)
+                    row.ConfigureCopyJson(_copyJsonHandler);
+
+                GatedToolCalls[i] = row;
+            }
+
+            OnPropertyChanged(nameof(DecisionSummary));
+            OnPropertyChanged(nameof(CanApproveDecision));
+        }
 
         public bool ShowApprovalForm => IsPending && !NeedsRecovery;
 
@@ -80,6 +148,7 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public string Heading => IsPending ? "Tool approval required" : "Tool approval decision recorded";
         public string DecisionSummary => IsPending ? ToolApprovalEnvelopePolicy.Error(Approval)
+            ?? (_mailPreviewChanged ? "The mail schedule preview changed. Reject this request and ask for a new review." : null)
             ?? GatedToolCalls.FirstOrDefault(call => call.ApprovalError != null)?.ApprovalError ?? "Awaiting your decision" : DecisionStatusText ?? "Decision recorded";
         public IAsyncRelayCommand RecoverCommand { get; private set; } = new AsyncRelayCommand(() => Task.CompletedTask);
 
@@ -317,23 +386,28 @@ namespace GaiaDesktop.Shared.ViewModels
         });
 
         public static ToolApprovalCallViewModel FromGated(RunApprovalGatedToolCallDto call, bool compactArguments)
+            => FromGated(call, compactArguments, null);
+
+        internal static ToolApprovalCallViewModel FromGated(
+            RunApprovalGatedToolCallDto call, bool compactArguments, VerifiedMailSchedules? schedules)
         {
             var toolName = call.ToolName ?? string.Empty;
+            var tracking = MailTrackingReview.Create(call, schedules);
 
             return new ToolApprovalCallViewModel(
                 call.ProviderCallId,
                 toolName,
-                call.Summary,
+                tracking?.Summary ?? call.Summary,
                 null,
                 IntegrationApprovalPolicy.RequiresFullPreview(toolName) || !compactArguments,
                 IntegrationApprovalPolicy.RequiresFullPreview(toolName)
-                    ? ToolApprovalArgumentsViewModel.FromExactValue(call.RequestedPayloadPreview)
+                    ? ToolApprovalArgumentsViewModel.FromExactValue(call.RequestedPayloadPreview, tracking)
                     : BuildArguments(call.DisplayArguments, call.RequestedPayloadPreview, compactArguments ? 5 : null),
                 null,
                 null)
             {
                 CalendarReview = CalendarApprovalReview.Create(toolName, call.RequestedPayloadPreview),
-                MailPreviewError = IntegrationApprovalPolicy.MailPreviewError(toolName, call.RequestedPayloadPreview),
+                MailPreviewError = tracking?.Error ?? IntegrationApprovalPolicy.MailPreviewError(toolName, call.RequestedPayloadPreview),
             };
         }
 
@@ -432,15 +506,20 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public string HiddenRowsText => $"Show {HiddenRows.Count} more";
 
-        public static ToolApprovalArgumentsViewModel? FromExactValue(JsonElement? payload)
+        public static ToolApprovalArgumentsViewModel? FromExactValue(JsonElement? payload) => FromExactValue(payload, null);
+
+        internal static ToolApprovalArgumentsViewModel? FromExactValue(JsonElement? payload, MailTrackingReview? tracking)
         {
-            if (payload is not { ValueKind: JsonValueKind.Object } value)
+            if (payload is not { ValueKind: JsonValueKind.Object } value || tracking?.Error != null)
                 return null;
 
-            var rows = value.EnumerateObject().Select(property => new ToolApprovalArgumentRowViewModel(
-                property.Name, property.Name,
-                property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() ?? string.Empty : JsonSerializer.Serialize(property.Value, IndentedJsonOptions),
-                false, false));
+            var rows = tracking?.Fields.Select(field => new ToolApprovalArgumentRowViewModel(
+                    field.Key, field.Label, field.Value, false, false))
+                ?? value.EnumerateObject().Select(property => new ToolApprovalArgumentRowViewModel(
+                    property.Name, property.Name,
+                    property.Value.ValueKind == JsonValueKind.String
+                        ? property.Value.GetString() ?? string.Empty : JsonSerializer.Serialize(property.Value, IndentedJsonOptions),
+                    false, false));
             var visible = new ObservableCollection<ToolApprovalArgumentRowViewModel>(rows);
 
             return new ToolApprovalArgumentsViewModel(visible, [], 0, 0, JsonSerializer.Serialize(value, IndentedJsonOptions), visible.Count);

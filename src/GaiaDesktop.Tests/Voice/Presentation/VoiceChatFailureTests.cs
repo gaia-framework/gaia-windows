@@ -126,8 +126,7 @@ public sealed class VoiceChatFailureTests
             WebsocketRoute = "/live"
         };
 
-        var connect = typeof(VoiceChatViewModel).GetMethod("ConnectAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        await ((Task)connect.Invoke(page, [])!).WaitAsync(TimeSpan.FromSeconds(3));
+        await page.StartSession().WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.False(page.ShowRealtimeDetails);
         Assert.True(page.LiveCall.Enabled);

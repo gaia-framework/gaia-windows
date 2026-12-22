@@ -22,6 +22,8 @@ public sealed class VoiceCaptureSendOwnershipTests
         private Action? queued;
         private TaskCompletionSource? queuedCompletion;
         public bool DelayNextDispatch;
+        public bool DelayWhenConnectable;
+        public bool RejectText;
         public bool CancelSend;
         public bool ThrowOldDispose;
         public bool BlockReport;
@@ -30,7 +32,7 @@ public sealed class VoiceCaptureSendOwnershipTests
         public CancellationToken ReportToken, CloseToken;
         public readonly List<string> Order = [];
         public readonly VoiceCallCoordinator Coordinator = new();
-        public int AudioStops;
+        public int AudioStops, AudioStarts;
         public int RealtimeClears, RealtimeFragments, Replays;
         public readonly TaskCompletionSource Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,9 +60,10 @@ public sealed class VoiceCaptureSendOwnershipTests
                 {
                     if (method.Name == "RunOnUIThreadAsync")
                     {
-                        if (DelayNextDispatch)
+                        if (DelayNextDispatch || (DelayWhenConnectable && Page is VoiceChatViewModel { CanConnect: true }))
                         {
                             DelayNextDispatch = false;
+                            DelayWhenConnectable = false;
                             queued = (Action)args![0]!;
                             queuedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
                             DispatcherQueued.TrySetResult();
@@ -78,6 +81,8 @@ public sealed class VoiceCaptureSendOwnershipTests
 
                     if (method.Name == "StopRecording")
                         AudioStops++;
+                    if (method.Name == "StartRecordingAsync")
+                        AudioStarts++;
                     if (method.Name == "ClearPlayer")
                         RealtimeClears++;
                     if (method.Name == "PlayAudioFromBase64")
@@ -98,13 +103,19 @@ public sealed class VoiceCaptureSendOwnershipTests
             Page = constructor.Invoke(constructor.GetParameters().Select(p => p.Name == "callCoordinator" ? Coordinator : p.IsOptional && p.Name != "loggerService" ? null : p.ParameterType.IsInterface ? Stub(p.ParameterType) : null).ToArray());
         }
 
-        public ILiveVoiceSession Session(bool replacement)
+        public ILiveVoiceSession Session(bool replacement, bool failReceive = false)
         {
             var proxy = DispatchProxy.Create<ILiveVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
             ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
             {
                 if (method.Name == "get_IsOpen")
                     return true;
+
+                if (failReceive && method.Name == "ReceiveAsync")
+                    return Task.FromException<RealtimeVoiceSessionMessage>(new IOException("Receive failed"));
+
+                if (RejectText && method.Name == "SendTextAsync")
+                    return Task.FromException(new IOException("Old send rejected"));
 
                 if (method.Name == "SendAudioAsync")
                 {
@@ -152,7 +163,7 @@ public sealed class VoiceCaptureSendOwnershipTests
             return proxy;
         }
 
-        public IRealtimeVoiceSession LegacySession()
+        public IRealtimeVoiceSession LegacySession(Task? closing = null)
         {
             var proxy = DispatchProxy.Create<IRealtimeVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
             ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
@@ -171,7 +182,7 @@ public sealed class VoiceCaptureSendOwnershipTests
                     OldCloses++;
                     CloseToken = (CancellationToken)args![1]!;
 
-                    return Task.CompletedTask;
+                    return closing ?? Task.CompletedTask;
                 }
 
                 if (method.Name == "DisposeAsync")
@@ -206,7 +217,12 @@ public sealed class VoiceCaptureSendOwnershipTests
 
         public Task SendAsync() => (Task)PageType.GetMethod(PageType == typeof(VoiceChatViewModel) ? "SendCapturedAudioAsync" : "SendCapturedRealtimeAudioAsync", Flags)!.Invoke(Page, [new byte[1920]])!;
 
-        public Task CloseAsync(IRealtimeVoiceSession? expected = null) => (Task)PageType.GetMethod(PageType == typeof(VoiceChatViewModel) ? "CloseAsync" : "CloseRealtimeVoiceSessionAsync", Flags)!.Invoke(Page, ["User ended old call", expected])!;
+        public Task CloseAsync(IRealtimeVoiceSession? expected = null)
+        {
+            var dedicated = PageType == typeof(VoiceChatViewModel);
+            var close = PageType.GetMethod(dedicated ? "CloseAsync" : "CloseRealtimeVoiceSessionAsync", Flags)!;
+            return (Task)close.Invoke(Page, dedicated ? ["User ended old call", expected, false] : ["User ended old call", expected])!;
+        }
 
         public void ReleaseDispatcher()
         {
@@ -228,6 +244,145 @@ public sealed class VoiceCaptureSendOwnershipTests
 
             Coordinator.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task DirectVoiceSendDoesNotReplaceAPendingSendCommand()
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+        page.MessageText = "first";
+
+        // Hold the first send at the transcript update while the next draft is entered.
+        fixture.DelayNextDispatch = true;
+        var pending = page.SendMessageCommand.ExecuteAsync(null);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await page.SendTextMessage("   ").WaitAsync(TimeSpan.FromSeconds(3));
+        page.MessageText = "next draft";
+        Assert.Same(pending, page.SendMessageCommand.ExecutionTask);
+        Assert.True(page.SendMessageCommand.IsRunning);
+        Assert.False(page.SendMessageCommand.CanExecute(null));
+
+        fixture.ReleaseDispatcher();
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, fixture.Replays);
+        Assert.Equal("next draft", page.MessageText);
+        Assert.True(page.SendMessageCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task VoicePageSendsOnceAndKeepsTheNextDraftAfterHangup()
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+
+        await page.SendTextMessage("  hello  ").WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Contains("Sent: hello", page.Messages);
+        Assert.Empty(page.MessageText);
+
+        await page.EndSession().WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("Disconnected", page.ConnectionStatus);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+
+        await page.SendTextMessage("next draft").WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("next draft", page.MessageText);
+        Assert.Equal(1, fixture.Replays);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedSendResultStaysWithItsOwnCall(bool reject)
+    {
+        using var fixture = new Fixture(dedicated: true) { RejectText = reject };
+        await fixture.InstallAsync(fixture.Session(false));
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.MessageText = "old message";
+        fixture.DelayNextDispatch = true;
+        var sending = page.SendMessageCommand.ExecuteAsync(null);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await page.EndSession().WaitAsync(TimeSpan.FromSeconds(3));
+        await fixture.InstallAsync(fixture.Session(true));
+        page.MessageText = "new draft";
+        fixture.ReleaseDispatcher();
+        await sending.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.True(fixture.Live.Ready);
+        Assert.Equal("new draft", page.MessageText);
+        Assert.DoesNotContain("Sent: old message", page.Messages);
+        Assert.DoesNotContain("Error: Old send rejected", page.Messages);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReadyQueuedBeforeHangupCannotRestartCapture(bool dedicated, bool live)
+    {
+        using var fixture = new Fixture(dedicated);
+        var session = live ? fixture.Session(false) : fixture.LegacySession();
+        await fixture.InstallAsync(session);
+
+        if (live)
+            fixture.Live.Begin((ILiveVoiceSession)session);
+
+        var message = live
+            ? JsonSerializer.Serialize(new { type = "voice.session.ready", sessionId = "s", payload = new { recording = new { allowed = false } } })
+            : JsonSerializer.Serialize(new { type = "realtime.configured" });
+        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
+        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+        if (!live && fixture.Page is VoiceChatViewModel voice)
+        {
+            // Let the received-message dispatch finish. Pause between Ready and microphone startup.
+            voice.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(voice.IsSessionActive) && voice.ConnectionStatus == "Ready")
+                    fixture.DelayNextDispatch = true;
+            };
+        }
+        else
+        {
+            fixture.DelayNextDispatch = true;
+        }
+
+        var receive = (Task)handler.Invoke(fixture.Page, [message])!;
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(receive.IsCompleted);
+        await fixture.CloseAsync();
+        fixture.ReleaseDispatcher();
+        await receive.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(0, fixture.AudioStarts);
+        Assert.False(fixture.Live.Ready);
+        Assert.Equal("Disconnected", dedicated
+            ? ((VoiceChatViewModel)fixture.Page).ConnectionStatus
+            : ((ChatPageViewModel)fixture.Page).RealtimeCallStatus);
+    }
+
+    [Fact]
+    public async Task QueuedTimerUpdateCannotOverwriteAReplacementCall()
+    {
+        using var fixture = new Fixture(dedicated: false);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (ChatPageViewModel)fixture.Page;
+        fixture.DelayNextDispatch = true;
+        fixture.PageType.GetMethod("StartRealtimeCallTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await fixture.CloseAsync();
+        await fixture.InstallAsync(fixture.LegacySession());
+        page.RealtimeCallDurationText = "01:23";
+        fixture.ReleaseDispatcher();
+
+        Assert.Equal("01:23", page.RealtimeCallDurationText);
+        await fixture.CloseAsync();
     }
 
     [Theory]
@@ -569,6 +724,135 @@ public sealed class VoiceCaptureSendOwnershipTests
         Assert.Null(fixture.Current);
         Assert.False(fixture.Coordinator.IsActive);
         Assert.Equal(1, fixture.NewDisposes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedReceiveFailureOnlyAffectsTheCallThatFailed(bool replace)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        var page = (VoiceChatViewModel)fixture.Page;
+        var session = fixture.Session(false, failReceive: true);
+        await fixture.InstallAsync(session);
+        fixture.DelayNextDispatch = true;
+
+        bool? canRestartDuringFailure = null;
+        page.Messages.CollectionChanged += (_, _) =>
+        {
+            if (page.Messages.LastOrDefault()?.Contains("Receive failed") == true)
+                canRestartDuringFailure = page.StartSessionCommand.CanExecute(null);
+        };
+
+        var loop = typeof(VoiceChatViewModel).GetMethod("ReceiveLoopAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var failing = (Task)loop.Invoke(page, [session, fixture.Lifetimes.Single().Token])!;
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        if (replace)
+        {
+            await page.EndSession().WaitAsync(TimeSpan.FromSeconds(3));
+            await fixture.InstallAsync(fixture.Session(true));
+        }
+
+        fixture.ReleaseDispatcher();
+        await failing.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(replace, fixture.Live.Ready);
+        Assert.Equal(replace ? string.Empty : "Receive failed", fixture.Live.Error);
+        if (replace)
+        {
+            Assert.Null(canRestartDuringFailure);
+            Assert.DoesNotContain(page.Messages, message => message.Contains("Receive failed"));
+        }
+        else
+        {
+            Assert.False(canRestartDuringFailure);
+            Assert.True(page.StartSessionCommand.CanExecute(null));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ExplicitHangupDuringTransferStillClearsRealtimeHistory(bool leavingPage, bool socketClosed)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.InstallAsync(fixture.LegacySession(closing.Task));
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.BackgroundModeEnabled = false;
+        page.ConnectionStatus = "Ready";
+        page.MessageText = "unfinished";
+        page.Messages.Add("old message");
+        page.AudioMessages.Add("old audio");
+
+        var transfer = fixture.Coordinator.AcquireAsync(new object(), () => Task.CompletedTask, CancellationToken.None);
+        Assert.Equal(1, fixture.OldCloses);
+        if (socketClosed)
+        {
+            fixture.DelayNextDispatch = true;
+            closing.SetResult();
+            await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+
+        Assert.True(page.EndSessionCommand.CanExecute(null));
+        var hangup = leavingPage ? page.HandlePageNavigatedFromAsync() : page.EndSessionCommand.ExecuteAsync(null);
+        if (socketClosed)
+            fixture.ReleaseDispatcher();
+        else
+            closing.SetResult();
+
+        await Task.WhenAll(transfer, hangup).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.True(page.CanConnect);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.Empty(page.Messages);
+        Assert.Empty(page.AudioMessages);
+        Assert.Empty(page.MessageText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DelayedVoiceHangupPreservesTheNextCallAndItsDraft(bool live)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+        page.Messages.Add("old call");
+        page.AudioMessages.Add("old audio");
+        page.DisplayContent.Add(new() { Type = "text", Text = "old output" });
+        fixture.DelayWhenConnectable = true;
+
+        var ending = page.EndSession();
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Null(fixture.Current);
+        Assert.True(page.StartSessionCommand.CanExecute(null));
+        Assert.Empty(page.Messages);
+        Assert.Empty(page.AudioMessages);
+        Assert.Empty(page.DisplayContent);
+
+        var next = live ? fixture.Session(true) : fixture.LegacySession();
+        await fixture.InstallAsync(next);
+        page.ConnectionStatus = "Ready";
+        page.MessageText = "new draft";
+        page.Messages.Add("new call");
+        var stops = fixture.AudioStops;
+
+        fixture.ReleaseDispatcher();
+        await ending.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Same(next, fixture.Current);
+        Assert.True(fixture.Coordinator.IsActive);
+        Assert.Equal(stops, fixture.AudioStops);
+        Assert.Equal("Ready", page.ConnectionStatus);
+        Assert.Equal("new draft", page.MessageText);
+        Assert.Contains("new call", page.Messages);
     }
 
     [Theory]

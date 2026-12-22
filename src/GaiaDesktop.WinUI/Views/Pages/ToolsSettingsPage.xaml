@@ -106,6 +106,15 @@
                 VerticalScrollBarVisibility="Auto"
                 VerticalScrollMode="Auto">
                 <StackPanel MaxWidth="1100" HorizontalAlignment="Stretch" Spacing="12">
+                    <controls:SettingsCard Header="Interactive answers" Description="{Binding InteractiveDescription}">
+                        <ComboBox MinWidth="154" AutomationProperties.Name="Interactive answers"
+                                  AutomationProperties.HelpText="{Binding InteractiveDescription}"
+                                  SelectedIndex="{Binding InteractiveMode, Mode=TwoWay}" IsEnabled="{Binding InteractiveAvailable}">
+                            <ComboBoxItem Content="Off" />
+                            <ComboBoxItem Content="On request" />
+                            <ComboBoxItem Content="Automatic" />
+                        </ComboBox>
+                    </controls:SettingsCard>
                     <controls:SettingsCard
                         Header="Show tool invocations"
                         Description="Image results and required approvals remain visible when technical details are hidden.">

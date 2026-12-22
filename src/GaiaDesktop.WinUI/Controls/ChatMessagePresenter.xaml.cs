@@ -127,8 +127,26 @@ namespace GaiaDesktop.WinUI.Controls
             ((ChatMessagePresenter)dependencyObject).UpdatePresentation();
         }
 
+        private RunInspectorViewModel? _inspector;
+
+        private async void Inspect_Click(object sender, RoutedEventArgs args)
+        {
+            if (IsAssistant && _inspector is { Valid: true } inspector && Message?.SourceRunId is { Length: > 0 } id)
+                await inspector.OpenAsync(id);
+        }
+
+        private void InspectorChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(RunInspectorViewModel.Available))
+                UpdatePresentation();
+        }
+
         private void RootControl_Loaded(object sender, RoutedEventArgs e)
         {
+            _inspector = FindAncestor<Views.Pages.ChatPage>(this)?.ChatViewModel.Inspector;
+            if (_inspector != null)
+                _inspector.PropertyChanged += InspectorChanged;
+
             _itemContainer = FindAncestor<ListViewItem>(this);
             if (_itemContainer != null)
             {
@@ -142,6 +160,10 @@ namespace GaiaDesktop.WinUI.Controls
 
         private void RootControl_Unloaded(object sender, RoutedEventArgs e)
         {
+            if (_inspector != null)
+                _inspector.PropertyChanged -= InspectorChanged;
+            _inspector = null;
+
             if (_itemContainer != null)
             {
                 _itemContainer.GotFocus -= ItemContainer_GotFocus;
@@ -219,6 +241,7 @@ namespace GaiaDesktop.WinUI.Controls
         private void Message_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName is nameof(ChatMessageViewModel.CanShowTextActions)
+                or nameof(ChatMessageViewModel.SourceRunId)
                 or nameof(ChatMessageViewModel.HasWebSources)
                 or nameof(ChatMessageViewModel.CanReadAloud)
                 or nameof(ChatMessageViewModel.ReadAloudState))
@@ -274,11 +297,16 @@ namespace GaiaDesktop.WinUI.Controls
             ActionBar.HorizontalAlignment = IsAssistant ? HorizontalAlignment.Left : HorizontalAlignment.Right;
 
             var canShowActions = Message?.CanShowTextActions == true;
-            ActionBar.Visibility = IsAssistant && canShowActions ? Visibility.Visible : Visibility.Collapsed;
+            var canInspect = IsAssistant && _inspector?.Valid == true && !string.IsNullOrWhiteSpace(Message?.SourceRunId);
+            ActionBar.Visibility = IsAssistant && (canShowActions || canInspect) ? Visibility.Visible : Visibility.Collapsed;
+            CopyButton.Visibility = UseAsPromptButton.Visibility = ContextCopy.Visibility = ContextPrompt.Visibility =
+                canShowActions ? Visibility.Visible : Visibility.Collapsed;
             UserActionsButton.Visibility = !IsAssistant && canShowActions ? Visibility.Visible : Visibility.Collapsed;
             // This is the user row's keyboard entry point. GotFocus bubbles to the item container
             // and reveals it synchronously; gating TabStop on hover would make it unreachable.
             UserActionsButton.IsTabStop = !IsAssistant && canShowActions;
+            InspectButton.Visibility = ContextInspect.Visibility = canInspect ? Visibility.Visible : Visibility.Collapsed;
+
             ContextSources.Visibility = IsAssistant && Message?.HasWebSources == true ? Visibility.Visible : Visibility.Collapsed;
             ContextReadAloudButton.Visibility = IsAssistant && Message?.CanReadAloud == true
                 ? Visibility.Visible
@@ -299,7 +327,7 @@ namespace GaiaDesktop.WinUI.Controls
 
             if (_itemContainer != null)
             {
-                _itemContainer.ContextFlyout = canShowActions ? MessageCommandsFlyout : null;
+                _itemContainer.ContextFlyout = canShowActions || canInspect ? MessageCommandsFlyout : null;
             }
 
             UpdateReadAloudPresentation();

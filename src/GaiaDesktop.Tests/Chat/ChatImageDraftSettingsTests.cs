@@ -1,6 +1,8 @@
 using System.Reflection;
+using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Dto.Conversations;
+using Gaia.Sdk.Contracts.Dto.Media;
 using Gaia.Sdk.Contracts.Models.Model;
 using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Events;
@@ -49,6 +51,48 @@ public sealed class ChatImageDraftSettingsTests
         using var page = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
         page.CurrentConversation = new() { Id = "saved", Fresh = fresh };
         Assert.Null(page.GetDelegationOrigin());
+    }
+
+    [Fact]
+    public async Task AskAboutMailStartsUnsentWithoutCopyingOrReplacingAnExistingDraft()
+    {
+        using var drafts = new ChatComposerDraftSession(new EventAggregator());
+        drafts.Save("new:default", "Existing draft", ["private.jpg"], []);
+
+        using (var model = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType), drafts))
+        {
+            await model.InitializeDeskMailChatAsync();
+            Assert.Null(model.CurrentConversation.Id);
+            Assert.False(model.CurrentConversation.Fresh);
+            Assert.Null(model.CurrentConversation.ProjectId);
+            Assert.True(string.IsNullOrEmpty(model.CurrentConversation.AssistantId));
+            Assert.Empty(model.AttachedImages);
+            Assert.Empty(model.Messages);
+            Assert.Equal("Help me with my email. ", model.UserInput);
+            model.UserInput = "Prepare a reply for my review";
+        }
+
+        using var reopened = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType), drafts);
+        await reopened.InitializeDeskMailChatAsync();
+        Assert.Equal("Prepare a reply for my review", reopened.UserInput);
+        var original = drafts.Take("new:default");
+        Assert.Equal("Existing draft", original!.Text);
+        Assert.Equal("private.jpg", Assert.Single(original.Uploads));
+    }
+
+    [Fact]
+    public async Task OnlyTheExplicitMailHandoffSelectsARegularChat()
+    {
+        using var model = CreateViewModel((method, _) => InterfaceStub.Empty(method.ReturnType));
+
+        await model.InitializeDeskMailChatAsync();
+        Assert.False(model.CurrentConversation.Fresh);
+
+        await model.InitializeInstantChat();
+        Assert.Null(model.CurrentConversation.Fresh);
+
+        await model.InitializeInstantChat(isolatedDraft: true);
+        Assert.Null(model.CurrentConversation.Fresh);
     }
 
     [Fact]
@@ -371,6 +415,164 @@ public sealed class ChatImageDraftSettingsTests
         Assert.Equal(navigate ? 0 : 1, transcriptions);
         Assert.Equal(navigate ? "" : "a test", page.UserInput ?? "");
         Assert.Empty(page.MediaUploads);
+    }
+
+    [Fact]
+    public async Task DetachingDuringRecorderStartupDiscardsTheRecordingEvenAfterReattaching()
+    {
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recording = new MemoryStream([1, 2]);
+        var stops = 0;
+        var uploads = 0;
+        using var page = CreateViewModel((method, args) =>
+        {
+            switch (method.Name)
+            {
+                case "Get" when Equals(args?[0], GaiaDesktop.Shared.Models.Settings.UserSettings.SpeechToTextEnabled):
+                    return true;
+                case "RecordAudio":
+                    return starting.Task;
+                case "StopRecordingAudio":
+                    stops++;
+                    return Task.FromResult<Stream>(recording);
+                case "RecognizeSpeechAsync":
+                    uploads++;
+                    return Task.FromResult("stale");
+                default:
+                    return InterfaceStub.Empty(method.ReturnType);
+            }
+        });
+
+        var start = ((IAsyncRelayCommand)page.RecordCommand).ExecuteAsync(null);
+        Assert.False(start.IsCompleted);
+        page.SetCompanionDetached(true);
+        page.SetCompanionDetached(false);
+        starting.SetResult();
+        await start.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(page.IsRecording);
+        Assert.False(recording.CanRead);
+        Assert.Equal(1, stops);
+        Assert.Equal(0, uploads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeavingWhileRecorderStopsDiscardsTheStreamBeforeUpload(bool dispose)
+    {
+        var stopped = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uploads = 0;
+        using var page = CreateViewModel((method, args) =>
+        {
+            if (method.Name == "StopRecordingAudio")
+                return stopped.Task;
+
+            if (method.Name == "RecognizeSpeechAsync")
+                uploads++;
+
+            return InterfaceStub.Empty(method.ReturnType);
+        });
+        page.IsRecording = true;
+        var stop = ((IAsyncRelayCommand)page.RecordCommand).ExecuteAsync(null);
+        Assert.False(stop.IsCompleted);
+
+        if (dispose)
+            page.Dispose();
+        else
+            page.CurrentConversation = new() { Id = "next" };
+
+        var recording = new MemoryStream([1, 2]);
+        stopped.SetResult(recording);
+        await stop.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(recording.CanRead);
+        Assert.Equal(0, uploads);
+    }
+
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("detach")]
+    [InlineData("deactivate")]
+    [InlineData("dispose")]
+    public async Task LeavingIgnoresLateSpeechWithoutCancelingSharedSessionRenewal(string action)
+    {
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken recognition = default;
+        using var page = CreateViewModel((method, args) =>
+        {
+            if (method.Name == "StopRecordingAudio")
+                return Task.FromResult<Stream>(new MemoryStream([1, 2]));
+
+            if (method.Name == "RecognizeSpeechAsync")
+            {
+                recognition = (CancellationToken)args![1]!;
+                return pending.Task;
+            }
+
+            return InterfaceStub.Empty(method.ReturnType);
+        });
+        page.IsActiveViewModel = true;
+        page.IsRecording = true;
+        page.UserInput = "draft";
+        var stop = ((IAsyncRelayCommand)page.RecordCommand).ExecuteAsync(null);
+        Assert.False(stop.IsCompleted);
+        Assert.False(recognition.IsCancellationRequested);
+
+        switch (action)
+        {
+            case "switch":
+                page.CurrentConversation = new() { Id = "next" };
+                break;
+            case "detach":
+                page.SetCompanionDetached(true);
+                page.SetCompanionDetached(false);
+                break;
+            case "deactivate":
+                page.IsActiveViewModel = false;
+                page.IsActiveViewModel = true;
+                break;
+            case "dispose":
+                page.Dispose();
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(action));
+        }
+
+        pending.SetResult("stale");
+        await stop.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(recognition.CanBeCanceled);
+        Assert.Equal("draft", page.UserInput);
+    }
+
+    [Fact]
+    public async Task MediaOpenAndDeliveryRetryShareOneRefreshAcrossConversationChange()
+    {
+        var response = new TaskCompletionSource<MediaDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<CancellationToken>();
+        using var page = CreateViewModel((method, args) =>
+        {
+            if (method.Name != "GetAsync" || !Equals(args?[0], "shared"))
+                return InterfaceStub.Empty(method.ReturnType);
+
+            requests.Add((CancellationToken)args[1]!);
+            return response.Task;
+        });
+        var opened = new MessageContentItem { Type = "image", MediaId = "shared" };
+        var failed = new MessageContentItem { Type = "image", MediaId = "shared", Url = "https://example.org/expired" };
+        var open = page.GetFreshMediaUriAsync(opened);
+        var retry = page.RefreshMediaAfterDeliveryFailureAsync(failed);
+        page.CurrentConversation = new() { Id = "next" };
+
+        const string url = "https://example.org/refreshed";
+        response.SetResult(new() { SignedUrl = url, SignedUrlExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5) });
+
+        Assert.Equal(new Uri(url), await open);
+        Assert.True(await retry);
+        Assert.Equal(url, failed.Url);
+        Assert.Equal(opened.UrlExpiresAt, failed.UrlExpiresAt);
+        Assert.False(Assert.Single(requests).CanBeCanceled);
     }
 
     [Theory]

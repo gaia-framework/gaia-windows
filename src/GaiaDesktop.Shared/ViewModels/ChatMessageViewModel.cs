@@ -49,6 +49,19 @@ namespace GaiaDesktop.Shared.ViewModels
         }
         public bool HasWebSources => Role == "assistant" && WebSources?.GetDisplayEntries().Count > 0;
 
+        [JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public IReadOnlyList<InteractiveAnswerViewModel> Answers { get; private set; } = [];
+
+        private void UpdateAnswers()
+        {
+            if (Answers.Count == 0 && !_content.Any(Models.Chat.Interactive.AnswerDocument.Completed)) return;
+            var answers = Role == "assistant" && !HasVoiceSession && string.IsNullOrEmpty(RealtimeSessionId)
+                ? InteractiveAnswerViewModel.Build(_content, ConversationId, Id, Answers) : [];
+            if (Answers.SequenceEqual(answers)) return;
+            Answers = answers;
+            OnPropertyChanged(nameof(Answers));
+        }
+
         private string _id = string.Empty;
         private string? _sourceRunId;
         private RunStatusViewModel? _runStatus;
@@ -129,12 +142,16 @@ namespace GaiaDesktop.Shared.ViewModels
             _content = new ObservableCollection<MessageContentItem>(dto.Content);
             AttachContentNotifications(_content);
             ApplyRealtimeMetadata(dto);
+            UpdateAnswers();
         }
 
         public string Id
         {
             get => _id;
-            set => SetProperty(ref _id, value);
+            set
+            {
+                if (SetProperty(ref _id, value)) UpdateAnswers();
+            }
         }
 
         public virtual bool IsTimelineVisible => true;
@@ -178,6 +195,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 if (SetProperty(ref _content, value))
                 {
                     AttachContentNotifications(_content);
+                    UpdateAnswers();
                     OnTextContentChanged();
                 }
             }
@@ -202,7 +220,10 @@ namespace GaiaDesktop.Shared.ViewModels
         public string RealtimeSessionId
         {
             get => _realtimeSessionId;
-            set => SetProperty(ref _realtimeSessionId, value);
+            set
+            {
+                if (SetProperty(ref _realtimeSessionId, value)) UpdateAnswers();
+            }
         }
 
         [JsonIgnore]
@@ -429,8 +450,8 @@ namespace GaiaDesktop.Shared.ViewModels
             _id = dto.Id;
             _conversationId = dto.ConversationId;
             Role = dto.Role;
-            Content = new ObservableCollection<MessageContentItem>(dto.Content);
             ApplyRealtimeMetadata(dto);
+            Content = new ObservableCollection<MessageContentItem>(dto.Content);
             ErrorMessage = (dto as ChatErrorMessageDto)?.ErrorMessage ?? string.Empty;
 
             if (dto is ChatErrorMessageDto error)
@@ -482,6 +503,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 OnPropertyChanged(nameof(IsVoiceTaskResult));
                 OnPropertyChanged(nameof(HasVoiceSession));
                 _voiceHistoryCommand?.NotifyCanExecuteChanged();
+                if (Answers.Count > 0) UpdateAnswers();
             }
 
             var source = dto.Realtime?.Source;
@@ -497,6 +519,7 @@ namespace GaiaDesktop.Shared.ViewModels
             _realtimeTimelineItemId = source.TimelineItemId ?? _realtimeTimelineItemId;
             _realtimeContentItemId = source.ContentItemId ?? _realtimeContentItemId;
             _realtimeEntryRole = dto.Role;
+            if (Answers.Count > 0) UpdateAnswers();
         }
 
         private void OnTextContentChanged()
@@ -559,6 +582,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 }
             }
 
+            UpdateAnswers();
             OnTextContentChanged();
             SynchronizeMediaItems();
         }
@@ -607,6 +631,8 @@ namespace GaiaDesktop.Shared.ViewModels
 
         private void ContentItem_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            if (string.IsNullOrEmpty(e.PropertyName) && sender is MessageContentItem { Type: "tool_invocation" })
+                UpdateAnswers();
             if (e.PropertyName is nameof(MessageContentItem.Text) or nameof(MessageContentItem.Type) or nameof(MessageContentItem.ContentItemId))
             {
                 OnTextContentChanged();

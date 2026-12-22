@@ -22,6 +22,42 @@ namespace GaiaDesktop.Tests;
 
 public sealed class ImageGenerationFailureTests
 {
+    [Theory]
+    [InlineData(1.0000000000000002, 80)]
+    [InlineData(1, 80.5)]
+    [InlineData(double.NaN, 80)]
+    [InlineData(1, double.PositiveInfinity)]
+    public async Task ImageOptionsRejectInvalidNumbersBeforeSubmittingAndAllowCorrection(double count, double compression)
+    {
+        var service = new EmptyImageService();
+        var models = new DeferredModelService();
+        models.Result.SetResult([new ModelInfo
+        {
+            Id = "jpeg-model",
+            Capabilities = new ImageModelCapabilities { MaxOutputImages = 4, OutputFormats = ["jpeg"], OutputCompression = true }
+        }]);
+        var model = new NewImageDialogViewModel(new TestSettings(), service, new RecordingEventAggregator(), models, new NullLogger());
+        await model.LoadModels();
+        model.SelectedModel = "jpeg-model";
+        model.Prompt = "Test image";
+        model.OutputFormat = "jpeg";
+        model.Count = count;
+        model.Compression = compression;
+        var generate = (IAsyncRelayCommand)model.GenerateImageCommand;
+
+        await generate.ExecuteAsync(null);
+
+        Assert.Null(service.Request);
+        Assert.Equal("Image count and compression must be whole numbers.", model.ErrorMessage);
+
+        model.Count = 4;
+        model.Compression = 0;
+        await generate.ExecuteAsync(null);
+
+        Assert.Equal(4, service.Request?.Count);
+        Assert.Equal(0, service.Request?.OutputCompression);
+    }
+
     [Fact]
     public async Task CustomSizeReachesGenerationRequestAndEditableXamlBindsTypedText()
     {

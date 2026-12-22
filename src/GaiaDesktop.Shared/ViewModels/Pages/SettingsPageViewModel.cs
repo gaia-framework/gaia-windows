@@ -113,7 +113,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (numericValue != Math.Truncate(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
+                    if (!double.IsInteger(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
                         throw new InvalidOperationException($"{Descriptor.Label} needs a whole number.");
                     return Convert.ToInt32(numericValue);
                 }
@@ -540,7 +540,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private const int ConnectedDeviceCommandsPageSize = 50;
         private const string CustomLocalAgentRuntimeName = "__custom_local_agent_runtime__";
         private const string CustomLocalAgentRuntimeDisplayName = "Custom local-agent runtime...";
-        private static readonly Regex ConnectedDeviceRuntimeNamePattern = new("^[A-Za-z0-9._:-]+$", RegexOptions.Compiled);
+        private static readonly Regex ConnectedDeviceRuntimeNamePattern = new("^[A-Za-z0-9._:-]+$", RegexOptions.NonBacktracking);
         private int _connectedDeviceEventsOffset;
         private int _connectedDeviceFleetEventsOffset;
         private int _connectedDeviceCommandsOffset;

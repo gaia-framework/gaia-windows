@@ -57,7 +57,8 @@ public partial class ChatPageViewModel
         var source = _subagentsLifetime;
         var conversationId = CurrentConversation.Id;
         if (service == null || source == null || source.IsCancellationRequested || string.IsNullOrEmpty(conversationId)) return;
-        if (!await _subagentsRefreshGate.WaitAsync(0)) return;
+        // A busy gate skips this refresh. Only the requests inside the gate use the conversation lifetime.
+        if (!await _subagentsRefreshGate.WaitAsync(0, CancellationToken.None)) return;
         try
         {
             var activities = await service.ListActivitiesAsync(conversationId, source.Token);

@@ -154,6 +154,9 @@ namespace GaiaDesktop.WinUI.Services
             services.AddSingleton<IChatPageNavigationService, ChatPageNavigationService>();
             services.AddSingleton<IDispatcherService, DispatcherService>();
             services.AddSingleton<IToolService, ToolService>();
+            services.AddSingleton<GaiaDesktop.Shared.Models.Chat.Interactive.IAnswerStateClient, GaiaDesktop.Services.Chat.AnswerStateClient>();
+            services.AddTransient<GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession>();
+            services.AddSingleton<GaiaDesktop.Services.Chat.AnswerResources>();
             services.AddSingleton<IIntegrationsService, IntegrationsService>();
             services.AddSingleton<IUriLauncherService, UriLauncherService>();
             services.AddSingleton<IFileDownloadService, FileDownloadService>();
@@ -179,6 +182,8 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<IAudioCommunicationsCapture, CommunicationsAudioCapture>();
             services.AddTransient<IAudioSessionService, AudioSessionService>();
             services.AddSingleton<IRunService, RunService>();
+            services.AddSingleton<RunExperienceService>();
+
             services.AddSingleton<GaiaDesktop.Shared.Services.Subagents.ISubagentsService, GaiaDesktop.Services.Subagents.SubagentsService>();
             services.AddSingleton<IConversationService, ConversationService>();
             services.AddSingleton<INotificationService, NotificationService>();
@@ -234,6 +239,8 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<WatchersPageViewModel>();
             services.AddTransient<GaiaDesktop.Shared.ViewModels.Insights.InsightsViewModel>();
             services.AddTransient<GaiaDesktop.Shared.ViewModels.Activity.ActivityViewModel>();
+            services.AddTransient<GaiaDesktop.Shared.ViewModels.Desk.DeskViewModel>();
+            services.AddSingleton<GaiaDesktop.Shared.Models.Integrations.MailScheduleLookup>();
             services.AddTransient<WorkflowsPageViewModel>();
             services.AddTransient<LibraryPageViewModel>();
             services.AddSingleton<GaiaDesktop.Shared.ViewModels.Media.VideoRenderService>();

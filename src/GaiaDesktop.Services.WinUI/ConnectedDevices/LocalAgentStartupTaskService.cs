@@ -2,6 +2,7 @@ using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.ConnectedDevices;
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel;
@@ -103,7 +104,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "schtasks.exe",
+                        FileName = Path.GetFullPath("schtasks.exe", Environment.SystemDirectory),
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         RedirectStandardOutput = true,

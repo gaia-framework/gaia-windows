@@ -28,8 +28,9 @@
     <UserControl.ContextFlyout>
         <CommandBarFlyout x:Name="MessageCommandsFlyout">
             <CommandBarFlyout.SecondaryCommands>
+                <AppBarButton x:Name="ContextInspect" Label="Inspect run" Click="Inspect_Click" Visibility="Collapsed" />
                 <AppBarButton x:Name="ContextSources" Label="Sources" Click="Sources_Click" Visibility="Collapsed" />
-                <AppBarButton
+                <AppBarButton x:Name="ContextCopy"
                     AutomationProperties.Name="Copy message text"
                     Click="CopyButton_Click"
                     Icon="Copy"
@@ -43,7 +44,7 @@
                         <FontIcon x:Name="ContextReadAloudIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE767;" />
                     </AppBarButton.Icon>
                 </AppBarButton>
-                <AppBarButton
+                <AppBarButton x:Name="ContextPrompt"
                     AutomationProperties.Name="Use message as prompt"
                     Click="UseAsPromptButton_Click"
                     Icon="Paste"
@@ -125,6 +126,11 @@
                 Style="{StaticResource MessageActionButtonStyle}"
                 ToolTipService.ToolTip="Use as prompt">
                 <SymbolIcon Symbol="Paste" />
+            </Button>
+            <Button x:Name="InspectButton" Click="Inspect_Click" Visibility="Collapsed"
+                    Style="{StaticResource MessageActionButtonStyle}"
+                    ToolTipService.ToolTip="Inspect run" AutomationProperties.Name="Inspect run">
+                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" FontSize="16" Glyph="&#xE9D2;" />
             </Button>
         </StackPanel>
     </Grid>

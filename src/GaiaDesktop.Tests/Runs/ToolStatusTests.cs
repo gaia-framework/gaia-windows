@@ -19,6 +19,7 @@ using GaiaDesktop.Shared.Events;
 using GaiaDesktop.Shared.Factories.ViewModels;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Chat.Interactive;
 using Gaia.Sdk.Contracts.Models.Conversations;
 using GaiaDesktop.Shared.Models.Session;
 using GaiaDesktop.Shared.Services.Audio;
@@ -1508,6 +1509,37 @@ public sealed partial class ToolStatusTests
         Assert.Empty(fixture.Requests);
     }
 
+    [Theory]
+    [InlineData("prepare_desk_item", false)]
+    [InlineData("prepare_desk_mail", true)]
+    [InlineData("prepare_desk_action", true)]
+    [InlineData("track_mail_reply", false)]
+    [InlineData("schedule_mail_briefing", false)]
+    [InlineData("cancel_mail_tracking", false)]
+    [InlineData("cancel_mail_tracking", true)]
+    public async Task NativeVoiceApproval_CannotApproveDeskOrMailToolsInline(string tool, bool batch)
+    {
+        var fixture = new Fixture();
+        var session = new VoiceSession();
+        typeof(ChatPageViewModel).GetField("_realtimeVoiceSession", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(fixture.Page, session);
+        var item = Tool("requires_approval");
+        if (!batch)
+            item.FunctionName = tool;
+
+        item.PendingApproval = new PendingRunApprovalDto
+        {
+            ApprovalRequestId = "voice-request",
+            GatedToolCalls = batch ? [new() { ToolName = "ordinary" }, new() { ToolName = tool }] : []
+        };
+        fixture.Page.Messages.Add(new ChatMessageViewModel { ConversationId = "chat", Content = [item] });
+        await fixture.Page.ApproveRealtimeToolApprovalCommand.ExecuteAsync(item);
+        Assert.Empty(session.Decisions);
+        Assert.False(fixture.Page.ApproveRealtimeToolApprovalCommand.CanExecute(item));
+        await fixture.Page.RejectRealtimeToolApprovalCommand.ExecuteAsync(item);
+        Assert.Equal(("voice-request", "reject"), Assert.Single(session.Decisions));
+        Assert.Empty(fixture.Requests);
+    }
+
     [Fact]
     public async Task ViewModel_OlderRecoveryCannotAuthorizeRetry()
     {
@@ -2086,6 +2118,23 @@ public sealed partial class ToolStatusTests
     }
 
     [Fact]
+    public void VoiceDeskLinksRouteThroughTheirHostSoActivityCanCloseBeforeTheNextDialog()
+    {
+        var views = Path.Combine(Path.GetDirectoryName(GetChatPageXamlPath())!, "..");
+        var activity = XDocument.Load(Path.Combine(views, "Dialogs", "VoiceActivityDialog.xaml"));
+        var panel = XDocument.Load(Path.Combine(views, "Controls", "Voice", "LiveVoicePanel.xaml"));
+
+        static string? ReviewHandler(XDocument document)
+        {
+            var content = Assert.Single(document.Descendants(), element => element.Name.LocalName == "VoiceTaskContent");
+            return (string?)content.Attribute("DeskReviewRequested");
+        }
+
+        Assert.Equal("RequestDesk", ReviewHandler(activity));
+        Assert.Equal("OpenDesk", ReviewHandler(panel));
+    }
+
+    [Fact]
     public void ApprovalTemplate_UsesVisibleTimelineWithoutGlobalSpacingChangesAndRecoveryHasNoFormControls()
     {
         var document = XDocument.Load(GetChatPageXamlPath());
@@ -2240,7 +2289,10 @@ public sealed partial class ToolStatusTests
 
         var independentContent = root.Elements().Where(element => element != header).ToArray();
 
-        Assert.Equal(7, independentContent.Length);
+        Assert.Equal(8, independentContent.Length);
+        var desk = Assert.Single(independentContent, element => (string?)element.Attribute("Content") == "Review in Desk");
+        Assert.Contains("DeskReviewId", (string?)desk.Attribute("Visibility"));
+        Assert.Equal("{Binding DeskReviewId}", (string?)desk.Attribute("Tag"));
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolMusic", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("IsMusicToolRunning", StringComparison.Ordinal) == true);
         Assert.Contains(independentContent, element => ((string?)element.Attribute("Visibility"))?.Contains("HasToolVideos", StringComparison.Ordinal) == true);
@@ -2467,6 +2519,8 @@ public sealed partial class ToolStatusTests
 
         await fixture.Service.ContinueRunStreamAsync("run", "chat");
 
+        Assert.True(updates.First().IsRecoverySnapshot);
+        Assert.False(updates.Last().IsRecoverySnapshot);
         Assert.Equal("failed", updates.Last().Run.Status);
         Assert.Equal(2, fixture.Requests.Count);
         Assert.All(fixture.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
@@ -2904,7 +2958,8 @@ public sealed partial class ToolStatusTests
         public Settings Settings { get; } = new();
 
         public Fixture(Func<HttpRequestMessage, Task<HttpResponseMessage>>? callback = null,
-            IImageFileService? files = null, IModelManagerService? models = null, MediaCreationClient? mediaCreation = null)
+            IImageFileService? files = null, IModelManagerService? models = null, MediaCreationClient? mediaCreation = null,
+            InteractiveSession? interactive = null)
         {
             var settings = Settings;
             var logger = new Logger();
@@ -2916,10 +2971,13 @@ public sealed partial class ToolStatusTests
             })), new Endpoint(), null!, null!);
             Service = new RunService(files!, settings, Events, Client, logger, models, mediaCreation);
             // Unused collaborators stay absent so accidental I/O outside this workflow fails the test.
-            Page = CreatePage();
+            Page = CreatePage(interactive: interactive);
         }
 
-        public ChatPageViewModel CreatePage(IUserSettingsService? settings = null) => new(Dispatcher, settings ?? new Settings(), null!, null!, null!, null!, null!, new ReadAloud(), null!, Events, null!, new ChatMessageViewModelFactory(), null!, null!, null!, null!, new Logger(), null!, Service, Conversations, new UserSession(), null!, new AudioSession(), null!, null!)
+        public ChatPageViewModel CreatePage(IUserSettingsService? settings = null, InteractiveSession? interactive = null) =>
+            new(Dispatcher, settings ?? new Settings(), null!, null!, null!, null!, null!, new ReadAloud(), null!, Events,
+                null!, new ChatMessageViewModelFactory(), null!, null!, null!, null!, new Logger(), null!, Service,
+                Conversations, new UserSession(), null!, new AudioSession(), null!, null!, interactive: interactive)
         {
             CurrentConversation = new ConversationViewModel
             {

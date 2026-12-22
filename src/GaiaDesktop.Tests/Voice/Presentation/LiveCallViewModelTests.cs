@@ -502,7 +502,7 @@ public sealed partial class LiveCallViewModelTests
         };
         using var model = new LiveCallViewModel(new Dispatcher(), audio, null, roomFactory: factory);
         model.Begin(session);
-        await model.ApplyAsync(Event(new { type = "voice.session.media", grant = new { transport = "webrtc", mediaGeneration = 1, room = "room", url = "wss://rtc.example", token = "fixture", identity = "client", assistantIdentity = "worker", assistantTrack = "assistant", microphoneTrack = "microphone" } }));
+        await model.ApplyAsync(RoomGrant());
         factory.Room.Report = new(1, 2, true, "room", "assistant", "microphone");
 
         using var cancellation = new CancellationTokenSource();
@@ -662,6 +662,111 @@ public sealed partial class LiveCallViewModelTests
     }
 
     [Fact]
+    public async Task CurrentRoomDisconnectRecoversAndAcceptsTheNextGrant()
+    {
+        using var audio = new Audio();
+        using var factory = new RoomFactory();
+        var session = new RecoveringSession();
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, null, roomFactory: factory);
+        model.Begin(session);
+        await model.ApplyAsync(RoomGrant());
+        await model.ApplyAsync(Event(new { type = "voice.session.media.state", mediaGeneration = 1, state = "disconnected" }));
+
+        Assert.Equal(1, session.Recoveries);
+        Assert.Equal("Reconnecting", model.Status);
+        Assert.True(factory.Room.Disposed);
+
+        factory.Room = new Room();
+        await model.ApplyAsync(RoomGrant(2));
+        await model.ApplyAsync(Event(new { type = "voice.session.ready", recording = new { allowed = false } }));
+        await model.ApplyAsync(Event(new { type = "voice.session.media.state", mediaGeneration = 2, state = "connected" }));
+
+        Assert.True(model.Ready);
+        Assert.True(factory.Room.Active);
+        Assert.Equal(0, session.Closes);
+    }
+
+    [Fact]
+    public async Task RecoveryQueuedBeforeHangupCannotReopenCallControls()
+    {
+        using var audio = new Audio();
+        var dispatcher = new DelayedDispatcher();
+        var session = new RecoveringSession();
+        using var model = new LiveCallViewModel(dispatcher, audio, null);
+        model.Begin(session);
+        dispatcher.DelayNext = true;
+        session.Recover();
+        await dispatcher.Queued.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        model.StopAudio();
+        dispatcher.Release();
+
+        Assert.Equal("Disconnected", model.Status);
+        Assert.False(model.ShowCallControls);
+    }
+
+    [Fact]
+    public async Task EndDuringQueuedRoomSetupDoesNotConnectDisposedAudio()
+    {
+        using var audio = new Audio();
+        using var factory = new RoomFactory();
+        var dispatcher = new DelayedDispatcher();
+        using var model = new LiveCallViewModel(dispatcher, audio, null, roomFactory: factory);
+        model.Begin(new Session());
+        dispatcher.DelayNext = true;
+        var setup = model.ApplyAsync(RoomGrant());
+        await dispatcher.Queued.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        model.StopAudio();
+        dispatcher.Release();
+        await setup.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(0, factory.Room.Connections);
+        Assert.Equal("Disconnected", model.Status);
+    }
+
+    [Theory]
+    [InlineData("connected", false)]
+    [InlineData("disconnected", false)]
+    [InlineData("connected", true)]
+    [InlineData("disconnected", true)]
+    public async Task QueuedRoomStateCannotRestartOrCloseAnotherCall(string state, bool replace)
+    {
+        using var audio = new Audio();
+        using var factory = new RoomFactory();
+        var dispatcher = new DelayedDispatcher();
+        var first = new Session();
+        var replacement = new Session();
+        using var model = new LiveCallViewModel(dispatcher, audio, null, roomFactory: factory);
+        model.Begin(first);
+        await model.ApplyAsync(RoomGrant());
+        dispatcher.DelayNext = true;
+        var pending = model.ApplyAsync(Event(new { type = "voice.session.media.state", mediaGeneration = 1, state }));
+        await dispatcher.Queued.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        model.StopAudio();
+
+        if (replace)
+            model.Begin(replacement);
+
+        dispatcher.Release();
+        await pending.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(0, first.Closes);
+        Assert.Equal(0, replacement.Closes);
+        Assert.Equal(replace ? "Connecting" : "Disconnected", model.Status);
+        Assert.Empty(model.Error);
+    }
+
+    private static JsonElement RoomGrant(int mediaGeneration = 1) => Event(new
+    {
+        type = "voice.session.media",
+        grant = new
+        {
+            transport = "webrtc", mediaGeneration, room = "room", url = "wss://rtc.example",
+            token = "fixture", identity = "client", assistantIdentity = "worker",
+            assistantTrack = "assistant", microphoneTrack = "microphone"
+        }
+    });
+
+    [Fact]
     public async Task RtcReadinessRequiresLocalWorkerAndProviderAndEndDisposesAudio()
     {
         using var audio = new Audio();
@@ -669,7 +774,7 @@ public sealed partial class LiveCallViewModelTests
         var session = new Session();
         using var model = new LiveCallViewModel(new Dispatcher(), audio, null, roomFactory: factory);
         model.Begin(session);
-        await model.ApplyAsync(Event(new { type = "voice.session.media", grant = new { transport = "webrtc", mediaGeneration = 1, room = "room", url = "wss://rtc.example", token = "fixture", identity = "client", assistantIdentity = "worker", assistantTrack = "assistant", microphoneTrack = "microphone" } }));
+        await model.ApplyAsync(RoomGrant());
 
         Assert.Equal(1, session.MediaReady);
         Assert.True(model.UsesRtc);
@@ -728,7 +833,7 @@ public sealed partial class LiveCallViewModelTests
         using var factory = new RoomFactory();
         using var model = new LiveCallViewModel(new Dispatcher(), audio, null, roomFactory: factory);
         model.Begin(new Session());
-        await model.ApplyAsync(Event(new { type = "voice.session.media", grant = new { transport = "webrtc", mediaGeneration = 1, room = "room", url = "wss://rtc.example", token = "fixture", identity = "client", assistantIdentity = "worker", assistantTrack = "assistant", microphoneTrack = "microphone" } }));
+        await model.ApplyAsync(RoomGrant());
         await model.ApplyAsync(Event(new { type = "voice.error", message = "Media disconnected", fatal = false }));
         await model.ApplyAsync(Event(new { type = "voice.session.ready", recording = new { allowed = false } }));
 
@@ -782,12 +887,14 @@ public sealed partial class LiveCallViewModelTests
         }
 
         public bool Active, Muted, Disposed;
+        public int Connections;
         public VoiceRtcPlaybackReport? Report;
 
         public VoiceRtcPlaybackReport? Playback => Disposed ? null : Report;
 
         public Task ConnectAsync(VoiceMediaGrantDto grant, CancellationToken token)
         {
+            Connections++;
             Connection(true);
 
             return Task.CompletedTask;
@@ -1189,6 +1296,16 @@ public sealed partial class LiveCallViewModelTests
     {
         public event Action? Recovering;
         public void Recover() => Recovering?.Invoke();
+
+        public int Recoveries { get; private set; }
+
+        public Task RecoverMediaAsync()
+        {
+            Recoveries++;
+            Recover();
+
+            return Task.CompletedTask;
+        }
     }
 
     private class Session : ILiveVoiceSession

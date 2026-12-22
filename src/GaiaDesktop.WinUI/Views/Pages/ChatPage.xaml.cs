@@ -36,8 +36,14 @@ using GaiaDesktop.WinUI.Controls;
 
 namespace GaiaDesktop.WinUI.Views.Pages
 {
+    internal sealed record DeskMailChat;
+
     public sealed partial class ChatPage : Page
     {
+        private async void OpenDesk(object sender, RoutedEventArgs args)
+            => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
+                (sender as FrameworkElement)?.Tag as string);
+
         public ChatPageViewModel ChatViewModel => (ChatPageViewModel)DataContext;
         private static GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel Companion =>
             App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.ViewModels.Companion.CompanionViewModel>();
@@ -88,6 +94,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
             finally { Unloaded -= closeOnUnload; dialog.EndInspection(); }
         }
 
+        private void InteractiveLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is InteractiveAnswerView view) view.Connect(ChatViewModel);
+        }
+
         private void ToolHeaderLoaded(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement header)
@@ -120,6 +131,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
             KeyDown += ChatPage_KeyDown;
             GotFocus += ChatPage_GotFocus;
             Loaded += RunStatusPageLoaded;
+            Loaded += ActivateInspection;
+            Unloaded += DeactivateInspection;
             Unloaded += RunStatusPageUnloaded;
         }
 
@@ -154,6 +167,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void ChatPage_KeyDown(object sender, KeyRoutedEventArgs e)
         {
             _userSessionService.ReportInteraction();
+            if (e.Key == VirtualKey.Escape && ChatViewModel.Inspector is { IsOpen: true } inspector)
+            {
+                inspector.Close();
+                e.Handled = true;
+            }
         }
 
         private void ChatPage_GotFocus(object sender, RoutedEventArgs e)
@@ -664,9 +682,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     AttachChatScrollViewer();
                     if (_identityCitationId is { } id) RevealIdentityCitation(id);
                     else ScheduleScrollToBottom();
-                    if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion)
+                    if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion or DeskMailChat)
                     {
                         InputTextBox.Focus(FocusState.Programmatic);
+                        if (_navigationParameter is DeskMailChat)
+                            InputTextBox.Select(InputTextBox.Text.Length, 0);
                     }
                 }
             }
@@ -693,10 +713,14 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             if (!ChatViewModel.IsActiveViewModel) return;
 
+            _ = ChatViewModel.DiscoverInteractiveAsync();
             ChatViewModel.SetComputerTarget(null);
             ToolTipService.SetToolTip(ComputerActionsButton, "Computer options");
             switch (_navigationParameter)
             {
+                case DeskMailChat:
+                    await ChatViewModel.InitializeDeskMailChatAsync();
+                    break;
                 case InsightDiscussion discussion:
                     if (!await ChatViewModel.InitializeDiscussionAsync(discussion) && ChatViewModel.IsActiveViewModel)
                     {

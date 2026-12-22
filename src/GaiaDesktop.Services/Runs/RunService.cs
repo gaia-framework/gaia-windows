@@ -955,7 +955,7 @@ namespace GaiaDesktop.Services.Runs
             EnsureCurrentSession(state.SessionVersion);
             ValidateRecovery(recovery, runId, chatId);
             PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = recovery.Status,
-                StatusDetail = recovery.StatusDetail, ResultMessageId = recovery.ResultMessageId }, state.IsReconnecting);
+                StatusDetail = recovery.StatusDetail, ResultMessageId = recovery.ResultMessageId }, state.IsReconnecting, recovery);
             state.LastSequence = Math.Max(state.LastSequence ?? 0, recovery.LatestSequence);
             state.ResultMessageId = recovery.ResultMessageId ?? state.ResultMessageId;
 
@@ -1342,9 +1342,8 @@ namespace GaiaDesktop.Services.Runs
                 .Get<string>(UserSettings.SelectedTools)
                 ?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 ?? [];
-            selectedTools = selectedTools.Where(name => name != "edit_image" || !chatRequest.SuppressImageEditing).Distinct(StringComparer.Ordinal).ToArray();
-
-            var toolsEnabled = _userSettingsService.Get<bool>(UserSettings.ToolsEnabled);
+            selectedTools = GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveTools.RunNames(
+                selectedTools, _userSettingsService.Get<bool>(UserSettings.ToolsEnabled), chatRequest);
 
             return new CreateRunRequestDto
             {
@@ -1363,7 +1362,7 @@ namespace GaiaDesktop.Services.Runs
                 }).ToList(),
                 Model = string.IsNullOrWhiteSpace(chatRequest.Model) ? null : chatRequest.Model,
                 Instructions = null,
-                Tools = !chatRequest.SuppressClientTools && toolsEnabled && selectedTools.Length > 0
+                Tools = selectedTools.Length > 0
                     ? selectedTools.Select(name => new ToolReference { Name = name }).ToArray()
                     : null,
                 Settings = chatRequest.Settings.HasOverrides ? chatRequest.Settings : null,
@@ -1454,11 +1453,15 @@ namespace GaiaDesktop.Services.Runs
             }
         }
 
-        private void PublishRunMetadata(RunDto run, bool? isReconnecting = null)
+        private void PublishRunMetadata(RunDto run, bool? isReconnecting = null, RunRecoveryResponseDto? recovery = null)
         {
             try
             {
-                RunMetadataChanged?.Invoke(this, new(run, isReconnecting));
+                RunMetadataChanged?.Invoke(this, new(run, isReconnecting)
+                {
+                    IsRecoverySnapshot = recovery != null,
+                    PendingApprovalId = recovery?.PendingApproval is { Status: "pending" } pending ? pending.ApprovalRequestId : null,
+                });
             }
             catch (Exception ex)
             {

@@ -4,6 +4,14 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Run inspection
+
+Resolve `Gaia.Sdk.Runs.IRunsClient` and read `GetRunExperienceConfigAsync` once per signed-in endpoint. Treat failed discovery as unavailable on older servers. When `InspectionEnabled` is true, use `GetRunInspectionAsync(runId)` to fetch a private snapshot. `GetRunEvaluationSampleAsync(runId)` returns a separate sanitized export. Only offer `SubmitRunFeedbackAsync` for terminal runs with `FeedbackEnabled`. The methods accept cancellation tokens.
+
+When both `InspectionEnabled` and `ConversationInspectionEnabled` are true, call `GetConversationInspectionAsync(conversationId)`. Pass its optional `NextBefore` value as `before` for the next page of older turns. Page totals include child usage once. Use a turn's `RunId` for run details, including optional `Versions`.
+
+Apply the advertised sample rate before collecting timings. On older servers `ReportRunExperienceAsync` accepts 1–24 content-free timing samples. When sampling is enabled and `CoverageEnabled` is true, use `ReportRunExperienceBatchAsync` with up to 24 samples and up to 21 unique stage and outcome pairs. Count only `started`, `discarded` and `dropped`. Counts range from 1 to 1,000,000. Either list can be empty when the other has data. See [Run inspection](../../docs/run-inspection.md) for Windows measurement boundaries and exclusions.
+
 ## Music generation
 
 After registering `AddGaiaSdk`, use `ListMusicModelsAsync` before showing creation controls.
@@ -266,6 +274,38 @@ Use `DelayStart`, `Target`, `Busy`, `Effort` (one-based milestone), `Dependency`
 hypothetical change. Dates use `DateTimeOffset` and are sent as UTC. Both forecasts come from the same
 snapshot. Reopen the goal and review its current revision before making any actual change. Discard
 results on an account, destination or revision change.
+
+## Mail follow-ups and Inbox briefings
+
+The signed-in owner can opt into either feature with `Gaia.Sdk.Insights.InsightsClient`. Enable the selected mailbox in Insights, grant mail read access, and enable the follow-up category. Use `GetMailFollowUpsAsync`, `FollowMailAsync` and `CancelMailFollowUpAsync` for a reviewed sent message and recipient. Use `GetMailBriefingsAsync`, `ScheduleMailBriefingAsync` and `CancelMailBriefingAsync` for a recurring unread Inbox count. Provide the mailbox ID, local HH:mm time, IANA time zone, a 12 or 24 hour lookback and weekday choice. Display the check time and partial flag. A missing count is unknown. Neither feature sends mail.
+
+## Private Desk reviews
+
+Resolve `Gaia.Sdk.Integrations.Desk.DeskClient` through `AddGaiaSdk`. Calls use the signed-in user's current GAIA server and session. Existing integration methods keep their previous payloads. Google and Microsoft permission changes, disconnects and calendar settings stop if the endpoint or the authorization generation supplied by `IGaiaAuthorizationNotifications` changes during refresh or pagination. Run recovery, results and approval decisions use the same check. On a session change these calls can throw `OperationCanceledException`. Recover the original Run in its owner's session before retrying a decision.
+
+Use `UpdateProviderCapabilitiesV2Async` only from a full editor that understands the current account capability list, when a Desk permission is selected or already enabled. This includes removing the last Desk permission. For legacy permissions alone, use `UpdateProviderAccountAsync` to stay compatible with older servers. Keep granted and enabled permissions separate.
+
+```csharp
+using Gaia.Sdk.Integrations.Desk;
+
+var desk = services.GetRequiredService<DeskClient>();
+var proposed = await desk.PrepareAsync(new DeskInput("draft", "local", "Release summary")
+{
+    Body = "The release report is ready.",
+    To = ["recipient@example.test"]
+}, cancellationToken);
+var review = await desk.GetItemAsync(proposed.Id, cancellationToken);
+```
+
+Present `review.Input` and every entry of `review.Details` as **plain text** in the authenticated app. Enable decisions only for supported, complete, unexpired pending items. Keep the displayed snapshot. After an explicit on-screen choice, retrieve the item again, compare it to the displayed version and submit `DecideAsync(id, revision, digest, decision, cancellationToken)` only if unchanged. Choose `approve` or `cancel`. A saved draft and a send require different reviews. The SDK never approves work from model output.
+
+On a supported server, `GetMessageLinkAsync(provider, providerAccountId, messageId, cancellationToken)` resolves an original message through the authenticated Desk API. Call it after the user chooses a source message. The SDK accepts only HTTPS links to the corresponding Gmail or Outlook host. Recheck the active session before handing the URI to the browser. If the link is unavailable, leave the review intact and direct the user to the mailbox.
+
+For chat or recovered voice tasks, use `MessageContentItem.DeskReviewId` to open the current Desk review. The `prepare_desk_item` result supplies `reviewId`. The `prepare_desk_mail` and `prepare_desk_action` results supply `deskReviewId` and a positive `deskRevision`. The latter tool can also reference a completed comparison or summary. Never infer a review from transcript text or tool arguments. A review link does not authorize a decision.
+
+Use `GetOverviewAsync` for existing reviews, `SearchAsync` for account-scoped results and `DownloadAsync` to export a saved private document. Desk downloads are limited to 1,000,000 bytes. Verify the exact byte count and SHA-256 fingerprint against the displayed review before saving. Before dispatching mail with an attachment, re-read the saved private document and check its ID, name, byte count and fingerprint against the preview.
+
+Do not place search results, bodies, previews or credentials into logs, prompts or activation URLs. On a conflict, refresh and re-review. For an interrupted decision, inspect the original ID before taking further action. In particular, never retry an uncertain send automatically.
 
 ## Calling an endpoint
 

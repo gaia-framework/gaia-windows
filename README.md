@@ -17,6 +17,26 @@ See [Live voice](docs/live-voice.md) for GPT-Live 1.2 and Gemini Live camera sha
 
 See [Windows UI layout](docs/windows-ui.md) for page, dialog and accessibility conventions.
 
+## Interactive answers preview
+
+The standard GAIA backend offers interactive answers by default. Administrators can disable them by setting `tools.capabilities.interactiveAnswers.enabled` to `false` in the YAML configuration for the API and all Runs workers.
+
+Choose a personal chat model with function calling. In **Settings → Tools → Interactive answers**, select a mode for this Windows account and GAIA backend.
+
+| Mode | What happens |
+| --- | --- |
+| Off (default) | New replies use normal chat. Existing interactive answers remain readable. |
+| On request | Select **Interactive** in the composer for one reply. The selection clears when GAIA accepts the run. |
+| Automatic | The model can choose an interactive reply. A tool call can add an extra model turn. |
+
+Try “Plan a week of reading with a pages-per-day slider, an updating weekly total and a checklist.” The model can still respond in plain text. Interactive answers have their own setting, independent of the ordinary tool list. Assistant and voice sessions cannot inherit this selection.
+
+Windows renders GAIA's provider-neutral `present_ui` results with native WinUI controls. It accepts completed, validated version 1 sections and version 2 component trees from live runs and history. The renderer handles local references and bounded arithmetic. Model-supplied scripts, protocol operations and links cannot execute. Per message it admits up to four completed calls, 64 nodes or sections, 160 items and 32 KiB combined. **Text view** shows the underlying display data. An unavailable or oversized answer leaves the rest of chat usable.
+
+Signed-in users can resume sliders, checklists, checkboxes and selections across devices. **Reset choices** clears saved values. **Load latest** resolves a conflicting edit. Compatible choices can carry over to a revision of the preceding answer. Text inputs, dates, table filters and quiz progress stay local. Private choices and account panels are excluded from model context.
+
+Open account panels to view tasks, workflows, connected devices, pending chat approvals or ready library media. Review approvals in the original chat. A follow-up suggestion can populate an empty composer after review. You decide when to send it. Each suggested reminder requires a future date, time and separate confirmation for a one-time message.
+
 ## Authority and persistence
 
 The authenticated GAIA backend is authoritative for conversations, messages, assistants, prompts, models, generated media, speech, notifications, memories, integrations, and connected devices. The desktop client has no application database or provider-specific data-access layer.
@@ -110,9 +130,11 @@ The target framework selects stable C# 14. The repository intentionally does not
 
 ## Feature guides
 
+- [Desk for contacts, email and files](docs/desk.md)
 - [Connected-device video](docs/realtime-media.md) and [Computers viewer builds](scripts/computers-viewer/README.md)
 - [LiveKit voice bridge](tools/voice-audio/README.md)
 - [Scheduled tasks](docs/scheduled-tasks.md) and [subagents](docs/subagents.md)
+- [Conversation and run inspection, costs and optional experience measurements](docs/run-inspection.md)
 - [Building native Markdown controls](docs/markdown.md)
 
 The `tools/realtime-viewer` and `tools/voice-audio` directories contain the source for the packaged WebView2 bundles. Use Node 24 and the Yarn version pinned in each project. Run `corepack yarn install --immutable`, `corepack yarn test` and `corepack yarn build` in the project you change.

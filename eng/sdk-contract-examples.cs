@@ -4,6 +4,8 @@ using System.Text.Json.Nodes;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Protocol;
 
+namespace Gaia.Sdk.SmokeTests;
+
 internal static class ContractExamples
 {
     // Exercise the packaged public methods and wire models against the same
@@ -26,36 +28,56 @@ internal static class ContractExamples
                 var method = methods[operation + "Async"].First();
                 operations++;
                 var body = method.GetParameters().SingleOrDefault(p => p.Name == "body");
-                if (body != null) Check(verb.Value.GetProperty("requestBody"), body.ParameterType);
+                if (body != null)
+                    examples += VerifyExamples(verb.Value.GetProperty("requestBody"), body.ParameterType, operation);
+
                 var result = method.ReturnType.GenericTypeArguments.SingleOrDefault();
                 if (result is { IsGenericType: true } && result.GetGenericTypeDefinition() == typeof(RedirectOrJson<>))
                     result = result.GenericTypeArguments[0];
                 if (result != null && result != typeof(HttpResponseMessage))
                     foreach (var response in verb.Value.GetProperty("responses").EnumerateObject())
-                        if (response.Name.StartsWith('2')) Check(response.Value, result);
-
-                void Check(JsonElement payload, Type type)
-                {
-                    if (!payload.TryGetProperty("content", out var content)
-                        || !content.TryGetProperty("application/json", out var json)) return;
-                    if (json.TryGetProperty("example", out var example)) RoundTrip(example);
-                    if (json.TryGetProperty("examples", out var named))
-                        foreach (var entry in named.EnumerateObject())
-                            if (entry.Value.TryGetProperty("value", out var sample)) RoundTrip(sample);
-
-                    void RoundTrip(JsonElement sample)
-                    {
-                        var value = JsonSerializer.Deserialize(sample, type, GaiaJson.Options);
-                        var output = JsonSerializer.SerializeToNode(value, type, GaiaJson.Options);
-                        if (!JsonNode.DeepEquals(JsonNode.Parse(sample.GetRawText()), output))
-                            throw new InvalidOperationException($"Example changed during round trip for {operation} ({type.Name}).");
-                        examples++;
-                    }
-                }
+                        if (response.Name.StartsWith('2'))
+                            examples += VerifyExamples(response.Value, result, operation);
             }
         }
         if (operations == 0 || examples == 0 || operations != methods.Count)
             throw new InvalidOperationException("The supplied contract does not match the packaged client.");
         Console.WriteLine($"{operations} operations and {examples} request/response examples verified.");
+    }
+
+    private static int VerifyExamples(JsonElement payload, Type type, string operation)
+    {
+        if (!payload.TryGetProperty("content", out var content)
+            || !content.TryGetProperty("application/json", out var json))
+            return 0;
+
+        var count = 0;
+        if (json.TryGetProperty("example", out var example))
+        {
+            RoundTrip(example);
+            count++;
+        }
+
+        if (json.TryGetProperty("examples", out var named))
+        {
+            foreach (var entry in named.EnumerateObject())
+            {
+                if (!entry.Value.TryGetProperty("value", out var sample))
+                    continue;
+
+                RoundTrip(sample);
+                count++;
+            }
+        }
+
+        return count;
+
+        void RoundTrip(JsonElement sample)
+        {
+            var value = JsonSerializer.Deserialize(sample, type, GaiaJson.Options);
+            var output = JsonSerializer.SerializeToNode(value, type, GaiaJson.Options);
+            if (!JsonNode.DeepEquals(JsonNode.Parse(sample.GetRawText()), output))
+                throw new InvalidOperationException($"Example changed during round trip for {operation} ({type.Name}).");
+        }
     }
 }

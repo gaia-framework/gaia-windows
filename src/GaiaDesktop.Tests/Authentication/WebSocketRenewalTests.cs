@@ -45,7 +45,7 @@ public sealed class WebSocketRenewalTests
             var cycle = Interlocked.Increment(ref count);
 
             expiry += 2000;
-            client!.Consume(Event("connection.auth.renewed", cycle, expiry, frame.GetProperty("id").GetString()));
+            client.Consume(Event("connection.auth.renewed", cycle, expiry, frame.GetProperty("id").GetString()));
 
             if (cycle == 2)
             {
@@ -64,6 +64,74 @@ public sealed class WebSocketRenewalTests
             Assert.False(failed);
             Assert.Equal(2, count);
         }
+    }
+
+    [Fact]
+    public async Task DisposingDuringExchangeCancelsTheRequestAndIgnoresLateGrants()
+    {
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<WebSocketRenewalClient.Grant>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sends = 0;
+        var failures = 0;
+        using var client = new WebSocketRenewalClient((_, token) =>
+        {
+            started.TrySetResult(token);
+            return response.Task;
+        }, (_, _) =>
+        {
+            Interlocked.Increment(ref sends);
+            return Task.CompletedTask;
+        }, () => Interlocked.Increment(ref failures));
+
+        client.Consume(Event("connection.auth.challenge", 0, Now + 30000));
+        client.CredentialsChanged();
+        var request = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        client.Dispose();
+        Assert.True(request.IsCancellationRequested);
+        response.SetResult(Proof());
+        client.CredentialsChanged();
+        Assert.True(client.Consume(Event("connection.auth.challenge", 1, Now + 60000)));
+        await client.WorkerCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(0, sends);
+        Assert.Equal(0, failures);
+    }
+
+    [Fact]
+    public async Task DisposingDuringSendKeepsTheWaitHandleUsableUntilTheSenderExits()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = 0;
+        using var client = new WebSocketRenewalClient((_, _) => Task.FromResult(Proof()), (_, token) =>
+        {
+            started.TrySetResult(token);
+            return release.Task.WaitAsync(timeout.Token);
+        }, () => Interlocked.Increment(ref failures));
+
+        client.Consume(Event("connection.auth.challenge", 0, Now + 30000));
+        client.CredentialsChanged();
+        var sending = await started.Task.WaitAsync(timeout.Token);
+        var handle = sending.WaitHandle.SafeWaitHandle;
+
+        try
+        {
+            client.Dispose();
+            Assert.True(sending.IsCancellationRequested);
+            Assert.False(handle.IsClosed);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        // The worker finishes asynchronously after the sender returns.
+        while (!handle.IsClosed)
+            await Task.Delay(10, timeout.Token);
+
+        Assert.Equal(0, failures);
     }
 
     [Fact]
@@ -115,25 +183,34 @@ public sealed class WebSocketRenewalTests
         Assert.Equal(0, sends);
     }
 
-    [Fact]
-    public async Task StaleOrForeignAcknowledgmentCannotExtendAuthority()
+    [Theory]
+    [InlineData(1500, 10000, 1)] // Original challenge expires before a retry.
+    [InlineData(30000, 25, 3)]   // Retries exhaust first.
+    public async Task StaleOrForeignAcknowledgmentCannotExtendAuthority(
+        int challengeLifetimeMs, int acknowledgmentDelayMs, int expectedAttempts)
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = new ConcurrentQueue<string>();
         WebSocketRenewalClient client = null!;
 
         using (client = new((_, _) => Task.FromResult(Proof()), (message, _) =>
         {
-            var id = JsonSerializer.SerializeToElement(message).GetProperty("id").GetString();
+            var id = JsonSerializer.SerializeToElement(message).GetProperty("id").GetString()!;
 
-            client!.Consume(Event("connection.auth.renewed", 1, Now + 4000, id, "foreign"));
-            client.Consume(Event("connection.auth.renewed", 1, Now + 4000, "wrong-command"));
+            client.Consume(Event("connection.auth.renewed", 1, Now + 60000, id, "foreign"));
+            client.Consume(Event("connection.auth.renewed", 1, Now + 60000, "wrong-command"));
+            attempts.Enqueue(id);
 
             return Task.CompletedTask;
-        }, () => stopped.TrySetResult()))
+        }, () => stopped.TrySetResult(), acknowledgmentDelay: TimeSpan.FromMilliseconds(acknowledgmentDelayMs)))
         {
-            client.Consume(Event("connection.auth.challenge", 0, Now + 100));
+            // Accepting either acknowledgment would extend the deadline and clear the pending command.
+            client.Consume(Event("connection.auth.challenge", 0, Now + challengeLifetimeMs));
             client.CredentialsChanged();
-            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(expectedAttempts, attempts.Count);
+            Assert.Single(attempts.Distinct());
         }
     }
 

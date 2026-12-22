@@ -4,6 +4,13 @@ namespace GaiaDesktop.Shared.ViewModels;
 
 public static class RunStatusAnchors
 {
+    // A failed or cancelled Run can have a visible user turn but no assistant reply.
+    // Do not append unrelated failures from older pages or child executions.
+    internal static bool NeedsStandaloneRow(RunDto run, IReadOnlySet<string>? inspectableTriggers)
+        => RunStatusViewModel.IsActiveRun(run) ||
+           (run.Status is "failed" or "cancelled" && string.IsNullOrEmpty(run.ParentRunId)
+            && run.TriggerMessageId is { Length: > 0 } trigger && inspectableTriggers?.Contains(trigger) == true);
+
     /// <summary>Choose one visible segment per Run without combining or removing messages.</summary>
     public static IReadOnlyDictionary<ChatMessageViewModel, RunDto> Find(
         IEnumerable<ChatMessageViewModel> messages, IEnumerable<RunDto> runs)

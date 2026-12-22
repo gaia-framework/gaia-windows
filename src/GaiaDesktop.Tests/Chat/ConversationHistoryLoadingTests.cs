@@ -182,6 +182,33 @@ public sealed class ConversationHistoryLoadingTests
     }
 
     [Fact]
+    public async Task OverlappingSubagentRefreshSkipsBusyGateAndNextRefreshStillRuns()
+    {
+        using var fixture = new Fixture();
+        await fixture.Page.LoadMessages();
+        var pending = new TaskCompletionSource<IReadOnlyList<SubagentActivity>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.ActivitiesResponse = pending.Task;
+        var refresh = fixture.Page.RefreshSubagentsCommand;
+        var first = refresh.ExecuteAsync(null);
+        try
+        {
+            Assert.False(first.IsCompleted);
+            await refresh.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(first.IsCompleted);
+        }
+        finally
+        {
+            pending.TrySetResult([]);
+            await first;
+        }
+
+        fixture.ActivitiesResponse = null;
+        fixture.Activities = [new(new() { Id = "next", ConversationId = "conversation", Status = "running" }, [])];
+        await refresh.ExecuteAsync(null);
+        Assert.Equal("next", Assert.Single(fixture.Page.SubagentTaskGroups).ParentRunId);
+    }
+
+    [Fact]
     public async Task FirstChatCreationDoesNotAwaitOptionalSubagentDiscovery()
     {
         using var fixture = new Fixture();
@@ -191,7 +218,7 @@ public sealed class ConversationHistoryLoadingTests
         var create = typeof(ChatPageViewModel).GetMethod("PrepareConversationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
         {
-            await ((Task)create.Invoke(fixture.Page, ["First message"])!).WaitAsync(TimeSpan.FromSeconds(2));
+            await ((Task)create.Invoke(fixture.Page, ["First message", CancellationToken.None])!).WaitAsync(TimeSpan.FromSeconds(2));
             Assert.Equal("created", fixture.Page.CurrentConversation.Id);
             Assert.False(discovery.Task.IsCompleted);
         }

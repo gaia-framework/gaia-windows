@@ -1,5 +1,6 @@
 using Gaia.Sdk.Protocol.Models;
 using System.Net;
+using System.Text.RegularExpressions;
 
 namespace GaiaDesktop.Shared.Models.Integrations;
 
@@ -10,7 +11,7 @@ public sealed class McpAuthorization
 
     public McpAuthorization(string protocol)
     {
-        if (System.Text.RegularExpressions.Regex.IsMatch(protocol, @"\A[a-z][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+\z"))
+        if (Regex.IsMatch(protocol, @"\A[a-z][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+\z", RegexOptions.NonBacktracking))
             _callback = protocol + ":/oauth/mcp/callback";
     }
 

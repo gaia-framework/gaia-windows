@@ -15,7 +15,7 @@ namespace GaiaDesktop.Services.Integrations
 
         public async Task<string> StartGoogleIntegrationAsync(IReadOnlyCollection<string> capabilities, string? accountId = null)
         {
-            if (capabilities.Count == 0 || capabilities.Any(value => value is not ("gmail.read" or "gmail.send" or "drive.read" or "calendar.read" or "calendar.write")))
+            if (capabilities.Count == 0 || capabilities.Any(value => !WorkspaceCapabilities.Supports("google", value)))
                 throw new ArgumentException("Select at least one Google capability.", nameof(capabilities));
 
             var redirectUri = IntegrationCallback.RedirectUri;
@@ -75,7 +75,7 @@ namespace GaiaDesktop.Services.Integrations
             if (provider == "google")
                 return await StartGoogleIntegrationAsync(capabilities, accountId);
 
-            if (provider != "microsoft" || capabilities.Count == 0 || capabilities.Any(value => value is not ("outlook.read" or "outlook.send" or "onedrive.read" or "calendar.read" or "calendar.write")))
+            if (provider != "microsoft" || capabilities.Count == 0 || capabilities.Any(value => !WorkspaceCapabilities.Supports("microsoft", value)))
                 throw new ArgumentException("Choose supported Microsoft access.", nameof(capabilities));
 
             var result = await _integrationsClient.StartProviderIntegrationAsync(provider, capabilities, accountId, IntegrationCallback.RedirectUri);
@@ -127,6 +127,9 @@ namespace GaiaDesktop.Services.Integrations
         public Task<GoogleIntegrationAccountsResponse> GetProviderAccountsAsync(string provider) => provider == "google" ? GetGoogleAccountsAsync() : _integrationsClient.GetProviderAccountsAsync(provider);
 
         public Task UpdateProviderAccountAsync(string provider, string accountId, IReadOnlyCollection<string> capabilities) => provider == "google" ? UpdateGoogleAccountAsync(accountId, capabilities) : _integrationsClient.UpdateProviderAccountAsync(provider, accountId, capabilities);
+
+        public Task UpdateProviderCapabilitiesV2Async(string provider, string accountId, IReadOnlyCollection<string> capabilities)
+            => _integrationsClient.UpdateProviderCapabilitiesV2Async(provider, accountId, capabilities);
 
         public Task SetProviderDefaultAsync(string provider, string service, string accountId) => provider == "google" ? SetGoogleDefaultAsync(service, accountId) : _integrationsClient.SetProviderDefaultAsync(provider, service, accountId);
 

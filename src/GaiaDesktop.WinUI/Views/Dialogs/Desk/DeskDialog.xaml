@@ -1,0 +1,431 @@
+<ContentDialog
+    x:Class="GaiaDesktop.WinUI.Views.Dialogs.DeskDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
+    layout:DialogViewportBehavior.ContentWidth="672"
+    layout:DialogViewportBehavior.ContentHeight="780"
+    Style="{StaticResource DefaultContentDialogStyle}"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
+    CloseButtonText="Close"
+    DefaultButton="None"
+    Title="Desk"
+    Opened="OpenedDesk"
+    Closing="ClosingDesk">
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMinWidth">0</x:Double>
+        <x:Double x:Key="ContentDialogMaxWidth">768</x:Double>
+        <x:Double x:Key="ContentDialogMaxHeight">1050</x:Double>
+        <converters:BooleanToVisibilityConverter x:Key="Show" />
+        <converters:DeskEntryNameConverter x:Key="EntryName" />
+        <converters:StringNullOrEmptyToVisibilityConverter x:Key="IfText" />
+        <Style x:Key="Note" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+        </Style>
+        <Style x:Key="DeskCard" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+        <Style x:Key="ItemButton" TargetType="Button">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+        <Style x:Key="Picker" TargetType="ComboBox">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="DisplayMemberPath" Value="Label" />
+        </Style>
+        <DataTemplate x:Key="Result">
+            <StackPanel Spacing="2">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}"
+                           Visibility="{Binding Detail, Converter={StaticResource IfText}}" />
+                <TextBlock Text="{Binding Email}" TextWrapping="Wrap" Visibility="{Binding Email, Converter={StaticResource IfText}}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="ReviewField">
+            <StackPanel Spacing="3" Margin="0,4,0,8">
+                <TextBlock Text="{Binding Label}" Style="{StaticResource Note}" />
+                <TextBlock Text="{Binding Value}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+            </StackPanel>
+        </DataTemplate>
+    </ContentDialog.Resources>
+
+    <Grid x:Name="Surface" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8">
+        <ProgressBar IsIndeterminate="{Binding Busy}" Visibility="{Binding Busy, Converter={StaticResource Show}}" />
+        <ScrollViewer x:Name="Scroll" Grid.Row="1" HorizontalScrollMode="Disabled" Padding="0,0,16,0" IsEnabled="{Binding CanInteract}">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Availability}" Style="{StaticResource Note}"
+                           Visibility="{Binding Availability, Converter={StaticResource IfText}}" />
+                <StackPanel Visibility="{Binding Home, Converter={StaticResource Show}}" Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <SelectorBar x:Name="Sections" SelectionChanged="SectionChanged" AutomationProperties.Name="Desk sections">
+                            <SelectorBarItem x:Name="PeopleTab" Text="People" />
+                            <SelectorBarItem x:Name="MailTab" Text="Mail" IsSelected="True" />
+                            <SelectorBarItem x:Name="FilesTab" Text="Files" />
+                        </SelectorBar>
+                        <Button Grid.Column="1" Command="{Binding RefreshCommand}" Style="{StaticResource SubtleButtonStyle}"
+                                AutomationProperties.Name="Refresh Desk" ToolTipService.ToolTip="Refresh Desk">
+                            <FontIcon Glyph="&#xE72C;" FontSize="16" />
+                        </Button>
+                    </Grid>
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Visibility="{Binding PeopleSection, Converter={StaticResource Show}}">
+                        <Button Content="New contact" Command="{Binding CreateCommand}" CommandParameter="{Binding ContactOperation}"
+                                IsEnabled="{Binding Ready}" Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Content="Find contacts" AccessKey="F" Command="{Binding BrowsePeopleCommand}" IsEnabled="{Binding Ready}" />
+                    </toolkit:WrapPanel>
+                    <StackPanel Spacing="10" Visibility="{Binding MailSection, Converter={StaticResource Show}}">
+                        <TextBlock Text="Ask GAIA to draft a reply, summarize a thread or organize messages. This opens a regular chat even if Fresh is your default. Nothing is sent automatically."
+                                   Style="{StaticResource Note}" />
+                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                            <Button Content="Ask GAIA" AccessKey="A" Click="AskAboutMail" Style="{ThemeResource AccentButtonStyle}"
+                                    AutomationProperties.HelpText="Start a regular chat about email even if Fresh is your default. Nothing is sent automatically."
+                                    ToolTipService.ToolTip="Start a regular chat about email" />
+                            <Button Content="Follow-ups" Command="{Binding OpenFollowUpsCommand}" IsEnabled="{Binding CanOpenMail}" />
+                            <Button Content="Inbox briefings" Command="{Binding OpenBriefingsCommand}" IsEnabled="{Binding CanOpenMail}" />
+                        </toolkit:WrapPanel>
+                        <Expander Header="{Binding MailTools.Heading}" Expanding="LoadMailTools"
+                                  Visibility="{Binding HasToolSettings, Converter={StaticResource Show}}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <StackPanel Spacing="8">
+                                <ToggleSwitch Header="Allow selected tools in regular chats and calls" IsOn="{Binding MailTools.Enabled, Mode=TwoWay}" />
+                                <TextBlock Text="This switch also applies to other tools selected in Settings. Choices save immediately. Account permissions stay in Integrations."
+                                           Style="{StaticResource Note}" />
+                                <TextBlock Text="For drafts, start with account lookup, search and email preparation."
+                                           Style="{StaticResource Note}" />
+                                <ProgressBar IsIndeterminate="{Binding MailTools.Loading}"
+                                             Visibility="{Binding MailTools.Loading, Converter={StaticResource Show}}" />
+                                <TextBlock Text="{Binding MailTools.Notice}" Style="{StaticResource Note}"
+                                           Visibility="{Binding MailTools.Notice, Converter={StaticResource IfText}}" />
+                                <ItemsControl ItemsSource="{Binding MailTools.Functions}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                                                      HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Description}"
+                                                      ToolTipService.ToolTip="{Binding FunctionName}">
+                                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Visibility="{Binding FilesSection, Converter={StaticResource Show}}">
+                        <ComboBox x:Name="FileAction" AutomationProperties.Name="File action"
+                                  ItemsSource="{Binding FileOperations}" Style="{StaticResource Picker}" SelectedIndex="0" />
+                        <Button Grid.Column="1" Content="Start" Command="{Binding CreateCommand}" IsEnabled="{Binding Ready}"
+                                CommandParameter="{Binding SelectedItem, ElementName=FileAction}" Style="{ThemeResource AccentButtonStyle}" />
+                    </Grid>
+                    <TextBlock Text="{Binding EmptyHint}" Style="{StaticResource Note}" Visibility="{Binding Empty, Converter={StaticResource Show}}" />
+                    <ItemsControl ItemsSource="{Binding Groups}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Spacing="8" Margin="0,6,0,6">
+                                    <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                               AutomationProperties.HeadingLevel="Level2" />
+                                    <ItemsControl ItemsSource="{Binding Items}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource ItemButton}" Click="OpenReview"
+                                                        AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Description}">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                        <StackPanel Spacing="3">
+                                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Description}" Style="{StaticResource Note}" />
+                                                        </StackPanel>
+                                                        <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="12" />
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding BriefingsOpen, Converter={StaticResource Show}}" Spacing="12">
+                    <TextBlock Text="Inbox briefings" Style="{StaticResource Heading}" />
+                    <TextBlock Text="Get a private count of recent unread messages here. No message text is saved. GAIA won’t send mail or interrupt you."
+                               Style="{StaticResource Note}" />
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Content="Back to Desk" Command="{Binding RefreshCommand}" />
+                        <Button Content="Refresh" Command="{Binding OpenBriefingsCommand}" />
+                    </toolkit:WrapPanel>
+                    <ItemsControl ItemsSource="{Binding Briefings}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource DeskCard}">
+                                    <StackPanel Spacing="5">
+                                        <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Account}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Scope}" Style="{StaticResource Note}" />
+                                        <TextBlock Text="{Binding Schedule}" Style="{StaticResource Note}" />
+                                        <TextBlock Text="{Binding LastCheck}" Style="{StaticResource Note}" />
+                                        <TextBlock Style="{StaticResource Note}" FontSize="12" IsTextSelectionEnabled="True">
+                                            <Run Text="Schedule ID · " /><Run Text="{Binding Record.Id}" />
+                                        </TextBlock>
+                                        <Button Content="Remove briefing" Click="RemoveBriefing" AutomationProperties.HelpText="{Binding Account}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Visibility="{Binding CanSetFollowUp, Converter={StaticResource Show}}" Spacing="12">
+                        <TextBlock Text="Schedule an Inbox count" FontWeight="SemiBold" />
+                        <ComboBox Header="Choose a mailbox enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
+                                  SelectedItem="{Binding Mailbox, Mode=TwoWay}" PlaceholderText="Choose a mailbox" />
+                        <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                            <TimePicker Header="Check at" Time="{Binding BriefingTime, Mode=TwoWay}" ClockIdentifier="24HourClock" />
+                            <ComboBox Header="Previous hours" MinWidth="128" ItemsSource="{Binding BriefingWindows}"
+                                      SelectedItem="{Binding BriefingHours, Mode=TwoWay}" />
+                        </toolkit:WrapPanel>
+                        <TextBlock Style="{StaticResource Note}"><Run Text="Insights time zone · " /><Run Text="{Binding FollowZone}" /></TextBlock>
+                        <CheckBox Content="Only Monday through Friday" IsChecked="{Binding BriefingWeekdays, Mode=TwoWay}" />
+                        <TextBlock Text="One schedule per mailbox. Counts up to 100 messages received in the selected time window."
+                                   Style="{StaticResource Note}" />
+                        <Button Content="Schedule briefing" Command="{Binding ScheduleBriefingCommand}" IsEnabled="{Binding HasMailbox}"
+                                Style="{ThemeResource AccentButtonStyle}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding Following, Converter={StaticResource Show}}" Spacing="12">
+                    <TextBlock Text="Mail follow-ups" Style="{StaticResource Heading}" />
+                    <TextBlock Text="Insights checks for a reply until your deadline and for up to seven days afterward. GAIA never sends a follow-up automatically."
+                               Style="{StaticResource Note}" />
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Content="Back to Desk" Command="{Binding RefreshCommand}" />
+                        <Button Content="Refresh" Command="{Binding OpenFollowUpsCommand}" />
+                    </toolkit:WrapPanel>
+                    <ItemsControl ItemsSource="{Binding FollowUps}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource DeskCard}">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Record.ExpectedEmail}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Account}" Style="{StaticResource Note}" />
+                                        <TextBlock Text="{Binding Schedule}" Style="{StaticResource Note}" />
+                                        <TextBlock Text="{Binding LastCheck}" Style="{StaticResource Note}" />
+                                        <TextBlock Style="{StaticResource Note}" FontSize="12" IsTextSelectionEnabled="True">
+                                            <Run Text="Schedule ID · " /><Run Text="{Binding Record.Id}" />
+                                        </TextBlock>
+                                        <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                            <Button Content="{Binding Original.Label}" Tag="{Binding Original}" Click="OpenMessage"
+                                                    AutomationProperties.HelpText="{Binding Record.ExpectedEmail}" />
+                                            <Button Content="Remove follow-up" Click="RemoveFollowUp" AutomationProperties.HelpText="{Binding Record.ExpectedEmail}" />
+                                        </toolkit:WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Visibility="{Binding CanSetFollowUp, Converter={StaticResource Show}}" Spacing="12">
+                        <TextBlock Text="Follow a sent message" FontWeight="SemiBold" />
+                        <ComboBox Header="Choose a mailbox enabled in Insights" Style="{StaticResource Picker}" ItemsSource="{Binding Mailboxes}"
+                                  SelectedItem="{Binding Mailbox, Mode=TwoWay}" PlaceholderText="Choose a mailbox" />
+                        <Button Content="Find recent sent messages" Command="{Binding FindSentCommand}" IsEnabled="{Binding HasMailbox}" />
+                        <ListView ItemsSource="{Binding SentMessages}" SelectedItem="{Binding SelectedSent, Mode=TwoWay}" MaxHeight="220"
+                                  AutomationProperties.Name="Select a sent message" SelectionMode="Single">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="3" Padding="0,6">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding FollowUpEmail}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <StackPanel Visibility="{Binding HasSentMessage, Converter={StaticResource Show}}" Spacing="8">
+                            <TextBlock Text="Watch for a reply from" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding SelectedSent.FollowUpEmail}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <TextBlock Style="{StaticResource Note}"><Run Text="Insights time zone · " /><Run Text="{Binding FollowZone}" /></TextBlock>
+                            <toolkit:WrapPanel HorizontalSpacing="12" VerticalSpacing="8">
+                                <CalendarDatePicker Header="Due date" Date="{Binding FollowDate, Mode=TwoWay}" />
+                                <TimePicker Header="Due time" Time="{Binding FollowTime, Mode=TwoWay}" ClockIdentifier="24HourClock" />
+                            </toolkit:WrapPanel>
+                            <Button Content="Follow this thread" Command="{Binding FollowCommand}" Style="{ThemeResource AccentButtonStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding Editing, Converter={StaticResource Show}}" Spacing="12">
+                    <TextBlock Text="{Binding Editor.Heading}" Style="{StaticResource Heading}" />
+                    <TextBlock Text="{Binding Editor.Message}" Style="{StaticResource Note}" />
+                    <TextBlock Text="No eligible accounts listed yet. Check access in Integrations."
+                               Visibility="{Binding Editor.NoAccounts, Converter={StaticResource Show}}" TextWrapping="Wrap" />
+                    <ComboBox Header="Account" PlaceholderText="Choose an account" Style="{StaticResource Picker}"
+                              ItemsSource="{Binding Editor.Accounts}" SelectedItem="{Binding Editor.Account, Mode=TwoWay}" />
+                    <TextBlock Text="{Binding Editor.AccountReference}" Style="{StaticResource Note}" IsTextSelectionEnabled="True"
+                               Visibility="{Binding Editor.AccountReference, Converter={StaticResource IfText}}" />
+                    <TextBlock Text="{Binding Editor.AccountHint}" Style="{StaticResource Note}"
+                               Visibility="{Binding Editor.AccountHint, Converter={StaticResource IfText}}" />
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" Visibility="{Binding Editor.CanPickSource, Converter={StaticResource Show}}">
+                        <Button Content="{Binding Editor.FindLabel}" Command="{Binding ChooseCommand}" CommandParameter="source" />
+                        <Button Content="Link a nickname" Command="{Binding ChooseCommand}" CommandParameter="link"
+                                Visibility="{Binding Editor.CanLinkContact, Converter={StaticResource Show}}" />
+                    </toolkit:WrapPanel>
+                    <StackPanel Spacing="6" Visibility="{Binding Editor.Linked, Converter={StaticResource Show}}">
+                        <TextBlock Text="{Binding Editor.LinkedAddress}" Style="{StaticResource Note}" />
+                        <Button Content="Remove link" Command="{Binding Editor.UnlinkCommand}"
+                                Visibility="{Binding Editor.CanRemoveLink, Converter={StaticResource Show}}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4" Visibility="{Binding Editor.HasResource, Converter={StaticResource Show}}">
+                        <ContentPresenter Content="{Binding Editor.Resource}" ContentTemplate="{StaticResource Result}" />
+                        <Button Content="Remove source" Command="{Binding Editor.ClearResourceCommand}" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Editor.Selected}" Visibility="{Binding Editor.HasSelection, Converter={StaticResource Show}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,6">
+                                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Result}" />
+                                    <Button Grid.Column="1" Content="Remove" Click="RemoveSelection" AutomationProperties.HelpText="{Binding Title}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Spacing="8" Visibility="{Binding Editor.Operation.IsMail, Converter={StaticResource Show}}">
+                        <Button Content="Choose recipient" Command="{Binding ChooseCommand}" CommandParameter="people" />
+                        <TextBox Header="To" Text="{Binding Editor.To, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 PlaceholderText="Separate addresses with commas" TextWrapping="Wrap" />
+                        <TextBox Header="Cc" Text="{Binding Editor.Cc, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" />
+                        <TextBox Header="Bcc · hidden recipients" Text="{Binding Editor.Bcc, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" />
+                        <ComboBox Header="Attach a private GAIA document" PlaceholderText="Choose an attachment"
+                                  Style="{StaticResource Picker}" ItemsSource="{Binding Editor.Attachments}"
+                                  SelectedItem="{Binding Editor.Attachment, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding Editor.AttachmentReference}" Style="{StaticResource Note}" IsTextSelectionEnabled="True"
+                                   Visibility="{Binding Editor.AttachmentReference, Converter={StaticResource IfText}}" />
+                    </StackPanel>
+                    <TextBox Header="{Binding Editor.Operation.TitleLabel}" Text="{Binding Editor.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             IsReadOnly="{Binding Editor.IsCloudCopy}" TextWrapping="Wrap" />
+                    <StackPanel Spacing="8" Visibility="{Binding Editor.Operation.IsContact, Converter={StaticResource Show}}">
+                        <TextBox Header="Email address" IsReadOnly="{Binding Editor.Linked}" Text="{Binding Editor.Email, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Header="Additional email addresses" PlaceholderText="Separate addresses with commas"
+                                 Visibility="{Binding Editor.CanAddEmails, Converter={StaticResource Show}}"
+                                 TextWrapping="Wrap" Text="{Binding Editor.OtherEmails, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Header="Phone number" Text="{Binding Editor.Phone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <StackPanel Spacing="8" Visibility="{Binding Editor.ShowAlias, Converter={StaticResource Show}}">
+                            <TextBlock Text="Only in GAIA" Margin="0,6,0,0" FontWeight="SemiBold" />
+                            <TextBox Header="Nickname" Text="{Binding Editor.Alias, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Header="Relationship" Text="{Binding Editor.Relationship, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Header="Important date" PlaceholderText="YYYY-MM-DD" MaxLength="10"
+                                     Text="{Binding Editor.ImportantDate, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <ComboBox Header="File format" Style="{StaticResource Picker}" ItemsSource="{Binding Editor.Formats}"
+                              SelectedItem="{Binding Editor.Format, Mode=TwoWay}" Visibility="{Binding Editor.CanChooseFormat, Converter={StaticResource Show}}" />
+                    <TextBlock Text="{Binding Editor.Format.Label}" Style="{StaticResource Note}"
+                               Visibility="{Binding Editor.IsCloudCopy, Converter={StaticResource Show}}" />
+                    <ComboBox Header="Change to make" Style="{StaticResource Picker}" ItemsSource="{Binding Editor.Actions}"
+                              SelectedItem="{Binding Editor.Action, Mode=TwoWay}" Visibility="{Binding Editor.Operation.IsOrganize, Converter={StaticResource Show}}" />
+                    <Button Content="{Binding Editor.DestinationLabel}" Command="{Binding ChooseCommand}" CommandParameter="mailFolder"
+                            Visibility="{Binding Editor.NeedsDestination, Converter={StaticResource Show}}" />
+                    <Button Content="Choose destination folder" Command="{Binding ChooseCommand}" CommandParameter="folder"
+                            Visibility="{Binding Editor.CanPickFolder, Converter={StaticResource Show}}" />
+                    <StackPanel Spacing="4" Visibility="{Binding Editor.HasDestination, Converter={StaticResource Show}}">
+                        <TextBlock Text="{Binding Editor.DestinationTitle}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Editor.Destination}" TextWrapping="Wrap" />
+                        <Button Content="Clear destination" Command="{Binding Editor.ClearDestinationCommand}" />
+                    </StackPanel>
+                    <TextBox Header="Content" Text="{Binding Editor.Body, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding Editor.IsCloudCopy}"
+                             TextWrapping="Wrap" AcceptsReturn="True" MinHeight="156" MaxHeight="360" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             Visibility="{Binding Editor.Operation.HasBody, Converter={StaticResource Show}}" />
+                    <StackPanel Spacing="8" Visibility="{Binding Editor.HasReply, Converter={StaticResource Show}}">
+                        <TextBlock Text="Suggested email · saved privately with this document" Style="{StaticResource Note}" />
+                        <TextBox Header="Subject" Text="{Binding Editor.ReplySubject, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox Header="Message" TextWrapping="Wrap" MinHeight="96" MaxHeight="240" AcceptsReturn="True"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 Text="{Binding Editor.ReplyBody, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding Choosing, Converter={StaticResource Show}}" Spacing="12">
+                    <TextBlock Text="{Binding SearchHeading}" Style="{StaticResource Heading}" />
+                    <ComboBox Header="Search in" Style="{StaticResource Picker}" ItemsSource="{Binding Sources}" SelectedItem="{Binding Source, Mode=TwoWay}" />
+                    <TextBlock Text="{Binding SearchHint}" Style="{StaticResource Note}" Visibility="{Binding SearchHint, Converter={StaticResource IfText}}" />
+                    <TextBox x:Name="SearchField" Header="Search" AccessKey="Q" PlaceholderText="Enter a search or leave blank to browse" MaxLength="200"
+                             Text="{Binding Query, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchKeyDown" />
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Content="Search" Command="{Binding SearchCommand}" Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Content="Done" AccessKey="D" Command="{Binding CloseSearchCommand}" />
+                    </toolkit:WrapPanel>
+                    <ItemsControl ItemsSource="{Binding Results}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource ItemButton}" Click="SelectResult" Content="{Binding}" ContentTemplate="{StaticResource Result}"
+                                        AutomationProperties.Name="{Binding Converter={StaticResource EntryName}}" AutomationProperties.HelpText="{Binding Detail}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Visibility="{Binding Reviewing, Converter={StaticResource Show}}" Spacing="12">
+                    <TextBlock Text="{Binding Review.Heading}" Style="{StaticResource Heading}" />
+                    <TextBlock Text="{Binding Review.Description}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Review.Notice}" Style="{StaticResource Note}" />
+                    <Border Style="{StaticResource DeskCard}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding MailboxLabel}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Visibility="{Binding MailboxLabel, Converter={StaticResource IfText}}" />
+                            <ItemsControl ItemsSource="{Binding Review.Fields}" ItemTemplate="{StaticResource ReviewField}" />
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding OriginalMessages}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Content="{Binding Label}" Tag="{Binding}" Click="OpenMessage" Margin="0,0,0,4" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Expander Header="Verification details" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              Visibility="{Binding Review.HasReferences, Converter={StaticResource Show}}">
+                        <ItemsControl ItemsSource="{Binding Review.References}" ItemTemplate="{StaticResource ReviewField}" />
+                    </Expander>
+                    <toolkit:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button Content="{Binding Review.ActionLabel}" Command="{Binding ApproveCommand}"
+                                Visibility="{Binding CanApprove, Converter={StaticResource Show}}" Style="{ThemeResource AccentButtonStyle}" />
+                        <Button Content="Edit" Command="{Binding EditCommand}" Visibility="{Binding CanEdit, Converter={StaticResource Show}}" />
+                        <Button Content="{Binding AlternateMailAction}" Command="{Binding ChangeMailActionCommand}"
+                                Visibility="{Binding CanChangeMailAction, Converter={StaticResource Show}}" />
+                        <Button Content="Discard" Command="{Binding CancelCommand}" Visibility="{Binding CanCancel, Converter={StaticResource Show}}" />
+                        <Button Content="Save a copy to this PC" Command="{Binding ExportCommand}" Visibility="{Binding Review.CanExport, Converter={StaticResource Show}}" />
+                        <Button Content="Revise a copy" Command="{Binding ReuseDocumentCommand}" CommandParameter="revise"
+                                Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
+                        <Button Content="Save to cloud" Command="{Binding ReuseDocumentCommand}" CommandParameter="cloud"
+                                Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
+                        <Button Content="Attach to a draft" Command="{Binding ReuseDocumentCommand}" CommandParameter="draft"
+                                Visibility="{Binding Review.CanReuseDocument, Converter={StaticResource Show}}" />
+                        <Button Content="Check mailbox draft" Command="{Binding CheckDraftCommand}" Visibility="{Binding Review.CanCheckDraft, Converter={StaticResource Show}}" />
+                        <Button Content="Create draft copy" Command="{Binding CopyDraftCommand}" Visibility="{Binding CanUseDraft, Converter={StaticResource Show}}" />
+                        <Button Content="Prepare to send" Command="{Binding UseDraftCommand}" Visibility="{Binding CanUseDraft, Converter={StaticResource Show}}" />
+                        <Button Content="Check status" Command="{Binding OpenCommand}" CommandParameter="{Binding Review.Item.Id}" />
+                        <Button Content="Back to Desk" AccessKey="B" Command="{Binding RefreshCommand}" />
+                    </toolkit:WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <toolkit:WrapPanel Grid.Row="2" HorizontalSpacing="8" VerticalSpacing="8"
+                           Visibility="{Binding Editing, Converter={StaticResource Show}}">
+            <Button Content="Prepare for review" IsEnabled="{Binding CanInteract}" Style="{ThemeResource AccentButtonStyle}" Command="{Binding PrepareCommand}" />
+            <Button Content="Discard edits" IsEnabled="{Binding CanInteract}" Command="{Binding RefreshCommand}" />
+        </toolkit:WrapPanel>
+        <TextBlock Grid.Row="3" Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                   Visibility="{Binding Message, Converter={StaticResource IfText}}" />
+    </Grid>
+</ContentDialog>

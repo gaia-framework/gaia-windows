@@ -27,7 +27,9 @@
             <Grid Margin="10,0,5,-2" ColumnSpacing="6" HorizontalAlignment="Left"
                   AutomationProperties.Name="Run status" AutomationProperties.LiveSetting="Off"
                   ToolTipService.ToolTip="Total time, including queued time and approval waits">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <HyperlinkButton Grid.Column="2" Content="Inspect run" FontSize="12" MinHeight="28" Padding="4,0"
+                                 Click="InspectStatus" Visibility="{Binding ShowInspection, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <Grid Width="6" Height="6" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                     <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Ellipse Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
@@ -39,7 +41,7 @@
                     <Ellipse Fill="{ThemeResource SystemFillColorCautionBrush}"
                              Visibility="{Binding IsCancelled, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </Grid>
-                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap"
+                <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </Grid>
         </DataTemplate>
@@ -70,6 +72,8 @@
             x:Key="UserMessageDataTemplateSelector"
             UserMessageWithImageTemplate="{StaticResource UserMessageWithImageTemplate}"
             UserMessageWithoutImageTemplate="{StaticResource UserMessageWithoutImageTemplate}" />
+
+        <converters:StringNullOrEmptyToVisibilityConverter x:Key="DeskLink" />
 
         <DataTemplate x:Key="ToolInvocationContentTemplate">
             <StackPanel
@@ -182,6 +186,8 @@
                         </StackPanel>
                     </Grid>
                 </muxc:Expander>
+                <Button Margin="0,2,0,6" Content="Review in Desk" Tag="{Binding DeskReviewId}" Click="OpenDesk"
+                        Visibility="{Binding DeskReviewId, Converter={StaticResource DeskLink}}" />
                 <ProgressBar Margin="0,2,0,6" IsIndeterminate="True" AutomationProperties.Name="Creating music"
                     Visibility="{Binding IsMusicToolRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <StackPanel Margin="0,2,0,6" Spacing="6" Visibility="{Binding HasToolMusic, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -375,6 +381,13 @@
                     CornerRadius="8">
                     <StackPanel Spacing="4">
                         <controls:TypingIndicator Visibility="{Binding ShowTyping, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl ItemsSource="{Binding Answers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <controls:InteractiveAnswerView Loaded="InteractiveLoaded" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl x:Name="AssistantContentItems" ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="chatDto:MessageContentItem">
@@ -470,6 +483,13 @@
                     CornerRadius="8">
                     <StackPanel Spacing="4">
                         <controls:TypingIndicator Visibility="{Binding ShowTyping, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <ItemsControl ItemsSource="{Binding Answers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <controls:InteractiveAnswerView Loaded="InteractiveLoaded" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <ItemsControl x:Name="AssistantContentItems" ItemsSource="{Binding Content}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="chatDto:MessageContentItem">
@@ -1003,7 +1023,12 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
     </Page.Resources>
-    <Grid CornerRadius="12">
+    <Grid x:Name="ChatLayout" SizeChanged="InspectorHostResized">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+    <Grid x:Name="ChatSurface" CornerRadius="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -1042,6 +1067,13 @@
                             </AppBarButton.Icon>
                         </AppBarButton>
                         <CommandBar.SecondaryCommands>
+                            <AppBarButton Click="OpenDesk" Label="Desk · Contacts, email and files" Icon="Mail" />
+                            <AppBarButton
+                                Click="InspectConversation"
+                                Label="Inspect conversation"
+                                Icon="View"
+                                ToolTipService.ToolTip="Review turns, tool requests, usage and cost"
+                                Visibility="{x:Bind ChatViewModel.CanInspectConversation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <AppBarButton
                                 Click="Delegate_Click"
                                 Label="Delegate in Activity"
@@ -1527,6 +1559,12 @@
                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ChatViewModel.ImageEditingGuidance, Mode=OneWay}" />
             </StackPanel>
             <StackPanel Grid.Row="2" Spacing="6">
+                <ToggleButton Content="Interactive" AutomationProperties.Name="Interactive for this reply"
+                    AutomationProperties.HelpText="Allow charts and controls for one reply. This can take an extra model turn."
+                    IsEnabled="{x:Bind ChatViewModel.IsTyping, Mode=OneWay, Converter={StaticResource InvertBooleanConverter}}"
+                    ToolTipService.ToolTip="Allow controls and charts for this reply. This can take an extra model turn."
+                    Visibility="{x:Bind ChatViewModel.ShowInteractiveRequest, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    IsChecked="{Binding InteractiveRequested, Mode=TwoWay}" />
                 <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -1696,5 +1734,25 @@
         </Grid>
         </ContentControl>
         </Border>
+    </Grid>
+        <Grid x:Name="InspectionHost" Grid.Column="1" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Thumb x:Name="InspectionResize" Width="12" VerticalAlignment="Stretch" IsTabStop="True"
+                   AutomationProperties.Name="Resize run inspector" ToolTipService.ToolTip="Drag or use left and right arrows to resize"
+                   DragDelta="ResizeDragged" KeyDown="ResizeKeyDown">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent">
+                            <Border Width="3" Height="42" CornerRadius="2" Background="{ThemeResource ControlStrongFillColorDefaultBrush}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+            <ContentControl x:Name="InspectionContent" Grid.Column="1"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        </Grid>
     </Grid>
 </Page>

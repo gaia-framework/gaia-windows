@@ -43,6 +43,11 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<GoogleIntegrationTransport>().Client,
             provider.GetRequiredService<IGaiaEndpointProvider>(), provider.GetRequiredService<IGaiaTokenProvider>(),
             provider.GetRequiredService<IGaiaAuthRefreshHandler>()));
+        services.AddSingleton(provider => new Gaia.Sdk.Integrations.Desk.DeskClient(
+            provider.GetRequiredService<GoogleIntegrationTransport>().Client,
+            provider.GetRequiredService<IGaiaEndpointProvider>(),
+            provider.GetRequiredService<IGaiaTokenProvider>(),
+            provider.GetRequiredService<IGaiaAuthRefreshHandler>()));
         services.AddSingleton<IMediaClient, MediaClient>();
         services.AddSingleton<MediaCreationTransport>();
         services.AddSingleton(provider => new MediaCreationClient(

@@ -7,6 +7,9 @@ namespace GaiaDesktop.Shared.Models.Chat
     public class DefaultChatRequest : ChatRequest<DefaultChatSettings, ChatMessageDto>
     {
         // Client execution context only; never overrides an assistant's server-owned tool policy.
+        [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public bool Interactive { get; set; }
+
         public bool SuppressClientTools { get; set; }
         public bool SuppressImageEditing { get; set; }
         public ImageEditSelection? ImageEditSelection { get; set; }

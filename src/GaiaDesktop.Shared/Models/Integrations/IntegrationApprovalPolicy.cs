@@ -4,7 +4,7 @@ namespace GaiaDesktop.Shared.Models.Integrations;
 
 public static class IntegrationApprovalPolicy
 {
-    public static bool RequiresFullPreview(string toolName) => toolName is "gmail_send" or "outlook_send"
+    public static bool RequiresFullPreview(string toolName) => MailTrackingReview.Supports(toolName) || toolName is "gmail_send" or "outlook_send"
         or "google_calendar_create" or "google_calendar_update" or "google_calendar_cancel" or "google_calendar_respond"
         or "microsoft_calendar_create" or "microsoft_calendar_update" or "microsoft_calendar_cancel" or "microsoft_calendar_respond";
 

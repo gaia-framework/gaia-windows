@@ -190,6 +190,12 @@ public sealed partial class LiveVoicePanel : UserControl
 
     private async void Activity_Click(object sender, RoutedEventArgs args) => await ShowActivityAsync();
 
+    private async void OpenDesk(object? sender, DeskReviewRequestedEventArgs args)
+    {
+        if (!activityOpen && ViewModel is { } owner)
+            await ShowDeskReviewAsync(owner, args.Review);
+    }
+
     private async Task ShowActivityAsync()
     {
         if (activityOpen || ViewModel == null || XamlRoot == null)
@@ -201,31 +207,74 @@ public sealed partial class LiveVoicePanel : UserControl
         {
             var owner = ViewModel;
             string? selectedRunId = null;
-            while (ReferenceEquals(ViewModel, owner))
+            while (IsLoaded && ReferenceEquals(ViewModel, owner))
             {
                 var dialog = new Dialogs.VoiceActivityDialog(owner, selectedRunId)
                 { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
                 await dialog.ShowAsync();
-                var task = dialog.SubagentTask;
-                if (task?.Subagents is not { HasWorkers: true } activity || !owner.Tasks.Contains(task)) break;
-                selectedRunId = task.RunId;
-                if (!await activity.LoadConversationOverviewAsync(System.Threading.CancellationToken.None)) break;
-                if (!owner.Tasks.Contains(task) || !ReferenceEquals(ViewModel, owner)) break;
-                var children = new Dialogs.SubagentDetailsDialog(activity.ConversationWorkers, artifactData: owner.TaskData, inspectionParentRunId: activity.ParentRunId,
-                    focusedWorkerIds: activity.Workers.Select(worker => worker.Id).ToHashSet(), refreshOverview: activity.LoadConversationOverviewAsync)
-                { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-                void ScopeChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
-                { if (!owner.Tasks.Contains(task)) children.Hide(); }
-                owner.Tasks.CollectionChanged += ScopeChanged;
-                try { await children.ShowAsync(); }
-                finally { owner.Tasks.CollectionChanged -= ScopeChanged; children.EndInspection(); }
-                if (!owner.Tasks.Contains(task)) break;
+
+                if (!IsLoaded || !ReferenceEquals(ViewModel, owner))
+                    break;
+
+                selectedRunId = dialog.DeskReview is { } review
+                    ? await ShowDeskReviewAsync(owner, review)
+                    : await ShowSubagentsAsync(owner, dialog.SubagentTask);
+
+                if (selectedRunId == null)
+                    break;
             }
         }
         finally
         {
             activityOpen = false;
-            ActivityButton.Focus(FocusState.Programmatic);
+            if (IsLoaded)
+                ActivityButton.Focus(FocusState.Programmatic);
         }
+    }
+
+    private async Task<string?> ShowDeskReviewAsync(LiveCallViewModel owner, VoiceDeskReview review)
+    {
+        if (!review.IsCurrent(owner.Tasks))
+            return null;
+
+        await Dialogs.DeskDialog.ShowDeskAsync(this, review.ReviewId);
+        return owner.Tasks.Contains(review.Task) ? review.Task.RunId : null;
+    }
+
+    private async Task<string?> ShowSubagentsAsync(LiveCallViewModel owner, VoiceTaskViewModel? task)
+    {
+        if (task?.Subagents is not { HasWorkers: true } activity || !owner.Tasks.Contains(task))
+            return null;
+
+        if (!await activity.LoadConversationOverviewAsync(System.Threading.CancellationToken.None)
+            || !IsLoaded || !owner.Tasks.Contains(task) || !ReferenceEquals(ViewModel, owner))
+            return null;
+
+        var children = new Dialogs.SubagentDetailsDialog(activity.ConversationWorkers, artifactData: owner.TaskData,
+            inspectionParentRunId: activity.ParentRunId, focusedWorkerIds: activity.Workers.Select(worker => worker.Id).ToHashSet(),
+            refreshOverview: activity.LoadConversationOverviewAsync)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+
+        void ScopeChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
+        {
+            if (!owner.Tasks.Contains(task))
+                children.Hide();
+        }
+
+        owner.Tasks.CollectionChanged += ScopeChanged;
+        try
+        {
+            await children.ShowAsync();
+        }
+        finally
+        {
+            owner.Tasks.CollectionChanged -= ScopeChanged;
+            children.EndInspection();
+        }
+
+        return owner.Tasks.Contains(task) ? task.RunId : null;
     }
 }

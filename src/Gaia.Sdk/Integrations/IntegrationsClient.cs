@@ -57,7 +57,7 @@ public sealed class IntegrationsClient : GaiaApiClient, IIntegrationsClient
         => provider is "google" or "microsoft" ? "/integrations/" + provider : throw new ArgumentOutOfRangeException(nameof(provider));
 
     public Task<GoogleIntegrationStartResponse> StartProviderIntegrationAsync(string provider, IReadOnlyCollection<string> capabilities, string? accountId, string redirectUri, CancellationToken cancellationToken = default)
-        => SendGoogleJsonAsync<GoogleIntegrationStartResponse>(HttpMethod.Post, ProviderPath(provider) + "/oauth/start", new
+        => SendScopedAsync<GoogleIntegrationStartResponse>(HttpMethod.Post, ProviderPath(provider) + "/oauth/start", new
         {
             capabilities,
             providerAccountId = accountId,
@@ -65,40 +65,51 @@ public sealed class IntegrationsClient : GaiaApiClient, IIntegrationsClient
         }, cancellationToken);
 
     public Task<GoogleIntegrationTransaction> GetProviderTransactionAsync(string provider, string transactionId, CancellationToken cancellationToken = default)
-        => GetJsonAsync<GoogleIntegrationTransaction>(ProviderPath(provider) + "/oauth/transactions/" + Uri.EscapeDataString(transactionId), cancellationToken);
+        => SendScopedAsync<GoogleIntegrationTransaction>(HttpMethod.Get, ProviderPath(provider) + "/oauth/transactions/" + Uri.EscapeDataString(transactionId), null, cancellationToken);
 
     public Task<GoogleIntegrationAccountsResponse> GetProviderAccountsAsync(string provider, CancellationToken cancellationToken = default)
-        => GetJsonAsync<GoogleIntegrationAccountsResponse>(ProviderPath(provider) + "/accounts", cancellationToken);
+        => SendScopedAsync<GoogleIntegrationAccountsResponse>(HttpMethod.Get, ProviderPath(provider) + "/accounts", null, cancellationToken);
 
     public Task UpdateProviderAccountAsync(string provider, string accountId, IReadOnlyCollection<string> capabilities, CancellationToken cancellationToken = default)
-        => SendForSuccessAsync(HttpMethod.Patch, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId), new
+        => SendScopedAsync(HttpMethod.Patch, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId), new
         {
             enabledCapabilities = capabilities
         }, cancellationToken);
 
+    public Task UpdateProviderCapabilitiesV2Async(
+        string provider, string accountId, IReadOnlyCollection<string> capabilities, CancellationToken cancellationToken = default)
+        => SendScopedAsync(HttpMethod.Patch, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId), new
+        {
+            enabledCapabilities = capabilities,
+            capabilityVersion = 2
+        }, cancellationToken);
+
     public Task SetProviderDefaultAsync(string provider, string service, string accountId, CancellationToken cancellationToken = default)
     {
-        if (!(provider == "google" ? new[] { "gmail", "drive", "calendar" } : new[] { "outlook", "onedrive", "calendar" }).Contains(service))
+        if (!(provider == "google" ? new[] { "gmail", "drive", "calendar", "contacts" } : new[] { "outlook", "onedrive", "calendar", "contacts" }).Contains(service))
             throw new ArgumentOutOfRangeException(nameof(service));
 
-        return SendForSuccessAsync(HttpMethod.Put, ProviderPath(provider) + "/defaults/" + service, new
+        return SendScopedAsync(HttpMethod.Put, ProviderPath(provider) + "/defaults/" + service, new
         {
             providerAccountId = accountId
         }, cancellationToken);
     }
 
     public Task DisconnectProviderAccountAsync(string provider, string accountId, CancellationToken cancellationToken = default)
-        => SendForSuccessAsync(HttpMethod.Delete, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId), cancellationToken: cancellationToken);
+        => SendScopedAsync(HttpMethod.Delete, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId), null, cancellationToken);
 
     public async Task<IReadOnlyList<IntegrationCalendar>> GetProviderCalendarsAsync(string provider, string accountId, CancellationToken cancellationToken = default)
     {
+        var scope = CurrentScope;
+        var path = ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId) + "/calendars";
         var calendars = new List<IntegrationCalendar>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string? pageToken = null;
 
         do
         {
-            var page = await GetJsonAsync<IntegrationCalendarsResponse>(ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId) + "/calendars" + (pageToken == null ? "" : "?pageToken=" + Uri.EscapeDataString(pageToken)), cancellationToken);
+            var pagePath = pageToken == null ? path : path + "?pageToken=" + Uri.EscapeDataString(pageToken);
+            var page = await SendScopedAsync<IntegrationCalendarsResponse>(HttpMethod.Get, pagePath, null, cancellationToken, scope);
 
             calendars.AddRange(page.Calendars);
             pageToken = string.IsNullOrWhiteSpace(page.NextPageToken) ? null : page.NextPageToken;
@@ -111,52 +122,31 @@ public sealed class IntegrationsClient : GaiaApiClient, IIntegrationsClient
     }
 
     public Task SetProviderDefaultCalendarAsync(string provider, string accountId, string calendarId, CancellationToken cancellationToken = default)
-        => SendForSuccessAsync(HttpMethod.Put, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId) + "/default-calendar", new
+        => SendScopedAsync(HttpMethod.Put, ProviderPath(provider) + "/accounts/" + Uri.EscapeDataString(accountId) + "/default-calendar", new
         {
             calendarId
         }, cancellationToken);
 
     public Task<GoogleIntegrationStartResponse> StartGoogleIntegrationAsync(IReadOnlyCollection<string> capabilities, string? providerAccountId, string redirectUri, CancellationToken cancellationToken = default)
-        => SendGoogleJsonAsync<GoogleIntegrationStartResponse>(HttpMethod.Post, "/integrations/google/oauth/start", new
-        {
-            capabilities,
-            providerAccountId,
-            redirectUri
-        }, cancellationToken);
+        => StartProviderIntegrationAsync("google", capabilities, providerAccountId, redirectUri, cancellationToken);
 
     public Task<GoogleIntegrationTransaction> GetGoogleTransactionAsync(string transactionId, CancellationToken cancellationToken = default)
-        => GetJsonAsync<GoogleIntegrationTransaction>($"/integrations/google/oauth/transactions/{Uri.EscapeDataString(transactionId)}", cancellationToken);
+        => GetProviderTransactionAsync("google", transactionId, cancellationToken);
 
     public Task<GoogleIntegrationAccountsResponse> GetGoogleAccountsAsync(CancellationToken cancellationToken = default)
-        => GetJsonAsync<GoogleIntegrationAccountsResponse>("/integrations/google/accounts", cancellationToken);
+        => GetProviderAccountsAsync("google", cancellationToken);
 
     public Task<GoogleIntegrationAccountResponse> UpdateGoogleAccountAsync(string accountId, IReadOnlyCollection<string> enabledCapabilities, CancellationToken cancellationToken = default)
-        => SendGoogleJsonAsync<GoogleIntegrationAccountResponse>(HttpMethod.Patch, $"/integrations/google/accounts/{Uri.EscapeDataString(accountId)}", new
+        => SendScopedAsync<GoogleIntegrationAccountResponse>(HttpMethod.Patch, $"/integrations/google/accounts/{Uri.EscapeDataString(accountId)}", new
         {
             enabledCapabilities
         }, cancellationToken);
 
     public Task SetGoogleDefaultAsync(string service, string accountId, CancellationToken cancellationToken = default)
-    {
-        if (service is not ("gmail" or "drive" or "calendar"))
-            throw new ArgumentOutOfRangeException(nameof(service));
-
-        return SendForSuccessAsync(HttpMethod.Put, $"/integrations/google/defaults/{service}", new
-        {
-            providerAccountId = accountId
-        }, cancellationToken);
-    }
+        => SetProviderDefaultAsync("google", service, accountId, cancellationToken);
 
     public Task DisconnectGoogleAccountAsync(string accountId, CancellationToken cancellationToken = default)
-        => SendForSuccessAsync(HttpMethod.Delete, $"/integrations/google/accounts/{Uri.EscapeDataString(accountId)}", cancellationToken: cancellationToken);
-
-    private async Task<T> SendGoogleJsonAsync<T>(HttpMethod method, string path, object body, CancellationToken cancellationToken)
-    {
-        using var response = await SendAsync(token => CreateJsonRequest(method, path, body, token), cancellationToken);
-
-        return await JsonSerializer.DeserializeAsync<T>(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken)
-            ?? throw new InvalidOperationException("Missing integration response.");
-    }
+        => DisconnectProviderAccountAsync("google", accountId, cancellationToken);
 
     public Task<IntegrationsResponse> GetAvailableIntegrationsAsync(CancellationToken cancellationToken = default)
     {

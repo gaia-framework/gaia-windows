@@ -280,7 +280,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                     Quality = Quality, Background = Background, OutputFormat = OutputFormat,
                     OutputCompression = CanCompress ? (int)Compression : null,
                 };
-                if (!double.IsFinite(Count) || Count != Math.Truncate(Count) || !double.IsFinite(Compression) || Compression != Math.Truncate(Compression))
+                if (!double.IsInteger(Count) || !double.IsInteger(Compression))
                 { ErrorMessage = "Image count and compression must be whole numbers."; return; }
                 ErrorMessage = ImageGenerationOptionsPolicy.Validate(request, Capabilities);
                 if (HasError) return;

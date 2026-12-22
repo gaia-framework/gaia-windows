@@ -21,6 +21,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 "drive" => "Google Drive",
                 "outlook" => "Outlook",
                 "onedrive" => "OneDrive",
+                "contacts" => "Contacts",
                 "calendar" => "Calendar",
                 _ => "Other access"
             };

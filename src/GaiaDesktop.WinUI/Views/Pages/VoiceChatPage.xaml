@@ -290,6 +290,8 @@
                                 <TextBlock
                                     Style="{StaticResource VoiceMutedTextStyle}"
                                     Text="{x:Bind ViewModel.SelectedVoiceModel.DisplayLabel, Mode=OneWay}" />
+                                <Button Margin="0,4,0,0" Content="Review in Desk" Click="OpenDesk"
+                                        ToolTipService.ToolTip="Contacts, email and file requests" />
                             </StackPanel>
                         </Border>
                         <companion:CompanionStage x:Name="LiveHeader" Role="Full" Grid.ColumnSpan="2"

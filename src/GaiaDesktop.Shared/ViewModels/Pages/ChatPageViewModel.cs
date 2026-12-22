@@ -20,6 +20,7 @@ using GaiaDesktop.Shared.Models.Settings;
 using GaiaDesktop.Shared.Models.Realtime;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
+using GaiaDesktop.Shared.Models.Integrations;
 using GaiaDesktop.Shared.Services.Files;
 using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.Mappers.Interfaces;
@@ -95,7 +96,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private CancellationTokenSource? _realtimeDurationCts;
         private readonly HashSet<string> _realtimeUserTranscriptItemIds = new();
         private readonly Voice.RealtimePlayback _playback = new();
-        private DateTimeOffset? _realtimeCallStartedAt;
         private string _realtimeCallStatus = "Disconnected";
         private string _realtimeCallDurationText = "00:00";
         private ObservableCollection<ChatMessageViewModel> _messages = [];
@@ -156,6 +156,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public IAsyncRelayCommand<MessageContentItem> RejectRealtimeToolApprovalCommand { get; set; }
 
+        public RunInspectorViewModel? Inspector { get; }
+
+        public RunRenderTimings? RenderTimings => Inspector?.Timings;
+
+        public bool CanInspectConversation => Inspector is { Valid: true, ConversationAvailable: true } &&
+            !string.IsNullOrWhiteSpace(CurrentConversation?.Id);
+
+        public bool IsRenderWindowActive => _appNotificationService.IsWindowActive;
+
         public ChatPageViewModel(
             IDispatcherService dispatcherService,
             IUserSettingsService userSettingsService,
@@ -191,8 +200,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             Gaia.Sdk.Images.IImagesClient? paintedImages = null,
             Gaia.Sdk.Core.IGaiaTokenProvider? tokens = null,
             Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
-            ILiveCamera? liveCamera = null)
+            ILiveCamera? liveCamera = null,
+            GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null,
+            Gaia.Sdk.Runs.IRunsClient? inspectionClient = null,
+            RunExperienceService? experience = null,
+            MailScheduleLookup? mailSchedules = null)
         {
+            Inspector = inspectionClient != null && experience != null ? new(inspectionClient, experience) : null;
+            Interactive = interactive;
+            _mailSchedules = mailSchedules?.Bind();
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
             _subagentsService = subagentsService;
@@ -228,7 +244,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged += OnModelOptionsChanged;
             voiceCatalog = realtimeProviderService;
             voiceCallCoordinator = callCoordinator;
-            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera);
+            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService,
+                roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera, experience)
+            {
+                MailSchedules = mailSchedules
+            };
             LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
             CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
             {
@@ -263,7 +283,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             DeleteMessagesCommand = new AsyncRelayCommand(DeleteMessages, () => true);
             StopGeneratingResponseCommand = new AsyncRelayCommand(StopGeneratingResponseAsync, CanStopGeneratingResponse);
             SendMessageCommand = new AsyncRelayCommand(SendMessage, () => ComposerAvailable && MediaIssue == null);
-            RecordCommand = new AsyncRelayCommand(RecordAudio, () => true);
+            RecordCommand = new AsyncRelayCommand(RecordAudio);
             AttachVideoCommand = new AsyncRelayCommand(() => AttachFilesAsync("video"));
             AttachAudioCommand = new AsyncRelayCommand(() => AttachFilesAsync("audio"));
             AttachImageCommand = new AsyncRelayCommand(() => AttachFilesAsync("image"), () => true);
@@ -271,7 +291,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             EditChatCommand = new AsyncRelayCommand(EditChat, () => true);
             StartRealtimeCallCommand = new AsyncRelayCommand(StartRealtimeCallAsync, () => CanStartRealtimeCall);
             EndRealtimeCallCommand = new AsyncRelayCommand(EndRealtimeCallAsync, () => CanEndRealtimeCall);
-            ApproveRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "approve"));
+            ApproveRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(
+                contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "approve"), CanApproveInline);
             RejectRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "reject"));
         }
 
@@ -283,6 +304,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _isDisposed = true;
+            Inspector?.Dispose();
             _paintedLifetime.Cancel();
             _paintedLifetime.Dispose();
             StopSubagentRecovery();
@@ -303,7 +325,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             IsActiveViewModel = false;
             if (_userSessionService.ActiveConversationId == CurrentConversation?.Id)
                 _userSessionService.SetActiveConversation(null);
-            if (IsRecording) _ = DiscardDictationAsync();
             _ = StopGeneratingResponseAsync();
             _ = EndRealtimeCallAsync();
             LiveCall.MessageUpdated -= ApplyLiveTimelineMessage;
@@ -336,7 +357,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (detached)
             {
                 _messageReadAloudService.Stop();
-                if (IsRecording) _ = DiscardDictationAsync();
+                CancelDictation();
             }
             else
             {
@@ -436,6 +457,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             set
             {
+                if (!value)
+                    CancelDictation();
+
                 if (SetProperty(ref _isActiveViewModel, value))
                 {
                     if (!value) InvalidateApprovalContext();
@@ -455,17 +479,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (ReferenceEquals(_currentConversation, value))
                     return;
 
-                if (IsRecording) _ = DiscardDictationAsync();
+                CancelDictation();
                 StopSubagentRecovery();
                 ResetVoiceContext();
                 InvalidateApprovalContext();
                 _currentRunId = null;
                 _pausedRun = null;
                 RunPauseMessage = "";
+                Inspector?.Close();
+                RenderTimings?.Reset();
                 _currentConversation = value;
+                OnPropertyChanged(nameof(CanInspectConversation));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
                 OnPropertyChanged(nameof(IdentityLabel));
+                InteractiveRequested = false;
                 UpdateRunStatusActivity();
                 OnPropertyChanged(nameof(ImageEditingGuidance));
                 NotifyPaintedAreaChanged();
@@ -569,6 +597,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(IsRealtimeCallActive));
                 OnPropertyChanged(nameof(ShowTextComposer));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
+                OnPropertyChanged(nameof(ShowInteractiveRequest));
                 NotifyPaintedAreaChanged();
                 OnPropertyChanged(nameof(IsRealtimeCallPanelVisible));
                 OnPropertyChanged(nameof(CanStartRealtimeCall));
@@ -627,8 +656,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             NotifyModelInputChanged();
         }
 
-        private async Task RecordAudio()
+        private async Task RecordAudio(CancellationToken cancellationToken)
         {
+            if (_isDisposed || IsDetachedForCompanion)
+                return;
+
             var conversation = CurrentConversation;
             try
             {
@@ -640,7 +672,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!IsRecording)
                 {
                     await _audioService.RecordAudio();
-                    if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    if (cancellationToken.IsCancellationRequested || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
                     {
                         await DiscardDictationAsync();
                         return;
@@ -654,8 +686,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 IsRecording = false;
 
                 await using var stream = await _audioService.StopRecordingAudio();
-                var text = await _speechService.RecognizeSpeechAsync(stream);
-                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation)) return;
+                cancellationToken.ThrowIfCancellationRequested();
+                // A 401 can rotate credentials during recognition. Ignore late results without interrupting that refresh.
+                var text = await _speechService.RecognizeSpeechAsync(stream, CancellationToken.None);
+                if (cancellationToken.IsCancellationRequested || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    return;
 
                 if (string.IsNullOrWhiteSpace(text))
                 {
@@ -671,8 +706,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
-                if (!_isDisposed) _inAppNotificationService.Display(ex.Message);
+                if (!_isDisposed && !cancellationToken.IsCancellationRequested)
+                    _inAppNotificationService.Display(ex.Message);
             }
+        }
+
+        private void CancelDictation()
+        {
+            // Starting or transcribing is owned by the command. Between clicks the recorder is active.
+            if (RecordCommand is IAsyncRelayCommand command)
+                command.Cancel();
+
+            if (IsRecording)
+                _ = DiscardDictationAsync();
         }
 
         private async Task DiscardDictationAsync()
@@ -712,6 +758,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
+            => StartInstantChat(promptDto, isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+
+        public async Task InitializeDeskMailChatAsync()
+        {
+            // No account, recipient, provider text or selected review is copied to the composer.
+            await StartInstantChat(null, "new:desk:mail", fresh: false);
+            if (UserInput.Length == 0 && AttachedImages.Count == 0 && !HasSavedImageReferences)
+                UserInput = "Help me with my email. ";
+        }
+
+        private Task StartInstantChat(PromptDto? promptDto, string draftKey, bool? fresh = null)
         {
             var instructions = (promptDto != null && !string.IsNullOrEmpty(promptDto.Content)) ? promptDto.Content : null;
             var model = _userSettingsService.Get<string>(UserSettings.ChatModel) ?? ModelConstants.DefaultChatModel;
@@ -720,10 +777,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Title = "New Chat",
                 Model = model,
                 Id = null,
+                Fresh = fresh,
                 Instructions = instructions ?? string.Empty
             };
             _userSessionService.SetActiveConversation(null);
-            RestoreComposerDraft(isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
+            RestoreComposerDraft(draftKey);
             OnPropertyChanged(nameof(IsAssistantChat));
             NotifyModelInputChanged();
 
@@ -936,6 +994,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void OnUserSettingChanged(object? sender, string e)
         {
             if (e == UserSettings.ShowRunStatusAndDuration) UpdateRunStatusActivity();
+            if (e.StartsWith("Interactive.", StringComparison.Ordinal))
+            {
+                InteractiveRequested = false;
+                available = false;
+                OnPropertyChanged(nameof(ShowInteractiveRequest));
+                _ = DiscoverInteractiveAsync();
+            }
             OnPropertyChanged(nameof(ImageEditingGuidance));
             NotifyPaintedAreaChanged();
             OnPropertyChanged(nameof(ShowToolInvocations));
@@ -986,6 +1051,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     _pausedRun = null;
                     RunPauseMessage = "";
                     if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
+                    if (settledStatus == "completed" && chatResponseDto.RunId is { Length: > 0 } completedRun)
+                        _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == completedRun));
+
                     if (_activeRunAssistantMessage != null)
                     {
                         _activeRunAssistantMessage.IsAwaitingResponse = false;
@@ -1107,6 +1175,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             finally
             {
                 Interlocked.Exchange(ref _composerOperationActive, 0);
+                RenderTimings?.DiscardUnboundSend();
                 NotifyComposerAvailability();
             }
         }
@@ -1178,9 +1247,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             _userSessionService.ReportInteraction();
 
+            RenderTimings?.Send();
+
             // Creating a conversation, writing its title or preparing media may yield
             // while preferences load or change. A later opt-in applies to the next send.
             var consent = _expressiveConsent;
+            var interactive = UseInteractive;
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
@@ -1205,7 +1277,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages) || UserInput != message) return;
             }
 
-            if (!await PrepareConversationAsync(message))
+            // A text send is independent of the voice call lifetime.
+            if (!await PrepareConversationAsync(message, CancellationToken.None))
                 return;
 
             if (videoOptions != VideoOptions)
@@ -1214,13 +1287,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (audioOptions != AudioOptions || fastMode != FastModeEnabled)
+            if (audioOptions != AudioOptions || fastMode != FastModeEnabled || interactive != UseInteractive)
             {
                 _inAppNotificationService.Display("Model settings changed. Check them before sending again.");
                 return;
             }
 
-            var retainUntilAccepted = selection != null || attachedImageUris.Any(IsClip)
+            var retainUntilAccepted = InteractiveRequested || selection != null || attachedImageUris.Any(IsClip)
                 || (attachedImageUris.Count + savedImages.Count > 0 && InputLimits != null);
             if (retainUntilAccepted && (MediaIssue != null || message != UserInput
                 || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
@@ -1237,6 +1310,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
                 if (painted != null && (!ReferenceEquals(painted, PaintedArea) || message != UserInput
                     || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
+                InteractiveRequested = false;
                 if (UserInput == message) UserInput = string.Empty;
                 foreach (var path in attachedImageUris) AttachedImages.Remove(path);
                 foreach (var image in savedImages) SavedImageReferences.Remove(image);
@@ -1248,7 +1322,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!retainUntilAccepted) ClearSubmittedDraft();
             CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
                 && !string.IsNullOrWhiteSpace(message);
-            await SendChatRequest(message, videoOptions, audioOptions, fastMode, attachedImageUris, savedImages, selection,
+            await SendChatRequest(message, videoOptions, audioOptions, fastMode, interactive, attachedImageUris, savedImages, selection,
                 !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
@@ -1259,6 +1333,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            CancellationToken callToken = default;
             try
             {
                 _voiceDiagnostics.Reset();
@@ -1266,14 +1341,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 voiceEnding = false;
 
                 var lifetime = new CancellationTokenSource();
+                callToken = lifetime.Token;
                 _realtimeVoiceCts = lifetime;
 
                 if (voiceCallCoordinator != null)
-                    await voiceCallCoordinator.AcquireAsync(this, () => CloseRealtimeVoiceSessionAsync("Another voice call started"), lifetime.Token);
+                    await voiceCallCoordinator.AcquireAsync(this, () => CloseRealtimeVoiceSessionAsync("Another voice call started"), callToken);
 
-                await SetRealtimeCallStatusAsync("Connecting");
+                await SetRealtimeCallStatusAsync("Connecting", lifetime);
                 await UpdateRealtimeCallBindingsAsync();
-                if (!await PrepareConversationAsync("Voice Call") || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
+                callToken.ThrowIfCancellationRequested();
+                var prepared = await PrepareConversationAsync("Voice Call", callToken);
+                callToken.ThrowIfCancellationRequested();
+
+                if (!prepared || string.IsNullOrWhiteSpace(CurrentConversation?.Id))
                 {
                     _inAppNotificationService.Display("Create or select a conversation before starting voice.");
                     await CloseRealtimeVoiceSessionAsync("Conversation unavailable");
@@ -1281,16 +1361,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                lifetime.Token.ThrowIfCancellationRequested();
-
                 var selectedModel = SelectedVoiceModel;
                 var platform = selectedModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
                 _playback.Reset();
-                await SetRealtimeCallStatusAsync("Connecting");
+                await SetRealtimeCallStatusAsync("Connecting", lifetime);
+                callToken.ThrowIfCancellationRequested();
 
                 var connected = selectedModel != null
-                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id, cancellationToken: lifetime.Token)
-                    : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, lifetime.Token);
+                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id, cancellationToken: callToken)
+                    : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, callToken);
 
                 if (lifetime.IsCancellationRequested || voiceEnding || _isDisposed)
                 {
@@ -1303,24 +1382,53 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 _realtimeVoiceSession = connected;
-                await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.Begin(connected as ILiveVoiceSession,
-                    CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
-                        ? chat.Id : null, selectedModel));
+                bool OwnsCall() => !callToken.IsCancellationRequested && !voiceEnding && ReferenceEquals(connected, _realtimeVoiceSession);
 
-                if (_realtimeVoiceSession == null || !_realtimeVoiceSession.IsOpen)
+                await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    await SetRealtimeCallStatusAsync("Disconnected");
+                    if (OwnsCall())
+                        LiveCall.Begin(connected as ILiveVoiceSession,
+                            CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
+                                ? chat.Id : null, selectedModel);
+                });
+
+                if (!OwnsCall())
+                    return;
+
+                if (!connected.IsOpen)
+                {
+                    await SetRealtimeCallStatusAsync("Disconnected", lifetime);
+                    if (!OwnsCall())
+                        return;
+
                     _inAppNotificationService.Display("Unable to open realtime voice connection.");
                     await CloseRealtimeVoiceSessionAsync("Connection unavailable");
 
                     return;
                 }
 
-                await SetRealtimeCallStatusAsync("Configuring");
-                await _realtimeVoiceSession.ConfigureAsync(await BuildRealtimeVoiceConfigurePayloadAsync(), _realtimeVoiceCts.Token);
+                await SetRealtimeCallStatusAsync("Configuring", lifetime);
+                if (!OwnsCall())
+                    return;
+
+                var payload = await BuildRealtimeVoiceConfigurePayloadAsync(callToken);
+                if (!OwnsCall())
+                    return;
+
+                await connected.ConfigureAsync(payload, callToken);
+                if (!OwnsCall())
+                    return;
+
                 StartRealtimeCallTimer();
+
                 // Live socket/audio processing must not inherit the view's dispatcher context.
-                _ = connected is ILiveVoiceSession ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, lifetime.Token)) : ReceiveRealtimeVoiceLoopAsync(connected, lifetime.Token);
+                _ = connected is ILiveVoiceSession
+                    ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, callToken), callToken)
+                    : ReceiveRealtimeVoiceLoopAsync(connected, callToken);
+            }
+            catch (OperationCanceledException) when (callToken.IsCancellationRequested)
+            {
+                // End or navigation already owns shutdown for this attempt.
             }
             catch (Exception ex)
             {
@@ -1341,13 +1449,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             await CloseRealtimeVoiceSessionAsync("User ended voice call");
         }
 
-        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync()
+        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeVoiceConfigurePayloadAsync(CancellationToken callToken)
         {
             var instructions = CurrentConversation?.Instructions;
 
             if (string.IsNullOrWhiteSpace(instructions))
             {
-                instructions = await ResolveDefaultInstructionsWithFallbackAsync();
+                instructions = await ResolveDefaultInstructionsWithFallbackAsync(callToken);
             }
 
             return new RealtimeVoiceConfigureOptions
@@ -1370,7 +1478,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return null;
             }
 
-            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var selectedTools = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveTools.Regular).ToArray();
 
             return selectedTools.Length == 0 ? Array.Empty<ToolReference>() : selectedTools.Select(name => new ToolReference { Name = name }).ToArray();
         }
@@ -1438,10 +1548,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (voiceEnding && value.TryGetProperty("type", out var type) && type.GetString() == "voice.session.ready")
                 return;
 
+            var owner = _realtimeVoiceSession;
             var wasReady = LiveCall.Ready;
             await LiveCall.ApplyAsync(value);
 
-            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !voiceEnding)
+            if (!wasReady && LiveCall.Ready && !LiveCall.UsesRtc && !voiceEnding &&
+                owner != null && ReferenceEquals(owner, _realtimeVoiceSession))
                 await _realtimeAudioSession.StartRecordingAsync();
         }
 
@@ -1486,8 +1598,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             switch (type)
             {
                 case "realtime.configured":
-                    await SetRealtimeCallStatusAsync("Ready");
-                    await _realtimeAudioSession.StartRecordingAsync();
+                    if (_realtimeVoiceCts is { } lifetime)
+                    {
+                        await SetRealtimeCallStatusAsync("Ready", lifetime);
+                        if (IsCurrentVoiceCall(lifetime))
+                            await _realtimeAudioSession.StartRecordingAsync();
+                    }
                     break;
                 case "conversation.entry.delta":
                     await ApplyRealtimeMessageDeltaAsync(jsonData);
@@ -2030,20 +2146,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void StartRealtimeCallTimer()
         {
-            _realtimeCallStartedAt = DateTimeOffset.UtcNow;
-            _realtimeDurationCts?.Cancel();
-            _realtimeDurationCts?.Dispose();
-            _realtimeDurationCts = new CancellationTokenSource();
-            _ = Task.Run(() => RunRealtimeCallTimerAsync(_realtimeDurationCts.Token));
+            StopRealtimeCallTimer();
+            var startedAt = DateTimeOffset.UtcNow;
+            var timer = new CancellationTokenSource();
+            var token = timer.Token;
+            _realtimeDurationCts = timer;
+            _ = Task.Run(() => RunRealtimeCallTimerAsync(startedAt, token), token);
         }
 
-        private async Task RunRealtimeCallTimerAsync(CancellationToken cancellationToken)
+        private async Task RunRealtimeCallTimerAsync(DateTimeOffset startedAt, CancellationToken cancellationToken)
         {
-            while (!cancellationToken.IsCancellationRequested && _realtimeCallStartedAt.HasValue)
+            while (!cancellationToken.IsCancellationRequested)
             {
-                var elapsed = DateTimeOffset.UtcNow - _realtimeCallStartedAt.Value;
+                var elapsed = DateTimeOffset.UtcNow - startedAt;
                 var formatted = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
-                await SetRealtimeCallDurationTextAsync(formatted);
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (!cancellationToken.IsCancellationRequested)
+                        RealtimeCallDurationText = formatted;
+                });
 
                 try
                 {
@@ -2058,20 +2179,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void StopRealtimeCallTimer()
         {
-            _realtimeCallStartedAt = null;
-            _realtimeDurationCts?.Cancel();
-            _realtimeDurationCts?.Dispose();
-            _realtimeDurationCts = null;
+            var timer = Interlocked.Exchange(ref _realtimeDurationCts, null);
+            timer?.Cancel();
+            timer?.Dispose();
         }
 
-        private Task SetRealtimeCallStatusAsync(string status)
-        {
-            return _dispatcherService.RunOnUIThreadAsync(() => RealtimeCallStatus = status);
-        }
+        private bool IsCurrentVoiceCall(CancellationTokenSource lifetime) =>
+            !voiceEnding && !_isDisposed && !lifetime.IsCancellationRequested && ReferenceEquals(lifetime, _realtimeVoiceCts);
 
-        private Task SetRealtimeCallDurationTextAsync(string durationText)
+        private Task SetRealtimeCallStatusAsync(string status, CancellationTokenSource lifetime)
         {
-            return _dispatcherService.RunOnUIThreadAsync(() => RealtimeCallDurationText = durationText);
+            return _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (IsCurrentVoiceCall(lifetime))
+                    RealtimeCallStatus = status;
+            });
         }
 
         private Task UpdateRealtimeCallBindingsAsync()
@@ -2112,7 +2234,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return "Realtime voice error.";
         }
 
-        private async Task<bool> PrepareConversationAsync(string message)
+        private async Task<bool> PrepareConversationAsync(string message, CancellationToken cancellationToken)
         {
             var conversation = CurrentConversation;
 
@@ -2147,7 +2269,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (string.IsNullOrWhiteSpace(conversation.Instructions))
             {
-                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync() ?? string.Empty;
+                conversation.Instructions = await ResolveDefaultInstructionsWithFallbackAsync(cancellationToken) ?? string.Empty;
             }
 
             if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
@@ -2156,6 +2278,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (discussion != null && (!await CheckDiscussionAsync(discussion, conversation) || UserInput != message))
                 return false;
 
+            cancellationToken.ThrowIfCancellationRequested();
             var newConversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
             {
                 Title = discussion == null ? title : "Insight discussion",
@@ -2187,15 +2310,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             conversation.Id = newConversation.Id;
             conversation.Fresh = newConversation.Fresh;
             conversation.WorkUpdates = newConversation.WorkUpdates;
+            OnPropertyChanged(nameof(CanInspectConversation));
             OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
             conversation.Title = newConversation.Title;
             return true;
         }
 
-        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync()
+        private async Task<string?> ResolveDefaultInstructionsWithFallbackAsync(CancellationToken cancellationToken)
         {
             var resolution = await _defaultPromptResolver.ResolveAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
             switch (resolution.Status)
             {
@@ -2307,11 +2432,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task<Gaia.Sdk.Contracts.Dto.Media.MediaDto?> LoadMediaForRefreshAsync(string mediaId)
         {
-            return await _mediaService.GetAsync(mediaId);
+            // History, delivery retries and opens can share this request across conversation changes.
+            return await _mediaService.GetAsync(mediaId, CancellationToken.None);
         }
 
         private async Task SendChatRequest(string message, VideoUnderstandingOptions? videoOptions,
-            AudioUnderstandingOptions? audioOptions, bool fastMode,
+            AudioUnderstandingOptions? audioOptions, bool fastMode, bool interactive,
             List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
             ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
         {
@@ -2366,6 +2492,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
+                    nativeRequest.Interactive = interactive && UseInteractive;
                     nativeRequest.ImageEditSelection = selection;
                     nativeRequest.VideoUnderstanding = videoOptions;
                     nativeRequest.AudioUnderstanding = audioOptions;
@@ -2469,9 +2596,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         _computerTarget = placementTarget with { WorkspaceId = null };
 
                     if (completedWithAssistantMessage)
-                    {
                         MarkActiveRunAssistantMessageComplete();
-                    }
                 });
             }
         }
@@ -2516,6 +2641,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (existing != null)
             {
                 ApplyKnownApprovalSubmission(existing);
+                existing.CheckMailPreview(approvalMessage.Approval);
 
                 if (!approvalMessage.IsPending)
                     existing.MarkDecisionRecorded(approvalMessage.Approval.Status);
@@ -2525,6 +2651,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 return;
             }
+
+            if (approvalMessage.ShowApprovalForm)
+                RenderTimings?.Approval(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
 
             foreach (var previous in Messages.OfType<ToolApprovalMessageViewModel>().Where(item => item.RunId == approvalMessage.RunId && item.ConversationId == approvalMessage.ConversationId && item.Approval.ApprovalRequestId != approvalMessage.Approval.ApprovalRequestId))
             {
@@ -2564,6 +2693,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             try
             {
+                RenderTimings?.Decision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
                 if (string.Equals(decision, "approve", StringComparison.Ordinal))
                 {
                     await _runService.ApproveRunApprovalAsync(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId, cancellationToken);
@@ -2575,6 +2705,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
+                RenderTimings?.DiscardDecision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
                 _loggerService.Error(ex, "Run approval submission was not acknowledged.");
 
                 if (IsCurrentApproval(approvalMessage, contextVersion))
@@ -2596,8 +2727,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await ContinueAcknowledgedApprovalAsync(approvalMessage, contextVersion, cancellationToken);
         }
 
+        // Legacy voice calls can name a single tool without supplying a gated call list.
+        private static bool CanApproveInline(MessageContentItem? item)
+        {
+            static bool RequiresReview(string? tool) => ToolApprovalEnvelopePolicy.IsDeskPreparation(tool)
+                || tool != null && MailTrackingReview.Supports(tool);
+
+            return !RequiresReview(item?.FunctionName) && item?.PendingApproval?.GatedToolCalls?
+                .Any(call => RequiresReview(call?.ToolName)) != true;
+        }
+
         private async Task ProcessInlineRealtimeToolApprovalDecisionAsync(MessageContentItem? contentItem, string decision)
         {
+            if (decision == "approve" && !CanApproveInline(contentItem))
+                return;
+
             var contextVersion = _approvalContextVersion;
             var session = _realtimeVoiceSession;
             var approvalRequestId = contentItem?.PendingApproval?.ApprovalRequestId;
@@ -3319,12 +3463,18 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             RemoveActiveRunAssistantMessage();
         }
 
-        private void MarkActiveRunAssistantMessageComplete()
+        private void MarkActiveRunAssistantMessageComplete(string? resumedRun = null)
         {
+            if (resumedRun != null)
+                _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == resumedRun));
+            else if (_activeRunAssistantMessage is { Answers.Count: > 0 } answer)
+                _ = AttachSavedAnswersAsync([answer]);
+
             if (_activeRunAssistantMessage != null && Messages.Contains(_activeRunAssistantMessage))
             {
                 _activeRunAssistantMessage.IsAwaitingResponse = false;
                 _activeRunAssistantMessage.IsTransientRunMessage = false;
+                RenderTimings?.Complete(resumedRun ?? _activeRunAssistantMessage.SourceRunId, _activeRunAssistantMessage);
                 newMessageIndex = Messages.IndexOf(_activeRunAssistantMessage);
             }
 
