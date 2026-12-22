@@ -13,12 +13,33 @@ using GaiaDesktop.Shared.ViewModels.Dialogs;
 using GaiaDesktop.Shared.Services.Models;
 using GaiaDesktop.Shared.Models.Chat;
 using GaiaDesktop.Shared.Models.Dialogs;
+using GaiaDesktop.Shared.Models.Settings;
 using GaiaDesktop.Services.Events;
 
 namespace GaiaDesktop.Tests;
 
 public sealed class ChatImageDraftSettingsTests
 {
+    [Theory]
+    [InlineData(true, "layerize_image", "Ask to separate")]
+    [InlineData(true, "edit_image, layerize_image", "Describe your edits or ask to separate")]
+    [InlineData(true, "edit_image", "Describe your image edits")]
+    [InlineData(false, "edit_image,layerize_image", "Enable image tools")]
+    public void SavedImageGuidanceReflectsEnabledTools(bool enabled, string tools, string expected)
+    {
+        using var page = CreateViewModel((method, args) => method.Name switch
+        {
+            "FindModel" => new ModelInfo { SupportsTools = true },
+            "Get" when Equals(args?[0], UserSettings.ToolsEnabled) => enabled,
+            "Get" when Equals(args?[0], UserSettings.SelectedTools) => tools,
+            _ => InterfaceStub.Empty(method.ReturnType),
+        });
+        page.CurrentConversation = new() { Model = "regular" };
+        page.ApplyImageCapabilities(new() { Enabled = true });
+
+        Assert.StartsWith(expected, page.ImageEditingGuidance, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(null, "", null)]
     [InlineData("project", "", null)]

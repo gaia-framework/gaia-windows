@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5gTc2ZlbFA9c051AvmKoQaC71paINZaThjOpgE8q6do='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PQS+k0fJeU7i8bp65gKgRyAxuMI7fcv+UIcepEllaBc='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Edit layers</title>
 <style>
 :root {
@@ -299,6 +299,7 @@ function readScene(xml) {
         throw new Error('The provider returned no editable layers.');
     return { root, elements: all, layers, width, height };
 }
+
 function editText(element, original, replacement) {
     const text = replacement.slice(0, 4000);
     element.textContent = text;
@@ -683,6 +684,7 @@ function setFields() {
 
 function changed() {
   clearTimeout(textRefresh);
+  textRefresh = undefined;
   setFields();
   showImage(edits);
   notify({ type: 'dirty', dirty: edits !== savedEdits });
@@ -778,7 +780,9 @@ window.gaiaLayers = Object.freeze({
     if (!submitted) return;
     savedEdits = submitted;
     submitted = undefined;
-    changed();
+    // Saving is asynchronous. Leave any new values being typed in the inspector alone.
+    notify({ type: 'dirty', dirty: edits !== savedEdits });
+    say('');
   },
   saveFailed() {
     submitted = undefined;
@@ -800,18 +804,25 @@ byId('undo').onclick = () => {
   linking = false;
   changed();
 };
-// Keep edits available for Save immediately. Redrawing a large embedded image can wait until typing pauses.
+// Redraw after a pause or on blur, before the user starts typing in another property.
 const textInput = byId('textValue');
-textInput.onblur = () => { typing = false; };
+textInput.onblur = () => {
+  typing = false;
+  if (textRefresh !== undefined) changed();
+};
+
 textInput.oninput = textInput.onchange = () => {
   if (!textProperty) return;
+
   const index = textProperty.index;
   if (textInput.value === (edits[index]?.text ?? textProperty.text)) return;
   if (!typing) undoStack = [...undoStack.slice(-39), edits];
+
   typing = true;
   edits = {...edits, [index]: {...edits[index], text: textInput.value}};
   byId('undo').disabled = false;
   notify({ type: 'dirty', dirty: true });
+
   clearTimeout(textRefresh);
   textRefresh = setTimeout(changed, 180);
 };

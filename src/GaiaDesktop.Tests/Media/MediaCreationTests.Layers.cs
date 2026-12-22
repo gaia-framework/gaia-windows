@@ -138,7 +138,10 @@ public sealed partial class MediaCreationTests
             """);
         var tool = new MessageContentItem
         {
-            Type = "tool_invocation", FunctionName = "layerize_image", Status = "running", DisplayResult = result,
+            Type = "tool_invocation",
+            FunctionName = "layerize_image",
+            Status = "running",
+            DisplayResult = result,
         };
 
         Assert.True(tool.IsImageToolRunning);
@@ -153,5 +156,39 @@ public sealed partial class MediaCreationTests
 
         tool.DisplayResult = JsonSerializer.Deserialize<JsonElement>("""{"images":[{"mediaId":"saved"}]}""");
         Assert.Empty(tool.ToolImages);
+    }
+
+    [Fact]
+    public void ChatKeepsTheSamePreviewOnUrlRotationButRebindsForAnotherPreparedDocument()
+    {
+        var tool = new MessageContentItem
+        {
+            Type = "tool_invocation",
+            FunctionName = "layerize_image",
+            Status = "completed",
+        };
+
+        void Update(string document, string url)
+        {
+            tool.DisplayResult = JsonSerializer.SerializeToElement(new
+            {
+                images = new[] { new { mediaId = "poster", url } },
+                layerDocumentId = document,
+            });
+        }
+
+        Update("first", "https://storage.test/one");
+        var first = Assert.Single(tool.ToolImages);
+        Update("first", "https://storage.test/two");
+
+        Assert.Same(first, Assert.Single(tool.ToolImages));
+        Assert.Equal("https://storage.test/two", first.Url);
+
+        Update("second", "https://storage.test/two");
+        var next = Assert.Single(tool.ToolImages);
+
+        Assert.NotSame(first, next);
+        Assert.Equal("second", next.LayerDocumentId);
+        Assert.Equal("Editable layers", tool.ToolImageHeading);
     }
 }

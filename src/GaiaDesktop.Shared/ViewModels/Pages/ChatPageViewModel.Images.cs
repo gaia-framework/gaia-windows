@@ -307,13 +307,26 @@ public partial class ChatPageViewModel
             if (_imageDiscoveryFailed) return "Image editing availability could not be checked. Retry discovery before editing.";
             if (_editingCapabilities?.Enabled != true) return "Image editing is unavailable on this server.";
             if (model?.SupportsTools != true) return "This chat model does not advertise image-editing tools. Choose a compatible chat model.";
-            if (IsAssistantChat) return "This assistant controls its own tools. Image Editing must be enabled in its assistant configuration; approval may be required.";
-            var selected = (_userSettingsService.Get<string>(UserSettings.SelectedTools) ?? "")
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return _userSettingsService.Get<bool>(UserSettings.ToolsEnabled) && selected.Contains("edit_image", StringComparer.Ordinal)
-                ? "Image Editing is on. Describe your changes; approval may be required."
-                : "Image Editing is off. Enable edit_image in Settings → Tools to request an edit.";
+            if (IsAssistantChat) return "This assistant controls which image tools are available. Approval may be required.";
+
+            return SelectedImageToolGuidance();
         }
+    }
+
+    private string SelectedImageToolGuidance()
+    {
+        var selected = _userSettingsService.Get<bool>(UserSettings.ToolsEnabled)
+            ? _userSettingsService.Get<string>(UserSettings.SelectedTools)
+            : null;
+        var tools = (selected ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        return (tools.Contains("edit_image"), tools.Contains("layerize_image")) switch
+        {
+            (true, true) => "Describe your edits or ask to separate this image into layers. Approval may be required.",
+            (false, true) => "Ask to separate this image into layers. Approval may be required.",
+            (true, false) => "Describe your image edits. Approval may be required.",
+            _ => "Enable image tools in Media tools to request an edit.",
+        };
     }
 
     public void ApplyImageCapabilities(ImageEditingCapabilities? capabilities, bool failed = false)

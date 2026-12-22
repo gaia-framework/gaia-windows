@@ -166,7 +166,8 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
             (true, _, _) => "Saving edits…",
             (_, true, _) => "Unsaved edits",
             (_, _, true) => "Saved on this device",
-            _ => "Preparing local draft…",
+            _ when _preparing => "Preparing local draft…",
+            _ => "Draft unavailable. Export a copy to keep your work.",
         };
 
         if (!_dirty && Discard.Visibility == Visibility.Visible)
@@ -452,6 +453,7 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
     {
         _pendingExport = null;
         if (_closed) return;
+
         IsSecondaryButtonEnabled = true;
         SetStatus(status);
     }
@@ -461,10 +463,13 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
         var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(_media.FileName) + "-edited" };
         picker.FileTypeChoices.Add(format.ToUpperInvariant(), new List<string> { "." + format });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
+
         var file = await picker.PickSaveFileAsync();
         if (file == null || _closed) return false;
+
         var bytes = format == "svg" ? Encoding.UTF8.GetBytes(data) : Convert.FromBase64String(data);
         await FileIO.WriteBytesAsync(file, bytes);
+
         return true;
     }
 
