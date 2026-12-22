@@ -4499,6 +4499,166 @@ public sealed record CoreConversationDelegation
     public required bool Enabled { get; init; }
 }
 
+public sealed record CoreConversationInspection
+{
+    [JsonPropertyName("conversationId")]
+    public required string ConversationId { get; init; }
+    [JsonPropertyName("turns")]
+    public required List<CoreConversationInspectionTurnsItem> Turns { get; init; }
+    [JsonPropertyName("usage")]
+    public required CoreConversationInspectionUsage Usage { get; init; }
+    [JsonPropertyName("childUsage")]
+    public required CoreConversationInspectionChildUsage ChildUsage { get; init; }
+    [JsonPropertyName("models")]
+    public required List<CoreConversationInspectionModelsItem> Models { get; init; }
+    [JsonPropertyName("toolCalls")]
+    public required long ToolCalls { get; init; }
+    [JsonPropertyName("childRuns")]
+    public required long ChildRuns { get; init; }
+    [JsonPropertyName("modelSwitches")]
+    public required long ModelSwitches { get; init; }
+    [JsonPropertyName("partial")]
+    public required bool Partial { get; init; }
+    [JsonPropertyName("nextBefore")]
+    public string? NextBefore { get; init; }
+}
+
+public sealed record CoreConversationInspectionChildUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
+public sealed record CoreConversationInspectionModelsItem
+{
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("usage")]
+    public required CoreConversationInspectionModelsItemUsage Usage { get; init; }
+}
+
+public sealed record CoreConversationInspectionModelsItemUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
+public sealed record CoreConversationInspectionTurnsItem
+{
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("completedAt")]
+    public string? CompletedAt { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("historyMessages")]
+    public long? HistoryMessages { get; init; }
+    [JsonPropertyName("inputContextTokens")]
+    public long? InputContextTokens { get; init; }
+    [JsonPropertyName("toolCalls")]
+    public required long ToolCalls { get; init; }
+    [JsonPropertyName("childRuns")]
+    public required long ChildRuns { get; init; }
+    [JsonPropertyName("usage")]
+    public required CoreConversationInspectionTurnsItemUsage Usage { get; init; }
+    [JsonPropertyName("versions")]
+    public CoreConversationInspectionTurnsItemVersions? Versions { get; init; }
+}
+
+public sealed record CoreConversationInspectionTurnsItemUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
+public sealed record CoreConversationInspectionTurnsItemVersions
+{
+    [JsonPropertyName("instructions")]
+    public string? Instructions { get; init; }
+    [JsonPropertyName("tools")]
+    public string? Tools { get; init; }
+    [JsonPropertyName("settings")]
+    public string? Settings { get; init; }
+    [JsonPropertyName("agent")]
+    public string? Agent { get; init; }
+    [JsonPropertyName("release")]
+    public string? Release { get; init; }
+}
+
+public sealed record CoreConversationInspectionUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
 public sealed record CoreConversationToolsItem
 {
     [JsonPropertyName("name")]
@@ -5463,6 +5623,8 @@ public sealed record CoreRunExecutionStatus
 
 public sealed record CoreRunInspection
 {
+    [JsonPropertyName("versions")]
+    public CoreRunInspectionVersions? Versions { get; init; }
     [JsonPropertyName("diagnostics")]
     public CoreRunInspectionDiagnostics? Diagnostics { get; init; }
     [JsonPropertyName("tree")]
@@ -5655,6 +5817,20 @@ public sealed record CoreRunInspectionUsage
     public required long MissingTokenReports { get; init; }
     [JsonPropertyName("unpriced")]
     public required long Unpriced { get; init; }
+}
+
+public sealed record CoreRunInspectionVersions
+{
+    [JsonPropertyName("instructions")]
+    public string? Instructions { get; init; }
+    [JsonPropertyName("tools")]
+    public string? Tools { get; init; }
+    [JsonPropertyName("settings")]
+    public string? Settings { get; init; }
+    [JsonPropertyName("agent")]
+    public string? Agent { get; init; }
+    [JsonPropertyName("release")]
+    public string? Release { get; init; }
 }
 
 public sealed record CoreRunPolicyRevision
@@ -8363,6 +8539,10 @@ public sealed record GetRunExperienceConfigResponse
     public required double SampleRate { get; init; }
     [JsonPropertyName("inspectionEnabled")]
     public required bool InspectionEnabled { get; init; }
+    [JsonPropertyName("conversationInspectionEnabled")]
+    public bool? ConversationInspectionEnabled { get; init; }
+    [JsonPropertyName("coverageEnabled")]
+    public bool? CoverageEnabled { get; init; }
 }
 
 public sealed record GetToolOperationApprovalResponse
@@ -12147,6 +12327,18 @@ public sealed record RecordRunExperienceBody
     public required string Platform { get; init; }
     [JsonPropertyName("samples")]
     public required List<RecordRunExperienceBodySamplesItem> Samples { get; init; }
+    [JsonPropertyName("coverage")]
+    public List<RecordRunExperienceBodyCoverageItem>? Coverage { get; init; }
+}
+
+public sealed record RecordRunExperienceBodyCoverageItem
+{
+    [JsonPropertyName("stage")]
+    public required string Stage { get; init; }
+    [JsonPropertyName("outcome")]
+    public required string Outcome { get; init; }
+    [JsonPropertyName("count")]
+    public required long Count { get; init; }
 }
 
 public sealed record RecordRunExperienceBodySamplesItem

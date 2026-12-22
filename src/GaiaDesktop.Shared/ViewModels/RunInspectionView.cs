@@ -29,6 +29,7 @@ public sealed partial class RunInspectionView
         Duration = Elapsed(source.CreatedAt, source.CompletedAt);
         Tokens = TokenPair(usage);
         Usage = Accounting(usage);
+        Versions = DescribeVersions(source.Versions);
         Events = source.Timeline.Select(Describe).ToList();
         Preview = Events.Count > 8 ? [.. Events.Take(7), Events[^1]] : Events;
         Timing = Waterfall(source);
@@ -54,6 +55,8 @@ public sealed partial class RunInspectionView
     public string? Loki { get; }
     public bool CanRate => Source.FeedbackEnabled && Source.Status is "completed" or "failed" or "cancelled";
     public IReadOnlyList<InspectionFact> Usage { get; }
+    public IReadOnlyList<InspectionFact> Versions { get; }
+    public bool HasVersions => Versions.Count > 0;
     public IReadOnlyList<InspectionFact> Context { get; }
     public IReadOnlyList<InspectionFact> TreeUsage { get; }
     public IReadOnlyList<InspectionRow> Tree { get; }
@@ -61,6 +64,7 @@ public sealed partial class RunInspectionView
     public IReadOnlyList<InspectionRow> Preview { get; }
     public IReadOnlyList<InspectionTiming> Timing { get; }
     public bool LongHistory => Preview.Count < Events.Count;
+    public bool HasTimeline => Events.Count > 0;
     public bool HasTree => Tree.Count > 1 || Source.Tree?.Partial == true;
     public bool HasTiming => Timing.Count > 0;
 
@@ -140,7 +144,27 @@ public sealed partial class RunInspectionView
         return result;
     }
 
-    private static List<InspectionFact> Accounting(RunInspectionUsage usage) =>
+    private static List<InspectionFact> DescribeVersions(RunInspectionVersions? versions)
+    {
+        if (versions == null)
+            return [];
+
+        var facts = new List<InspectionFact>();
+        void Add(string name, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                facts.Add(new(name, value));
+        }
+
+        Add("Release", versions.Release);
+        Add("Agent", versions.Agent);
+        Add("Instructions", versions.Instructions);
+        Add("Tools", versions.Tools);
+        Add("Settings", versions.Settings);
+        return facts;
+    }
+
+    internal static List<InspectionFact> Accounting(RunInspectionUsage usage) =>
     [
         new("Reservations", Count(usage.Reservations)),
         new("Input tokens", Count(usage.InputTokens)),
@@ -239,11 +263,11 @@ public sealed partial class RunInspectionView
             details, item.Kind == "subagent" ? item.RunId : null);
     }
 
-    private static string TokenPair(RunInspectionUsage usage) => $"{Count(usage.InputTokens)} in / {Count(usage.OutputTokens)} out";
+    internal static string TokenPair(RunInspectionUsage usage) => $"{Count(usage.InputTokens)} in / {Count(usage.OutputTokens)} out";
 
-    private static string Count(long? value) => value?.ToString("N0", CultureInfo.CurrentCulture) ?? "—";
+    internal static string Count(long? value) => value?.ToString("N0", CultureInfo.CurrentCulture) ?? "—";
 
-    private static string Elapsed(DateTimeOffset start, DateTimeOffset? end) => Interval((end - start)?.TotalMilliseconds);
+    internal static string Elapsed(DateTimeOffset start, DateTimeOffset? end) => Interval((end - start)?.TotalMilliseconds);
 
     private static string Interval(double? ms) => ms switch
     {
@@ -254,12 +278,12 @@ public sealed partial class RunInspectionView
         _ => $"{Math.Floor(ms.Value / 60000)} min {Math.Floor(ms.Value % 60000 / 1000)} s",
     };
 
-    private static string Join(params string?[] values) => string.Join(" · ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
+    internal static string Join(params string?[] values) => string.Join(" · ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
 
     [GeneratedRegex("([a-z0-9])([A-Z])", RegexOptions.CultureInvariant)]
     private static partial Regex WordBreak();
 
-    private static string Label(string? token)
+    internal static string Label(string? token)
     {
         if (string.IsNullOrWhiteSpace(token))
             return string.Empty;

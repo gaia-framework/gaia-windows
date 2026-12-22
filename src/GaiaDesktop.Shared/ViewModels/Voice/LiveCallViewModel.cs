@@ -236,7 +236,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
             if (outputMuted)
             {
-                _playbackMeasurement = null;
+                StopPlaybackMeasurement();
                 audio.ClearPlayer();
             }
 
@@ -329,6 +329,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         presentation = new VoicePresentationQueue(dispatcher);
         data?.StopReplay();
         session = current;
+        StopPlaybackMeasurement();
         _playbackMeasurement = current != null && _experience != null ? new(_experience) : null;
         textAllowed = true;
         cameraModelId = selectedModel is { IsLive: true, Capabilities.ContinuousVideo: true } ? selectedModel.Id : null;
@@ -614,7 +615,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         if (type == "voice.playback.clear")
         {
             audio.ClearPlayer();
-            _playbackMeasurement = null;
+            StopPlaybackMeasurement();
             PlaybackInterrupts++;
             UpdateCaptionPreview(value, "assistant", null, "");
 
@@ -811,9 +812,14 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
     public void StopAudio() => PauseAudio("Disconnected");
 
+    private void StopPlaybackMeasurement()
+    {
+        Interlocked.Exchange(ref _playbackMeasurement, null)?.Stop();
+    }
+
     private void PauseAudio(string nextStatus)
     {
-        _playbackMeasurement = null;
+        StopPlaybackMeasurement();
         Status = nextStatus;
         Ready = false;
         recording = false;

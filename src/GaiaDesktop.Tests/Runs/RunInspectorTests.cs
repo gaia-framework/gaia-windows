@@ -9,7 +9,7 @@ using GaiaDesktop.Shared.ViewModels;
 
 namespace GaiaDesktop.Tests;
 
-public sealed class RunInspectorTests
+public sealed partial class RunInspectorTests
 {
     private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch;
 
@@ -266,6 +266,7 @@ public sealed class RunInspectorTests
 
         Assert.DoesNotContain("private", report);
         using var document = JsonDocument.Parse(report);
+        Assert.False(document.RootElement.TryGetProperty("coverage", out _));
         var samples = document.RootElement.GetProperty("samples").EnumerateArray().ToArray();
         Assert.All(samples, sample => Assert.InRange(sample.GetProperty("durationMs").GetInt32(), 0, 3_600_000));
         Assert.Equal(["first_activity", "first_text", "approval_visible", "caught_up", "approval_resume", "final_render", "voice_playback"],

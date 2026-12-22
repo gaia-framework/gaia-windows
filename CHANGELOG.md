@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use **Chat actions → Inspect conversation** to compare turns, token usage and costs by model. Open a turn to review its run and recorded versions. Gaia.Sdk also supports conversation pages and optional aggregate timing coverage.
 - Inspect chat Runs and delegated work from messages and status rows. Review timings, token coverage and approval waits, submit optional feedback and save sanitized evaluation samples on compatible servers.
 - Gaia.Sdk 4.9.0 adds Run inspection, evaluation export, feedback and opt-in client experience methods with defaults for existing `IRunsClient` implementations.
 - Handle integration callbacks when Windows supplies only the protocol interface. The remote desktop viewer now communicates only through its Windows WebView2 host.

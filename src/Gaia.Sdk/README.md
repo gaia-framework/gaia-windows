@@ -8,7 +8,9 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 Resolve `Gaia.Sdk.Runs.IRunsClient` and read `GetRunExperienceConfigAsync` once per signed-in endpoint. Treat failed discovery as unavailable on older servers. When `InspectionEnabled` is true, use `GetRunInspectionAsync(runId)` to fetch a private snapshot. `GetRunEvaluationSampleAsync(runId)` returns a separate sanitized export. Only offer `SubmitRunFeedbackAsync` for terminal runs with `FeedbackEnabled`. The methods accept cancellation tokens.
 
-`ReportRunExperienceAsync` accepts 1–24 content-free timing samples when the server opts in. Apply the advertised sample rate before collecting timings. See [Run inspection](../../docs/run-inspection.md) for the Windows measurement boundaries and exclusions.
+When both `InspectionEnabled` and `ConversationInspectionEnabled` are true, call `GetConversationInspectionAsync(conversationId)`. Pass its optional `NextBefore` value as `before` for the next page of older turns. Page totals include child usage once. Use a turn's `RunId` for run details, including optional `Versions`.
+
+Apply the advertised sample rate before collecting timings. On older servers `ReportRunExperienceAsync` accepts 1–24 content-free timing samples. When sampling is enabled and `CoverageEnabled` is true, use `ReportRunExperienceBatchAsync` with up to 24 samples and up to 21 unique stage and outcome pairs. Count only `started`, `discarded` and `dropped`. Counts range from 1 to 1,000,000. Either list can be empty when the other has data. See [Run inspection](../../docs/run-inspection.md) for Windows measurement boundaries and exclusions.
 
 ## Music generation
 

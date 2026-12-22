@@ -443,10 +443,11 @@ The Computers additions and generated protocol client were checked against the b
 | `getRunToolResult` | `GetRunToolResultAsync` | `RunsRequests.GetRunToolResult` |
 | `getRunExecutionStatus` | `GetRunExecutionStatusAsync` | `RunsRequests.GetRunExecutionStatus` |
 | `getRunInspection` | `GetRunInspectionAsync` | `RunsRequests.GetRunInspection` |
+| `getConversationInspection` | `GetConversationInspectionAsync` | `RunsRequests.GetConversationInspection` |
 | `getRunEvaluationSample` | `GetRunEvaluationSampleAsync` | `RunsRequests.GetRunEvaluationSample` |
 | `rateRun` | `SubmitRunFeedbackAsync` | `RunsRequests.RateRun` |
 | `getRunExperienceConfig` | `GetRunExperienceConfigAsync` | `RunsRequests.GetRunExperienceConfig` |
-| `recordRunExperience` | `ReportRunExperienceAsync` | `RunsRequests.RecordRunExperience` |
+| `recordRunExperience` | `ReportRunExperienceAsync`, `ReportRunExperienceBatchAsync` | `RunsRequests.RecordRunExperience` |
 | `extendExecutionPolicy` | `ExtendRunExecutionPolicyAsync` | `RunsRequests.ExtendRunExecutionPolicy` |
 | `extendSharedBudget` | `ExtendRunSharedBudgetAsync` | `RunsRequests.ExtendRunSharedBudget` |
 | `resumeInterruptedRun` | `ResumeInterruptedRunAsync` | `RunsRequests.ResumeInterruptedRun` |

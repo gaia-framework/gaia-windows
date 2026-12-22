@@ -5,7 +5,7 @@
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters"
     xmlns:local="using:GaiaDesktop.WinUI.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls"
-    AutomationProperties.Name="Run inspector">
+    AutomationProperties.Name="{Binding Title}">
 
     <UserControl.Resources>
         <converters:BooleanToVisibilityConverter x:Key="Show" />
@@ -30,6 +30,17 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" TextAlignment="Right" IsTextSelectionEnabled="True" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="Version">
+            <Grid Padding="0,4" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="3*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" TextAlignment="Right"
+                           FontFamily="Consolas" IsTextSelectionEnabled="True" />
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="Event">
@@ -63,6 +74,38 @@
                 <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" Visibility="{Binding Detail, Converter={StaticResource Present}}" />
             </StackPanel>
         </DataTemplate>
+        <DataTemplate x:Key="Turn">
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Padding="12,10" Click="InspectTurn" AutomationProperties.Name="{Binding AccessibleName}"
+                    ToolTipService.ToolTip="Inspect run">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="3">
+                        <TextBlock Text="{Binding Timestamp}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding Model}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Grid ColumnSpacing="5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xEA39;" FontSize="14" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                      Visibility="{Binding Failed, Converter={StaticResource Show}}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Status}" TextWrapping="Wrap" />
+                        </Grid>
+                        <TextBlock Text="{Binding Usage}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <TextBlock Text="{Binding Cost}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding Activity}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding Context}" Style="{StaticResource Hint}"
+                                   Visibility="{Binding Context, Converter={StaticResource Present}}" />
+                    </StackPanel>
+                    <FontIcon Grid.Column="1" Glyph="&#xE76C;" FontSize="12"
+                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </Button>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="8" BorderThickness="1"
@@ -80,12 +123,12 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button Command="{Binding BackCommand}" ToolTipService.ToolTip="Back to parent" AutomationProperties.Name="Back to parent"
+            <Button Command="{Binding BackCommand}" ToolTipService.ToolTip="Back" AutomationProperties.Name="Back"
                     Style="{StaticResource SubtleButtonStyle}" Visibility="{Binding CanGoBack, Converter={StaticResource Show}}"
                     IsEnabled="{Binding IsBusy, Converter={StaticResource Invert}}">
                 <SymbolIcon Symbol="Back" />
             </Button>
-            <TextBlock Grid.Column="1" Text="Inspect run" Style="{StaticResource SubtitleTextBlockStyle}"
+            <TextBlock Grid.Column="1" Text="{Binding Title}" Style="{StaticResource SubtitleTextBlockStyle}"
                        VerticalAlignment="Center" TextWrapping="Wrap" />
             <Button Grid.Column="2" Command="{Binding RefreshCommand}" ToolTipService.ToolTip="Refresh"
                     AutomationProperties.Name="Refresh" Style="{StaticResource SubtleButtonStyle}"
@@ -113,11 +156,69 @@
                        Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{Binding Error, Converter={StaticResource Present}}" />
             <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Margin="16,0,16,8" AutomationProperties.LiveSetting="Polite"
                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+            <Grid Visibility="{Binding IsConversation, Converter={StaticResource Show}}">
+                <Grid Margin="16,0,16,8" ColumnSpacing="6" Visibility="{Binding HasPaging, Converter={StaticResource Show}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="Newer" Command="{Binding NewerCommand}" IsEnabled="{Binding CanPageNewer}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Conversation.Page}" TextAlignment="Center"
+                               VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <Button Grid.Column="2" Content="Older" Command="{Binding OlderCommand}" IsEnabled="{Binding CanPageOlder}" />
+                </Grid>
+            </Grid>
         </StackPanel>
 
         <ScrollViewer Grid.Row="2" x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel Padding="16,6,16,16" Spacing="10">
+                <Grid Visibility="{Binding IsConversation, Converter={StaticResource Show}}">
+                    <StackPanel Spacing="10" Visibility="{Binding Conversation, Converter={StaticResource WhenLoaded}}">
+                        <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="14" Spacing="5">
+                            <TextBlock Text="{Binding Conversation.Summary}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding Conversation.Warning}" Style="{StaticResource Hint}"
+                                       Visibility="{Binding Conversation.Warning, Converter={StaticResource Present}}" />
+                            <StackPanel Spacing="4" Visibility="{Binding Conversation.HasTurns, Converter={StaticResource Show}}">
+                                <TextBlock Text="{Binding Conversation.Tokens}" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="{Binding Conversation.Costs}" TextWrapping="Wrap" />
+                                <TextBlock Text="Costs in micro-units. A dash means no value was reported." Style="{StaticResource Hint}" />
+                                <TextBlock Text="{Binding Conversation.Details}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                <TextBlock Text="{Binding Conversation.Activity}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                        <Expander Header="Usage by model" Style="{StaticResource Section}"
+                                  Visibility="{Binding Conversation.HasModels, Converter={StaticResource Show}}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Switches compare consecutive turns with a known model. Usage includes child runs." Style="{StaticResource Hint}" />
+                                <ItemsControl ItemsSource="{Binding Conversation.Models}" ItemTemplate="{StaticResource Event}" />
+                            </StackPanel>
+                        </Expander>
+                        <Expander Header="Usage and cost" Style="{StaticResource Section}"
+                                  Visibility="{Binding Conversation.HasTurns, Converter={StaticResource Show}}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Page totals include child runs once. Tool requests include declined calls. Context tokens show the first retained input measurement for the turn." Style="{StaticResource Hint}" />
+                                <ItemsControl ItemsSource="{Binding Conversation.Usage}" ItemTemplate="{StaticResource Fact}" />
+                                <StackPanel Spacing="4" Visibility="{Binding Conversation.HasChildren, Converter={StaticResource Show}}">
+                                    <TextBlock Text="Child runs" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock Text="Already included in page totals." Style="{StaticResource Hint}" />
+                                    <ItemsControl ItemsSource="{Binding Conversation.ChildUsage}" ItemTemplate="{StaticResource Fact}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Expander>
+                        <StackPanel Spacing="8" Visibility="{Binding Conversation.HasTurns, Converter={StaticResource Show}}">
+                            <TextBlock Text="Turns" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0" />
+                            <TextBlock Text="Newest first. Select a turn to inspect its run." Style="{StaticResource Hint}" />
+                            <ItemsRepeater x:Name="TurnRows" ItemsSource="{Binding Conversation.Turns}" ItemTemplate="{StaticResource Turn}">
+                                <ItemsRepeater.Layout>
+                                    <StackLayout Spacing="8" />
+                                </ItemsRepeater.Layout>
+                            </ItemsRepeater>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
                 <StackPanel Spacing="10" Visibility="{Binding Snapshot, Converter={StaticResource WhenLoaded}}">
                     <StackPanel Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="14" Spacing="6">
                         <TextBlock Text="{Binding Snapshot.Status}" TextWrapping="Wrap" FontWeight="SemiBold"
@@ -157,7 +258,8 @@
                             <ItemsControl ItemsSource="{Binding Snapshot.TreeUsage}" ItemTemplate="{StaticResource Fact}" />
                         </StackPanel>
                     </Expander>
-                    <Expander Header="Timeline" Style="{StaticResource Section}" IsExpanded="True">
+                    <Expander Header="Timeline" Style="{StaticResource Section}" IsExpanded="True"
+                              Visibility="{Binding Snapshot.HasTimeline, Converter={StaticResource Show}}">
                         <StackPanel Spacing="8">
                             <ItemsControl ItemsSource="{Binding VisibleEvents}" ItemTemplate="{StaticResource Event}" />
                             <CheckBox Content="Show all events" IsChecked="{Binding ExpandedHistory, Mode=TwoWay}"
@@ -183,6 +285,13 @@
                                 </toolkit:WrapPanel>
                                 <TextBlock Text="Use the query in Grafana Explore over this run’s time range to find worker traces." Style="{StaticResource Hint}" />
                             </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="Versions" Style="{StaticResource Section}"
+                              Visibility="{Binding Snapshot.HasVersions, Converter={StaticResource Show}}">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Revisions recorded when this run started." Style="{StaticResource Hint}" />
+                            <ItemsControl ItemsSource="{Binding Snapshot.Versions}" ItemTemplate="{StaticResource Version}" />
                         </StackPanel>
                     </Expander>
                     <Expander Header="Was this helpful?" Style="{StaticResource Section}"

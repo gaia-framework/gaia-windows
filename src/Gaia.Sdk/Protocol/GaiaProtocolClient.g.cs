@@ -595,6 +595,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CoreConversation> GetConversationAsync(string conversationId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreConversation>(() => ConversationsRequests.GetConversation(conversationId), cancellationToken: cancellationToken);
 
+    public Task<Wire.CoreConversationInspection> GetConversationInspectionAsync(string conversationId, string? before = null, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.CoreConversationInspection>(() => RunsRequests.GetConversationInspection(conversationId, before), cancellationToken: cancellationToken);
+
     public Task<Wire.GetConversationRecallPreferencesResponse> GetConversationRecallPreferencesAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetConversationRecallPreferencesResponse>(() => ConversationsRequests.GetConversationRecallPreferences(), cancellationToken: cancellationToken);
 

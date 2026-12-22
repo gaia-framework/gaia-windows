@@ -1069,6 +1069,12 @@
                         <CommandBar.SecondaryCommands>
                             <AppBarButton Click="OpenDesk" Label="Desk · Contacts, email and files" Icon="Mail" />
                             <AppBarButton
+                                Click="InspectConversation"
+                                Label="Inspect conversation"
+                                Icon="View"
+                                ToolTipService.ToolTip="Review turns, tool requests, usage and cost"
+                                Visibility="{x:Bind ChatViewModel.CanInspectConversation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <AppBarButton
                                 Click="Delegate_Click"
                                 Label="Delegate in Activity"
                                 Icon="Bullets"

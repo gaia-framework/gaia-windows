@@ -14,6 +14,9 @@ namespace GaiaDesktop.WinUI.Controls;
 public sealed partial class RunInspectorPane : UserControl
 {
     private RunInspectorViewModel? Inspector => DataContext as RunInspectorViewModel;
+    private WeakReference<ConversationInspectionView>? _turnPage;
+    private int _turnIndex;
+    private double _turnOffset;
 
     public RunInspectorPane()
     {
@@ -22,8 +25,32 @@ public sealed partial class RunInspectorPane : UserControl
 
     public void FocusHeader()
     {
+        if (Inspector is { IsConversation: true, Conversation: { } page } &&
+            _turnPage?.TryGetTarget(out var previous) == true && ReferenceEquals(previous, page))
+        {
+            Scroller.ChangeView(null, _turnOffset, null, true);
+            if (TurnRows.GetOrCreateElement(_turnIndex) is Button turn && turn.Focus(FocusState.Programmatic))
+                return;
+        }
+
         Scroller.ChangeView(null, 0, null, true);
         CloseButton.Focus(FocusState.Programmatic);
+    }
+
+    private async void InspectTurn(object sender, RoutedEventArgs args)
+    {
+        if (Inspector is not { Valid: true, IsBusy: false, Conversation: { } page } inspector ||
+            sender is not Button { DataContext: ConversationTurnRow row } button)
+            return;
+
+        var index = TurnRows.GetElementIndex(button);
+        if (index < 0 || index >= page.Turns.Count || !ReferenceEquals(row, page.Turns[index]))
+            return;
+
+        _turnPage = new(page);
+        _turnIndex = index;
+        _turnOffset = Scroller.VerticalOffset;
+        await inspector.InspectTurnAsync(row.RunId);
     }
 
     private async void InspectChild(object sender, RoutedEventArgs args)

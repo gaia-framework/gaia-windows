@@ -17,7 +17,46 @@ public sealed record RunInspection(
     RunDiagnostics? Diagnostics = null,
     RunExecutionTree? Tree = null,
     RunFeedback? Feedback = null,
-    bool FeedbackEnabled = false);
+    bool FeedbackEnabled = false)
+{
+    public RunInspectionVersions? Versions { get; init; }
+}
+
+/// <summary>Opaque revision labels recorded when the run started. Older runs may have no labels.</summary>
+public sealed record RunInspectionVersions(
+    string? Instructions = null,
+    string? Tools = null,
+    string? Settings = null,
+    string? Agent = null,
+    string? Release = null);
+
+/// <summary>Totals cover the returned turns only. Child usage is already included in usage.</summary>
+public sealed record ConversationInspection(
+    string ConversationId,
+    IReadOnlyList<ConversationInspectionTurn> Turns,
+    RunInspectionUsage Usage,
+    RunInspectionUsage ChildUsage,
+    IReadOnlyList<ConversationModelUsage> Models,
+    int ToolCalls,
+    int ChildRuns,
+    int ModelSwitches,
+    bool Partial,
+    string? NextBefore = null);
+
+public sealed record ConversationInspectionTurn(
+    string RunId,
+    string Status,
+    DateTimeOffset CreatedAt,
+    int ToolCalls,
+    int ChildRuns,
+    RunInspectionUsage Usage,
+    DateTimeOffset? CompletedAt = null,
+    string? Model = null,
+    int? HistoryMessages = null,
+    long? InputContextTokens = null,
+    RunInspectionVersions? Versions = null);
+
+public sealed record ConversationModelUsage(RunInspectionUsage Usage, string? Model = null);
 
 public sealed record RunInspectionContext(
     int? HistoryMessages = null,
@@ -88,9 +127,16 @@ public sealed record RunInspectionNode(
 
 public sealed record RunFeedback(string Rating, string? Reason = null);
 
-public sealed record RunExperienceConfig(double SampleRate = 0, bool InspectionEnabled = false);
+public sealed record RunExperienceConfig(double SampleRate = 0, bool InspectionEnabled = false)
+{
+    public bool ConversationInspectionEnabled { get; init; }
+
+    public bool CoverageEnabled { get; init; }
+}
 
 public sealed record RunExperienceSample(string Stage, int DurationMs);
+
+public sealed record RunExperienceCoverage(string Stage, string Outcome, int Count);
 
 /// <summary>Only the fields in the reviewed, sanitized evaluation contract can be exported.</summary>
 public sealed record RunEvaluationSample(

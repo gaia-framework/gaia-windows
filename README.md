@@ -134,7 +134,7 @@ The target framework selects stable C# 14. The repository intentionally does not
 - [Connected-device video](docs/realtime-media.md) and [Computers viewer builds](scripts/computers-viewer/README.md)
 - [LiveKit voice bridge](tools/voice-audio/README.md)
 - [Scheduled tasks](docs/scheduled-tasks.md) and [subagents](docs/subagents.md)
-- [Run inspection and optional experience measurements](docs/run-inspection.md)
+- [Conversation and run inspection, costs and optional experience measurements](docs/run-inspection.md)
 - [Building native Markdown controls](docs/markdown.md)
 
 The `tools/realtime-viewer` and `tools/voice-audio` directories contain the source for the packaged WebView2 bundles. Use Node 24 and the Yarn version pinned in each project. Run `corepack yarn install --immutable`, `corepack yarn test` and `corepack yarn build` in the project you change.

@@ -4,6 +4,9 @@ namespace Gaia.Sdk.Runs;
 
 public interface IRunsClient
 {
+    Task<ConversationInspection> GetConversationInspectionAsync(string conversationId, string? before = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Conversation inspection is unavailable.");
+
     Task<RunInspection> GetRunInspectionAsync(string runId, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Run inspection is unavailable.");
 
@@ -18,6 +21,10 @@ public interface IRunsClient
 
     Task ReportRunExperienceAsync(string platform, IReadOnlyList<RunExperienceSample> samples, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Run experience reporting is unavailable.");
+
+    Task ReportRunExperienceBatchAsync(string platform, IReadOnlyList<RunExperienceSample> samples,
+        IReadOnlyList<RunExperienceCoverage> coverage, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Run experience coverage is unavailable.");
 
     Task<IReadOnlyList<RunDto>> ListRunsAsync(string conversationId, int limit = 50, CancellationToken cancellationToken = default);
 
