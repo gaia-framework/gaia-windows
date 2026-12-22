@@ -11,6 +11,7 @@ public sealed class RunStatusViewModel : ObservableObject
     private string _text = "";
     private bool _pendingApproval;
     private bool _reconnecting;
+    private bool _showInspection;
 
     public RunStatusViewModel(RunDto run)
     {
@@ -33,6 +34,12 @@ public sealed class RunStatusViewModel : ObservableObject
     {
         get => _text;
         private set => SetProperty(ref _text, value);
+    }
+
+    public bool ShowInspection
+    {
+        get => _showInspection;
+        internal set => SetProperty(ref _showInspection, value);
     }
 
     public bool IsActive => IsActiveRun(_run);

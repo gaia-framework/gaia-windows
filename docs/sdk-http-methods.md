@@ -442,6 +442,11 @@ The Computers additions and generated protocol client were checked against the b
 | `cancelRun` | `CancelRunAsync` | `RunsRequests.CancelRun` |
 | `getRunToolResult` | `GetRunToolResultAsync` | `RunsRequests.GetRunToolResult` |
 | `getRunExecutionStatus` | `GetRunExecutionStatusAsync` | `RunsRequests.GetRunExecutionStatus` |
+| `getRunInspection` | `GetRunInspectionAsync` | `RunsRequests.GetRunInspection` |
+| `getRunEvaluationSample` | `GetRunEvaluationSampleAsync` | `RunsRequests.GetRunEvaluationSample` |
+| `rateRun` | `SubmitRunFeedbackAsync` | `RunsRequests.RateRun` |
+| `getRunExperienceConfig` | `GetRunExperienceConfigAsync` | `RunsRequests.GetRunExperienceConfig` |
+| `recordRunExperience` | `ReportRunExperienceAsync` | `RunsRequests.RecordRunExperience` |
 | `extendExecutionPolicy` | `ExtendRunExecutionPolicyAsync` | `RunsRequests.ExtendRunExecutionPolicy` |
 | `extendSharedBudget` | `ExtendRunSharedBudgetAsync` | `RunsRequests.ExtendRunSharedBudget` |
 | `resumeInterruptedRun` | `ResumeInterruptedRunAsync` | `RunsRequests.ResumeInterruptedRun` |

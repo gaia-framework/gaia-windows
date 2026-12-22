@@ -4,6 +4,12 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Run inspection
+
+Resolve `Gaia.Sdk.Runs.IRunsClient` and read `GetRunExperienceConfigAsync` once per signed-in endpoint. Treat failed discovery as unavailable on older servers. When `InspectionEnabled` is true, use `GetRunInspectionAsync(runId)` to fetch a private snapshot. `GetRunEvaluationSampleAsync(runId)` returns a separate sanitized export. Only offer `SubmitRunFeedbackAsync` for terminal runs with `FeedbackEnabled`. The methods accept cancellation tokens.
+
+`ReportRunExperienceAsync` accepts 1–24 content-free timing samples when the server opts in. Apply the advertised sample rate before collecting timings. See [Run inspection](../../docs/run-inspection.md) for the Windows measurement boundaries and exclusions.
+
 ## Music generation
 
 After registering `AddGaiaSdk`, use `ListMusicModelsAsync` before showing creation controls.

@@ -2468,6 +2468,8 @@ public sealed partial class ToolStatusTests
 
         await fixture.Service.ContinueRunStreamAsync("run", "chat");
 
+        Assert.True(updates.First().IsRecoverySnapshot);
+        Assert.False(updates.Last().IsRecoverySnapshot);
         Assert.Equal("failed", updates.Last().Run.Status);
         Assert.Equal(2, fixture.Requests.Count);
         Assert.All(fixture.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));

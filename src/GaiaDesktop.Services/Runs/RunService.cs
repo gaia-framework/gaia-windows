@@ -955,7 +955,7 @@ namespace GaiaDesktop.Services.Runs
             EnsureCurrentSession(state.SessionVersion);
             ValidateRecovery(recovery, runId, chatId);
             PublishRunMetadata(new RunDto { Id = runId, ConversationId = chatId, Status = recovery.Status,
-                StatusDetail = recovery.StatusDetail, ResultMessageId = recovery.ResultMessageId }, state.IsReconnecting);
+                StatusDetail = recovery.StatusDetail, ResultMessageId = recovery.ResultMessageId }, state.IsReconnecting, recovery);
             state.LastSequence = Math.Max(state.LastSequence ?? 0, recovery.LatestSequence);
             state.ResultMessageId = recovery.ResultMessageId ?? state.ResultMessageId;
 
@@ -1453,11 +1453,15 @@ namespace GaiaDesktop.Services.Runs
             }
         }
 
-        private void PublishRunMetadata(RunDto run, bool? isReconnecting = null)
+        private void PublishRunMetadata(RunDto run, bool? isReconnecting = null, RunRecoveryResponseDto? recovery = null)
         {
             try
             {
-                RunMetadataChanged?.Invoke(this, new(run, isReconnecting));
+                RunMetadataChanged?.Invoke(this, new(run, isReconnecting)
+                {
+                    IsRecoverySnapshot = recovery != null,
+                    PendingApprovalId = recovery?.PendingApproval is { Status: "pending" } pending ? pending.ApprovalRequestId : null,
+                });
             }
             catch (Exception ex)
             {

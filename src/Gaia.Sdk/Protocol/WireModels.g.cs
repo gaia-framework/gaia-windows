@@ -5461,6 +5461,202 @@ public sealed record CoreRunExecutionStatus
     public required List<string> UncertainToolCallIds { get; init; }
 }
 
+public sealed record CoreRunInspection
+{
+    [JsonPropertyName("diagnostics")]
+    public CoreRunInspectionDiagnostics? Diagnostics { get; init; }
+    [JsonPropertyName("tree")]
+    public CoreRunInspectionTree? Tree { get; init; }
+    [JsonPropertyName("feedback")]
+    public CoreRunInspectionFeedback? Feedback { get; init; }
+    [JsonPropertyName("feedbackEnabled")]
+    public bool? FeedbackEnabled { get; init; }
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("statusDetail")]
+    public string? StatusDetail { get; init; }
+    [JsonPropertyName("origin")]
+    public string? Origin { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("completedAt")]
+    public string? CompletedAt { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("admissionTraceId")]
+    public string? AdmissionTraceId { get; init; }
+    [JsonPropertyName("context")]
+    public required CoreRunInspectionContext Context { get; init; }
+    [JsonPropertyName("usage")]
+    public required CoreRunInspectionUsage Usage { get; init; }
+    [JsonPropertyName("timeline")]
+    public required List<Dictionary<string, JsonElement>> Timeline { get; init; }
+    [JsonPropertyName("gaps")]
+    public required List<string> Gaps { get; init; }
+}
+
+public sealed record CoreRunInspectionContext
+{
+    [JsonPropertyName("historyMessages")]
+    public long? HistoryMessages { get; init; }
+    [JsonPropertyName("availableTools")]
+    public long? AvailableTools { get; init; }
+    [JsonPropertyName("scope")]
+    public string? Scope { get; init; }
+    [JsonPropertyName("memoryClaims")]
+    public long? MemoryClaims { get; init; }
+    [JsonPropertyName("compactions")]
+    public long? Compactions { get; init; }
+    [JsonPropertyName("contextCountingSkips")]
+    public long? ContextCountingSkips { get; init; }
+}
+
+public sealed record CoreRunInspectionDiagnostics
+{
+    [JsonPropertyName("operations")]
+    public required List<CoreRunInspectionDiagnosticsOperationsItem> Operations { get; init; }
+    [JsonPropertyName("context")]
+    public Dictionary<string, long>? Context { get; init; }
+    [JsonPropertyName("warnings")]
+    public required List<string> Warnings { get; init; }
+    [JsonPropertyName("truncated")]
+    public required bool Truncated { get; init; }
+}
+
+public sealed record CoreRunInspectionDiagnosticsOperationsItem
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("at")]
+    public required string At { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("durationMs")]
+    public long? DurationMs { get; init; }
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+    [JsonPropertyName("provider")]
+    public string? Provider { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+    [JsonPropertyName("httpStatus")]
+    public long? HttpStatus { get; init; }
+    [JsonPropertyName("waitMs")]
+    public long? WaitMs { get; init; }
+    [JsonPropertyName("retries")]
+    public long? Retries { get; init; }
+}
+
+public sealed record CoreRunInspectionFeedback
+{
+    [JsonPropertyName("rating")]
+    public required string Rating { get; init; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
+public sealed record CoreRunInspectionTree
+{
+    [JsonPropertyName("nodes")]
+    public required List<CoreRunInspectionTreeNodesItem> Nodes { get; init; }
+    [JsonPropertyName("usage")]
+    public required CoreRunInspectionTreeUsage Usage { get; init; }
+    [JsonPropertyName("partial")]
+    public required bool Partial { get; init; }
+}
+
+public sealed record CoreRunInspectionTreeNodesItem
+{
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("parentRunId")]
+    public string? ParentRunId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("completedAt")]
+    public string? CompletedAt { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("usage")]
+    public required CoreRunInspectionTreeNodesItemUsage Usage { get; init; }
+}
+
+public sealed record CoreRunInspectionTreeNodesItemUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
+public sealed record CoreRunInspectionTreeUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
+public sealed record CoreRunInspectionUsage
+{
+    [JsonPropertyName("inputTokens")]
+    public long? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public long? OutputTokens { get; init; }
+    [JsonPropertyName("cachedInputTokens")]
+    public long? CachedInputTokens { get; init; }
+    [JsonPropertyName("reasoningOutputTokens")]
+    public long? ReasoningOutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public long? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("estimatedCostMicroUnits")]
+    public long? EstimatedCostMicroUnits { get; init; }
+    [JsonPropertyName("reservations")]
+    public required long Reservations { get; init; }
+    [JsonPropertyName("missingTokenReports")]
+    public required long MissingTokenReports { get; init; }
+    [JsonPropertyName("unpriced")]
+    public required long Unpriced { get; init; }
+}
+
 public sealed record CoreRunPolicyRevision
 {
     [JsonPropertyName("revision")]
@@ -8125,6 +8321,48 @@ public sealed record GetRealtimeMediaCapabilitiesResponse
     public required bool VisionEnabled { get; init; }
     [JsonPropertyName("reason")]
     public string? Reason { get; init; }
+}
+
+public sealed record GetRunEvaluationSampleResponse
+{
+    [JsonPropertyName("version")]
+    public required double Version { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("partial")]
+    public required bool Partial { get; init; }
+    [JsonPropertyName("durationMs")]
+    public double? DurationMs { get; init; }
+    [JsonPropertyName("inputTokens")]
+    public double? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public double? OutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public double? ReportedCostMicroUnits { get; init; }
+    [JsonPropertyName("compactions")]
+    public double? Compactions { get; init; }
+    [JsonPropertyName("tools")]
+    public required List<GetRunEvaluationSampleResponseToolsItem> Tools { get; init; }
+    [JsonPropertyName("approvals")]
+    public required List<string> Approvals { get; init; }
+    [JsonPropertyName("children")]
+    public required List<string> Children { get; init; }
+}
+
+public sealed record GetRunEvaluationSampleResponseToolsItem
+{
+    [JsonPropertyName("tool")]
+    public required string Tool { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+}
+
+public sealed record GetRunExperienceConfigResponse
+{
+    [JsonPropertyName("sampleRate")]
+    public required double SampleRate { get; init; }
+    [JsonPropertyName("inspectionEnabled")]
+    public required bool InspectionEnabled { get; init; }
 }
 
 public sealed record GetToolOperationApprovalResponse
@@ -11701,6 +11939,20 @@ public sealed record PublishWorkflowResponse
     public required WorkflowPublishedVersion Version { get; init; }
 }
 
+public sealed record RateRunBody
+{
+    [JsonPropertyName("rating")]
+    public required string Rating { get; init; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
+public sealed record RateRunResponse
+{
+    [JsonPropertyName("ok")]
+    public required bool Ok { get; init; }
+}
+
 public sealed record RealtimeMediaAnalysis
 {
     [JsonPropertyName("id")]
@@ -11887,6 +12139,28 @@ public sealed record RecordInsightFeedbackBody
     public required string Action { get; init; }
     [JsonPropertyName("until")]
     public string? Until { get; init; }
+}
+
+public sealed record RecordRunExperienceBody
+{
+    [JsonPropertyName("platform")]
+    public required string Platform { get; init; }
+    [JsonPropertyName("samples")]
+    public required List<RecordRunExperienceBodySamplesItem> Samples { get; init; }
+}
+
+public sealed record RecordRunExperienceBodySamplesItem
+{
+    [JsonPropertyName("stage")]
+    public required string Stage { get; init; }
+    [JsonPropertyName("durationMs")]
+    public required long DurationMs { get; init; }
+}
+
+public sealed record RecordRunExperienceResponse
+{
+    [JsonPropertyName("ok")]
+    public required bool Ok { get; init; }
 }
 
 public sealed record RedeemDeviceEnrollmentBody

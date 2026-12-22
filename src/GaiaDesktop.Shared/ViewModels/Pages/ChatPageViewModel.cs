@@ -155,6 +155,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public IAsyncRelayCommand<MessageContentItem> RejectRealtimeToolApprovalCommand { get; set; }
 
+        public RunInspectorViewModel? Inspector { get; }
+
+        public RunRenderTimings? RenderTimings => Inspector?.Timings;
+
+        public bool IsRenderWindowActive => _appNotificationService.IsWindowActive;
+
         public ChatPageViewModel(
             IDispatcherService dispatcherService,
             IUserSettingsService userSettingsService,
@@ -191,8 +197,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             Gaia.Sdk.Core.IGaiaTokenProvider? tokens = null,
             Gaia.Sdk.Core.IGaiaEndpointProvider? endpoint = null,
             ILiveCamera? liveCamera = null,
-            GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null)
+            GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null,
+            Gaia.Sdk.Runs.IRunsClient? inspectionClient = null,
+            RunExperienceService? experience = null)
         {
+            Inspector = inspectionClient != null && experience != null ? new(inspectionClient, experience) : null;
             Interactive = interactive;
             _dispatcherService = dispatcherService;
             _paintedImages = paintedImages;
@@ -229,7 +238,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (_composerDrafts != null) _composerDrafts.ModelOptionsChanged += OnModelOptionsChanged;
             voiceCatalog = realtimeProviderService;
             voiceCallCoordinator = callCoordinator;
-            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera);
+            LiveCall = new(dispatcherService, realtimeAudioSession, voiceSessionData, callCoordinator, imageFileService, roomAudioFactory, loggerService, windowsService, subagentsService, chatMessageViewModelFactory, liveCamera, experience);
             LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
             CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
             {
@@ -284,6 +293,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _isDisposed = true;
+            Inspector?.Dispose();
             _paintedLifetime.Cancel();
             _paintedLifetime.Dispose();
             StopSubagentRecovery();
@@ -465,6 +475,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _currentRunId = null;
                 _pausedRun = null;
                 RunPauseMessage = "";
+                Inspector?.Close();
+                RenderTimings?.Reset();
                 _currentConversation = value;
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
@@ -1209,6 +1221,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _userSessionService.ReportInteraction();
+
+            RenderTimings?.Send();
 
             // Creating a conversation, writing its title or preparing media may yield
             // while preferences load or change. A later opt-in applies to the next send.
@@ -2611,6 +2625,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
+            if (approvalMessage.ShowApprovalForm)
+                RenderTimings?.Approval(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
+
             foreach (var previous in Messages.OfType<ToolApprovalMessageViewModel>().Where(item => item.RunId == approvalMessage.RunId && item.ConversationId == approvalMessage.ConversationId && item.Approval.ApprovalRequestId != approvalMessage.Approval.ApprovalRequestId))
             {
                 previous.MarkDecisionResolved();
@@ -2649,6 +2666,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             try
             {
+                RenderTimings?.Decision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
                 if (string.Equals(decision, "approve", StringComparison.Ordinal))
                 {
                     await _runService.ApproveRunApprovalAsync(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId, cancellationToken);
@@ -2660,6 +2678,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
+                RenderTimings?.DiscardDecision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
                 _loggerService.Error(ex, "Run approval submission was not acknowledged.");
 
                 if (IsCurrentApproval(approvalMessage, contextVersion))
@@ -3415,6 +3434,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 _activeRunAssistantMessage.IsAwaitingResponse = false;
                 _activeRunAssistantMessage.IsTransientRunMessage = false;
+                RenderTimings?.Complete(resumedRun ?? _activeRunAssistantMessage.SourceRunId, _activeRunAssistantMessage);
                 newMessageIndex = Messages.IndexOf(_activeRunAssistantMessage);
             }
 
