@@ -32,7 +32,22 @@ public partial class ChatPageViewModel
     public bool HasOlderMessages => _slices.FirstOrDefault()?.Older != null;
     public bool HasNewerMessages => _slices.LastOrDefault()?.Newer != null;
     public bool ShowJumpToLatest => _historicalAnchor || _newMessages || _slices.LastOrDefault()?.AtLatest == false;
-    public string JumpLabel => _newMessages ? "New messages · Jump to latest" : "Jump to latest";
+    public string JumpLabel => _newMessages ? "New messages · Jump to latest" : "Jump to latest to reply";
+
+    private bool ReadyToReply()
+    {
+        if (LoadingHistory)
+        {
+            _inAppNotificationService.Display("Wait for the messages to load, then try again.");
+            return false;
+        }
+
+        if (!ShowJumpToLatest)
+            return true;
+
+        _inAppNotificationService.Display("Jump to latest before replying or starting a call. Your draft is still here.");
+        return false;
+    }
 
     public async Task RefreshVisibleMediaAsync(ChatMessageViewModel row, CancellationToken token)
     {

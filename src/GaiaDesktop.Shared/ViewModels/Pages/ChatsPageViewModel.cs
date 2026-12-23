@@ -136,12 +136,20 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void UpdateGroups()
         {
-            var titles = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
-            foreach (var chat in Chats)
-                titles[chat.Title] = titles.GetValueOrDefault(chat.Title) + 1;
+            // Match the other clients before splitting into Pinned and Recent. Moving a chat
+            // between lists or receiving a new message must not change its number.
+            foreach (var title in Chats.GroupBy(chat => chat.Title.Trim(), StringComparer.OrdinalIgnoreCase))
+            {
+                if (title.Count() == 1)
+                {
+                    title.First().SetTitleNumber(null);
+                    continue;
+                }
 
-            foreach (var chat in Chats)
-                chat.SetDuplicateTitle(titles[chat.Title] > 1);
+                var number = 0;
+                foreach (var chat in title.OrderBy(chat => chat.CreatedAt).ThenBy(chat => chat.Id, StringComparer.Ordinal))
+                    chat.SetTitleNumber(++number);
+            }
 
             var pinned = Chats.Where(chat => chat.IsPinned).OrderByDescending(chat => chat.PinnedAt)
                 .ThenBy(chat => chat.Id, StringComparer.Ordinal).ToArray();

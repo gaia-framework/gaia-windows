@@ -144,26 +144,36 @@ namespace GaiaDesktop.Shared.ViewModels
             set
             {
                 if (SetProperty(ref _title, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(DisplayTitle));
                     OnPropertyChanged(nameof(ActionsLabel));
+                }
             }
         }
 
-        // Show the local activity time only when a title alone cannot distinguish a chat.
+        // Numbers belong to the list only. Edits and API requests keep the saved title.
+        private int? _titleNumber;
         private DateTime? _distinctiveActivity;
+
+        public string TitleSuffix => _titleNumber.HasValue ? $" ({_titleNumber})" : string.Empty;
+        public string DisplayTitle => Title + TitleSuffix;
 
         public string ActivityHint => _distinctiveActivity?.ToLocalTime()
             .ToString("g", System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty;
 
         public string ActionsLabel => _distinctiveActivity.HasValue
-            ? $"Actions for {Title}, {ActivityHint}"
-            : $"Actions for {Title}";
+            ? $"Actions for {DisplayTitle}, {ActivityHint}"
+            : $"Actions for {DisplayTitle}";
 
-        internal void SetDuplicateTitle(bool duplicate)
+        internal void SetTitleNumber(int? number)
         {
-            var timestamp = LastActivityAt ?? CreatedAt;
-            DateTime? activity = duplicate && timestamp != default ? timestamp : null;
+            var renamed = SetProperty(ref _titleNumber, number, nameof(TitleSuffix));
+            if (renamed)
+                OnPropertyChanged(nameof(DisplayTitle));
 
-            if (SetProperty(ref _distinctiveActivity, activity, nameof(ActivityHint)))
+            var timestamp = LastActivityAt ?? CreatedAt;
+            DateTime? activity = number.HasValue && timestamp != default ? timestamp : null;
+            if (SetProperty(ref _distinctiveActivity, activity, nameof(ActivityHint)) || renamed)
                 OnPropertyChanged(nameof(ActionsLabel));
         }
 

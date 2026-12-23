@@ -74,7 +74,7 @@ internal sealed partial class IdentityPageSmoke
             if (path.EndsWith("/conversations", StringComparison.Ordinal))
             {
                 return Json(new[] { Chat("today", "Release planning", 22), Chat("fresh", "Dinner ideas", 21),
-                    Chat("android", "Android release", 20), Chat("release", "Framework release", 15) });
+                    Chat("android", "Release planning", 20), Chat("release", "Framework release", 15) });
             }
             if (path.EndsWith("/runs", StringComparison.Ordinal))
                 return Json(new { runs = Array.Empty<object>() });
@@ -425,6 +425,8 @@ internal sealed partial class IdentityPageSmoke
         var vm = chats.ViewModel;
         var pinned = vm.PinnedChats.Single();
         Require(pinned.HasUnread && vm.RecentChats.Count == 3 && vm.RecentChats[0].Id == "today", "Incorrect grouping.");
+        Require(vm.RecentChats[0].DisplayTitle == "Release planning (2)" && vm.RecentChats[^1].DisplayTitle == "Release planning (1)",
+            "Duplicate titles did not retain creation order.");
         var pinnedList = (ListView)chats.FindName("PinnedListView");
         await Until(() => pinnedList.ContainerFromItem(pinned) is ListViewItem);
         var actions = Desc<Button>((ListViewItem)pinnedList.ContainerFromItem(pinned)).First(b => b.Flyout is MenuFlyout);

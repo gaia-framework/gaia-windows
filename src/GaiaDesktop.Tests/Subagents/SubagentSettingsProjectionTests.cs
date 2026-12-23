@@ -469,6 +469,34 @@ public sealed class SubagentSettingsProjectionTests
     }
 
     [Fact]
+    public async Task MatchingTitlesKeepNumbersAcrossPinAndActivityChangesEvenAtTheSameTime()
+    {
+        var timestamp = DateTime.UtcNow;
+        var fixture = new Fixture
+        {
+            Conversations =
+            [
+                new() { Id = "b", Title = "Release", Timestamp = timestamp, PinRevision = 1, PinnedAt = timestamp },
+                new() { Id = "a", Title = "release", Timestamp = timestamp, PinRevision = 0 }
+            ]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        var first = Assert.Single(vm.RecentChats);
+        var second = Assert.Single(vm.PinnedChats);
+
+        Assert.Equal("release (1)", first.DisplayTitle);
+        Assert.Equal("Release (2)", second.DisplayTitle);
+        Assert.Contains("Release (2)", second.ActionsLabel);
+        Assert.Equal("Release", second.ToDto().Title);
+
+        fixture.Publish(new() { Id = "b", PinRevision = 2, LastActivityAt = timestamp.AddDays(1) });
+        Assert.Equal("Release (2)", vm.RecentChats[0].DisplayTitle);
+        fixture.Publish(new() { Id = "a", Title = "Travel" });
+        Assert.Equal("Release", second.DisplayTitle);
+    }
+
+    [Fact]
     public async Task PinChangesPreserveEqualActivityOrderAndRefreshAvailableActions()
     {
         var timestamp = new DateTime(2026, 1, 15, 14, 30, 0, DateTimeKind.Utc);

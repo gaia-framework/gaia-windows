@@ -34,11 +34,22 @@
                         Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                         Text="Fresh"
                         Visibility="{x:Bind IsFresh, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <TextBlock
-                        FontWeight="SemiBold"
-                        Text="{x:Bind Title, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis"
-                        ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                    <Grid HorizontalAlignment="Left" ToolTipService.ToolTip="{x:Bind DisplayTitle, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            AutomationProperties.Name="{x:Bind DisplayTitle, Mode=OneWay}"
+                            FontWeight="SemiBold"
+                            Text="{x:Bind Title, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Grid.Column="1"
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontWeight="SemiBold"
+                            Text="{x:Bind TitleSuffix, Mode=OneWay}" />
+                    </Grid>
                     <Grid Visibility="{x:Bind ListSubtitle, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />

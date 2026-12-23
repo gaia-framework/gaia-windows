@@ -680,6 +680,31 @@ public sealed class ConversationHistoryLoadingTests
         Assert.Equal(3, reads.Count);
     }
 
+    [Fact]
+    public async Task ReplyFromAnOlderPageKeepsTheDraftAndAsksToJumpFirst()
+    {
+        using var fixture = new Fixture();
+        var vm = fixture.Page;
+        vm.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        fixture.Window = (_, request) => Task.FromResult(new MessagePage
+        {
+            Messages = [VoiceMessage(request.AroundMessageId ?? "latest", "assistant", "session")],
+            AtLatest = request.AroundMessageId == null
+        });
+        await vm.LoadMessages(aroundMessageId: "older");
+        vm.UserInput = "Keep this draft";
+
+        await vm.SendMessage();
+
+        Assert.Contains("Jump to latest", fixture.Notification);
+        Assert.Equal("older", Assert.Single(vm.Messages).Id);
+        Assert.Equal("Keep this draft", vm.UserInput);
+        Assert.True(await vm.JumpToLatestAsync());
+        Assert.False(vm.ShowJumpToLatest);
+        Assert.Equal("latest", Assert.Single(vm.Messages).Id);
+        Assert.Equal("Keep this draft", vm.UserInput);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, null, false)]
     [InlineData(HttpStatusCode.Unauthorized, null, false)]

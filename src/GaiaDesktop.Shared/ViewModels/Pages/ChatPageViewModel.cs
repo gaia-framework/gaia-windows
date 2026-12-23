@@ -1176,6 +1176,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task SendMessageCoreAsync()
         {
+            if (!ReadyToReply())
+                return;
+
             if (MediaIssue is { } issue)
             {
                 _inAppNotificationService.Display(issue);
@@ -1272,7 +1275,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             // A text send is independent of the voice call lifetime.
-            if (!await PrepareConversationAsync(message, CancellationToken.None))
+            if (!await PrepareConversationAsync(message, CancellationToken.None) || !ReadyToReply())
                 return;
 
             if (videoOptions != VideoOptions)
@@ -1322,7 +1325,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task StartRealtimeCallAsync()
         {
-            if (!CanStartRealtimeCall || Interlocked.CompareExchange(ref _composerOperationActive, 1, 0) != 0)
+            if (!CanStartRealtimeCall || !ReadyToReply() || Interlocked.CompareExchange(ref _composerOperationActive, 1, 0) != 0)
             {
                 return;
             }

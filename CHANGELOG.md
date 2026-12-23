@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Use **Edit layers** on PNG, JPEG and WebP images in the Media Library or chat. Compatible servers offer Ideogram 4.6 for automatic or guided separation of objects and text, and Ideogram 3 for text only. Nano Banana images keep their original editor. Open layers prepared in chat without repeating extraction.
-- Pin chats from the chat menu or with Ctrl+Shift+P. Pins sync across devices without changing recent activity. Chats with the same title show their local activity time.
+- Pin chats from the chat menu or with Ctrl+Shift+P. Pins sync across devices without changing recent activity. Chats with the same title show a number and local activity time.
 - Browse long chats in pages, jump to the latest messages and step through cited messages without leaving a draft or call. These capabilities require a compatible server.
 - Retry an unavailable chat list without losing the selected chat or its pins.
 - Gaia.Sdk 4.10.0 adds optional pin, message sequence and conversation source metadata, plus typed pin and message page requests. Existing array reads are unchanged.
