@@ -11,7 +11,12 @@ public sealed record UserEventOrigin(string? OriginatorUserId, string? ClientMut
 public sealed record UserConversationSummary(string Id, string Title, string UserId, string Model, string? CreatedAt,
     string? LastActivityAt, string? LastActivityType, long? SummaryVersion, long? LastReadMessageSequence,
     long? LatestMessageSequence, bool? HasUnread, JsonElement? Settings, string? AssistantId, string? ProjectId,
-    JsonElement[]? Tools, string? Source, string? SourceConversationId);
+    JsonElement[]? Tools, string? Source, string? SourceConversationId)
+{
+    public long? PinRevision { get; init; }
+    public DateTimeOffset? PinnedAt { get; init; }
+    public bool? MessagePagingSupported { get; init; }
+}
 
 public sealed record UserEventPayload(string? ProjectId, string? ConversationId, string? Reason,
     UserConversationSummary? Summary, UserEventOrigin? Origin, string? NotificationId, NotificationItem? Notification,

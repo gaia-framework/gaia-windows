@@ -177,3 +177,19 @@ Windows speech and a muted local media player. It leaves system audio settings u
 ```powershell
 ./tools/identity-acceptance/Run.ps1 -Insights -Api http://127.0.0.1:32571/api/v1 -LoginFile C:/private/disposable-login.json -EvidenceDirectory C:/temp/insights-capture
 ```
+
+## Conversation history and pins
+
+Run `./tools/identity-acceptance/Run.ps1 -SyntheticConversation -EvidenceDirectory artifacts/conversation-ui` for an isolated WinUI test. It exercises the keyboard command handler, pin grouping, a 100,000-message fixture, the four-page window, returning to the latest message, and a scoped source with a retained draft. The fixture never contacts a provider.
+
+For a disposable shared loopback account, set `GAIA_WINDOWS_ANCHOR` to the UUID of message 250 in the 100,000-message **Atlas release journal** fixture. Supply a private login file containing email and password and run `./tools/identity-acceptance/Run.ps1 -LiveConversation -Api http://127.0.0.1:4371/api/v1 -LoginFile <path> -EvidenceDirectory artifacts/conversation-ui/live`. This test pins, opens and unpins the six-message **Desktop testing** fixture. It checks both paging directions, opens the Atlas citation in WinUI and verifies its read sequence is unchanged. The evidence directory receives screenshots and a receipt. Keep these local and use synthetic accounts only.
+
+For the cross-device **Release** demonstration, use a separate disposable loopback account. Pass the older React-pinned chat ID in `GAIA_WINDOWS_SHARED_PIN` and the newer Android chat ID in `GAIA_WINDOWS_SHARED_ANDROID` to the same `-LiveConversation` command. WinUI checks the two identically named chats by ID, verifies their activity order and opens the newer chat. Set the following options only in the process running this test.
+
+- With `GAIA_WINDOWS_SEND_RELEASE=true`, the Windows SDK requests one model response about Android packaging. This can incur a provider charge. The fixture must still have exactly 49,998 messages and use the configured test model. Leave the option unset for a read-only run.
+- After iOS unpins the older chat, use `GAIA_WINDOWS_RECONNECTED=true` and a new evidence directory. This checks both chats are back in Recent. Leave the send option unset.
+- Add `GAIA_WINDOWS_VERIFY_PIN=true` on that reconnect to exercise the native pin shortcut and unpin the 50,000-message Android chat. The test checks the server revision and the retained draft. Use only on the untouched Android pin fixture.
+
+To check a voice handoff, run `-LiveConversation` separately with `GAIA_WINDOWS_VOICE_HANDOFF` set to the test conversation ID. WinUI opens the chat and checks each source against its original answer and message IDs. If an answer cites multiple messages, the test opens the first, chooses **Next source**, and captures both previews in the same dialog. Use two chats with identical titles and dates to exercise that case.
+
+Run again with `GAIA_WINDOWS_RECALL_DISABLED=true` after disabling recall, or point it at a Fresh voice chat, to check for stale source links. This switch changes the test expectation only. Opening the conversation can update its read receipt.

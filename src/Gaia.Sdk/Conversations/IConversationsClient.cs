@@ -13,6 +13,12 @@ public interface IConversationsClient
     Task<IReadOnlyList<ChatMessage>> GetMessagesByConversationIdAsync(string conversationId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ChatMessage>> GetMessagesByConversationIdAsync(string conversationId, bool includeIntermediate, CancellationToken cancellationToken = default);
 
+    Task<Conversation> SetPinAsync(string conversationId, bool pinned, long pinRevision, string? clientMutationId = null,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    Task<MessagePage> GetMessagePageAsync(string conversationId, MessagePageRequest options,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
     Task<Conversation?> CreateConversationAsync(CreateConversationParams parameters, CancellationToken cancellationToken = default);
 
     Task<bool> UpdateConversationAsync(UpdateConversationParams parameters, CancellationToken cancellationToken = default);

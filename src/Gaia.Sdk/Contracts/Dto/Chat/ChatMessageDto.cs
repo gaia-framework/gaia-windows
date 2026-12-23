@@ -30,6 +30,15 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [System.Text.Json.Serialization.JsonPropertyName("voice")]
         public ChatMessageVoiceDto? Voice { get; set; }
 
+        [Newtonsoft.Json.JsonProperty("sequence")]
+        [System.Text.Json.Serialization.JsonPropertyName("sequence")]
+        [System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)]
+        public long? Sequence { get; set; }
+
+        [Newtonsoft.Json.JsonProperty("conversationSources")]
+        [System.Text.Json.Serialization.JsonPropertyName("conversationSources")]
+        public ConversationSource[]? ConversationSources { get; set; }
+
         [Newtonsoft.Json.JsonProperty("webSources")]
         [System.Text.Json.Serialization.JsonPropertyName("webSources")]
         public MessageWebSourcesDto? WebSources { get; set; }
@@ -41,6 +50,8 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         public ChatMessageDto(ChatMessage message)
         {
             Id = message.Id;
+            Sequence = message.Sequence;
+            ConversationSources = message.ConversationSources?.ToArray();
             RunId = message.RunId;
             Role = message.Role;
             WebSources = message.WebSources?.Clone();
@@ -60,6 +71,8 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
             return new ChatMessage
             {
                 Id = Id,
+                Sequence = Sequence,
+                ConversationSources = ConversationSources?.ToArray(),
                 RunId = RunId,
                 Role = Role,
                 Content = Content,

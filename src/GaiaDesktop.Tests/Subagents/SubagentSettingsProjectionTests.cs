@@ -372,6 +372,251 @@ public sealed class SubagentSettingsProjectionTests
         Assert.False(other.IsProjectChat);
     }
 
+    [Fact]
+    public async Task ChatListRetryDistinguishesOfflineFromEmptyAndPreservesPins()
+    {
+        var fixture = new Fixture { ChatListFailure = true };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+
+        Assert.True(vm.ChatListLoadFailed);
+        Assert.False(vm.ShouldShowEmptyState);
+
+        fixture.ChatListFailure = false;
+        fixture.Conversations = [new() { Id = "pinned", PinRevision = 1, PinnedAt = DateTimeOffset.UtcNow }];
+        await vm.LoadChats();
+        Assert.False(vm.ChatListLoadFailed);
+        var pinned = vm.SelectedChat = Assert.Single(vm.PinnedChats);
+
+        fixture.ChatListFailure = true;
+        await vm.LoadChats();
+        Assert.True(vm.ChatListLoadFailed);
+        Assert.Same(pinned, vm.SelectedChat);
+        Assert.Same(pinned, Assert.Single(vm.PinnedChats));
+
+        fixture.ChatListFailure = false;
+        fixture.Conversations = [];
+        await vm.LoadChats();
+        Assert.False(vm.ChatListLoadFailed);
+        Assert.True(vm.ShouldShowEmptyState);
+        Assert.Null(vm.SelectedChat);
+    }
+
+    [Fact]
+    public async Task PersonalPinsObserveIndependentRevisionsAndNeverDuplicateRecentRows()
+    {
+        var timestamp = DateTimeOffset.UtcNow;
+        var fixture = new Fixture
+        {
+            Conversations =
+            [
+                new() { Id = "second", PinRevision = 4, PinnedAt = timestamp, SummaryVersion = 7, HasUnread = true },
+                new() { Id = "first", PinRevision = 2, PinnedAt = timestamp, Fresh = true },
+                new() { Id = "recent", PinRevision = 0, Timestamp = timestamp.UtcDateTime },
+                new() { Id = "legacy", Timestamp = timestamp.UtcDateTime.AddDays(-1) }
+            ]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        Assert.Equal(["first", "second"], vm.PinnedChats.Select(chat => chat.Id));
+        Assert.Equal(["recent", "legacy"], vm.RecentChats.Select(chat => chat.Id));
+        Assert.False(vm.RecentChats[^1].CanPin);
+        Assert.True(vm.PinnedChats[0].IsFresh);
+        vm.SelectedChat = vm.PinnedChats[1];
+        fixture.Publish(new() { Id = "second", SummaryVersion = 8, Title = "Fresh title" });
+        fixture.Publish(new() { Id = "second", SummaryVersion = 6, PinRevision = 5, PinnedAt = null });
+        Assert.Equal("Fresh title", vm.SelectedChat.Title);
+        Assert.True(vm.SelectedChat.HasUnread);
+        Assert.True(vm.SelectedChat.IsPinned);
+        await vm.LoadChats();
+        Assert.Equal("Fresh title", vm.SelectedChat.Title);
+        fixture.Publish(new() { Id = "second", SummaryVersion = 9, PinRevision = 5, PinnedAt = null });
+        Assert.Same(vm.SelectedChat, vm.RecentChats[^1]);
+        Assert.Single(vm.PinnedChats);
+        Assert.Equal(4, vm.RecentChats.Count + vm.PinnedChats.Count);
+    }
+
+    [Fact]
+    public async Task SameTitleAcrossGroupsShowsLocalActivityUntilRenamed()
+    {
+        var timestamp = new DateTime(2026, 1, 15, 14, 30, 0, DateTimeKind.Utc);
+        var fixture = new Fixture
+        {
+            Conversations =
+            [
+                new() { Id = "earlier", Title = "Release", Timestamp = timestamp, PinRevision = 1, PinnedAt = timestamp },
+                new() { Id = "later", Title = "release", LastActivityAt = timestamp.AddHours(1), PinRevision = 0 },
+                new() { Id = "unique", Title = "Travel", Timestamp = timestamp, PinRevision = 0 }
+            ]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+
+        var earlier = Assert.Single(vm.PinnedChats);
+        var later = vm.RecentChats[0];
+        Assert.Equal(timestamp.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture), earlier.ActivityHint);
+        Assert.Contains(earlier.ActivityHint, earlier.ActionsLabel);
+        Assert.NotEqual(earlier.ActivityHint, later.ActivityHint);
+        Assert.Empty(vm.RecentChats[1].ActivityHint);
+
+        fixture.Publish(new() { Id = "later", LastActivityAt = timestamp.AddHours(2) });
+        Assert.Equal(timestamp.AddHours(2).ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture), later.ActivityHint);
+
+        fixture.Publish(new() { Id = "later", Title = "Android release" });
+        Assert.Empty(earlier.ActivityHint);
+        Assert.Empty(later.ActivityHint);
+        Assert.Equal("Actions for Android release", later.ActionsLabel);
+    }
+
+    [Fact]
+    public async Task MatchingTitlesKeepNumbersAcrossPinAndActivityChangesEvenAtTheSameTime()
+    {
+        var timestamp = DateTime.UtcNow;
+        var fixture = new Fixture
+        {
+            Conversations =
+            [
+                new() { Id = "b", Title = "Release", Timestamp = timestamp, PinRevision = 1, PinnedAt = timestamp },
+                new() { Id = "a", Title = "release", Timestamp = timestamp, PinRevision = 0 }
+            ]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        var first = Assert.Single(vm.RecentChats);
+        var second = Assert.Single(vm.PinnedChats);
+
+        Assert.Equal("release (1)", first.DisplayTitle);
+        Assert.Equal("Release (2)", second.DisplayTitle);
+        Assert.Contains("Release (2)", second.ActionsLabel);
+        Assert.Equal("Release", second.ToDto().Title);
+
+        fixture.Publish(new() { Id = "b", PinRevision = 2, LastActivityAt = timestamp.AddDays(1) });
+        Assert.Equal("Release (2)", vm.RecentChats[0].DisplayTitle);
+        fixture.Publish(new() { Id = "a", Title = "Travel" });
+        Assert.Equal("Release", second.DisplayTitle);
+    }
+
+    [Fact]
+    public async Task FullRefreshWithdrawsUnsupportedActionsWhilePartialSummariesPreserveThem()
+    {
+        var fixture = new Fixture
+        {
+            Conversations = [new()
+            {
+                Id = "chat", SummaryVersion = 3, PinRevision = 1, PinnedAt = DateTimeOffset.UtcNow,
+                MessagePagingSupported = true
+            }]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        var chat = Assert.Single(vm.PinnedChats);
+
+        fixture.Publish(new() { Id = "chat", SummaryVersion = 4, Title = "Updated" });
+        Assert.True(chat.IsPinned);
+        Assert.True(chat.MessagePagingSupported);
+
+        var pending = new TaskCompletionSource<Conversation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.PinResponse = pending.Task;
+        var unpin = vm.TogglePinAsync(chat);
+        fixture.Publish(new() { Id = "chat", SummaryVersion = 5, MessagePagingSupported = true });
+        pending.SetResult(new() { Id = "chat", PinRevision = 2 });
+        await unpin;
+        Assert.Same(chat, Assert.Single(vm.RecentChats));
+        Assert.False(chat.CanChangePin);
+        Assert.True(chat.MessagePagingSupported);
+
+        fixture.Publish(new() { Id = "chat", SummaryVersion = 6, PinRevision = 3, PinnedAt = DateTimeOffset.UtcNow });
+        Assert.Same(chat, Assert.Single(vm.PinnedChats));
+
+        fixture.Conversations = [new() { Id = "chat", SummaryVersion = 6, Title = "Updated" }];
+        await vm.LoadChats();
+        Assert.Same(chat, Assert.Single(vm.RecentChats));
+        Assert.False(chat.CanChangePin);
+        Assert.Null(chat.MessagePagingSupported);
+    }
+
+    [Fact]
+    public async Task PinChangesPreserveEqualActivityOrderAndRefreshAvailableActions()
+    {
+        var timestamp = new DateTime(2026, 1, 15, 14, 30, 0, DateTimeKind.Utc);
+        var fixture = new Fixture
+        {
+            Conversations =
+            [
+                new() { Id = "first", Timestamp = timestamp },
+                new() { Id = "second", Timestamp = timestamp }
+            ]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+
+        var chat = vm.Chats[0];
+        var notifications = new HashSet<string?>();
+        chat.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+        Assert.False(chat.CanChangePin);
+
+        fixture.Publish(new() { Id = "first", PinRevision = 1, PinnedAt = timestamp });
+        Assert.Same(chat, Assert.Single(vm.PinnedChats));
+        Assert.Contains(nameof(ConversationViewModel.CanChangePin), notifications);
+        Assert.True(chat.CanChangePin);
+        Assert.Same(chat, vm.Chats[0]);
+
+        fixture.Publish(new() { Id = "first", PinRevision = 2, PinnedAt = null });
+        Assert.Same(chat, vm.RecentChats[0]);
+        Assert.Same(chat, vm.Chats[0]);
+
+        fixture.Publish(new() { Id = "first", Source = "worker" });
+        Assert.False(chat.CanChangePin);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PinWaitsForOneAuthoritativeWriteAndDropsObsoleteResults(bool changeServer)
+    {
+        var fixture = new Fixture { Conversations = [new() { Id = "chat", PinRevision = 0 }] };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        var chat = Assert.Single(vm.RecentChats);
+        var pending = new TaskCompletionSource<Conversation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.PinResponse = pending.Task;
+        var pin = vm.TogglePinAsync(chat);
+        Assert.True(chat.PinPending);
+        await vm.TogglePinAsync(chat);
+        Assert.Equal(1, fixture.PinWrites);
+        Assert.False(chat.IsPinned);
+        if (changeServer)
+            fixture.Endpoint = "https://other.test";
+        pending.SetResult(new() { Id = "chat", PinRevision = 1, PinnedAt = DateTimeOffset.UtcNow });
+        await pin;
+        Assert.False(chat.PinPending);
+        Assert.Equal(!changeServer, chat.IsPinned);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PinReconcilesUncertainOutcomesWithoutRetrying(bool applied)
+    {
+        var fixture = new Fixture
+        {
+            Conversations = [new() { Id = "chat", PinRevision = 0 }],
+            PinResponse = Task.FromException<Conversation>(applied ? new TimeoutException() :
+                new GaiaApiException("conflict", HttpStatusCode.Conflict)),
+            PinRead = new() { Id = "chat", PinRevision = 2, PinnedAt = applied ? DateTimeOffset.UtcNow : null }
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        var chat = Assert.Single(vm.RecentChats);
+        await vm.TogglePinAsync(chat);
+        Assert.Equal(1, fixture.PinWrites);
+        Assert.Equal(2, chat.PinRevision);
+        Assert.Equal(applied, chat.IsPinned);
+        Assert.False(chat.PinPending);
+        if (!applied)
+            Assert.Contains("another device", fixture.Notification);
+    }
+
     private sealed class ProjectResponse(HttpStatusCode status, List<string?> moveRequests) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -394,6 +639,12 @@ public sealed class SubagentSettingsProjectionTests
     private sealed class Fixture
     {
         public object? Navigation;
+        public List<Conversation>? Conversations;
+        public Task<Conversation>? PinResponse;
+        public Conversation? PinRead;
+        public int PinWrites;
+        private readonly GaiaDesktop.Services.Events.EventAggregator events = new();
+        public void Publish(ConversationDto chat) => events.PublishChatUpdated(new() { Conversation = chat });
         public UpdateConversationParams? LastUpdate;
         public CreateConversationParams? LastCreate;
         public string? ProjectId;
@@ -403,6 +654,7 @@ public sealed class SubagentSettingsProjectionTests
         public Action? OnUpdate;
         public ConversationDto? Edited;
         public bool AssistantListFailure;
+        public bool ChatListFailure;
         public bool MissingAssistant;
         public string? Notification;
         public T Create<T>()
@@ -418,7 +670,7 @@ public sealed class SubagentSettingsProjectionTests
                 return new GaiaDesktop.Shared.Models.Chat.ChatComposerDraftSession(new GaiaDesktop.Services.Events.EventAggregator());
 
             if (contract == typeof(GaiaDesktop.Shared.Services.Events.IEventAggregator))
-                return new GaiaDesktop.Services.Events.EventAggregator();
+                return events;
             if (contract == typeof(ProjectsClient))
                 return new ProjectsClient(new HttpClient(new ProjectResponse(ProjectStatus, MoveRequests)),
                     (IGaiaEndpointProvider)Stub(typeof(IGaiaEndpointProvider)),
@@ -440,7 +692,15 @@ public sealed class SubagentSettingsProjectionTests
                 if (method.Name == "GetAssistantsAsync") return AssistantListFailure
                     ? Task.FromException<List<Assistant>>(new HttpRequestException("Assistant list unavailable"))
                     : Task.FromResult(MissingAssistant ? new List<Assistant>() : new List<Assistant> { new() { Id = "assistant", Delegation = new() { Enabled = true } } });
-                if (method.Name == "GetConversationsAsync") return Task.FromResult(new List<Conversation> { new() { Id = "chat", Title = "Checklist", ProjectId = ProjectId, AssistantId = "assistant" } });
+                if (method.Name == "SetPinAsync")
+                {
+                    PinWrites++;
+                    return PinResponse;
+                }
+                if (method.Name == "GetConversationByIdAsync") return Task.FromResult(PinRead);
+                if (method.Name == "GetConversationsAsync" && ChatListFailure)
+                    return Task.FromException<List<Conversation>>(new HttpRequestException("Offline"));
+                if (method.Name == "GetConversationsAsync") return Task.FromResult(Conversations ?? new List<Conversation> { new() { Id = "chat", Title = "Checklist", ProjectId = ProjectId, AssistantId = "assistant" } });
                 if (method.Name == "Display") { Notification = (string)args![0]!; return null; }
                 if (method.Name == "ShowEditChatDialogAsync")
                     return Task.FromResult<ChatSettingsResult?>(new(Edited ?? new() { Id = "chat", Delegation = new() { Enabled = true } }));

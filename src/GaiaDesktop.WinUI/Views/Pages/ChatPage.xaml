@@ -1199,7 +1199,20 @@
         </Border>
 
         <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition />
+            </Grid.RowDefinitions>
+            <Button
+                x:Name="JumpLatest"
+                Margin="8,4"
+                HorizontalAlignment="Center"
+                Click="JumpLatest_Click"
+                Content="{x:Bind ChatViewModel.JumpLabel, Mode=OneWay}"
+                IsEnabled="{x:Bind ChatViewModel.HistoryAvailable, Mode=OneWay}"
+                Visibility="{x:Bind ChatViewModel.ShowJumpToLatest, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <ListView
+                Grid.Row="1"
                 x:Name="ChatListView"
                 AutomationProperties.Name="Conversation"
                 Margin="10,0,0,0"
@@ -1209,6 +1222,26 @@
                 IsSwipeEnabled="False"
                 ItemsSource="{x:Bind ChatViewModel.TimelineMessages, Mode=OneWay}"
                 SelectionMode="None">
+                <ListView.Header>
+                    <Button
+                        x:Name="LoadEarlier"
+                        Margin="12,6"
+                        HorizontalAlignment="Center"
+                        Click="LoadEarlier_Click"
+                        Content="Load earlier messages"
+                        IsEnabled="{x:Bind ChatViewModel.HistoryAvailable, Mode=OneWay}"
+                        Visibility="{x:Bind ChatViewModel.HasOlderMessages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </ListView.Header>
+                <ListView.Footer>
+                    <Button
+                        x:Name="LoadLater"
+                        Margin="12,6"
+                        HorizontalAlignment="Center"
+                        Click="LoadLater_Click"
+                        Content="Load newer messages"
+                        IsEnabled="{x:Bind ChatViewModel.HistoryAvailable, Mode=OneWay}"
+                        Visibility="{x:Bind ChatViewModel.HasNewerMessages, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </ListView.Footer>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="viewmodels:ChatMessageViewModel">
                         <StackPanel>
@@ -1225,6 +1258,15 @@
                             <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource ChatMessageTemplateSelector}"
                                             Visibility="{Binding HasMessageBody, Converter={StaticResource BooleanToVisibilityConverter}}"
                                             HorizontalContentAlignment="Stretch" />
+                            <HyperlinkButton
+                                Margin="8,0,8,8"
+                                Tag="{x:Bind}"
+                                Click="Source_Click"
+                                AutomationProperties.Name="{x:Bind SourceLabel, Mode=OneWay}"
+                                ToolTipService.ToolTip="{x:Bind SourceLabel, Mode=OneWay}"
+                                Visibility="{x:Bind HasConversationSources, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{x:Bind SourceLabel, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            </HyperlinkButton>
                         </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -1244,6 +1286,7 @@
                 </ListView.Resources>
             </ListView>
             <StackPanel
+                Grid.Row="1"
                 x:Name="ConversationLoadingPanel"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
@@ -1261,6 +1304,7 @@
                     TextAlignment="Center" />
             </StackPanel>
             <InfoBar
+                Grid.Row="1"
                 x:Name="ConversationLoadError"
                 Margin="16"
                 HorizontalAlignment="Center"

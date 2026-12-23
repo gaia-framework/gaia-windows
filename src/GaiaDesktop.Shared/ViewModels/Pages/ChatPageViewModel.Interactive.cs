@@ -60,7 +60,7 @@ public partial class ChatPageViewModel
 
         try
         {
-            var saved = await _conversationService.GetMessagesByConversationIdAsync(conversation, true);
+            var saved = await ReadLatestAsync(conversation);
             if (_isDisposed || !Interactive.Current || conversation != CurrentConversation?.Id) return;
 
             foreach (var message in waiting)

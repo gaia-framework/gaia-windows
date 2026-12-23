@@ -8,8 +8,10 @@ using GaiaDesktop.Shared.Services.Conversations;
 
 namespace GaiaDesktop.Services.Conversations
 {
-    public class ConversationService : IConversationService
+    public class ConversationService : IConversationService, IConversationRecallNotifications
     {
+        public event EventHandler<bool>? RecallAvailabilityChanged;
+
         private readonly IConversationsClient _conversationsClient;
         private readonly ILoggerService _loggerService;
         private readonly IRunsClient? _runsClient;
@@ -60,7 +62,7 @@ namespace GaiaDesktop.Services.Conversations
             {
                 _loggerService.Error(ex, "Failed to get conversations from GAIA API.");
 
-                return new List<Conversation>();
+                throw;
             }
         }
 
@@ -68,7 +70,7 @@ namespace GaiaDesktop.Services.Conversations
         {
             try
             {
-                return await _conversationsClient.GetRecallPreferenceAsync();
+                return ObserveRecall(await _conversationsClient.GetRecallPreferenceAsync());
             }
             catch (Exception ex)
             {
@@ -81,7 +83,7 @@ namespace GaiaDesktop.Services.Conversations
         {
             try
             {
-                return await _conversationsClient.UpdateRecallPreferenceAsync(enabled);
+                return ObserveRecall(await _conversationsClient.UpdateRecallPreferenceAsync(enabled));
             }
             catch (Exception ex)
             {
@@ -90,46 +92,20 @@ namespace GaiaDesktop.Services.Conversations
             }
         }
 
+        private ConversationRecallPreference ObserveRecall(ConversationRecallPreference preference)
+        {
+            RecallAvailabilityChanged?.Invoke(this, preference.Enabled && preference.Available);
+
+            return preference;
+        }
+
         public async Task<List<ChatMessage>> GetMessagesByConversationIdAsync(string conversationId, bool includeIntermediate = false)
         {
             try
             {
                 var messages = (await _conversationsClient.GetMessagesByConversationIdAsync(conversationId, includeIntermediate)).ToList();
 
-                if (_runsClient != null && messages.Any(message => message.Voice?.Kind == "task_result" && message.Content.Any(item => item.Type == "tool_invocation" && item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled"))))
-                {
-                    var pendingTools = messages.Where(message => message.Voice?.Kind == "task_result").SelectMany(message => message.Content).Where(item => item.Type == "tool_invocation" && item.Status == "requires_approval");
-
-                    foreach (var tool in pendingTools)
-                        tool.ApprovalStatusUnavailable = true;
-
-                    try
-                    {
-                        // The API offers at most 200 Runs and no cursor. Unmatched history remains explicitly unverified.
-                        var runs = await _runsClient.ListRunsAsync(conversationId, 200);
-
-                        foreach (var run in runs.Where(run => run.ConversationId == conversationId))
-                        {
-                            var known = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
-
-                            foreach (var tool in known?.Content.Where(item => item.Type == "tool_invocation") ?? [])
-                                tool.ApprovalStatusUnavailable = false;
-                        }
-
-                        foreach (var run in runs.Where(run => run.ConversationId == conversationId && run.Status is "completed" or "failed" or "cancelled"))
-                        {
-                            var message = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
-
-                            foreach (var tool in message?.Content.Where(item => item.Type == "tool_invocation") ?? [])
-                                tool.TerminalTaskStatus = run.Status;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _loggerService.Error(ex, "Failed to recover voice task history status.");
-                    }
-                }
-
+                await RecoverVoiceTaskStatusAsync(conversationId, messages, CancellationToken.None);
                 return messages;
             }
             catch (Exception ex)
@@ -137,6 +113,59 @@ namespace GaiaDesktop.Services.Conversations
                 _loggerService.Error(ex, "Failed to get conversation messages from GAIA API.");
 
                 throw;
+            }
+        }
+
+        public Task<Conversation> SetPinAsync(string conversationId, bool pinned, long pinRevision, string? clientMutationId = null,
+            CancellationToken cancellationToken = default) =>
+            _conversationsClient.SetPinAsync(conversationId, pinned, pinRevision, clientMutationId, cancellationToken);
+
+        public async Task<MessagePage> GetMessagePageAsync(string conversationId, MessagePageRequest options,
+            CancellationToken cancellationToken = default)
+        {
+            var page = await _conversationsClient.GetMessagePageAsync(conversationId, options, cancellationToken);
+            if (page.Messages.Any(message => message.ConversationId != conversationId || string.IsNullOrWhiteSpace(message.Id)))
+                throw new InvalidDataException("Unexpected message in conversation history.");
+
+            if (options.AnswerMessageId == null)
+                await RecoverVoiceTaskStatusAsync(conversationId, page.Messages, cancellationToken);
+            return page;
+        }
+
+        private async Task RecoverVoiceTaskStatusAsync(string conversationId, List<ChatMessage> messages, CancellationToken token)
+        {
+            if (_runsClient != null && messages.Any(message => message.Voice?.Kind == "task_result" && message.Content.Any(item => item.Type == "tool_invocation" && item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled"))))
+            {
+                var pendingTools = messages.Where(message => message.Voice?.Kind == "task_result").SelectMany(message => message.Content).Where(item => item.Type == "tool_invocation" && item.Status == "requires_approval");
+
+                foreach (var tool in pendingTools)
+                    tool.ApprovalStatusUnavailable = true;
+
+                try
+                {
+                    // The API offers at most 200 Runs and no cursor. Unmatched history remains explicitly unverified.
+                    var runs = await _runsClient.ListRunsAsync(conversationId, 200, token);
+
+                    foreach (var run in runs.Where(run => run.ConversationId == conversationId))
+                    {
+                        var known = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
+
+                        foreach (var tool in known?.Content.Where(item => item.Type == "tool_invocation") ?? [])
+                            tool.ApprovalStatusUnavailable = false;
+                    }
+
+                    foreach (var run in runs.Where(run => run.ConversationId == conversationId && run.Status is "completed" or "failed" or "cancelled"))
+                    {
+                        var message = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
+
+                        foreach (var tool in message?.Content.Where(item => item.Type == "tool_invocation") ?? [])
+                            tool.TerminalTaskStatus = run.Status;
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _loggerService.Error(ex, "Failed to recover voice task history status.");
+                }
             }
         }
 

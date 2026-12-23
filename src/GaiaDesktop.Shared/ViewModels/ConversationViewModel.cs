@@ -27,7 +27,67 @@ namespace GaiaDesktop.Shared.ViewModels
 
         private string _assistantId = string.Empty;
 
-        public bool? Fresh { get; set; }
+        public bool? Fresh
+        {
+            get;
+            set
+            {
+                if (SetProperty(ref field, value))
+                    OnPropertyChanged(nameof(IsFresh));
+            }
+        }
+
+        public bool IsFresh => Fresh == true;
+        public bool? MessagePagingSupported { get; private set; }
+
+        public long? PinRevision
+        {
+            get;
+            private set
+            {
+                if (SetProperty(ref field, value))
+                    OnPinEligibilityChanged();
+            }
+        }
+
+        public DateTimeOffset? PinnedAt
+        {
+            get;
+            private set
+            {
+                if (SetProperty(ref field, value))
+                {
+                    OnPropertyChanged(nameof(IsPinned));
+                    OnPropertyChanged(nameof(PinLabel));
+                }
+            }
+        }
+
+        public bool PinPending
+        {
+            get;
+            internal set
+            {
+                if (SetProperty(ref field, value))
+                {
+                    OnPropertyChanged(nameof(CanChangePin));
+                    OnPropertyChanged(nameof(PinLabel));
+                }
+            }
+        }
+
+        public bool CanPin => PinRevision.HasValue && Source is not ("subagent" or "worker");
+        public bool IsPinned => CanPin && PinnedAt.HasValue;
+        public bool CanChangePin => CanPin && !PinPending;
+        public string PinLabel => PinPending ? "Saving…" : IsPinned ? "Unpin chat" : "Pin chat";
+
+        private void OnPinEligibilityChanged()
+        {
+            OnPropertyChanged(nameof(CanPin));
+            OnPropertyChanged(nameof(CanChangePin));
+            OnPropertyChanged(nameof(IsPinned));
+            OnPropertyChanged(nameof(PinLabel));
+        }
 
         public string? WorkUpdates { get; set; }
         private Gaia.Sdk.Contracts.DelegationSettings? _delegation;
@@ -81,7 +141,40 @@ namespace GaiaDesktop.Shared.ViewModels
         public string Title
         {
             get => _title;
-            set => SetProperty(ref _title, value);
+            set
+            {
+                if (SetProperty(ref _title, value ?? string.Empty))
+                {
+                    OnPropertyChanged(nameof(DisplayTitle));
+                    OnPropertyChanged(nameof(ActionsLabel));
+                }
+            }
+        }
+
+        // Numbers belong to the list only. Edits and API requests keep the saved title.
+        private int? _titleNumber;
+        private DateTime? _distinctiveActivity;
+
+        public string TitleSuffix => _titleNumber.HasValue ? $" ({_titleNumber})" : string.Empty;
+        public string DisplayTitle => Title + TitleSuffix;
+
+        public string ActivityHint => _distinctiveActivity?.ToLocalTime()
+            .ToString("g", System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty;
+
+        public string ActionsLabel => _distinctiveActivity.HasValue
+            ? $"Actions for {DisplayTitle}, {ActivityHint}"
+            : $"Actions for {DisplayTitle}";
+
+        internal void SetTitleNumber(int? number)
+        {
+            var renamed = SetProperty(ref _titleNumber, number, nameof(TitleSuffix));
+            if (renamed)
+                OnPropertyChanged(nameof(DisplayTitle));
+
+            var timestamp = LastActivityAt ?? CreatedAt;
+            DateTime? activity = number.HasValue && timestamp != default ? timestamp : null;
+            if (SetProperty(ref _distinctiveActivity, activity, nameof(ActivityHint)) || renamed)
+                OnPropertyChanged(nameof(ActionsLabel));
         }
 
         public string Model
@@ -145,7 +238,11 @@ namespace GaiaDesktop.Shared.ViewModels
         public string Source
         {
             get => _source;
-            set => SetProperty(ref _source, value);
+            set
+            {
+                if (SetProperty(ref _source, value))
+                    OnPinEligibilityChanged();
+            }
         }
 
         public string SourceConversationId
@@ -186,6 +283,9 @@ namespace GaiaDesktop.Shared.ViewModels
                 LastActivityAt = conversation.LastActivityAt,
                 LastActivityType = conversation.LastActivityType ?? string.Empty,
                 SummaryVersion = conversation.SummaryVersion,
+                PinnedAt = conversation.PinnedAt,
+                PinRevision = conversation.PinRevision,
+                MessagePagingSupported = conversation.MessagePagingSupported,
                 LastReadMessageSequence = conversation.LastReadMessageSequence,
                 LatestMessageSequence = conversation.LatestMessageSequence,
                 HasUnread = conversation.HasUnread,
@@ -216,6 +316,7 @@ namespace GaiaDesktop.Shared.ViewModels
             LastActivityAt = conversation.LastActivityAt;
             LastActivityType = conversation.LastActivityType ?? string.Empty;
             SummaryVersion = conversation.SummaryVersion;
+            UpdateCapabilities(conversation.PinRevision, conversation.PinnedAt, conversation.MessagePagingSupported, fullList: true);
             LastReadMessageSequence = conversation.LastReadMessageSequence;
             LatestMessageSequence = conversation.LatestMessageSequence;
             HasUnread = conversation.HasUnread;
@@ -261,6 +362,9 @@ namespace GaiaDesktop.Shared.ViewModels
                 LastActivityAt = this.LastActivityAt,
                 LastActivityType = this.LastActivityType,
                 SummaryVersion = this.SummaryVersion,
+                PinnedAt = PinnedAt,
+                PinRevision = PinRevision,
+                MessagePagingSupported = MessagePagingSupported,
                 LastReadMessageSequence = this.LastReadMessageSequence,
                 LatestMessageSequence = this.LatestMessageSequence,
                 HasUnread = this.HasUnread,
@@ -286,6 +390,9 @@ namespace GaiaDesktop.Shared.ViewModels
                 LastActivityAt = dto.LastActivityAt,
                 LastActivityType = dto.LastActivityType ?? string.Empty,
                 SummaryVersion = dto.SummaryVersion,
+                PinnedAt = dto.PinnedAt,
+                PinRevision = dto.PinRevision,
+                MessagePagingSupported = dto.MessagePagingSupported,
                 LastReadMessageSequence = dto.LastReadMessageSequence,
                 LatestMessageSequence = dto.LatestMessageSequence,
                 HasUnread = dto.HasUnread,
@@ -300,8 +407,24 @@ namespace GaiaDesktop.Shared.ViewModels
             };
         }
 
+        private void UpdateCapabilities(long? revision, DateTimeOffset? pinnedAt, bool? paging, bool fullList = false)
+        {
+            // List rows and summaries carrying paging metadata advertise the current rollout.
+            // A partial title or read-state change, however, may omit both fields.
+            var authoritative = fullList || paging.HasValue;
+            if (revision >= (PinRevision ?? 0) || (authoritative && revision == null))
+            {
+                PinRevision = revision;
+                PinnedAt = revision.HasValue ? pinnedAt : null;
+            }
+
+            if (authoritative)
+                MessagePagingSupported = paging;
+        }
+
         public void UpdateFromDto(ConversationDto dto)
         {
+            UpdateCapabilities(dto.PinRevision, dto.PinnedAt, dto.MessagePagingSupported);
             if (dto.HasProjectId)
                 ProjectId = dto.ProjectId;
 
