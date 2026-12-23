@@ -14,7 +14,7 @@ public partial class ChatPageViewModel
     private readonly Dictionary<string, SubagentActivityMessageViewModel> _subagentActivities = [];
     public System.Collections.ObjectModel.ObservableCollection<SubagentActivityMessageViewModel> SubagentTaskGroups { get; } = [];
     public System.Collections.ObjectModel.ObservableCollection<SubagentWorkerViewModel> ConversationSubagents { get; } = [];
-    public bool HasConversationSubagents => ConversationSubagents.Count > 0;
+    public bool HasConversationSubagents => ConversationSubagents.Count > 0 || SubagentTaskGroups.Any(row => row.Team != null);
     public string ConversationSubagentSummary => $"{ConversationSubagents.Count} subagent{(ConversationSubagents.Count == 1 ? "" : "s")} shown from recent tasks";
     private string _subagentError = "";
     private AsyncRelayCommand? _refreshSubagentsCommand;
@@ -65,6 +65,12 @@ public partial class ChatPageViewModel
             var resolveActiveParent = CurrentConversation.Delegation?.Enabled == true;
             var activeParentRunId = resolveActiveParent
                 ? await service.GetActiveParentRunIdAsync(conversationId, source.Token) : null;
+            if (activeParentRunId != null && CurrentConversation.Delegation?.Mode == "team"
+                && activities.All(item => item.ParentRun.Id != activeParentRunId))
+            {
+                var active = await service.GetActivityAsync(conversationId, activeParentRunId, source.Token);
+                if (active.TeamMode) activities = [active, .. activities];
+            }
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
                 if (source.IsCancellationRequested || CurrentConversation.Id != conversationId || _isDisposed) return;
@@ -110,6 +116,8 @@ public partial class ChatPageViewModel
             var trigger = Messages.FirstOrDefault(message => message.Id == row.TriggerMessageId);
             row.UpdateParent(trigger == null ? null : string.Join(" ", trigger.Content.Where(item => item.Type == "text").Select(item => item.Text)), activity.ParentRun.Status,
                 activity.Workers.Select(worker => (DateTimeOffset?)worker.CreatedAt).Where(time => time != default(DateTimeOffset)).Min());
+            row.SetTeam(activity.TeamMode ? new(row.ParentRunId, activity.Team?.Objective ?? row.ParentTitle,
+                activity.Team?.Status ?? row.ParentStatus, activity.Team != null) : null);
             foreach (var worker in activity.Workers)
             {
                 var existing = row.Workers.FirstOrDefault(candidate => candidate.Id == worker.Id);

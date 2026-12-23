@@ -214,6 +214,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
                 {
                     ClientTransports = ["websocket"],
                     SupportsSubagents = prior.SupportsSubagents,
+                    SupportsAgentTeams = prior.SupportsAgentTeams,
                     UseAudio = prior.UseAudio,
                     Instructions = prior.Instructions,
                     VoiceInstructions = prior.VoiceInstructions,

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -12,14 +11,17 @@ using Gaia.Sdk.Media;
 using GaiaDesktop.Shared.Services.Auth;
 using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Services.Media;
+using GaiaDesktop.Shared.ViewModels.Media;
 using GaiaDesktop.WinUI.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 using Windows.UI.ViewManagement;
 
 namespace GaiaDesktop.WinUI.Views.Dialogs;
@@ -29,20 +31,39 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
     private const string Address = "https://gaia-layers.local/gaia-layer-editor.html";
     private const int MaxSvgChars = 18 * 1024 * 1024;
     private readonly MediaDto _media;
+    private readonly IReadOnlyList<LayerSource> _choices;
+    private readonly string? _documentId;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly IEventAggregator _events = App.Current.ServiceHost.Services.GetRequiredService<IEventAggregator>();
     private readonly UISettings _uiSettings = new();
     private FrameworkElement? _owner;
+    private LayerDraftKey? _draft;
     private string? _path;
     private bool _ready;
     private bool _dirty;
     private bool _saving;
     private bool _closed;
+    private bool _opened;
+    private bool _preparing;
+    private bool _draftAvailable;
+    private string? _pendingExport;
 
-    public MediaLayerDialog(MediaDto media)
+    public MediaLayerDialog(MediaDto media, IReadOnlyList<LayerSource> choices, string? documentId = null)
     {
         _media = media;
+        _choices = choices;
+        _documentId = documentId;
         InitializeComponent();
+        Prompt.MaxLength = LayerSource.MaxPromptLength;
+
+        var save = new KeyboardAccelerator { Key = VirtualKey.S, Modifiers = VirtualKeyModifiers.Control };
+        save.Invoked += async (_, args) =>
+        {
+            if (!_opened) return;
+            args.Handled = true;
+            await SaveEditsAsync();
+        };
+        Layout.KeyboardAccelerators.Add(save);
     }
 
     private async void DialogLoaded(object sender, RoutedEventArgs args)
@@ -61,10 +82,9 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
             var user = await services.GetRequiredService<IAuthService>().GetCurrentUserAsync();
             if (_closed) return;
             if (string.IsNullOrWhiteSpace(user.Id)) throw new InvalidDataException("Sign in to open a layer draft.");
-            var key = JsonSerializer.Serialize(new[] { services.GetRequiredService<IGaiaEndpointProvider>().ApiBaseUrl, user.Id, _media.Id });
             var folder = Path.Combine(ApplicationData.Current.LocalFolder.Path, "LayerDrafts");
             Directory.CreateDirectory(folder);
-            _path = Path.Combine(folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".json");
+            _draft = new LayerDraftKey(folder, services.GetRequiredService<IGaiaEndpointProvider>().ApiBaseUrl, user.Id, _media.Id);
             await Editor.EnsureCoreWebView2Async();
             if (_closed) return;
             var core = Editor.CoreWebView2;
@@ -91,6 +111,13 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
         var size = DialogViewport.Constrain(window.Width, window.Height, 1080, 850, verticalChrome: window.Height < 680 ? 180 : 210);
         Layout.Width = size.Width;
         Layout.Height = size.Height;
+
+        var narrow = size.Width < 720;
+        Grid.SetColumn(Preparation, narrow ? 0 : 1);
+        Grid.SetRow(Preparation, narrow ? 1 : 0);
+        Preparation.Width = narrow ? double.NaN : 340;
+        Preparation.MaxHeight = narrow ? size.Height * 0.74 : double.PositiveInfinity;
+        Preparation.Margin = narrow ? new Thickness(0, 12, -22, 0) : new Thickness(16, 0, -22, 0);
     }
 
     private void OwnerThemeChanged(FrameworkElement sender, object args) => RequestedTheme = sender.ActualTheme;
@@ -131,9 +158,28 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
         Status.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private void UpdateDraftStatus()
+    {
+        IsPrimaryButtonEnabled = _dirty && !_saving && !_preparing;
+        DraftStatus.Text = (_saving, _dirty, _draftAvailable) switch
+        {
+            (true, _, _) => "Saving edits…",
+            (_, true, _) => "Unsaved edits",
+            (_, _, true) => "Saved on this device",
+            _ when _preparing => "Preparing local draft…",
+            _ => "Draft unavailable. Export a copy to keep your work.",
+        };
+
+        if (!_dirty && Discard.Visibility == Visibility.Visible)
+        {
+            Discard.Visibility = Visibility.Collapsed;
+            SetStatus("");
+        }
+    }
+
     private async void Message(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
-        if (_closed || args.Source != Address || _path == null) return;
+        if (_closed || args.Source != Address || _draft == null) return;
         try
         {
             using var data = JsonDocument.Parse(args.WebMessageAsJson);
@@ -144,24 +190,14 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
                 case "ready":
                     _ready = true;
                     await ApplyPalette();
-                    if (_closed) return;
-                    if (File.Exists(_path))
-                    {
-                        var info = new FileInfo(_path);
-                        if (info.Length > MaxSvgChars * 7L) throw new InvalidDataException("Layer draft exceeds the supported size.");
-                        using var draft = JsonDocument.Parse(await File.ReadAllTextAsync(_path, _lifetime.Token));
-                        await Open(draft.RootElement.GetProperty("svg").GetString()!, draft.RootElement.GetProperty("edits"));
-                    }
-                    else
-                    {
-                        SetStatus("Prepare layers using the original image provider. Edits are saved on this device.");
-                        Prepare.IsEnabled = true;
-                    }
+                    if (!_closed) await ShowPreparationAsync();
                     break;
                 case "dirty":
                     _dirty = message.GetProperty("dirty").GetBoolean();
-                    IsPrimaryButtonEnabled = _dirty && !_saving;
-                    if (!_dirty) Discard.Visibility = Visibility.Collapsed;
+                    UpdateDraftStatus();
+                    break;
+                case "saveShortcut":
+                    await SaveEditsAsync();
                     break;
                 case "save":
                     var svg = message.GetProperty("svg").GetString();
@@ -171,13 +207,17 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
                     if (_closed) return;
                     await Editor.ExecuteScriptAsync("window.gaiaLayers.saved()");
                     _saving = false;
-                    IsPrimaryButtonEnabled = _dirty;
+                    if (!_closed) UpdateDraftStatus();
                     break;
                 case "original":
                     ShowOriginal(true);
+                    Return.Focus(FocusState.Keyboard);
                     break;
                 case "export":
-                    await Export(message.GetProperty("format").GetString(), message.GetProperty("data").GetString());
+                    QueueExport(message.GetProperty("format").GetString(), message.GetProperty("data").GetString());
+                    break;
+                case "exportError":
+                    if (_pendingExport == "png") FinishExport("PNG export failed. You can still export the SVG.");
                     break;
             }
         }
@@ -185,11 +225,10 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
         {
             if (_closed) return;
             SetStatus(ex.Message);
-            if (Prepare.Visibility == Visibility.Visible) Prepare.IsEnabled = true;
-            else if (_saving)
+            if (_saving)
             {
                 _saving = false;
-                IsPrimaryButtonEnabled = _dirty;
+                UpdateDraftStatus();
                 await Editor.ExecuteScriptAsync("window.gaiaLayers.saveFailed()");
             }
         }
@@ -203,6 +242,7 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
             await File.WriteAllTextAsync(temp, json, _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             File.Move(temp, _path!, true);
+            _draftAvailable = true;
         }
         finally { File.Delete(temp); }
     }
@@ -214,20 +254,89 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
         var success = await Editor.ExecuteScriptAsync($"window.gaiaLayers.open({data})");
         if (_closed) return;
         if (success != "true") throw new InvalidDataException("Unsupported layer document.");
-        Prepare.Visibility = Visibility.Collapsed;
+        _opened = true;
+        Preparation.Visibility = Visibility.Collapsed;
         PrimaryButtonText = "Save edits";
         SecondaryButtonText = "Export…";
         ShowOriginal(false);
+        UpdateDraftStatus();
         SetStatus("");
     }
 
-    private async void PrepareClicked(object sender, RoutedEventArgs e)
+    private async Task ShowPreparationAsync()
     {
-        Prepare.IsEnabled = false;
-        SetStatus("Preparing editable layers…");
+        if (_documentId != null)
+        {
+            _path = _draft!.GetPath(documentId: _documentId);
+            PrimaryButtonText = "Open layers";
+            await OpenOrPrepareAsync();
+            return;
+        }
+
+        SetStatus("");
+        Preparation.Visibility = Visibility.Visible;
+        ModelPicker.ItemsSource = _choices;
+        ModelPicker.SelectedIndex = 0;
+        ModelPicker.IsEnabled = _choices.Count > 1;
+
+        if (_choices.Count == 1 && File.Exists(_path))
+            await OpenOrPrepareAsync();
+    }
+
+    private void ModelChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (_draft == null || ModelPicker.SelectedItem is not LayerSource source) return;
+
+        _path = _draft.GetPath(model: source.DraftModel);
+        _draftAvailable = File.Exists(_path);
+        LayerDescription.Text = source.Description;
+        Guidance.Visibility = source.SupportsGuidance && !_draftAvailable ? Visibility.Visible : Visibility.Collapsed;
+        PreparationNote.Text = _draftAvailable
+            ? "Open your saved edits on this device without preparing layers again."
+            : "Preparing layers sends this image to the selected provider and may incur a charge. Edits are saved on this device.";
+        PrimaryButtonText = _draftAvailable ? "Open saved edits" : "Prepare layers";
+        IsPrimaryButtonEnabled = true;
+        SetStatus("");
+    }
+
+    private async Task OpenOrPrepareAsync()
+    {
+        if (_path == null || _preparing || _closed) return;
+
+        _preparing = true;
+        Preparation.IsEnabled = false;
+        IsPrimaryButtonEnabled = false;
+        Working.Visibility = Visibility.Visible;
+        SetStatus("Opening layers…");
+
         try
         {
-            var svg = await App.Current.ServiceHost.Services.GetRequiredService<MediaCreationClient>().CreateLayerDocumentAsync(_media.Id, _lifetime.Token);
+            if (File.Exists(_path))
+            {
+                _draftAvailable = true;
+                var info = new FileInfo(_path);
+                if (info.Length > MaxSvgChars * 7L) throw new InvalidDataException("Layer draft exceeds the supported size.");
+
+                using var draft = JsonDocument.Parse(await File.ReadAllTextAsync(_path, _lifetime.Token));
+                await Open(draft.RootElement.GetProperty("svg").GetString()!, draft.RootElement.GetProperty("edits"));
+                return;
+            }
+
+            // Never turn a missing or expired chat document into a new billable extraction.
+            LayerDocumentRequest request;
+
+            if (_documentId != null)
+                request = new(_media.Id) { LayerDocumentId = _documentId };
+            else if (!_draftAvailable && ModelPicker.SelectedItem is LayerSource source)
+            {
+                SetStatus("Preparing editable layers…");
+                request = source.Request(_media.Id, Prompt.Text, EditableText.IsChecked == true);
+            }
+            else
+                throw new InvalidDataException("Saved edits are unavailable. Reopen the editor to prepare layers.");
+
+            var client = App.Current.ServiceHost.Services.GetRequiredService<MediaCreationClient>();
+            var svg = await client.PrepareLayerDocumentAsync(request, _lifetime.Token);
             var edits = JsonSerializer.SerializeToElement(new Dictionary<string, object>());
             await Open(svg, edits);
             if (!_closed)
@@ -237,55 +346,131 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
             }
         }
         catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
-        finally { if (!_closed) Prepare.IsEnabled = true; }
+        finally
+        {
+            _preparing = false;
+            if (!_closed)
+            {
+                Preparation.IsEnabled = true;
+                Working.Visibility = Visibility.Collapsed;
+                if (_opened) UpdateDraftStatus();
+                else IsPrimaryButtonEnabled = true;
+            }
+        }
     }
 
-    private async void SaveClicked(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+    private async void PrimaryClicked(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         args.Cancel = true;
-        if (_closed || !_dirty || _saving) return;
+        if (!_opened)
+        {
+            await OpenOrPrepareAsync();
+            return;
+        }
+
+        await SaveEditsAsync();
+    }
+
+    private async Task SaveEditsAsync()
+    {
+        if (_closed || !_opened || !_dirty || _saving || _preparing) return;
+
         _saving = true;
-        IsPrimaryButtonEnabled = false;
+        Discard.Visibility = Visibility.Collapsed;
+        SetStatus("");
+        UpdateDraftStatus();
+
         try
         {
             if (await Editor.ExecuteScriptAsync("window.gaiaLayers.command('save')") == "true") return;
         }
         catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
         _saving = false;
-        if (!_closed) IsPrimaryButtonEnabled = _dirty;
+        if (!_closed) UpdateDraftStatus();
     }
 
     private void ExportMenuClicked(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
         args.Cancel = true;
+        if (_closed || !_opened || !IsSecondaryButtonEnabled) return;
         if (GetTemplateChild("SecondaryButton") is not Button anchor) return;
         var menu = new MenuFlyout();
         foreach (var format in new[] { "svg", "png" })
         {
-            var item = new MenuFlyoutItem { Text = "Export " + format.ToUpperInvariant(), RequestedTheme = ActualTheme };
-            item.Click += async (_, _) =>
+            var item = new MenuFlyoutItem
             {
-                if (_closed) return;
-                try { await Editor.ExecuteScriptAsync($"window.gaiaLayers.command('{format}')"); }
-                catch (Exception ex) { if (!_closed) SetStatus(ex.Message); }
+                Text = format == "svg" ? "SVG · Editable layers" : "PNG · Flat image",
+                RequestedTheme = ActualTheme,
             };
+            item.Click += async (_, _) => await BeginExportAsync(format);
             menu.Items.Add(item);
         }
         menu.ShowAt(anchor);
     }
 
-    private async Task Export(string? format, string? data)
+    private async Task BeginExportAsync(string format)
     {
-        if (data == null || format is not ("svg" or "png") || data.Length > (format == "svg" ? MaxSvgChars : 192 * 1024 * 1024))
-            throw new InvalidDataException("Unsupported export.");
+        if (_closed || !IsSecondaryButtonEnabled) return;
+        IsSecondaryButtonEnabled = false;
+        _pendingExport = format;
+        SetStatus($"Preparing {format.ToUpperInvariant()}…");
+
+        try
+        {
+            var accepted = await Editor.ExecuteScriptAsync($"window.gaiaLayers.command('{format}')");
+            if (accepted != "true" && _pendingExport == format)
+                FinishExport("Could not prepare the export. Try again.");
+        }
+        catch (Exception ex) { if (_pendingExport == format) FinishExport(ex.Message); }
+    }
+
+    private void QueueExport(string? format, string? data)
+    {
+        if (_closed || format is not ("svg" or "png") || format != _pendingExport) return;
+        _pendingExport = null;
+
+        if (string.IsNullOrEmpty(data) || data.Length > (format == "svg" ? MaxSvgChars : 192 * 1024 * 1024))
+        {
+            FinishExport("The exported image is empty or too large.");
+            return;
+        }
+
+        // A modal Windows picker must run after WebView2 finishes dispatching its callback.
+        if (!DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (_closed) return;
+            try
+            {
+                var saved = await PickAndExportAsync(format, data);
+                FinishExport(saved ? $"Exported {format.ToUpperInvariant()}." : "");
+            }
+            catch (Exception ex) { FinishExport(ex.Message); }
+        }))
+            FinishExport("Could not open the save dialog. Try again.");
+    }
+
+    private void FinishExport(string status)
+    {
+        _pendingExport = null;
+        if (_closed) return;
+
+        IsSecondaryButtonEnabled = true;
+        SetStatus(status);
+    }
+
+    private async Task<bool> PickAndExportAsync(string format, string data)
+    {
         var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(_media.FileName) + "-edited" };
         picker.FileTypeChoices.Add(format.ToUpperInvariant(), new List<string> { "." + format });
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
+
         var file = await picker.PickSaveFileAsync();
-        if (file == null || _closed) return;
+        if (file == null || _closed) return false;
+
         var bytes = format == "svg" ? Encoding.UTF8.GetBytes(data) : Convert.FromBase64String(data);
         await FileIO.WriteBytesAsync(file, bytes);
-        SetStatus("File exported.");
+
+        return true;
     }
 
     private async Task LoadOriginalAsync()
@@ -326,17 +511,28 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
     private void ShowOriginal(bool show)
     {
         OriginalView.Visibility = Return.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        EditorFooter.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         Editor.IsHitTestVisible = Editor.IsTabStop = !show;
         Editor.Opacity = show ? 0 : 1;
     }
 
-    private void ReturnClicked(object sender, RoutedEventArgs e) => ShowOriginal(false);
+    private void ReturnClicked(object sender, RoutedEventArgs e)
+    {
+        ShowOriginal(false);
+        Editor.Focus(FocusState.Keyboard);
+    }
 
-    private void DiscardClicked(object sender, RoutedEventArgs e) { _dirty = false; Hide(); }
+    private void DiscardClicked(object sender, RoutedEventArgs e)
+    {
+        _dirty = false;
+        Hide();
+    }
+
     private void DialogClosing(ContentDialog sender, ContentDialogClosingEventArgs args)
     {
         if (!_dirty) return;
         args.Cancel = true;
+        if (_saving) return;
         SetStatus("Save your edits or discard them to close.");
         Discard.Visibility = Visibility.Visible;
     }

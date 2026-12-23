@@ -148,6 +148,10 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
     public class RunRecoveryPartialMessageDto
     {
+        [Newtonsoft.Json.JsonProperty("conversationSources")]
+        [System.Text.Json.Serialization.JsonPropertyName("conversationSources")]
+        public ConversationSource[]? ConversationSources { get; set; }
+
         [Newtonsoft.Json.JsonProperty("webSources")]
         [System.Text.Json.Serialization.JsonPropertyName("webSources")]
         public MessageWebSourcesDto? WebSources { get; set; }

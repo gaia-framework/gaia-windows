@@ -1,4 +1,5 @@
 <ContentDialog
+    xmlns:teams="using:GaiaDesktop.WinUI.Views.Controls"
     x:Class="GaiaDesktop.WinUI.Views.Dialogs.EditChatDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
@@ -123,7 +124,9 @@
                         Visibility="{x:Bind ViewModel.SupportsWorkUpdates, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <ToggleSwitch Header="Fresh chat" IsOn="{x:Bind ViewModel.Fresh, Mode=TwoWay}" />
                     <TextBlock TextWrapping="Wrap" Style="{StaticResource DetailCaptionStyle}" Text="Fresh keeps this transcript out of recall and background learning. Turning Fresh off lets recall index the transcript again." />
-                    <ToggleSwitch Margin="0,12,0,0" Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}" IsEnabled="{x:Bind ViewModel.CanEditDelegation, Mode=OneWay}" />
+                    <teams:AgentTeamSettingsControl DataContext="{x:Bind ViewModel.TeamSettings}"
+                        DelegationEnabled="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}"
+                        IsEnabled="{x:Bind ViewModel.CanEditDelegation, Mode=OneWay}" />
                     <StackPanel Visibility="{x:Bind ViewModel.IsDelegationUnavailable, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" Spacing="8" Margin="0,0,0,8">
                         <TextBlock Text="Assistant subagent setting unavailable. Refresh before changing this setting." TextWrapping="Wrap" />
                         <Button Content="Refresh assistant setting" Command="{x:Bind ViewModel.RetryDelegationCommand}" />

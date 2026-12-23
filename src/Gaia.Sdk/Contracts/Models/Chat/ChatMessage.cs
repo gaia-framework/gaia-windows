@@ -7,6 +7,15 @@ namespace Gaia.Sdk.Contracts.Models.Chat
 {
     public class ChatMessage
     {
+        [Newtonsoft.Json.JsonProperty("sequence")]
+        [System.Text.Json.Serialization.JsonPropertyName("sequence")]
+        [System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)]
+        public long? Sequence { get; set; }
+
+        [Newtonsoft.Json.JsonProperty("conversationSources")]
+        [System.Text.Json.Serialization.JsonPropertyName("conversationSources")]
+        public ConversationSource[]? ConversationSources { get; set; }
+
         [Newtonsoft.Json.JsonProperty("webSources")]
         [System.Text.Json.Serialization.JsonPropertyName("webSources")]
         public MessageWebSourcesDto? WebSources { get; set; }

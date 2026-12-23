@@ -50,6 +50,10 @@ public sealed class SubagentRunRequest
 
 public sealed class SubagentListResponse
 {
+    public bool? TeamMode { get; set; }
+
+    public TeamSummary? Team { get; set; }
+
     public List<SubagentDto> Subagents { get; set; } = [];
     public string? NextCursor { get; set; }
 }

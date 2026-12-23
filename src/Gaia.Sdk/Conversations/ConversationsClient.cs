@@ -62,6 +62,48 @@ public sealed class ConversationsClient : GaiaApiClient, IConversationsClient
         return messages ?? new List<ChatMessage>();
     }
 
+    public Task<Conversation> SetPinAsync(string conversationId, bool pinned, long pinRevision,
+        string? clientMutationId = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        ArgumentOutOfRangeException.ThrowIfNegative(pinRevision);
+        return SendScopedAsync<Conversation>(HttpMethod.Put, $"/conversations/{Uri.EscapeDataString(conversationId)}/pin",
+            new { pinned, pinRevision, clientMutationId }, cancellationToken);
+    }
+
+    public Task<MessagePage> GetMessagePageAsync(string conversationId, MessagePageRequest options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(conversationId);
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Limit is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(options));
+        var anchors = new[] { options.Before, options.After, options.AroundMessageId };
+        if (anchors.Count(value => value != null) > 1 || anchors.Any(value => value != null && string.IsNullOrWhiteSpace(value)))
+            throw new ArgumentException("Choose one nonempty page anchor.", nameof(options));
+        if ((options.SourceConversationId != null || options.AnswerMessageId != null) &&
+            (string.IsNullOrWhiteSpace(options.SourceConversationId) || string.IsNullOrWhiteSpace(options.AnswerMessageId)
+            || options.AroundMessageId == null))
+            throw new ArgumentException("A source preview requires the original answer and the cited message.", nameof(options));
+
+        var query = new List<string> { $"limit={options.Limit}" };
+        if (options.IncludeIntermediate)
+            query.Add("includeIntermediate=true");
+        Add("before", options.Before);
+        Add("after", options.After);
+        Add("aroundMessageId", options.AroundMessageId);
+        Add("sourceConversationId", options.SourceConversationId);
+        Add("answerMessageId", options.AnswerMessageId);
+        return SendScopedAsync<MessagePage>(HttpMethod.Get,
+            $"/conversations/{Uri.EscapeDataString(conversationId)}/messages/page?{string.Join("&", query)}", null, cancellationToken);
+
+        void Add(string name, string? value)
+        {
+            if (value != null)
+                query.Add($"{name}={Uri.EscapeDataString(value)}");
+        }
+    }
+
     public Task<Conversation?> CreateConversationAsync(CreateConversationParams parameters, CancellationToken cancellationToken = default)
     {
         var body = JsonSerializer.SerializeToNode(new

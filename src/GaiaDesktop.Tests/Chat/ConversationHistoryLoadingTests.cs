@@ -5,6 +5,9 @@ using Gaia.Sdk.Conversations;
 using GaiaDesktop.Services.Conversations;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Models.Chat;
+using Gaia.Sdk.Contracts.Models.Conversations;
+using GaiaDesktop.Services.Events;
+using GaiaDesktop.Shared.Services.Events;
 using GaiaDesktop.Shared.Models.Chat;
 using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.Conversations;
@@ -12,6 +15,9 @@ using GaiaDesktop.Shared.Services.Runs;
 using GaiaDesktop.Shared.ViewModels;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using System.Reflection;
+using System.Globalization;
+using System.Net;
+using Gaia.Sdk.Core;
 
 namespace GaiaDesktop.Tests;
 
@@ -406,6 +412,379 @@ public sealed class ConversationHistoryLoadingTests
             message => Assert.Equal("input", message.Id), message => Assert.Equal("acknowledgement", message.Id));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(49)]
+    [InlineData(50)]
+    [InlineData(51)]
+    [InlineData(1000)]
+    [InlineData(10000)]
+    [InlineData(50000)]
+    [InlineData(100000)]
+    public async Task AllCanonicalIdsRemainReachableWithAtMostFourPages(int count)
+    {
+        using var fixture = new Fixture();
+        var vm = fixture.Page;
+        vm.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        fixture.Window = (id, request) =>
+        {
+            var end = request.Before == null ? count : int.Parse(request.Before, CultureInfo.InvariantCulture);
+            var start = Math.Max(0, end - request.Limit);
+            return Task.FromResult(new MessagePage
+            {
+                Messages = Enumerable.Range(start + 1, end - start).Select(number => new ChatMessage
+                {
+                    Id = $"m{number}", Sequence = number, Role = "assistant", ConversationId = id, Content = [new() { Type = "text", Text = "Saved" }]
+                }).ToList(),
+                OlderCursor = start == 0 ? null : start.ToString(CultureInfo.InvariantCulture),
+                NewerCursor = end == count ? null : end.ToString(CultureInfo.InvariantCulture),
+                LatestMessageSequence = count,
+                AtLatest = end == count
+            });
+        };
+        vm.UserInput = "my draft";
+        await vm.LoadMessages();
+        Assert.Equal(Math.Min(count, 50), vm.Messages.Count);
+        var boundary = count;
+        while (true)
+        {
+            var received = vm.Messages.TakeWhile(m => m.PersistedSequence <= boundary).ToArray();
+            Assert.True(received.Length > 0 || count == 0);
+            Assert.Equal(Enumerable.Range(boundary - received.Length + 1, received.Length).Select(n => $"m{n}"),
+                received.Select(row => row.Id));
+            boundary -= received.Length;
+            Assert.InRange(vm.Messages.Count, 0, 200);
+            Assert.Equal(vm.Messages.Count, vm.TimelineMessages.Count);
+            Assert.Equal(vm.Messages.Count, vm.Messages.DistinctBy(row => row.Id).Count());
+            if (!vm.HasOlderMessages)
+                break;
+            Assert.True(await vm.LoadOlderAsync());
+        }
+        Assert.Equal(0, boundary);
+        Assert.Equal("my draft", vm.UserInput);
+        Assert.Equal(0, fixture.LegacyReads);
+        Assert.Empty(fixture.Receipts);
+    }
+
+    [Fact]
+    public void UndatedSourcesNeverShowAnEpochInTheLabelOrPreview()
+    {
+        foreach (var date in new DateTimeOffset?[] { null, DateTimeOffset.MinValue, DateTimeOffset.UnixEpoch })
+        {
+            var source = new ConversationSource("earlier", "original", "Launch", date);
+
+            Assert.Null(ChatMessageViewModel.LocalSourceTime(source));
+            Assert.Equal("Launch", ChatMessageViewModel.SourceCaption(source));
+        }
+
+        var dated = new ConversationSource("earlier", "original", "Launch", DateTimeOffset.UnixEpoch.AddDays(1));
+        Assert.Equal(dated.Timestamp?.ToLocalTime(), ChatMessageViewModel.LocalSourceTime(dated));
+    }
+
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("fresh")]
+    [InlineData("disabled")]
+    [InlineData("forbidden")]
+    public async Task InvalidatedSourceCannotLeaveAStaleLabelOrReturnAnInFlightPreview(string mode)
+    {
+        using var fixture = new Fixture();
+        var vm = fixture.Page;
+        vm.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        var first = new ConversationSource("earlier", "original", "Release", DateTimeOffset.Parse("2026-12-21T16:00:00Z", CultureInfo.InvariantCulture));
+        var other = new ConversationSource("later", "decision", "Release", first.Timestamp?.AddHours(1));
+        var pending = new TaskCompletionSource<MessagePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Window = (id, _) => id == "earlier" ? pending.Task : Task.FromResult(new MessagePage
+        {
+            Messages = [new() { Id = "answer", Role = "assistant", ConversationId = id, ConversationSources = [first, other] }],
+            AtLatest = true
+        });
+        await vm.LoadMessages();
+        var answer = Assert.Single(vm.Messages);
+        Assert.NotEqual(ChatMessageViewModel.SourceCaption(first), ChatMessageViewModel.SourceCaption(other));
+        Assert.Equal("View 2 earlier messages", answer.SourceLabel);
+        var preview = vm.PreviewSourceAsync(answer, first);
+
+        if (mode == "deleted")
+            fixture.Events.PublishConversationDeleted(new(first.ConversationId));
+        else if (mode == "fresh")
+            fixture.Events.PublishChatUpdated(new() { Conversation = new() { Id = first.ConversationId, Fresh = true } });
+        else if (mode == "disabled")
+            await fixture.Service.UpdateRecallPreferenceAsync(false);
+        else
+            pending.SetException(new GaiaApiException("forbidden", HttpStatusCode.Forbidden));
+
+        pending.TrySetResult(new() { Messages = [new() { Id = first.MessageId, ConversationId = first.ConversationId }] });
+        Assert.Null(await preview);
+        Assert.Null(await vm.PreviewSourceAsync(answer, first));
+
+        if (mode == "disabled")
+        {
+            Assert.False(answer.HasConversationSources);
+            Assert.Empty(answer.SourceLabel);
+        }
+        else
+        {
+            Assert.Equal(other, Assert.Single(answer.ConversationSources!));
+            Assert.Equal($"From {ChatMessageViewModel.SourceCaption(other)}", answer.SourceLabel);
+        }
+
+        Assert.Empty(fixture.Receipts);
+        Assert.Equal(0, fixture.LegacyReads);
+    }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("fresh")]
+    [InlineData("deleted")]
+    public async Task RevocationDuringHistoryLoadAlsoFiltersLateVoiceReplies(string mode)
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        var source = new ConversationSource("earlier", "decision", "Launch");
+        var other = new ConversationSource("archive", "original", "Other");
+        var response = new TaskCompletionSource<MessagePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Window = (_, _) => response.Task;
+        var load = page.LoadMessages();
+
+        if (mode == "disabled")
+            await fixture.Service.UpdateRecallPreferenceAsync(false);
+        else if (mode == "fresh")
+            fixture.Events.PublishChatUpdated(new() { Conversation = new() { Id = source.ConversationId, Fresh = true } });
+        else
+            fixture.Events.PublishConversationDeleted(new(source.ConversationId));
+
+        var message = VoiceMessage("history", "assistant", "session");
+        message.ConversationSources = [source, other];
+        response.SetResult(new() { AtLatest = true, Messages = [message] });
+        await load;
+
+        var reply = ChatMessageDto.FromChatMessage(VoiceMessage("late", "assistant", "session"));
+        reply.ConversationSources = [source, other];
+        var apply = typeof(ChatPageViewModel).GetMethod("ApplyLiveTimelineMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        apply.Invoke(page, [reply, 1, 2]);
+
+        Assert.Equal(2, page.Messages.Count);
+        foreach (var row in page.Messages)
+        {
+            if (mode == "disabled")
+                Assert.False(row.HasConversationSources);
+            else
+                Assert.Equal(other, Assert.Single(row.ConversationSources!));
+        }
+
+        if (mode == "deleted")
+            return;
+
+        await fixture.Service.UpdateRecallPreferenceAsync(true);
+        fixture.Events.PublishChatUpdated(new() { Conversation = new() { Id = source.ConversationId, Fresh = false } });
+        Assert.DoesNotContain(source, page.Messages[0].ConversationSources ?? []);
+        var current = ChatMessageDto.FromChatMessage(VoiceMessage("current", "assistant", "session"));
+        current.ConversationSources = [source];
+        apply.Invoke(page, [current, 1, 3]);
+        Assert.Equal(source, Assert.Single(page.Messages[^1].ConversationSources!));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DelayedSummaryCannotRestoreARevokedSourceDuringHistoryLoad(bool deleted)
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        var source = new ConversationSource("earlier", "decision", "Release");
+        var response = new TaskCompletionSource<MessagePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Window = (_, _) => response.Task;
+        var load = page.LoadMessages();
+
+        void Publish(bool fresh, long revision) => fixture.Events.PublishChatUpdated(new()
+        {
+            Conversation = new() { Id = source.ConversationId, Fresh = fresh, SummaryVersion = revision }
+        });
+
+        if (deleted)
+            fixture.Events.PublishConversationDeleted(new(source.ConversationId));
+        else
+            Publish(true, 8);
+
+        Publish(false, 7);
+        var message = VoiceMessage("history", "assistant", "session");
+        message.ConversationSources = [source];
+        response.SetResult(new() { AtLatest = true, Messages = [message] });
+        await load;
+        Assert.False(Assert.Single(page.Messages).HasConversationSources);
+
+        Publish(false, 9);
+        await page.LoadMessages();
+        Assert.Equal(!deleted, Assert.Single(page.Messages).HasConversationSources);
+    }
+
+    [Fact]
+    public async Task NewSummaryDuringPageReadStaysPendingUntilTheLiveReplyArrives()
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.CurrentConversation = ConversationViewModel.FromDto(new()
+        {
+            Id = "conversation", MessagePagingSupported = true, LatestMessageSequence = 30
+        });
+        var response = new TaskCompletionSource<MessagePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Window = (_, _) => response.Task;
+        var load = page.LoadMessages();
+        fixture.Events.PublishChatUpdated(new() { Conversation = new() { Id = "conversation", LatestMessageSequence = 31 } });
+        response.SetResult(new() { AtLatest = true, LatestMessageSequence = 30, Messages = [] });
+        await load;
+        Assert.True(page.ShowJumpToLatest);
+
+        var reply = ChatMessageDto.FromChatMessage(VoiceMessage("latest", "assistant", "session"));
+        reply.Sequence = 31;
+        typeof(ChatPageViewModel).GetMethod("ApplyLiveTimelineMessage", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(page, [reply, 1, 2]);
+
+        Assert.False(page.ShowJumpToLatest);
+        Assert.Empty(fixture.Receipts);
+    }
+
+    [Theory]
+    [InlineData("ApplyLiveTimelineMessage")]
+    [InlineData("CompleteRealtimeMessage")]
+    public void LateVoiceAndRunUpdatesCannotRestoreReferencesInFreshChats(string method)
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", Fresh = true });
+        var source = new ConversationSource("earlier", "decision", "Launch");
+        var reply = ChatMessageDto.FromChatMessage(VoiceMessage("latest", "assistant", "session"));
+        reply.ConversationSources = [source];
+        typeof(ChatPageViewModel).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(page, method == "ApplyLiveTimelineMessage" ? [reply, 1, 2] : [reply, null]);
+
+        var answer = Assert.Single(page.Messages);
+        Assert.False(answer.HasConversationSources);
+        answer.ApplyPersistedMetadata(new() { ConversationSources = [source] }, allowConversationSources: false);
+        Assert.False(answer.HasConversationSources);
+    }
+
+    [Fact]
+    public async Task HistoricalSourceUsesBothIdsAndNeverAcknowledgesTheTail()
+    {
+        using var fixture = new Fixture();
+        var vm = fixture.Page;
+        vm.IsActiveViewModel = true;
+        vm.IsRunStatusViewVisible = true;
+        vm.CurrentConversation = ConversationViewModel.FromDto(new()
+        {
+            Id = "conversation", MessagePagingSupported = true, LatestMessageSequence = 100, HasUnread = true
+        });
+        var source = new ConversationSource("archive", "original", "Release");
+        var reads = new List<MessagePageRequest>();
+        fixture.Window = (id, request) =>
+        {
+            reads.Add(request);
+            return Task.FromResult(new MessagePage
+            {
+                Messages = [new() { Id = request.AroundMessageId ?? "answer", Role = "assistant", ConversationId = id,
+                    Sequence = request.AroundMessageId == null ? 95 : 3, ConversationSources = [source] }],
+                AtLatest = request.AroundMessageId == null, LatestMessageSequence = 100
+            });
+        };
+        await vm.LoadMessages(aroundMessageId: "older");
+        var older = Assert.Single(vm.Messages);
+        await vm.ObserveVisibleMessageAsync(older);
+        Assert.Empty(fixture.Receipts);
+        Assert.NotNull(await vm.PreviewSourceAsync(older, source));
+        Assert.Equal("original", reads[^1].AroundMessageId);
+        Assert.Equal("conversation", reads[^1].SourceConversationId);
+        Assert.Equal("older", reads[^1].AnswerMessageId);
+        Assert.Empty(fixture.Receipts);
+        Assert.True(await vm.JumpToLatestAsync());
+        var answer = Assert.Single(vm.Messages);
+        Assert.Empty(fixture.Receipts);
+        vm.IsRunStatusViewVisible = false;
+        await vm.ObserveVisibleMessageAsync(answer);
+        Assert.Empty(fixture.Receipts);
+        vm.IsRunStatusViewVisible = true;
+        await vm.ObserveVisibleMessageAsync(answer);
+        Assert.Equal(95, Assert.Single(fixture.Receipts));
+        Assert.True(vm.CurrentConversation.HasUnread);
+        vm.CurrentConversation.Fresh = true;
+        Assert.Null(await vm.PreviewSourceAsync(answer, source));
+        Assert.Equal(3, reads.Count);
+    }
+
+    [Fact]
+    public async Task ReplyFromAnOlderPageKeepsTheDraftAndAsksToJumpFirst()
+    {
+        using var fixture = new Fixture();
+        var vm = fixture.Page;
+        vm.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        fixture.Window = (_, request) => Task.FromResult(new MessagePage
+        {
+            Messages = [VoiceMessage(request.AroundMessageId ?? "latest", "assistant", "session")],
+            AtLatest = request.AroundMessageId == null
+        });
+        await vm.LoadMessages(aroundMessageId: "older");
+        vm.UserInput = "Keep this draft";
+
+        await vm.SendMessage();
+
+        Assert.Contains("Jump to latest", fixture.Notification);
+        Assert.Equal("older", Assert.Single(vm.Messages).Id);
+        Assert.Equal("Keep this draft", vm.UserInput);
+        Assert.True(await vm.JumpToLatestAsync());
+        Assert.False(vm.ShowJumpToLatest);
+        Assert.Equal("latest", Assert.Single(vm.Messages).Id);
+        Assert.Equal("Keep this draft", vm.UserInput);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, null, false)]
+    [InlineData(HttpStatusCode.Unauthorized, null, false)]
+    [InlineData(HttpStatusCode.NotFound, null, false)]
+    [InlineData(HttpStatusCode.InternalServerError, null, false)]
+    [InlineData(HttpStatusCode.MethodNotAllowed, null, true)]
+    [InlineData(HttpStatusCode.NotFound, "route_not_found", true)]
+    public async Task LegacyFallbackRequiresMissingCapability(HttpStatusCode status, string? code, bool legacy)
+    {
+        using var fixture = new Fixture();
+        fixture.Page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        fixture.Window = (_, _) => throw new GaiaApiException("Unavailable", status, code);
+        if (legacy)
+            await fixture.Page.LoadMessages();
+        else
+            await Assert.ThrowsAsync<GaiaApiException>(() => fixture.Page.LoadMessages());
+        Assert.Equal(legacy ? 1 : 0, fixture.LegacyReads);
+        Assert.False(fixture.Page.LoadingHistory);
+    }
+
+    [Fact]
+    public async Task StaleOrderingReanchorsOnceAndPreservesStreamingIdentity()
+    {
+        using var fixture = new Fixture();
+        var vm = fixture.Page;
+        vm.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        fixture.Window = (id, request) =>
+        {
+            if (request.Before != null)
+                throw new GaiaApiException("stale", HttpStatusCode.Conflict);
+            return Task.FromResult(new MessagePage
+            {
+                Messages = [new() { Id = "stable", Role = "assistant", ConversationId = id, Sequence = request.AroundMessageId == "stable" ? 12 : 11 }],
+                AtLatest = true, OlderCursor = "opaque"
+            });
+        };
+        await vm.LoadMessages();
+        var pending = new ChatMessageViewModel { Id = "", IsStreamingText = true };
+        vm.Messages.Add(pending);
+        Assert.True(await vm.LoadOlderAsync("stable"));
+        Assert.Equal(12, vm.Messages[0].PersistedSequence);
+        Assert.Same(pending, vm.Messages[1]);
+        Assert.False(vm.LoadingHistory);
+    }
+
     private static ChatMessage VoiceMessage(string id, string role, string sessionId) => new()
     {
         Id = id, ConversationId = "conversation", Role = role,
@@ -417,6 +796,11 @@ public sealed class ConversationHistoryLoadingTests
     {
         public Task<IReadOnlyList<ChatMessage>> Response = Task.FromResult<IReadOnlyList<ChatMessage>>([]);
         public ChatPageViewModel Page { get; }
+        public ConversationService Service { get; }
+        public EventAggregator Events { get; } = new();
+        public Func<string, MessagePageRequest, Task<MessagePage>>? Window;
+        public int LegacyReads;
+        public List<long> Receipts { get; } = [];
         public Task<ChatResponseDto?> Recovery = Task.FromResult<ChatResponseDto?>(null);
         public IReadOnlyList<SubagentActivity> Activities = [];
         public string? ActiveParentRunId;
@@ -430,11 +814,12 @@ public sealed class ConversationHistoryLoadingTests
 
         public Fixture()
         {
-            var service = new ConversationService((IConversationsClient)Stub(typeof(IConversationsClient)),
+            Service = new ConversationService((IConversationsClient)Stub(typeof(IConversationsClient)),
                 (ILoggerService)Stub(typeof(ILoggerService)));
             var constructor = typeof(ChatPageViewModel).GetConstructors().Single();
             Page = (ChatPageViewModel)constructor.Invoke(constructor.GetParameters().Select(parameter =>
-                parameter.ParameterType == typeof(IConversationService) ? service :
+                parameter.ParameterType == typeof(IConversationService) ? Service :
+                parameter.ParameterType == typeof(IEventAggregator) ? Events :
                 parameter.ParameterType.IsInterface ? Stub(parameter.ParameterType) : null).ToArray());
             Page.CurrentConversation = new() { Id = "conversation" };
         }
@@ -457,7 +842,21 @@ public sealed class ConversationHistoryLoadingTests
             var stub = DispatchProxy.Create(contract, typeof(ChatImageDraftSettingsTests.InterfaceStub));
             ((ChatImageDraftSettingsTests.InterfaceStub)stub).Handler = (method, args) =>
             {
-                if (method.Name == "GetMessagesByConversationIdAsync") return Response;
+                if (method.Name == "GetMessagesByConversationIdAsync")
+                {
+                    LegacyReads++;
+                    return Response;
+                }
+                if (method.Name == "UpdateRecallPreferenceAsync")
+                    return Task.FromResult(new ConversationRecallPreference { Enabled = (bool)args![0]!, Available = true });
+
+                if (method.Name == "GetMessagePageAsync")
+                    return Window!((string)args![0]!, (MessagePageRequest)args[1]!);
+                if (method.Name == "MarkConversationReadAsync")
+                {
+                    Receipts.Add((long)args![1]!);
+                    return Task.FromResult<long?>(Receipts[^1]);
+                }
                 if (method.Name == "RecoverPendingRunForConversationAsync") return Recovery.WaitAsync((CancellationToken)args![1]!);
                 if (method.Name == "CancelActiveRunAsync") { CancelledConversation = (string)args![0]!; return Task.FromResult(CanCancel); }
                 if (method.Name == "add_ActiveRunRegistered") { registered += (EventHandler<ActiveRunRegisteredEventArgs>)args![0]!; return null; }

@@ -13,6 +13,14 @@ public sealed class SubagentActivityMessageViewModel : ChatMessageViewModel
         Workers.CollectionChanged += WorkersChanged;
     }
     public string ParentRunId { get; }
+
+    public TeamParent? Team { get; private set; }
+
+    public void SetTeam(TeamParent? team)
+    {
+        Team = team;
+        OnPropertyChanged(nameof(Heading));
+    }
     public string? ResultMessageId { get; set; }
     public string? TriggerMessageId { get; set; }
     private string _parentTitle = "Parent task";
@@ -36,6 +44,7 @@ public sealed class SubagentActivityMessageViewModel : ChatMessageViewModel
     {
         get
         {
+            if (Team != null) return $"Agent team · {TeamLabels.State(Team.Status)}";
             var active = ActiveCount;
             return active > 0 ? $"Subagents · {active} active" : $"Subagents · {Workers.Count} shown";
         }

@@ -10,7 +10,38 @@ Resolve `Gaia.Sdk.Runs.IRunsClient` and read `GetRunExperienceConfigAsync` once 
 
 When both `InspectionEnabled` and `ConversationInspectionEnabled` are true, call `GetConversationInspectionAsync(conversationId)`. Pass its optional `NextBefore` value as `before` for the next page of older turns. Page totals include child usage once. Use a turn's `RunId` for run details, including optional `Versions`.
 
+On compatible servers, `ConversationInspectionTurn.Team` summarizes the plan. `RunInspection.Team` adds prerequisites, attempts, timing, peer retrieval metadata and configured allowances. Both are optional and leave existing constructors unchanged. Match an attempt's `ChildRunId` to `Tree.Nodes` for its model, usage and inspection link. Use `Tree.Usage` for the inclusive total and check both partial flags and missing token or pricing counts. A revision attempt has `RevisionRequested` set when the previous result was sent back. Only export the separate `RunEvaluationSample`, which omits assignment details and identifiers.
+
+When available, use `TeamInspectionAttempt.Worker` to group attempts within one team and `Role` for the role at admission. An edited task may have a different role now. The low-level `GaiaProtocolClient` also exposes optional `Team` properties on run inspections, conversation turns and evaluation samples.
+
+`TeamInspectionAssignment.Reviews` preserves board order. A decision may have no attempt number, and one attempt may have several decisions. Use the attempt's last decision when history is unavailable. Only use unique child references whose `ParentRunId` matches the selected run.
+
 Apply the advertised sample rate before collecting timings. On older servers `ReportRunExperienceAsync` accepts 1–24 content-free timing samples. When sampling is enabled and `CoverageEnabled` is true, use `ReportRunExperienceBatchAsync` with up to 24 samples and up to 21 unique stage and outcome pairs. Count only `started`, `discarded` and `dropped`. Counts range from 1 to 1,000,000. Either list can be empty when the other has data. See [Run inspection](../../docs/run-inspection.md) for Windows measurement boundaries and exclusions.
+
+## Agent teams
+
+On the board, `TeamNote.SenderRunId` and `RecipientRunId` identify the exact attempts when available. `DeliveredAt` records inbox retrieval. A closed board or a finished recipient can no longer retrieve a pending message. `TeamAttempt.CompletedAt` uses Unix milliseconds.
+
+Resolve `Gaia.Sdk.Subagents.IAgentTeamsClient` after calling `AddGaiaSdk`. Offer team settings only when
+`GetCapabilitiesAsync` returns `Enabled == true`. A missing endpoint returns `null`. Keep ordinary delegation
+available after failed discovery. For users who opt in, set `DelegationSettings.Mode` to `"team"` with
+`Enabled = true` and an optional saved preset ID in `TeamId`. An enabled parent can still answer directly.
+
+```csharp
+var teams = services.GetRequiredService<Gaia.Sdk.Subagents.IAgentTeamsClient>();
+var board = await teams.GetBoardAsync(parentRunId, cancellationToken);
+var page = await teams.GetEventsAsync(parentRunId, after: board.Sequence, cancellationToken: cancellationToken);
+```
+
+Use the optional `TeamCapabilities.Limits` to guide team creation and `TeamBoard.Limits` for an existing
+plan. Check `TeamEvent.ChildRunId` and `TeamEvent.Attempt` against the board before linking historical
+events to an assignment. Older events can omit these fields.
+
+Use the board sequence for team events and the Run sequence for Run events. Continue with `NextCursor`
+while it is present. A task assignment includes the task revision, role binding revision and selected findings.
+A review decision identifies the observed task revision, attempt and child Run. Supply a new idempotency key
+for each user action. Retry a lost response with the same key, parent, task and payload. On HTTP 409,
+read the current task and ask the reviewer to check the latest attempt before submitting another decision.
 
 ## Music generation
 
@@ -425,3 +456,11 @@ dotnet pack src/Gaia.Sdk -c Release -p:Version=1.3.0-rc.1 -o artifacts/sdk
 - In the final GitHub repository, create the `nuget` environment, restrict it to SDK release tags and protect who can create or move `sdk-v*` tags. In that environment, create an Actions secret named `NUGET_USER` containing the publishing account's NuGet.org profile name. GitHub masks the secret value in the publish job's logs.
 - In NuGet.org, set up [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for the final GitHub owner and repository, workflow filename `sdk-release.yml`, and environment `nuget`. Scope the policy to `Gaia.Sdk` and allow creating the package for its first release. The publish job obtains a short-lived credential through GitHub OIDC.
 - Set `NUGET_PUBLISH_ENABLED=true` when ready for the first public release. Enabling it alone does not start a release. If a publish reports an existing version, check NuGet.org before retrying. Use a new version for changed bytes.
+
+## Personal pins and transcript windows
+
+On servers that return a conversation with `PinRevision`, call `IConversationsClient.SetPinAsync(id, desiredState, revision, mutationId, cancellationToken)`. Use the returned conversation, including the server timestamp. Re-read the conversation on conflict or timeout before another change. A metadata event without pin fields leaves the last known preference intact.
+
+When `MessagePagingSupported` is true, request `GetMessagePageAsync(id, new MessagePageRequest(), cancellationToken)` for the latest 50 messages. Pass a single opaque `Before` or `After` cursor for adjacent pages, or `AroundMessageId` to focus a persisted message. Keep `IncludeIntermediate` consistent across requests. A stale cursor requires a new anchor. The existing array method remains available for legacy servers.
+
+For a conversation source, include the originating `SourceConversationId` and `AnswerMessageId` on the anchor request. A denial ends the lookup. Read receipts use the displayed persisted message sequence. Run event counters and voice positions are independent.

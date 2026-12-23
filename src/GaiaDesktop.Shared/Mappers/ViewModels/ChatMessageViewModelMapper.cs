@@ -18,6 +18,8 @@ namespace GaiaDesktop.Shared.Mappers.ViewModels
             return new ChatMessageDto
             {
                 Id = viewModel.Id,
+                Sequence = viewModel.PersistedSequence,
+                ConversationSources = viewModel.ConversationSources?.ToArray(),
                 RunId = viewModel.SourceRunId,
                 ConversationId = viewModel.ConversationId,
                 Role = viewModel.Role,
@@ -50,7 +52,7 @@ namespace GaiaDesktop.Shared.Mappers.ViewModels
 
         public void UpdateViewModelFromDto(ChatResponseDto dto, ChatMessageViewModel viewModel)
         {
-            if (dto.WebSources is { } sources) viewModel.WebSources = sources.Clone();
+            viewModel.ApplyPersistedMetadata(dto);
             viewModel.Role = dto.Role;
             viewModel.SourceRunId = dto.RunId ?? viewModel.SourceRunId;
             viewModel.Content = new ObservableCollection<MessageContentItem>(dto.Content);

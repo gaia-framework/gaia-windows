@@ -13,6 +13,18 @@ In a saved chat, choose **Chat actions → Inspect conversation** when the serve
 - Costs use micro-units. Reported amounts and estimates for unreported requests stay separate. A dash means unavailable. Warnings identify missing records, missing token reports or requests without a price.
 - Context tokens show the first retained input measurement for the turn. History counts show how many messages the run started with. Either can be missing. In **Inspect run → Versions**, compare the release, agent, instructions, tools and settings labels recorded at the start. This section only appears when the server has revision data. It does not reveal instruction text.
 
+## Inspect an agent team
+
+On compatible servers, team turns in **Inspect conversation** show plan status, accepted tasks and attempts. Select the turn to open **Inspect run → Agent team**. The section is absent for ordinary runs and on older servers.
+
+- Expand a task under **Tasks and prerequisites** to see its attempts, models, costs and waits. **Review history** lists decisions in board order, including repeated reviews of an attempt and decisions made before assignment. Review wait ends at the first recorded review. Older servers may supply only the last decision per attempt.
+- **Inspect child run** opens that exact attempt. A link appears only for a unique matching child of the selected run. Conflicting attempt references are omitted from the cost breakdown and timeline. **Back** returns to the lead.
+- In **Worker timeline**, compare start offsets on a shared axis. An attempt spans admission to completion, including time queued or waiting for approval. Peak overlap counts concurrent attempts. An open approval is marked separately from measured waits. Missing timestamps leave a dash.
+- **Usage by worker** separates the lead from each numbered worker. Numbers apply within this team. Each attempt shows its role at assignment when recorded. If an older server omits a worker number, usage stays under the task. Requested revisions are a subset of those attempts. Combined usage includes each run in the returned tree once. Incomplete token reports and unpriced requests are flagged. **Shared budget** shows used and remaining reservation limits when configured.
+- **Peer messages** identifies sending and receiving attempts and shows when each message was queued and retrieved. A worker can finish without retrieving a message. Retrieval records an inbox read and leaves open whether the worker acted on it. Message text remains private.
+
+The evaluation sample keeps its separate summary of counts and coverage. Its top-level usage belongs to the lead. The optional team tree already includes the lead, so never add those totals together. A partial evaluation tree omits usage totals.
+
 ## Read the evidence
 
 - **Execution timing** shows recorded operations on one time axis. Read each row as start offset, duration and outcome. Work can overlap. Retry, wait and HTTP details appear when recorded.

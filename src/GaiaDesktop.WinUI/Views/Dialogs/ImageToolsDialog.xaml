@@ -50,6 +50,17 @@
                     </CheckBox>
                 </Border>
                 <Border Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        Visibility="{Binding LayeringAvailable, Converter={StaticResource BoolToVis}}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
+                    <CheckBox IsChecked="{Binding Layering.IsSelected, Mode=TwoWay}" HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Image layers" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="Separate a saved image into editable layers from chat." TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </CheckBox>
+                </Border>
+                <Border Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8">
                     <CheckBox IsChecked="{Binding Video.IsSelected, Mode=TwoWay}"
                               IsEnabled="{Binding VideoAvailable}" HorizontalContentAlignment="Stretch">

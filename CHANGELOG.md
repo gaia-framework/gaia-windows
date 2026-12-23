@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## v1.17.0 - 2026-12-23
+
+### Agent Teams
+
+- Choose **Agent Teams** under **Agent delegation** on compatible servers to plan tasks, assign workers and review evidence from chat or Live. Save role presets for future conversations. Standard delegation remains the default.
+- Find team turns in **Inspect conversation**. Open **Inspect run → Agent team** to compare worker timing, dependencies, decisions, message retrieval and costs. Open the exact attempt when its child run is available.
+- The team board distinguishes pending, retrieved and unretrieved messages. It stays read-only while the parent finishes and receives the final message status.
+
+### Chat history and pins
+
+- Pin chats from the chat menu or with Ctrl+Shift+P. Pins sync across devices without changing recent activity. Chats with the same title show a number and local activity time.
+- Browse long chats in pages, jump to the latest messages and step through cited messages without leaving a draft or call. These capabilities require a compatible server.
+- Retry an unavailable chat list without losing the selected chat or its pins. Pin actions disappear if the server withdraws support.
+- Keep links to deleted and Fresh chats hidden even when an earlier history or voice response arrives late.
+
+### Image layers
+
+- Use **Edit layers** on PNG, JPEG and WebP images in the Media Library or chat. Compatible servers offer Ideogram 4.6 for automatic or guided separation of objects and text, and Ideogram 3 for text only. Nano Banana images keep their original editor.
+- Open layers prepared in chat without repeating extraction. Keep edits while working with text or dragging a layer.
+
+### Gaia.Sdk 4.10.0
+
+- Use the optional Agent Teams client and inspect team assignments, review history, message retrieval and usage. Evaluation samples retain a separate summary without board contents.
+- Pin chats and request message pages with typed methods. Existing array reads remain available. Pin, message sequence and conversation source metadata are optional.
+- Prepare layer documents with model and prompt options or reopen a prepared document by ID. Existing calls using only a source media ID remain available.
 
 ## v1.16.0 - 2026-12-22
 

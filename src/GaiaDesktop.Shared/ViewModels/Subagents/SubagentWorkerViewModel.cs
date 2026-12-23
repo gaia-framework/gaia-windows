@@ -61,6 +61,7 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
     }
 
     public string Id => _worker.Id;
+    public string? CurrentRunId => _worker.CurrentRunId;
     public long ResourceRevision => _worker.Revision;
     public bool NeedsDetailRefresh => _detailInvalidated;
     public DateTimeOffset? LastActivityAt => _worker.LastActivityAt;
@@ -162,6 +163,7 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         var timeout = TimeSpan.FromMilliseconds(250);
         try
         {
+            preview = Regex.Replace(preview, @"^#{1,6}\s+", "", RegexOptions.Multiline, timeout);
             preview = Regex.Replace(preview, @"!?\[([^\]]+)\]\([^\r\n)]+\)", "$1", RegexOptions.None, timeout);
             preview = Regex.Replace(preview, @"\*\*([^*]+)\*\*", "$1", RegexOptions.None, timeout);
             preview = Regex.Replace(preview, @"__([^_]+)__", "$1", RegexOptions.None, timeout);

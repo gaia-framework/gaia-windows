@@ -20,6 +20,8 @@ public sealed record RunInspection(
     bool FeedbackEnabled = false)
 {
     public RunInspectionVersions? Versions { get; init; }
+
+    public TeamInspection? Team { get; init; }
 }
 
 /// <summary>Opaque revision labels recorded when the run started. Older runs may have no labels.</summary>
@@ -54,7 +56,10 @@ public sealed record ConversationInspectionTurn(
     string? Model = null,
     int? HistoryMessages = null,
     long? InputContextTokens = null,
-    RunInspectionVersions? Versions = null);
+    RunInspectionVersions? Versions = null)
+{
+    public TeamTurnSummary? Team { get; init; }
+}
 
 public sealed record ConversationModelUsage(RunInspectionUsage Usage, string? Model = null);
 
@@ -150,6 +155,27 @@ public sealed record RunEvaluationSample(
     long? InputTokens = null,
     long? OutputTokens = null,
     long? ReportedCostMicroUnits = null,
-    int? Compactions = null);
+    int? Compactions = null)
+{
+    public RunEvaluationTeam? Team { get; init; }
+}
+
+public sealed record RunEvaluationTeam(
+    string Status,
+    int Tasks,
+    int Accepted,
+    int Abandoned,
+    int Attempts,
+    int Retries,
+    int Dependencies,
+    int Messages,
+    int Delivered,
+    RunEvaluationTreeUsage Tree);
+
+public sealed record RunEvaluationTreeUsage(
+    bool Partial,
+    long? InputTokens = null,
+    long? OutputTokens = null,
+    long? ReportedCostMicroUnits = null);
 
 public sealed record RunEvaluationTool(string Tool, string Status);

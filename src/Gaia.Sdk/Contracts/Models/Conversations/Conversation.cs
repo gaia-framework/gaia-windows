@@ -15,6 +15,12 @@ namespace Gaia.Sdk.Contracts.Models.Conversations
 
     public class Conversation
     {
+        [System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)]
+        public long? PinRevision { get; set; }
+
+        public DateTimeOffset? PinnedAt { get; set; }
+        public bool? MessagePagingSupported { get; set; }
+
         public bool? Fresh { get; set; }
 
         public string? WorkUpdates { get; set; }

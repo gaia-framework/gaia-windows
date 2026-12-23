@@ -69,13 +69,28 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         public bool HasToolImages => ToolImages.Count > 0;
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
-        public bool IsImageToolRunning => Type == "tool_invocation" && FunctionName is "generate_image" or "edit_image" && Status is "running" or "executing" or "in_progress";
+        public bool IsImageToolRunning => Type == "tool_invocation"
+            && FunctionName is "generate_image" or "edit_image" or "layerize_image"
+            && Status is "running" or "executing" or "in_progress";
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
-        public string ImageToolProgressLabel => FunctionName == "edit_image" ? "Editing image…" : "Creating image…";
+        public string ImageToolProgressLabel => FunctionName switch
+        {
+            "edit_image" => "Editing image…",
+            "layerize_image" => "Preparing layers…",
+            _ => "Creating image…",
+        };
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
-        public string ToolImageHeading => FunctionName == "edit_image" ? (ToolImages.Count == 1 ? "Edited image" : "Edited images") : (ToolImages.Count == 1 ? "Generated image" : "Generated images");
+        public string ToolImageHeading => FunctionName switch
+        {
+            "edit_image" => ToolImages.Count == 1 ? "Edited image" : "Edited images",
+            "layerize_image" => "Editable layers",
+            _ => ToolImages.Count == 1 ? "Generated image" : "Generated images",
+        };
+
+        [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public string? LayerDocumentId { get; internal set; }
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public bool HasSavedImage => Type == "image" && !string.IsNullOrWhiteSpace(MediaId);
@@ -118,7 +133,8 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
             for (var index = 0; index < incoming.Count; index++)
             {
                 var candidate = incoming[index];
-                var current = items.FirstOrDefault(item => item.MediaId == candidate.MediaId);
+                var current = items.FirstOrDefault(item =>
+                    item.MediaId == candidate.MediaId && item.LayerDocumentId == candidate.LayerDocumentId);
 
                 if (current == null)
                     items.Insert(index, candidate);
