@@ -2,6 +2,8 @@ namespace GaiaDesktop.Shared.ViewModels.Subagents;
 
 public static class TeamLabels
 {
+    internal static bool IsClosed(string status) => status is "complete" or "partial" or "failed" or "cancelled";
+
     public static string State(string value) => value switch
     {
         "waiting" => "Waiting for prerequisites",

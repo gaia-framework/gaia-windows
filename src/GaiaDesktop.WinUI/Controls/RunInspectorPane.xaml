@@ -55,7 +55,7 @@
                     <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" Visibility="{Binding Detail, Converter={StaticResource Present}}" />
                 </StackPanel>
                 <Button Grid.Column="1" Tag="{Binding RunId}" Content="Inspect" Click="InspectChild"
-                        AutomationProperties.Name="Inspect subagent" VerticalAlignment="Center"
+                        AutomationProperties.Name="{Binding InspectLabel}" VerticalAlignment="Center"
                         Visibility="{Binding CanInspect, Converter={StaticResource Show}}" />
             </Grid>
         </DataTemplate>
@@ -73,6 +73,37 @@
                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Hint}" />
                 <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" Visibility="{Binding Detail, Converter={StaticResource Present}}" />
             </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="TeamAttempt">
+            <StackPanel Padding="0,10" Spacing="5" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,1,0,0">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Subtitle}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" />
+                <Button Content="Inspect child run" Click="InspectChild" Tag="{Binding RunId}"
+                        AutomationProperties.Name="{Binding InspectLabel}"
+                        Visibility="{Binding CanInspect, Converter={StaticResource Show}}" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="Assignment">
+            <Expander Style="{StaticResource Section}" Margin="0,3" AutomationProperties.Name="{Binding AccessibleName}">
+                <Expander.Header>
+                    <StackPanel Spacing="3" Padding="0,6">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding State}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Prerequisites}" Style="{StaticResource Hint}" />
+                    </StackPanel>
+                </Expander.Header>
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Visibility="{Binding Summary, Converter={StaticResource Present}}" />
+                    <StackPanel Visibility="{Binding HasReviews, Converter={StaticResource Show}}">
+                        <TextBlock Text="Review history" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <ItemsControl ItemsSource="{Binding Reviews}" ItemTemplate="{StaticResource Event}" />
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Attempts}" ItemTemplate="{StaticResource TeamAttempt}" />
+                </StackPanel>
+            </Expander>
         </DataTemplate>
         <DataTemplate x:Key="Turn">
             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
@@ -98,6 +129,9 @@
                         <TextBlock Text="{Binding Usage}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         <TextBlock Text="{Binding Cost}" Style="{StaticResource Hint}" />
                         <TextBlock Text="{Binding Activity}" Style="{StaticResource Hint}" />
+                        <TextBlock Text="{Binding Team}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                   Visibility="{Binding Team, Converter={StaticResource Present}}" />
                         <TextBlock Text="{Binding Context}" Style="{StaticResource Hint}"
                                    Visibility="{Binding Context, Converter={StaticResource Present}}" />
                     </StackPanel>
@@ -241,6 +275,68 @@
                         <TextBlock Text="{Binding Snapshot.Warning}" TextWrapping="Wrap" Style="{StaticResource Hint}"
                                    Visibility="{Binding Snapshot.Warning, Converter={StaticResource Present}}" />
                     </StackPanel>
+
+                    <Expander Header="Agent team" Style="{StaticResource Section}" IsExpanded="True"
+                              Visibility="{Binding Snapshot.Team, Converter={StaticResource WhenLoaded}}">
+                        <StackPanel Spacing="8" DataContext="{Binding Snapshot.Team}">
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Team duration" Style="{StaticResource Hint}" />
+                                    <TextBlock Text="{Binding Duration}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Peak overlap" Style="{StaticResource Hint}" />
+                                    <TextBlock Text="{Binding Peak}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="{Binding Warning}" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"
+                                       Visibility="{Binding Warning, Converter={StaticResource Present}}" />
+                            <TextBlock Text="{Binding Totals}" TextWrapping="Wrap"
+                                       Visibility="{Binding Totals, Converter={StaticResource Present}}" />
+                            <TextBlock Text="Totals include the lead and all child runs once. Costs use micro-units. A dash means unavailable."
+                                       Style="{StaticResource Hint}" />
+                            <Expander Header="Worker timeline" Style="{StaticResource Section}"
+                                      Visibility="{Binding HasTimeline, Converter={StaticResource Show}}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Start offset · Duration · Outcome. Overlap includes time waiting after admission. Bars require both timestamps."
+                                               Style="{StaticResource Hint}" />
+                                    <ItemsControl ItemsSource="{Binding Timeline}" ItemTemplate="{StaticResource Timing}" />
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="Usage by worker" Style="{StaticResource Section}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Costs in micro-units. Estimates cover requests without a reported cost." Style="{StaticResource Hint}" />
+                                    <ItemsControl ItemsSource="{Binding Workers}" ItemTemplate="{StaticResource Event}" />
+                                    <TextBlock Text="Combined usage" FontWeight="SemiBold"
+                                               Visibility="{Binding Totals, Converter={StaticResource Present}}" />
+                                    <ItemsControl ItemsSource="{Binding Usage}" ItemTemplate="{StaticResource Fact}" />
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="Shared budget" Style="{StaticResource Section}"
+                                      Visibility="{Binding HasAllowances, Converter={StaticResource Show}}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Reservation limits. Holds are excluded from settled cost." Style="{StaticResource Hint}" />
+                                    <ItemsControl ItemsSource="{Binding Allowances}" ItemTemplate="{StaticResource Event}" />
+                                </StackPanel>
+                            </Expander>
+                            <Expander Header="Peer messages" Style="{StaticResource Section}"
+                                      Visibility="{Binding HasMessages, Converter={StaticResource Show}}">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="{Binding MessageSummary}" TextWrapping="Wrap" />
+                                    <TextBlock Text="Retrieval means a worker read its inbox. Whether it acted on a message is unknown." Style="{StaticResource Hint}" />
+                                    <ItemsControl ItemsSource="{Binding Messages}" ItemTemplate="{StaticResource Event}" />
+                                </StackPanel>
+                            </Expander>
+                            <TextBlock Text="Tasks and prerequisites" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <ItemsControl ItemsSource="{Binding Assignments}" ItemTemplate="{StaticResource Assignment}" />
+                        </StackPanel>
+                    </Expander>
 
                     <Expander Header="Execution timing" Style="{StaticResource Section}" IsExpanded="True"
                               Visibility="{Binding Snapshot.HasTiming, Converter={StaticResource Show}}">

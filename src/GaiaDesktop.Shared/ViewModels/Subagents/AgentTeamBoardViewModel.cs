@@ -147,6 +147,9 @@ public sealed partial class AgentTeamBoardViewModel(
 
     public bool Active => board?.Status == "active" || CanPlan;
 
+    // A sealed board is read-only while the parent finishes. Keep observing until its final state arrives.
+    public bool ShouldPoll => Active || board?.Status == "sealed";
+
     public bool HasTasks => Tasks.Count > 0;
 
     private PendingMutation? Unconfirmed => pending.FirstOrDefault(item => item.ParentId == parent?.Id);
@@ -235,10 +238,7 @@ public sealed partial class AgentTeamBoardViewModel(
 
     public sealed record PeerMessage(string Route, string Delivery, string Text);
 
-    public IReadOnlyList<PeerMessage> Notes => board?.Notes.Select(note => new PeerMessage(
-        $"{NoteSource(note.From)} → {NoteSource(note.To)}",
-        $"{note.CreatedAt.LocalDateTime:g}  ·  {(note.DeliveredAt == null ? "Pending" : "Delivered")}",
-        note.Text)).ToArray() ?? [];
+    public IReadOnlyList<PeerMessage> Notes => board?.Notes.Select(DescribeNote).ToArray() ?? [];
 
     public bool NoNotes => board?.Notes.Count is null or 0;
 
@@ -252,8 +252,40 @@ public sealed partial class AgentTeamBoardViewModel(
         }
     }
 
-    private string NoteSource(string key) => Tasks.FirstOrDefault(task => task.Key == key) is { } task
-        ? $"{RoleNameFor(task.Role)} ({key})" : key;
+    private PeerMessage DescribeNote(TeamNote note)
+    {
+        var sender = NoteAttempt(note.From, note.SenderRunId);
+        var recipient = NoteAttempt(note.To, note.RecipientRunId);
+        var delivery = note.DeliveredAt is { } at ? $"Retrieved {at.LocalDateTime:G}" : RetrievalStatus(recipient);
+        return new($"{NoteSource(note.From, sender)} → {NoteSource(note.To, recipient)}",
+            $"Queued {note.CreatedAt.LocalDateTime:G}  ·  {delivery}", note.Text);
+    }
+
+    // A task may already have a new worker. Never infer a message recipient from the latest assignment.
+    private TeamAttempt? NoteAttempt(string key, string? runId)
+    {
+        if (string.IsNullOrWhiteSpace(runId)) return null;
+        var matches = Tasks.Where(task => task.Key == key).SelectMany(task => task.Attempts)
+            .Where(attempt => attempt.ChildRunId == runId).Take(2).ToArray();
+        return matches is [var match] ? match : null;
+    }
+
+    private string NoteSource(string key, TeamAttempt? attempt)
+    {
+        if (attempt != null) return $"{key} · Attempt {attempt.Attempt:N0}";
+        return Tasks.FirstOrDefault(task => task.Key == key) is { } task ? $"{RoleNameFor(task.Role)} ({key})" : key;
+    }
+
+    private string RetrievalStatus(TeamAttempt? recipient)
+    {
+        if (board != null && TeamLabels.IsClosed(board.Status)) return "Unretrieved";
+        return recipient switch
+        {
+            null => "Retrieval unknown",
+            { CompletedAt: not null } or { Status: "completed" or "failed" or "cancelled" } => "Unretrieved",
+            _ => "Pending retrieval",
+        };
+    }
 
     private string WorkerName(string id) => Workers.FirstOrDefault(worker => worker.Id == id)?.DisplayName ?? id;
 
@@ -313,8 +345,7 @@ public sealed partial class AgentTeamBoardViewModel(
             token.ThrowIfCancellationRequested();
             if (id != Parent?.Id || current.RootRunId != id) throw new InvalidDataException("Team ownership changed.");
             if (board?.Revision > current.Revision) return;
-            if (board?.Revision != current.Revision || select != null || current.Tasks.Any(task => task.State == "assigned"
-                && Latest(Tasks.FirstOrDefault(previous => previous.Key == task.Key))?.Status != Latest(task)?.Status))
+            if (select != null || BoardChanged(current))
                 ShowBoard(current, select ?? SelectedTask?.Key);
             if (cursor < current.Sequence) await EventsAsync(id, token);
             OnPropertyChanged(nameof(Approvals));
@@ -324,6 +355,19 @@ public sealed partial class AgentTeamBoardViewModel(
         {
             // A team-enabled parent may answer directly without ever creating a board.
         }
+    }
+
+    private bool BoardChanged(TeamBoard current)
+    {
+        if (board?.Revision != current.Revision || board.Status != current.Status || !board.Notes.SequenceEqual(current.Notes))
+            return true;
+
+        return current.Tasks.Where(task => task.State == "assigned").Any(task =>
+        {
+            var previous = Latest(Tasks.FirstOrDefault(item => item.Key == task.Key));
+            var latest = Latest(task);
+            return previous?.Status != latest?.Status || previous?.CompletedAt != latest?.CompletedAt;
+        });
     }
 
     [RelayCommand]

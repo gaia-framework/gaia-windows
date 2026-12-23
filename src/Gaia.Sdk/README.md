@@ -10,9 +10,17 @@ Resolve `Gaia.Sdk.Runs.IRunsClient` and read `GetRunExperienceConfigAsync` once 
 
 When both `InspectionEnabled` and `ConversationInspectionEnabled` are true, call `GetConversationInspectionAsync(conversationId)`. Pass its optional `NextBefore` value as `before` for the next page of older turns. Page totals include child usage once. Use a turn's `RunId` for run details, including optional `Versions`.
 
+On compatible servers, `ConversationInspectionTurn.Team` summarizes the plan. `RunInspection.Team` adds prerequisites, attempts, timing, peer retrieval metadata and configured allowances. Both are optional and leave existing constructors unchanged. Match an attempt's `ChildRunId` to `Tree.Nodes` for its model, usage and inspection link. Use `Tree.Usage` for the inclusive total and check both partial flags and missing token or pricing counts. A revision attempt has `RevisionRequested` set when the previous result was sent back. Only export the separate `RunEvaluationSample`, which omits assignment details and identifiers.
+
+When available, use `TeamInspectionAttempt.Worker` to group attempts within one team and `Role` for the role at admission. An edited task may have a different role now. The low-level `GaiaProtocolClient` also exposes optional `Team` properties on run inspections, conversation turns and evaluation samples.
+
+`TeamInspectionAssignment.Reviews` preserves board order. A decision may have no attempt number, and one attempt may have several decisions. Use the attempt's last decision when history is unavailable. Only use unique child references whose `ParentRunId` matches the selected run.
+
 Apply the advertised sample rate before collecting timings. On older servers `ReportRunExperienceAsync` accepts 1–24 content-free timing samples. When sampling is enabled and `CoverageEnabled` is true, use `ReportRunExperienceBatchAsync` with up to 24 samples and up to 21 unique stage and outcome pairs. Count only `started`, `discarded` and `dropped`. Counts range from 1 to 1,000,000. Either list can be empty when the other has data. See [Run inspection](../../docs/run-inspection.md) for Windows measurement boundaries and exclusions.
 
 ## Agent teams
+
+On the board, `TeamNote.SenderRunId` and `RecipientRunId` identify the exact attempts when available. `DeliveredAt` records inbox retrieval. A closed board or a finished recipient can no longer retrieve a pending message. `TeamAttempt.CompletedAt` uses Unix milliseconds.
 
 Resolve `Gaia.Sdk.Subagents.IAgentTeamsClient` after calling `AddGaiaSdk`. Offer team settings only when
 `GetCapabilitiesAsync` returns `Enabled == true`. A missing endpoint returns `null`. Keep ordinary delegation

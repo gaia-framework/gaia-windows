@@ -10,6 +10,8 @@ public sealed record InspectionFact(string Label, string Value);
 public sealed record InspectionRow(string Title, string Subtitle, string Detail, string? RunId = null)
 {
     public bool CanInspect => !string.IsNullOrEmpty(RunId);
+
+    public string InspectLabel { get; init; } = "Inspect subagent";
 }
 
 public sealed record InspectionTiming(string Title, string Subtitle, string Detail, double Leading, double Length)
@@ -36,6 +38,7 @@ public sealed partial class RunInspectionView
         Context = DescribeContext(source);
         Tree = Nodes(source);
         TreeUsage = source.Tree == null ? [] : Accounting(source.Tree.Usage);
+        Team = source.Team is { } team ? new(source, team) : null;
         Warning = Warnings(source);
 
         if (source.AdmissionTraceId is { Length: 32 } trace && trace.All(char.IsAsciiHexDigit))
@@ -59,6 +62,7 @@ public sealed partial class RunInspectionView
     public bool HasVersions => Versions.Count > 0;
     public IReadOnlyList<InspectionFact> Context { get; }
     public IReadOnlyList<InspectionFact> TreeUsage { get; }
+    public TeamInspectionView? Team { get; }
     public IReadOnlyList<InspectionRow> Tree { get; }
     public IReadOnlyList<InspectionRow> Events { get; }
     public IReadOnlyList<InspectionRow> Preview { get; }
@@ -269,7 +273,7 @@ public sealed partial class RunInspectionView
 
     internal static string Elapsed(DateTimeOffset start, DateTimeOffset? end) => Interval((end - start)?.TotalMilliseconds);
 
-    private static string Interval(double? ms) => ms switch
+    internal static string Interval(double? ms) => ms switch
     {
         null or < 0 => "—",
         < 1 and > 0 => "<1 ms",

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Runs;
+using Wire = Gaia.Sdk.Protocol.Models;
 
 namespace Gaia.Sdk.Tests.Runs;
 
@@ -26,6 +27,7 @@ public sealed class RunInspectionTests
         var snapshot = await client.GetRunInspectionAsync("run/id");
 
         Assert.False(snapshot.FeedbackEnabled);
+        Assert.Null(snapshot.Team);
         Assert.Null(snapshot.Versions);
         Assert.Null(snapshot.Diagnostics);
         Assert.Null(snapshot.Usage.OutputTokens);
@@ -57,9 +59,75 @@ public sealed class RunInspectionTests
         Assert.Equal(3, page.ChildUsage.ReportedCostMicroUnits);
         Assert.Equal(0, Assert.Single(page.Models).Usage.EstimatedCostMicroUnits);
         Assert.Equal("rev-1", Assert.Single(page.Turns).Versions?.Instructions);
+        Assert.Null(Assert.Single(page.Turns).Team);
         Assert.Equal("r2", page.NextBefore);
         await Assert.ThrowsAsync<ArgumentException>(() => client.GetConversationInspectionAsync(".."));
         await Assert.ThrowsAsync<ArgumentException>(() => client.GetConversationInspectionAsync("session", " "));
+    }
+
+    [Fact]
+    public async Task TeamInspectionReadsOptionalEvidenceWithoutBoardContents()
+    {
+        var client = Client(request => request.RequestUri!.AbsolutePath.Contains("/conversations/", StringComparison.Ordinal)
+            ? """
+                {"conversationId":"c","usage":{},"childUsage":{},"models":[],"turns":[
+                  {"runId":"r","createdAt":"2026-12-21T00:00:00Z","status":"running",
+                   "usage":{"reservations":0,"missingTokenReports":0,"unpriced":0},
+                   "team":{"status":"active","tasks":2,"accepted":1,"attempts":3,"objective":"private"}}]}
+                """
+            : """
+                {"runId":"r","status":"running","createdAt":"2026-12-21T00:00:00Z",
+                 "context":{},"timeline":[],"usage":{"reservations":0,"missingTokenReports":0,"unpriced":0},"gaps":[],
+                 "team":{"status":"active","tasks":2,"accepted":1,"attempts":3,"partial":true,
+                   "startedAt":"2026-12-21T00:00:00Z","peakConcurrentAttempts":1,
+                   "allowances":[{"resource":"costMicroUnits","limit":9876543210,"used":1,"remaining":9876543209}],
+                   "assignments":[{"key":"verify","role":"checker","state":"running","dependsOn":["calculate"],
+                     "dependencyWaitMs":1000,"instructions":"private",
+                     "reviews":[{"decision":"block","actor":"owner","decidedAt":"2026-12-21T00:00:00.110Z","reason":"private"},
+                         {"decision":"block","actor":"lead","attempt":1,"decidedAt":"2026-12-21T00:00:01.010Z"},
+                         {"decision":"revise","actor":"lead","attempt":1,"decidedAt":"2026-12-21T00:00:01.990Z"}],
+                     "attempts":[
+                       {"attempt":2,"childRunId":"retry","status":"running","pendingApproval":true,"worker":2,"role":"original",
+                        "approvalWaitMs":0,"revisionRequested":true,"reason":"private","result":"private"}]}],
+                   "messages":[{"senderRunId":"previous","recipientRunId":"retry","queuedAt":"2026-12-21T00:00:02Z",
+                       "status":"pending","text":"private"}]}}
+                """);
+
+        var run = await client.GetRunInspectionAsync("r");
+        var team = Assert.IsType<TeamInspection>(run.Team);
+        var turn = Assert.Single((await client.GetConversationInspectionAsync("c")).Turns);
+        var summary = Assert.IsType<TeamTurnSummary>(turn.Team);
+        Assert.Equal(new TeamTurnSummary("active", 2, 1, 3), summary);
+        Assert.Equal(summary.Attempts, team.Attempts);
+        Assert.True(team.Partial);
+        Assert.Null(team.FinishedAt);
+        Assert.Equal(9876543209, Assert.Single(team.Allowances).Remaining);
+        var assignment = Assert.Single(team.Assignments);
+        Assert.Equal(1000, assignment.DependencyWaitMs);
+        Assert.Equal(["block", "block", "revise"], assignment.Reviews!.Select(review => review.Decision));
+        Assert.Null(assignment.Reviews![0].Attempt);
+        Assert.Equal("owner", assignment.Reviews[0].Actor);
+        Assert.Equal(990, assignment.Reviews[2].DecidedAt.Millisecond);
+        var attempt = Assert.Single(assignment.Attempts);
+        Assert.Equal(2, attempt.Worker);
+        Assert.Equal("original", attempt.Role);
+        Assert.Equal(0, attempt.ApprovalWaitMs);
+        Assert.Null(attempt.ReviewWaitMs);
+        Assert.True(attempt.PendingApproval);
+        Assert.True(attempt.RevisionRequested);
+        Assert.Null(Assert.Single(team.Messages).RetrievedAt);
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(new { run, turn }, GaiaJson.Options));
+
+        var wireRun = JsonSerializer.SerializeToElement(run, GaiaJson.Options).Deserialize<Wire.CoreRunInspection>();
+        var wireTurn = JsonSerializer.SerializeToElement(turn, GaiaJson.Options).Deserialize<Wire.CoreConversationInspectionTurnsItem>();
+        Assert.Equal("retry", wireRun?.Team?.Assignments[0].Attempts[0].ChildRunId);
+        Assert.Equal(2, wireRun?.Team?.Assignments[0].Attempts[0].Worker);
+        Assert.Equal("original", wireRun?.Team?.Assignments[0].Attempts[0].Role);
+        Assert.Equal("owner", wireRun?.Team?.Assignments[0].Reviews?[0].Actor);
+        Assert.Equal(1, wireRun?.Team?.Assignments[0].Reviews?[2].Attempt);
+        Assert.Equal("revise", wireRun?.Team?.Assignments[0].Reviews?[2].Decision);
+        Assert.Equal("pending", wireRun?.Team?.Messages[0].Status);
+        Assert.Equal(3, wireTurn?.Team?.Attempts);
     }
 
     [Fact]
@@ -125,7 +193,9 @@ public sealed class RunInspectionTests
             "tools":[{"tool":"team_decide","status":"completed","input":"private"}],
             "team":{"status":"partial","tasks":3,"accepted":2,"abandoned":1,"attempts":4,"retries":1,
             "dependencies":2,"messages":3,"delivered":1,"taskDescriptions":["private"],"findings":["private"],
-            "reasoning":"private","notes":["private"],"tree":{"partial":false,"runId":"private","inputTokens":82,"outputTokens":14,"reportedCostMicroUnits":0}}}
+            "reasoning":"private","notes":["private"],"assignments":[{"key":"private","role":"private",
+            "reviews":[{"actor":"private","reason":"private"}],"attempts":[{"worker":7,"role":"private","childRunId":"private"}]}],
+            "tree":{"partial":false,"runId":"private","inputTokens":82,"outputTokens":14,"reportedCostMicroUnits":0}}}
             """);
         var sample = await client.GetRunEvaluationSampleAsync("r");
         var team = Assert.IsType<RunEvaluationTeam>(sample.Team);
@@ -136,6 +206,8 @@ public sealed class RunInspectionTests
         Assert.Equal(new RunEvaluationTreeUsage(false, 82, 14, 0), team.Tree);
         Assert.Equal("team_decide", Assert.Single(sample.Tools).Tool);
         Assert.DoesNotContain("private", JsonSerializer.Serialize(sample, GaiaJson.Options));
+        var wire = JsonSerializer.SerializeToElement(sample, GaiaJson.Options).Deserialize<Wire.GetRunEvaluationSampleResponse>();
+        Assert.Equal(1, wire?.Team?.Retries);
 
         var usage = JsonSerializer.Deserialize<RunEvaluationTreeUsage>("""{"partial":true}""", GaiaJson.Options);
         Assert.Equal(new RunEvaluationTreeUsage(true), usage);

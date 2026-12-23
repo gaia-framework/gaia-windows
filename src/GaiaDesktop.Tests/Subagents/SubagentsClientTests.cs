@@ -133,6 +133,51 @@ public sealed class SubagentsClientTests
     }
 
     [Fact]
+    public async Task PeerMessageRetrievalTracksExactAssignmentsAndClosedBoards()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var note = new TeamNote("1", "A", "B", "Verify", start) { SenderRunId = "source", RecipientRunId = "old" };
+        var board = new TeamBoard("parent", "Review", 3, "active", [new("review", "Review")],
+            [new("A", "review", "Check", "Evidence", [], 1, "assigned", [new(1, "one", "source", "running", [])]),
+             new("B", "review", "Compare", "Report", [], 3, "assigned", [
+                 new(1, "two", "old", "completed", []),
+                 new(2, "two", "finished", "running", []) { CompletedAt = 1000 },
+                 new(3, "two", "current", "running", []),
+             ])], 0, [
+                note,
+                note with { Id = "2", RecipientRunId = "finished" },
+                note with { Id = "3", RecipientRunId = "current" },
+                note with { Id = "4", RecipientRunId = null },
+                note with { Id = "5", DeliveredAt = start.AddSeconds(1) },
+             ]);
+        using var http = new HttpClient(new Handler(request => Task.FromResult(Json(
+            request.RequestUri!.AbsolutePath == "/agent-teams" ? """{"enabled":true,"messaging":true,"presets":[]}"""
+                : JsonSerializer.Serialize(board, GaiaJson.Options)))));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Review", "active", true)], []);
+        await model.InitializeAsync("parent");
+
+        Assert.Equal("A · Attempt 1 → B · Attempt 1", model.Notes[0].Route);
+        Assert.EndsWith("Unretrieved", model.Notes[0].Delivery);
+        Assert.EndsWith("Unretrieved", model.Notes[1].Delivery);
+        Assert.EndsWith("Pending retrieval", model.Notes[2].Delivery);
+        Assert.EndsWith("Retrieval unknown", model.Notes[3].Delivery);
+
+        board = board with { Status = "sealed" };
+        await model.PollAsync(CancellationToken.None);
+        Assert.True(model.ShouldPoll);
+        Assert.False(model.Active);
+        Assert.EndsWith("Pending retrieval", model.Notes[2].Delivery);
+
+        board = board with { Status = "partial" };
+        await model.PollAsync(CancellationToken.None);
+        Assert.False(model.ShouldPoll);
+        Assert.All(model.Notes.Take(4), row => Assert.EndsWith("Unretrieved", row.Delivery));
+        Assert.Contains("Retrieved", model.Notes[4].Delivery);
+    }
+
+    [Fact]
     public async Task AcceptedFindingsPublishOnlyExplicitlySelectedReadyLibraryFiles()
     {
         TeamDecision? decision = null;
@@ -373,7 +418,7 @@ public sealed class SubagentsClientTests
         var note = Assert.Single(model.Notes);
         Assert.Equal("Read the evidence", note.Text);
         Assert.Equal("Review (A) → B", note.Route);
-        Assert.Contains("Pending", note.Delivery);
+        Assert.EndsWith("Retrieval unknown", note.Delivery);
         Assert.Equal("View peer messages (1)", model.MessageLink);
         Assert.Equal("Test passed", model.Reason);
         Assert.Equal("The result is reproducible", model.Finding);

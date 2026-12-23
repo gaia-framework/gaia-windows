@@ -4595,10 +4595,24 @@ public sealed record CoreConversationInspectionTurnsItem
     public required long ToolCalls { get; init; }
     [JsonPropertyName("childRuns")]
     public required long ChildRuns { get; init; }
+    [JsonPropertyName("team")]
+    public CoreConversationInspectionTurnsItemTeam? Team { get; init; }
     [JsonPropertyName("usage")]
     public required CoreConversationInspectionTurnsItemUsage Usage { get; init; }
     [JsonPropertyName("versions")]
     public CoreConversationInspectionTurnsItemVersions? Versions { get; init; }
+}
+
+public sealed record CoreConversationInspectionTurnsItemTeam
+{
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("tasks")]
+    public required long Tasks { get; init; }
+    [JsonPropertyName("accepted")]
+    public required long Accepted { get; init; }
+    [JsonPropertyName("attempts")]
+    public required long Attempts { get; init; }
 }
 
 public sealed record CoreConversationInspectionTurnsItemUsage
@@ -5623,6 +5637,8 @@ public sealed record CoreRunExecutionStatus
 
 public sealed record CoreRunInspection
 {
+    [JsonPropertyName("team")]
+    public CoreRunInspectionTeam? Team { get; init; }
     [JsonPropertyName("versions")]
     public CoreRunInspectionVersions? Versions { get; init; }
     [JsonPropertyName("diagnostics")]
@@ -5723,6 +5739,118 @@ public sealed record CoreRunInspectionFeedback
     public required string Rating { get; init; }
     [JsonPropertyName("reason")]
     public string? Reason { get; init; }
+}
+
+public sealed record CoreRunInspectionTeam
+{
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("tasks")]
+    public required long Tasks { get; init; }
+    [JsonPropertyName("accepted")]
+    public required long Accepted { get; init; }
+    [JsonPropertyName("attempts")]
+    public required long Attempts { get; init; }
+    [JsonPropertyName("partial")]
+    public required bool Partial { get; init; }
+    [JsonPropertyName("startedAt")]
+    public string? StartedAt { get; init; }
+    [JsonPropertyName("finishedAt")]
+    public string? FinishedAt { get; init; }
+    [JsonPropertyName("peakConcurrentAttempts")]
+    public long? PeakConcurrentAttempts { get; init; }
+    [JsonPropertyName("allowances")]
+    public required List<CoreRunInspectionTeamAllowancesItem> Allowances { get; init; }
+    [JsonPropertyName("assignments")]
+    public required List<CoreRunInspectionTeamAssignmentsItem> Assignments { get; init; }
+    [JsonPropertyName("messages")]
+    public required List<CoreRunInspectionTeamMessagesItem> Messages { get; init; }
+}
+
+public sealed record CoreRunInspectionTeamAllowancesItem
+{
+    [JsonPropertyName("resource")]
+    public required string Resource { get; init; }
+    [JsonPropertyName("limit")]
+    public required long Limit { get; init; }
+    [JsonPropertyName("used")]
+    public required long Used { get; init; }
+    [JsonPropertyName("remaining")]
+    public required long Remaining { get; init; }
+}
+
+public sealed record CoreRunInspectionTeamAssignmentsItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("state")]
+    public required string State { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("dependencyWaitMs")]
+    public long? DependencyWaitMs { get; init; }
+    [JsonPropertyName("reviews")]
+    public List<CoreRunInspectionTeamAssignmentsItemReviewsItem>? Reviews { get; init; }
+    [JsonPropertyName("attempts")]
+    public required List<CoreRunInspectionTeamAssignmentsItemAttemptsItem> Attempts { get; init; }
+}
+
+public sealed record CoreRunInspectionTeamAssignmentsItemAttemptsItem
+{
+    [JsonPropertyName("attempt")]
+    public required long Attempt { get; init; }
+    [JsonPropertyName("childRunId")]
+    public required string ChildRunId { get; init; }
+    [JsonPropertyName("worker")]
+    public long? Worker { get; init; }
+    [JsonPropertyName("role")]
+    public string? Role { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("admittedAt")]
+    public string? AdmittedAt { get; init; }
+    [JsonPropertyName("completedAt")]
+    public string? CompletedAt { get; init; }
+    [JsonPropertyName("decision")]
+    public string? Decision { get; init; }
+    [JsonPropertyName("decidedAt")]
+    public string? DecidedAt { get; init; }
+    [JsonPropertyName("reviewWaitMs")]
+    public long? ReviewWaitMs { get; init; }
+    [JsonPropertyName("approvalWaitMs")]
+    public long? ApprovalWaitMs { get; init; }
+    [JsonPropertyName("pendingApproval")]
+    public bool? PendingApproval { get; init; }
+    [JsonPropertyName("revisionRequested")]
+    public required bool RevisionRequested { get; init; }
+}
+
+public sealed record CoreRunInspectionTeamAssignmentsItemReviewsItem
+{
+    [JsonPropertyName("decision")]
+    public required string Decision { get; init; }
+    [JsonPropertyName("actor")]
+    public required string Actor { get; init; }
+    [JsonPropertyName("attempt")]
+    public long? Attempt { get; init; }
+    [JsonPropertyName("decidedAt")]
+    public required string DecidedAt { get; init; }
+}
+
+public sealed record CoreRunInspectionTeamMessagesItem
+{
+    [JsonPropertyName("senderRunId")]
+    public required string SenderRunId { get; init; }
+    [JsonPropertyName("recipientRunId")]
+    public required string RecipientRunId { get; init; }
+    [JsonPropertyName("queuedAt")]
+    public required string QueuedAt { get; init; }
+    [JsonPropertyName("retrievedAt")]
+    public string? RetrievedAt { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
 }
 
 public sealed record CoreRunInspectionTree
@@ -8507,6 +8635,8 @@ public sealed record GetRunEvaluationSampleResponse
     public required string Status { get; init; }
     [JsonPropertyName("partial")]
     public required bool Partial { get; init; }
+    [JsonPropertyName("team")]
+    public GetRunEvaluationSampleResponseTeam? Team { get; init; }
     [JsonPropertyName("durationMs")]
     public double? DurationMs { get; init; }
     [JsonPropertyName("inputTokens")]
@@ -8523,6 +8653,42 @@ public sealed record GetRunEvaluationSampleResponse
     public required List<string> Approvals { get; init; }
     [JsonPropertyName("children")]
     public required List<string> Children { get; init; }
+}
+
+public sealed record GetRunEvaluationSampleResponseTeam
+{
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("tasks")]
+    public required long Tasks { get; init; }
+    [JsonPropertyName("accepted")]
+    public required long Accepted { get; init; }
+    [JsonPropertyName("abandoned")]
+    public required long Abandoned { get; init; }
+    [JsonPropertyName("attempts")]
+    public required long Attempts { get; init; }
+    [JsonPropertyName("retries")]
+    public required long Retries { get; init; }
+    [JsonPropertyName("dependencies")]
+    public required long Dependencies { get; init; }
+    [JsonPropertyName("messages")]
+    public required long Messages { get; init; }
+    [JsonPropertyName("delivered")]
+    public required long Delivered { get; init; }
+    [JsonPropertyName("tree")]
+    public required GetRunEvaluationSampleResponseTeamTree Tree { get; init; }
+}
+
+public sealed record GetRunEvaluationSampleResponseTeamTree
+{
+    [JsonPropertyName("partial")]
+    public required bool Partial { get; init; }
+    [JsonPropertyName("inputTokens")]
+    public double? InputTokens { get; init; }
+    [JsonPropertyName("outputTokens")]
+    public double? OutputTokens { get; init; }
+    [JsonPropertyName("reportedCostMicroUnits")]
+    public double? ReportedCostMicroUnits { get; init; }
 }
 
 public sealed record GetRunEvaluationSampleResponseToolsItem
