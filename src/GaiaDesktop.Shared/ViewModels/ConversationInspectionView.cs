@@ -7,7 +7,9 @@ namespace GaiaDesktop.Shared.ViewModels;
 public sealed record ConversationTurnRow(string RunId, string Timestamp, string Status, string Model,
     string Usage, string Cost, string Context, string Activity, bool Failed)
 {
-    public string AccessibleName => $"Inspect run. {Timestamp}. {Status}. {Model}. {Usage}. {Cost}. {Context}. {Activity}";
+    public string? Team { get; init; }
+
+    public string AccessibleName => Join($"Inspect run. {Timestamp}. {Status}. {Model}. {Usage}. {Cost}. {Context}. {Activity}", Team);
 }
 
 /// <summary>A single page of root turns. All totals come from the server and already include owned children.</summary>
@@ -66,7 +68,10 @@ public sealed class ConversationInspectionView
 
         return new(turn.RunId, turn.CreatedAt.LocalDateTime.ToString("G", CultureInfo.CurrentCulture),
             status, turn.Model ?? "Model unavailable", $"Tokens · {TokenPair(turn.Usage)}", DescribeCosts(turn.Usage),
-            context, activity, turn.Status == "failed");
+            context, activity, turn.Status == "failed")
+        {
+            Team = turn.Team is { } team ? "Agent team · " + TeamInspectionView.Describe(team) : null,
+        };
     }
 
     private static string DescribeActivity(int calls, int children) =>

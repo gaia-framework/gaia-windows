@@ -20,6 +20,8 @@ public sealed record RunInspection(
     bool FeedbackEnabled = false)
 {
     public RunInspectionVersions? Versions { get; init; }
+
+    public TeamInspection? Team { get; init; }
 }
 
 /// <summary>Opaque revision labels recorded when the run started. Older runs may have no labels.</summary>
@@ -54,7 +56,10 @@ public sealed record ConversationInspectionTurn(
     string? Model = null,
     int? HistoryMessages = null,
     long? InputContextTokens = null,
-    RunInspectionVersions? Versions = null);
+    RunInspectionVersions? Versions = null)
+{
+    public TeamTurnSummary? Team { get; init; }
+}
 
 public sealed record ConversationModelUsage(RunInspectionUsage Usage, string? Model = null);
 
