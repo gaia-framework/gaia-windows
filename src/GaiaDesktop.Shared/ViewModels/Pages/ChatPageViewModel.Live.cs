@@ -21,8 +21,10 @@ public partial class ChatPageViewModel
         if (_isDisposed || incoming.ConversationId != CurrentConversation?.Id || string.IsNullOrWhiteSpace(incoming.Id))
             return;
 
-        var existing = Messages.FirstOrDefault(message => message.Id == incoming.Id);
+        if (CurrentConversation.Fresh == true)
+            incoming.ConversationSources = null;
 
+        var existing = Messages.FirstOrDefault(message => message.Id == incoming.Id);
         if (existing == null)
         {
             existing = _chatMessageViewModelFactory.CreateViewModelFromDto(incoming);
@@ -54,23 +56,26 @@ public partial class ChatPageViewModel
                 }
             }
 
+            existing.PersistedSequence = incoming.Sequence ?? existing.PersistedSequence;
+            if (CurrentConversation.Fresh == true || incoming.ConversationSources != null)
+                existing.ConversationSources = incoming.ConversationSources;
             existing.ApplyRealtimeMetadata(incoming);
         }
 
         if (epoch.HasValue && index.HasValue)
             liveMessagePositions[incoming.Id] = (epoch.Value, index.Value);
 
+        ObserveSummary();
         MessageAdded?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task RefreshLiveInputHistoryAsync(ILiveVoiceSession expectedSession, string expectedConversation)
     {
-        var rows = (await _conversationService.GetMessagesByConversationIdAsync(expectedConversation, true)).Select(ChatMessageDto.FromChatMessage).ToList();
+        var rows = (await ReadLatestAsync(expectedConversation)).Select(ChatMessageDto.FromChatMessage).ToList();
 
         foreach (var row in rows)
         {
             row.Content = row.Content.Where(item => item.Type != "intermediate_text" || _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages) || item.IsSubagentProgressUpdate).ToList();
-            await RefreshExpiredMediaUrlsAsync(row.Content);
         }
 
         await _dispatcherService.RunOnUIThreadAsync(() =>
@@ -78,25 +83,29 @@ public partial class ChatPageViewModel
             if (_isDisposed || !ReferenceEquals(expectedSession, _realtimeVoiceSession) || CurrentConversation?.Id != expectedConversation)
                 return;
 
-            for (var index = 0; index < rows.Count; index++)
+            var known = Messages.Where(message => message.Id.Length != 0).DistinctBy(message => message.Id)
+                .ToDictionary(message => message.Id);
+
+            // Work backwards so every missing row already has a known successor.
+            ChatMessageViewModel? successor = null;
+            for (var index = rows.Count - 1; index >= 0; index--)
             {
                 var row = rows[index];
-
-                // An HTTP snapshot may lag streaming captions. Merge media without rolling their text back.
-                if (liveMessagePositions.ContainsKey(row.Id))
-                    row.Content.RemoveAll(item => item.Type == "text");
-
-                var isNew = !Messages.Any(message => message.Id == row.Id);
-                ApplyLiveTimelineMessage(row, null, null);
-
-                if (!isNew)
+                if (known.TryGetValue(row.Id, out var loaded))
+                {
+                    if (liveMessagePositions.ContainsKey(row.Id))
+                        row.Content.RemoveAll(item => item.Type == "text");
+                    ApplyLiveTimelineMessage(row, null, null);
+                    successor = loaded;
                     continue;
+                }
 
-                var following = rows.Skip(index + 1).Select(next => Messages.FirstOrDefault(message => message.Id == next.Id)).FirstOrDefault(message => message != null);
-                var added = Messages.FirstOrDefault(message => message.Id == row.Id);
-
-                if (following != null && added != null)
-                    Messages.Move(Messages.IndexOf(added), Messages.IndexOf(following));
+                if (CurrentConversation.Fresh == true)
+                    row.ConversationSources = null;
+                var added = _chatMessageViewModelFactory.CreateViewModelFromDto(row);
+                Messages.Insert(successor == null ? Messages.Count : Messages.IndexOf(successor), added);
+                known[row.Id] = added;
+                successor = added;
             }
         });
     }

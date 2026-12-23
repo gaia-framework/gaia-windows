@@ -11,9 +11,9 @@ using CommunityToolkit.Mvvm.Input;
 namespace GaiaDesktop.Shared.ViewModels
 {
     /// <summary>
-        /// A view model for a chat message.
-        /// </summary>
-        public class ChatMessageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
+    /// A view model for a chat message.
+    /// </summary>
+    public class ChatMessageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
         private bool _isIdentityCitation;
         public bool IsIdentityCitation
@@ -41,6 +41,64 @@ namespace GaiaDesktop.Shared.ViewModels
             set => SubagentActivities = value == null ? [] : [value];
         }
         public bool HasSubagentActivity => _subagentActivities.Count > 0;
+        public long? PersistedSequence { get; set; }
+
+        public ConversationSource[]? ConversationSources
+        {
+            get;
+            set
+            {
+                if (SetProperty(ref field, value))
+                {
+                    OnPropertyChanged(nameof(HasConversationSources));
+                    OnPropertyChanged(nameof(SourceLabel));
+                }
+            }
+        }
+
+        public bool HasConversationSources => Role == "assistant" && ConversationSources is { Length: > 0 };
+
+        public string SourceLabel
+        {
+            get
+            {
+                if (ConversationSources is not { Length: > 0 } sources)
+                    return string.Empty;
+
+                return sources.Length == 1
+                    ? $"From {SourceCaption(sources[0])}"
+                    : $"View {sources.Length} earlier messages";
+            }
+        }
+
+        public static string SourceCaption(ConversationSource source)
+        {
+            var date = LocalSourceTime(source)?.ToString("g", System.Globalization.CultureInfo.CurrentCulture);
+            return date == null ? source.Title : $"{source.Title} · {date}";
+        }
+
+        public static DateTimeOffset? LocalSourceTime(ConversationSource source)
+        {
+            // Older recall indexes used the Unix epoch for an undated assistant reply.
+            if (source.Timestamp is not { } timestamp || timestamp == DateTimeOffset.UnixEpoch || timestamp == default)
+                return null;
+
+            return timestamp.ToLocalTime();
+        }
+
+        public void ApplyPersistedMetadata(ChatResponseDto dto, bool allowConversationSources = true)
+        {
+            if (!string.IsNullOrWhiteSpace(dto.MessageId))
+                Id = dto.MessageId;
+            PersistedSequence = dto.Sequence ?? PersistedSequence;
+            if (!allowConversationSources)
+                ConversationSources = null;
+            else if (dto.ConversationSources != null)
+                ConversationSources = dto.ConversationSources.ToArray();
+            if (dto.WebSources != null)
+                WebSources = dto.WebSources.Clone();
+        }
+
         private MessageWebSourcesDto? _webSources;
         public MessageWebSourcesDto? WebSources
         {
@@ -137,6 +195,8 @@ namespace GaiaDesktop.Shared.ViewModels
             _id = dto.Id;
             _sourceRunId = dto.RunId;
             WebSources = dto.WebSources?.Clone();
+            ConversationSources = dto.ConversationSources?.ToArray();
+            PersistedSequence = dto.Sequence;
             _conversationId = dto.ConversationId;
             _role = dto.Role;
             _content = new ObservableCollection<MessageContentItem>(dto.Content);
@@ -444,6 +504,8 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public void UpdateFromDto(ChatMessageDto dto)
         {
+            PersistedSequence = dto.Sequence;
+            ConversationSources = dto.ConversationSources?.ToArray();
             WebSources = dto.WebSources?.Clone() ?? (Id == dto.Id ? WebSources : null);
             IsStreamingText = false;
             SourceRunId = dto.RunId;
@@ -464,7 +526,7 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public void UpdateFromDto(ChatResponseDto dto)
         {
-            if (dto.WebSources is { } sources) WebSources = sources.Clone();
+            ApplyPersistedMetadata(dto);
             IsStreamingText = false;
             SourceRunId = dto.RunId ?? SourceRunId;
             Role = dto.Role;

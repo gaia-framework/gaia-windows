@@ -273,6 +273,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _runService.RunMetadataChanged += OnRunMetadataChanged;
             _eventAggregator.ChatUpdated += OnChatUpdated;
             _eventAggregator.ConversationDeleted += OnConversationDeleted;
+            if (_conversationService is IConversationRecallNotifications recall)
+                recall.RecallDisabled += OnRecallDisabled;
+
             _eventAggregator.LogoutRequested += OnApprovalLogoutRequested;
             _userSettingsService.SettingChanged += OnUserSettingChanged;
             _realtimeAudioSession.AudioChunkCaptured += OnRealtimeAudioChunkCaptured;
@@ -319,6 +322,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _userSettingsService.SettingChanged -= OnUserSettingChanged;
             _eventAggregator.ChatUpdated -= OnChatUpdated;
             _eventAggregator.ConversationDeleted -= OnConversationDeleted;
+            if (_conversationService is IConversationRecallNotifications recall)
+                recall.RecallDisabled -= OnRecallDisabled;
+
             _eventAggregator.LogoutRequested -= OnApprovalLogoutRequested;
             _runService.ActiveRunRegistered -= OnActiveRunRegistered;
             _realtimeAudioSession.AudioChunkCaptured -= OnRealtimeAudioChunkCaptured;
@@ -361,7 +367,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             else
             {
-                _ = MarkConversationReadIfNeededAsync();
                 if (_pausedRun != null && _conversationRecoveryCts == null)
                     _ = RecoverPendingApprovalForCurrentConversationAsync(_pausedRun);
             }
@@ -489,6 +494,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Inspector?.Close();
                 RenderTimings?.Reset();
                 _currentConversation = value;
+                ResetHistory();
                 OnPropertyChanged(nameof(CanInspectConversation));
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 OnPropertyChanged(nameof(IdentityName));
@@ -805,7 +811,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             NotifyModelInputChanged();
         }
 
-        public async Task LoadMessages(bool recoverInBackground = false)
+        public async Task LoadMessages(bool recoverInBackground = false, string? aroundMessageId = null)
         {
             var contextVersion = _approvalContextVersion;
 
@@ -816,29 +822,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var includeIntermediate = _userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages);
-            var messages = await _conversationService.GetMessagesByConversationIdAsync(CurrentConversation.Id, true);
-            var messageDtos = messages.Select(ChatMessageDto.FromChatMessage).ToList();
-            foreach (var dto in messageDtos)
-                dto.Content = dto.Content.Where(item => item.Type != "intermediate_text" || includeIntermediate || item.IsSubagentProgressUpdate).ToList();
-
-            foreach (var messageDto in messageDtos)
-            {
-                await RefreshExpiredMediaUrlsAsync(messageDto.Content);
-            }
-
-            List<ChatMessageViewModel> viewModelMessages = messageDtos.Select(dto => _chatMessageViewModelFactory.CreateViewModelFromDto(dto)).ToList();
-
-            if (contextVersion != _approvalContextVersion || _isDisposed)
+            if (!await LoadHistoryAsync(aroundMessageId))
                 return;
 
-            Messages = new ObservableCollection<ChatMessageViewModel>(viewModelMessages);
             ReconcileLoadedToolInvocations();
             SetActiveRunAssistantMessage(null);
             _activeApprovalMessage = null;
             RestoreApprovalRecoveryContexts();
             UpdateRunStatusActivity();
-            await MarkConversationReadIfNeededAsync(CurrentConversation?.LatestMessageSequence);
 
             if (contextVersion != _approvalContextVersion || _isDisposed)
                 return;
@@ -1095,8 +1086,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     if (chatResponseDto.ReplaceContent)
                     {
                         ReplaceAssistantContent(content, chatResponseDto.RunId, chatResponseDto.LatestSequence);
-                        if (_activeRunAssistantMessage is { } answer && chatResponseDto.WebSources is { } sources)
-                            answer.WebSources = sources.Clone();
+                        _activeRunAssistantMessage?.ApplyPersistedMetadata(chatResponseDto, CurrentConversation.Fresh != true);
+                        ObserveSummary();
 
                         return;
                     }
@@ -1132,9 +1123,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                             UpsertAssistantContentItem(contentItem);
                         }
                     }
-                    if (_activeRunAssistantMessage is { } recovered && chatResponseDto.WebSources is { } recoveredSources &&
-                        recovered.SourceRunId == chatResponseDto.RunId)
-                        recovered.WebSources = recoveredSources.Clone();
+                    if (_activeRunAssistantMessage is { } recovered && recovered.SourceRunId == chatResponseDto.RunId)
+                    {
+                        recovered.ApplyPersistedMetadata(chatResponseDto, CurrentConversation.Fresh != true);
+                        ObserveSummary();
+                    }
                     return;
                 }
 
@@ -1939,6 +1932,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void CompleteRealtimeMessage(ChatMessageDto message, RealtimeTimelineMetadata? metadata = null)
         {
+            if (CurrentConversation.Fresh == true)
+                message.ConversationSources = null;
+
             var existingMessage = !string.IsNullOrWhiteSpace(message.Id) ? Messages.FirstOrDefault(item => item.Id == message.Id) : null;
             var realtimeMessage = metadata?.HasPlacement == true ? FindRealtimeMessage(metadata, message.Role) : null;
             var targetMessage = existingMessage ?? realtimeMessage;
@@ -1964,6 +1960,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             else
             {
+                targetMessage.PersistedSequence = message.Sequence ?? targetMessage.PersistedSequence;
+                targetMessage.ConversationSources = message.ConversationSources ??
+                    (CurrentConversation.Fresh != true && targetMessage.Id == message.Id ? targetMessage.ConversationSources : null);
                 targetMessage.WebSources = message.WebSources?.Clone() ?? (targetMessage.Id == message.Id ? targetMessage.WebSources : null);
                 targetMessage.Id = message.Id ?? targetMessage.Id;
                 targetMessage.ConversationId = message.ConversationId ?? CurrentConversation.Id ?? string.Empty;
@@ -1973,6 +1972,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             ApplyRealtimeMetadata(targetMessage, metadata);
             targetMessage.IsTransientRunMessage = false;
+            ObserveSummary();
 
             if (string.Equals(targetMessage.Role, "assistant", StringComparison.Ordinal))
             {
@@ -2308,8 +2308,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return false;
 
             conversation.Id = newConversation.Id;
-            conversation.Fresh = newConversation.Fresh;
-            conversation.WorkUpdates = newConversation.WorkUpdates;
+            conversation.UpdateFromDto(ConversationDto.FromConversation(newConversation));
             OnPropertyChanged(nameof(CanInspectConversation));
             OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
@@ -2552,6 +2551,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         var userMessageDto = _chatMessageViewModelMapper.MapToDto(userMessageViewModel);
                         var botChatMessageDto = new ChatMessageDto
                         {
+                            Id = botChatResponseDto.MessageId ?? string.Empty,
+                            WebSources = botChatResponseDto.WebSources,
+                            ConversationSources = botChatResponseDto.ConversationSources,
+                            Sequence = botChatResponseDto.Sequence,
                             RunId = botChatResponseDto.RunId ?? _currentRunId,
                             Role = botChatResponseDto.Role,
                             Content = botChatResponseDto.Content,
@@ -2564,7 +2567,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         // final message ID and content representation stay authoritative.
                         var botMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(botChatMessageDto);
                         botMessageViewModel.SourceRunId = botChatResponseDto.RunId;
-                        Messages[newMessageIndex] = botMessageViewModel;
+                        var placeholder = Messages.IndexOf(assistantMessageViewModel);
+                        if (placeholder < 0)
+                            return;
+                        Messages[placeholder] = botMessageViewModel;
+                        newMessageIndex = placeholder;
                         SetActiveRunAssistantMessage(botMessageViewModel);
                         completedWithAssistantMessage = true;
                     }
@@ -3676,6 +3683,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void OnChatUpdated(object? sender, ChatUpdatedEvent e)
         {
+            if (e.Conversation.Fresh == true && e.Conversation.Id != CurrentConversation?.Id)
+                ForgetSources(e.Conversation.Id);
+
             if (CurrentConversation != null && CurrentConversation.Id == e.Conversation.Id)
             {
                 if (CurrentConversation.SummaryVersion > e.Conversation.SummaryVersion)
@@ -3695,14 +3705,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 OnPropertyChanged(nameof(CanDelegateInActivity));
                 NotifyModelInputChanged();
 
-                if (IsActiveViewModel)
-                {
-                    _ = MarkConversationReadIfNeededAsync(CurrentConversation.LatestMessageSequence);
-                }
+                if (CurrentConversation.Fresh == true)
+                    ForgetSources();
+
+                ObserveSummary();
             }
         }
 
-        private async Task MarkConversationReadIfNeededAsync(long? readThroughSequence = null)
+        private async Task MarkConversationReadIfNeededAsync(long readThroughSequence)
         {
             var conversationId = CurrentConversation?.Id;
 
@@ -3711,46 +3721,40 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var resolvedReadSequence = readThroughSequence ?? CurrentConversation.LatestMessageSequence;
+            var owner = CurrentConversation;
+            var contextVersion = _approvalContextVersion;
 
-            if (resolvedReadSequence == null)
+            if (_acknowledgedReadSequences.TryGetValue(conversationId, out var acknowledgedSequence) && acknowledgedSequence >= readThroughSequence)
             {
                 return;
             }
 
-            if (_acknowledgedReadSequences.TryGetValue(conversationId, out var acknowledgedSequence) && acknowledgedSequence >= resolvedReadSequence.Value)
+            if (_inflightReadSequences.TryGetValue(conversationId, out var inflightSequence) && inflightSequence >= readThroughSequence)
             {
                 return;
             }
 
-            if (_inflightReadSequences.TryGetValue(conversationId, out var inflightSequence) && inflightSequence >= resolvedReadSequence.Value)
-            {
-                return;
-            }
-
-            _inflightReadSequences[conversationId] = resolvedReadSequence.Value;
-            ApplyReadState(CurrentConversation, resolvedReadSequence.Value);
+            _inflightReadSequences[conversationId] = readThroughSequence;
 
             try
             {
-                var confirmedReadSequence = await _conversationService.MarkConversationReadAsync(conversationId, resolvedReadSequence.Value) ?? resolvedReadSequence.Value;
-                _acknowledgedReadSequences[conversationId] = Math.Max(_acknowledgedReadSequences.TryGetValue(conversationId, out var existingAcknowledgedSequence) ? existingAcknowledgedSequence : 0, confirmedReadSequence);
+                if (await _conversationService.MarkConversationReadAsync(conversationId, readThroughSequence) is not long confirmed ||
+                    _isDisposed || contextVersion != _approvalContextVersion || !ReferenceEquals(owner, CurrentConversation))
+                    return;
 
-                if (_inflightReadSequences.TryGetValue(conversationId, out inflightSequence) && inflightSequence == resolvedReadSequence.Value)
-                {
-                    _inflightReadSequences.Remove(conversationId);
-                }
-
-                ApplyReadState(CurrentConversation, confirmedReadSequence);
+                _acknowledgedReadSequences[conversationId] = Math.Max(_acknowledgedReadSequences.GetValueOrDefault(conversationId), confirmed);
+                ApplyReadState(owner, confirmed);
             }
             catch (Exception ex)
             {
-                if (_inflightReadSequences.TryGetValue(conversationId, out inflightSequence) && inflightSequence == resolvedReadSequence.Value)
+                _loggerService.Error(ex, "Error marking conversation as read");
+            }
+            finally
+            {
+                if (_inflightReadSequences.TryGetValue(conversationId, out inflightSequence) && inflightSequence == readThroughSequence)
                 {
                     _inflightReadSequences.Remove(conversationId);
                 }
-
-                _loggerService.Error(ex, $"Error marking conversation {conversationId} as read");
             }
         }
 
@@ -3772,6 +3776,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (CurrentConversation?.Id != e.ConversationId)
             {
+                ForgetSources(e.ConversationId);
                 return;
             }
 

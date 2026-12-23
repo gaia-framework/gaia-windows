@@ -7,6 +7,12 @@ namespace Gaia.Sdk.Contracts.Dto.Conversations
     {
         [System.Text.Json.Serialization.JsonIgnore]
         public bool FreshChanged { get; set; }
+        [System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)]
+        public long? PinRevision { get; set; }
+
+        public DateTimeOffset? PinnedAt { get; set; }
+        public bool? MessagePagingSupported { get; set; }
+
         public bool? Fresh { get; set; }
 
         public string? WorkUpdates { get; set; }
@@ -78,6 +84,9 @@ namespace Gaia.Sdk.Contracts.Dto.Conversations
                 LastActivityAt = conversation.LastActivityAt,
                 LastActivityType = conversation.LastActivityType,
                 SummaryVersion = conversation.SummaryVersion,
+                PinRevision = conversation.PinRevision,
+                PinnedAt = conversation.PinnedAt,
+                MessagePagingSupported = conversation.MessagePagingSupported,
                 LastReadMessageSequence = conversation.LastReadMessageSequence,
                 LatestMessageSequence = conversation.LatestMessageSequence,
                 HasUnread = conversation.HasUnread,

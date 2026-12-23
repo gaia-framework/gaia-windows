@@ -425,3 +425,11 @@ dotnet pack src/Gaia.Sdk -c Release -p:Version=1.3.0-rc.1 -o artifacts/sdk
 - In the final GitHub repository, create the `nuget` environment, restrict it to SDK release tags and protect who can create or move `sdk-v*` tags. In that environment, create an Actions secret named `NUGET_USER` containing the publishing account's NuGet.org profile name. GitHub masks the secret value in the publish job's logs.
 - In NuGet.org, set up [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) for the final GitHub owner and repository, workflow filename `sdk-release.yml`, and environment `nuget`. Scope the policy to `Gaia.Sdk` and allow creating the package for its first release. The publish job obtains a short-lived credential through GitHub OIDC.
 - Set `NUGET_PUBLISH_ENABLED=true` when ready for the first public release. Enabling it alone does not start a release. If a publish reports an existing version, check NuGet.org before retrying. Use a new version for changed bytes.
+
+## Personal pins and transcript windows
+
+On servers that return a conversation with `PinRevision`, call `IConversationsClient.SetPinAsync(id, desiredState, revision, mutationId, cancellationToken)`. Use the returned conversation, including the server timestamp. Re-read the conversation on conflict or timeout before another change. A metadata event without pin fields leaves the last known preference intact.
+
+When `MessagePagingSupported` is true, request `GetMessagePageAsync(id, new MessagePageRequest(), cancellationToken)` for the latest 50 messages. Pass a single opaque `Before` or `After` cursor for adjacent pages, or `AroundMessageId` to focus a persisted message. Keep `IncludeIntermediate` consistent across requests. A stale cursor requires a new anchor. The existing array method remains available for legacy servers.
+
+For a conversation source, include the originating `SourceConversationId` and `AnswerMessageId` on the anchor request. A denial ends the lookup. Read receipts use the displayed persisted message sequence. Run event counters and voice positions are independent.

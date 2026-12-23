@@ -4,9 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.UI.Xaml.Input;
 using System;
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 
@@ -15,7 +14,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
     public sealed partial class ChatsPage : Page
     {
         public ChatsPageViewModel ViewModel => (ChatsPageViewModel)DataContext;
-        private ObservableCollection<ConversationViewModel>? _trackedChats;
+        private bool _syncing;
         private bool? _compactLayout;
         private bool _widePaneOpen = true;
         private Dialogs.MoveChatDialog? _moveDialog;
@@ -32,7 +31,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             Loaded -= ChatsPage_Loaded;
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
-            TrackChatsCollection(ViewModel.Chats);
+            ViewModel.LoadedCommand.Execute(null);
             SyncSelectedChat();
             UpdatePaneLayout(ActualWidth);
         }
@@ -41,7 +40,6 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             base.OnNavigatingFrom(e);
             ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
-            TrackChatsCollection(null);
             _moveDialog?.Hide();
             ViewModel.Dispose();
         }
@@ -87,7 +85,10 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ChatsListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ChatsListView.SelectedItem is ConversationViewModel selectedChat)
+            if (_syncing)
+                return;
+
+            if (sender is ListView { SelectedItem: ConversationViewModel selectedChat })
             {
                 if (!ReferenceEquals(ViewModel.SelectedChat, selectedChat))
                 {
@@ -102,52 +103,106 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(ChatsPageViewModel.SelectedChat))
-            {
-                SyncSelectedChat();
+            if (e.PropertyName == nameof(ChatsPageViewModel.ShowRecentHeading))
+                SetPinnedHeight(ChatGroups.ActualHeight);
+
+            if (e.PropertyName is nameof(ChatsPageViewModel.SelectedChat) or nameof(ChatsPageViewModel.ShowRecentHeading))
+                DispatcherQueue.TryEnqueue(SyncSelectedChat);
+        }
+
+        private void ChatGroups_SizeChanged(object sender, SizeChangedEventArgs args) =>
+            SetPinnedHeight(args.NewSize.Height);
+
+        private void SetPinnedHeight(double height)
+        {
+            if (height <= 0)
                 return;
-            }
 
-            if (e.PropertyName == nameof(ChatsPageViewModel.Chats))
-            {
-                TrackChatsCollection(ViewModel.Chats);
-                SyncSelectedChat();
-            }
-        }
-
-        private void TrackChatsCollection(ObservableCollection<ConversationViewModel>? chats)
-        {
-            if (_trackedChats != null)
-            {
-                _trackedChats.CollectionChanged -= Chats_CollectionChanged;
-            }
-
-            _trackedChats = chats;
-
-            if (_trackedChats != null)
-            {
-                _trackedChats.CollectionChanged += Chats_CollectionChanged;
-            }
-        }
-
-        private void Chats_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
-        {
-            SyncSelectedChat();
+            // Reserve space for the two headings and let both lists scroll independently.
+            PinnedListView.MaxHeight = ViewModel.ShowRecentHeading
+                ? Math.Max(64, (height - 96) * 0.45)
+                : Math.Max(64, height - 48);
         }
 
         private void SyncSelectedChat()
         {
-            if (ViewModel.SelectedChat == null)
-            {
-                ChatsListView.SelectedItem = null;
+            if (_syncing || !IsLoaded)
                 return;
+
+            _syncing = true;
+            try
+            {
+                var selected = ViewModel.SelectedChat;
+                ChatsListView.SelectedItem = selected?.IsPinned == false ? selected : null;
+                PinnedListView.SelectedItem = selected?.IsPinned == true ? selected : null;
+            }
+            finally
+            {
+                _syncing = false;
+            }
+        }
+
+        public static string PinGlyph(bool pinned) => pinned ? "\uE77A" : "\uE718";
+
+        private void PinShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) =>
+            args.Handled = InvokePinShortcut();
+
+        internal bool InvokePinShortcut()
+        {
+            if (FocusManager.GetFocusedElement(XamlRoot) is not FrameworkElement focused ||
+                (focused.DataContext as ConversationViewModel ?? (focused as ListViewItem)?.Content as ConversationViewModel) is not { CanChangePin: true } chat ||
+                !ViewModel.Chats.Contains(chat))
+                return false;
+
+            ChangePin(chat, FocusState.Keyboard);
+            return true;
+        }
+
+        private void PinChat_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is MenuFlyoutItem { Tag: ConversationViewModel chat })
+                ChangePin(chat);
+        }
+
+        private async void ChangePin(ConversationViewModel chat, FocusState focusState = FocusState.Programmatic)
+        {
+            var selected = ViewModel.SelectedChat;
+            var wasPinned = chat.IsPinned;
+            var movedToContent = false;
+
+            // Rebinding a ListView can send focus to the first toolbar button. Distinguish
+            // that from the user returning to the composer while the write is pending.
+            void ContentFocused(object sender, RoutedEventArgs args)
+            {
+                if (chat.IsPinned == wasPinned)
+                    movedToContent = true;
             }
 
-            var selectedChat = ViewModel.Chats.FirstOrDefault(chat => chat.Id == ViewModel.SelectedChat.Id);
-            if (!ReferenceEquals(ChatsListView.SelectedItem, selectedChat))
+            ContentFrame.GotFocus += ContentFocused;
+            try
             {
-                ChatsListView.SelectedItem = selectedChat;
+                await ViewModel.TogglePinAsync(chat);
             }
+            finally
+            {
+                ContentFrame.GotFocus -= ContentFocused;
+            }
+
+            if (!IsLoaded || !ViewModel.Chats.Contains(chat))
+                return;
+
+            SyncSelectedChat();
+            if (movedToContent || ViewModel.SelectedChat != selected || !ViewModel.IsChatsPaneOpen)
+                return;
+
+            if (chat.IsPinned)
+                PinnedGroup.IsExpanded = true;
+
+            var list = chat.IsPinned ? PinnedListView : ChatsListView;
+            list.ScrollIntoView(chat);
+            list.UpdateLayout();
+            if (list.ContainerFromItem(chat) is ListViewItem item)
+                item.Focus(focusState);
         }
 
         private async void MoveChat_Click(object sender, RoutedEventArgs e)

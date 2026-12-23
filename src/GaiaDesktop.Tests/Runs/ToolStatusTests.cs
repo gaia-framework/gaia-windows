@@ -3,6 +3,7 @@ using GaiaDesktop.Shared.Services.Models;
 using GaiaDesktop.Services.Common;
 using Gaia.Sdk.Contracts.Models.Model;
 using System.Net;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Reflection;
@@ -1479,8 +1480,9 @@ public sealed partial class ToolStatusTests
 
         var recovery = await fixture.Client.GetRunRecoveryAsync("run/id");
 
-        Assert.EndsWith("/runs/run%2Fid/approvals/request%2Fid/approve", fixture.Requests[0].Uri, StringComparison.Ordinal);
-        Assert.EndsWith("/runs/run%2Fid/approvals/request%2Fid/reject", fixture.Requests[1].Uri, StringComparison.Ordinal);
+        var requests = fixture.Requests.ToArray();
+        Assert.EndsWith("/runs/run%2Fid/approvals/request%2Fid/approve", requests[0].Uri, StringComparison.Ordinal);
+        Assert.EndsWith("/runs/run%2Fid/approvals/request%2Fid/reject", requests[1].Uri, StringComparison.Ordinal);
 
         var item = Assert.Single(recovery.PartialMessage!.ContentItems!);
 
@@ -2945,7 +2947,8 @@ public sealed partial class ToolStatusTests
 
         public Dispatcher Dispatcher { get; } = new();
 
-        public List<(HttpMethod Method, string Uri)> Requests { get; } = [];
+        // Recovery and cancellation can arrive on separate continuations. Assertions need a stable snapshot.
+        public ConcurrentQueue<(HttpMethod Method, string Uri)> Requests { get; } = new();
 
         public RunsClient Client { get; }
 
@@ -2965,7 +2968,7 @@ public sealed partial class ToolStatusTests
             var logger = new Logger();
             Client = new RunsClient(new HttpClient(new Handler(request =>
             {
-                Requests.Add((request.Method, request.RequestUri!.AbsoluteUri));
+                Requests.Enqueue((request.Method, request.RequestUri!.AbsoluteUri));
 
                 return callback?.Invoke(request) ?? Task.FromResult(Response("{}"));
             })), new Endpoint(), null!, null!);

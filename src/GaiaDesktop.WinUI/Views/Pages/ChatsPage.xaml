@@ -10,6 +10,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:GaiaDesktop.WinUI.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:pages="using:GaiaDesktop.WinUI.Views.Pages"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:viewModels="using:GaiaDesktop.Shared.ViewModels"
     x:Name="ChatsView"
@@ -28,6 +29,11 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Vertical" Spacing="3">
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                        Text="Fresh"
+                        Visibility="{x:Bind IsFresh, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <TextBlock
                         FontWeight="SemiBold"
                         Text="{x:Bind Title, Mode=OneWay}"
@@ -60,6 +66,13 @@
                         ToolTipService.ToolTip="{Binding AssistantName}"
                         TextTrimming="CharacterEllipsis"
                         Visibility="{x:Bind AssistantName, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind ActivityHint, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind ActivityHint, Mode=OneWay}"
+                        Visibility="{x:Bind ActivityHint, Mode=OneWay, Converter={StaticResource StringNullOrEmptyToVisibilityConverter}}" />
                 </StackPanel>
                 <Ellipse
                     Grid.Column="1"
@@ -76,14 +89,36 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Orientation="Vertical">
-                    <Button Style="{StaticResource SubtleButtonStyle}" AutomationProperties.Name="Conversation actions" ToolTipService.ToolTip="Conversation actions">
-                        <FontIcon
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                            Glyph="&#xe712;" />
+                    <Button
+                        Style="{StaticResource SubtleButtonStyle}"
+                        AutomationProperties.Name="{x:Bind ActionsLabel, Mode=OneWay}"
+                        ToolTipService.ToolTip="Conversation actions">
+                        <Grid>
+                            <FontIcon
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                Glyph="&#xe712;"
+                                Visibility="{x:Bind PinPending, Mode=OneWay, Converter={StaticResource BooleanToInverseVisibilityConverter}}" />
+                            <ProgressRing
+                                Width="16"
+                                Height="16"
+                                AutomationProperties.Name="Saving pin"
+                                IsActive="{x:Bind PinPending, Mode=OneWay}"
+                                Visibility="{x:Bind PinPending, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </Grid>
                         <Button.Flyout>
                             <MenuFlyout Placement="Bottom">
+                                <MenuFlyoutItem
+                                    Tag="{x:Bind}"
+                                    Text="{x:Bind PinLabel, Mode=OneWay}"
+                                    KeyboardAcceleratorTextOverride="Ctrl+Shift+P"
+                                    AutomationProperties.Name="{x:Bind PinLabel, Mode=OneWay}"
+                                    IsEnabled="{x:Bind CanChangePin, Mode=OneWay}"
+                                    Visibility="{x:Bind CanPin, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    Click="PinChat_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="{x:Bind pages:ChatsPage.PinGlyph(IsPinned), Mode=OneWay}" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutItem
                                     x:Name="Edit"
                                     behaviors:FlyoutCommandBehavior.FlyoutItemCommand="{Binding ElementName=ChatsView, Path=DataContext.EditChatCommand}"
@@ -253,26 +288,91 @@
                                     </Grid>
                                 </Grid>
 
-                                <ListView
-                                    x:Name="ChatsListView"
+                                <Grid
+                                    x:Name="ChatGroups"
                                     Grid.Row="1"
-                                    Margin="0,8,0,0"
-                                    Padding="0,0,14,0"
-                                    VerticalAlignment="Stretch"
-                                    IsItemClickEnabled="True"
-                                    ItemClick="ChatsListView_ItemClick"
-                                    SelectionChanged="ChatsListView_SelectionChanged"
-                                    ItemTemplate="{StaticResource ChatItemTemplate}"
-                                    ItemsSource="{x:Bind ViewModel.Chats, Mode=OneWay}"
-                                    SelectionMode="Single"
+                                    SizeChanged="ChatGroups_SizeChanged"
                                     Visibility="{x:Bind ViewModel.HasChats, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
-
-                                    <Interactivity:Interaction.Behaviors>
-                                        <Interactivity:EventTriggerBehavior EventName="Loaded">
-                                            <Interactivity:InvokeCommandAction Command="{Binding LoadedCommand}" />
-                                        </Interactivity:EventTriggerBehavior>
-                                    </Interactivity:Interaction.Behaviors>
-                                </ListView>
+                                    <Grid.KeyboardAccelerators>
+                                        <KeyboardAccelerator Key="P" Modifiers="Control,Shift" Invoked="PinShortcut" />
+                                    </Grid.KeyboardAccelerators>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition />
+                                    </Grid.RowDefinitions>
+                                    <Expander
+                                        x:Name="PinnedGroup"
+                                        Margin="0,8,14,0"
+                                        MinHeight="38"
+                                        Padding="0"
+                                        Background="Transparent"
+                                        BorderBrush="Transparent"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        IsExpanded="True"
+                                        AutomationProperties.Name="Pinned chats"
+                                        Visibility="{x:Bind ViewModel.HasPins, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Expander.Resources>
+                                            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="Transparent" />
+                                            <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="Transparent" />
+                                        </Expander.Resources>
+                                        <Expander.Header>
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon Glyph="&#xE718;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                                                <TextBlock Text="Pinned" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Text="{x:Bind ViewModel.PinnedChats.Count, Mode=OneWay}" />
+                                            </StackPanel>
+                                        </Expander.Header>
+                                        <ListView
+                                            x:Name="PinnedListView"
+                                            MaxHeight="250"
+                                            AutomationProperties.Name="Pinned chats"
+                                            IsItemClickEnabled="True"
+                                            ItemClick="ChatsListView_ItemClick"
+                                            SelectionChanged="ChatsListView_SelectionChanged"
+                                            ItemTemplate="{StaticResource ChatItemTemplate}"
+                                            ItemsSource="{x:Bind ViewModel.PinnedChats, Mode=OneWay}"
+                                            SelectionMode="Single" />
+                                    </Expander>
+                                    <StackPanel
+                                        Grid.Row="1"
+                                        Margin="16,14,0,0"
+                                        Height="32"
+                                        Orientation="Horizontal"
+                                        Spacing="8"
+                                        Visibility="{x:Bind ViewModel.ShowRecentHeading, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <FontIcon Glyph="&#xE81C;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            Text="Recent"
+                                            AutomationProperties.HeadingLevel="Level2" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind ViewModel.RecentChats.Count, Mode=OneWay}" />
+                                    </StackPanel>
+                                    <ListView
+                                        x:Name="ChatsListView"
+                                        Grid.Row="2"
+                                        Margin="0,4,0,0"
+                                        Padding="0,0,14,0"
+                                        VerticalAlignment="Stretch"
+                                        AutomationProperties.Name="Recent chats"
+                                        IsItemClickEnabled="True"
+                                        ItemClick="ChatsListView_ItemClick"
+                                        SelectionChanged="ChatsListView_SelectionChanged"
+                                        ItemTemplate="{StaticResource ChatItemTemplate}"
+                                        ItemsSource="{x:Bind ViewModel.RecentChats, Mode=OneWay}"
+                                        SelectionMode="Single" />
+                                </Grid>
 
                                 <StackPanel
                                     Grid.Row="1"
@@ -296,8 +396,24 @@
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="No Chats Found"
+                                    Text="No chats yet"
                                     Visibility="{x:Bind ViewModel.ShouldShowEmptyState, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <StackPanel
+                                    Grid.Row="2"
+                                    Margin="8,12,12,16"
+                                    HorizontalAlignment="Center"
+                                    Spacing="8"
+                                    Visibility="{x:Bind ViewModel.ChatListLoadFailed, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock
+                                        AutomationProperties.LiveSetting="Polite"
+                                        Text="Couldn’t load chats."
+                                        TextWrapping="Wrap" />
+                                    <Button
+                                        HorizontalAlignment="Center"
+                                        AutomationProperties.Name="Retry loading chats"
+                                        Command="{x:Bind ViewModel.LoadedCommand}"
+                                        Content="Try again" />
+                                </StackPanel>
                             </Grid>
                             <Grid Grid.Column="1">
                                 <Border
