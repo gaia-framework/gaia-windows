@@ -21,8 +21,7 @@ public partial class ChatPageViewModel
         if (_isDisposed || incoming.ConversationId != CurrentConversation?.Id || string.IsNullOrWhiteSpace(incoming.Id))
             return;
 
-        if (CurrentConversation.Fresh == true)
-            incoming.ConversationSources = null;
+        incoming.ConversationSources = VisibleSources(incoming.ConversationSources);
 
         var existing = Messages.FirstOrDefault(message => message.Id == incoming.Id);
         if (existing == null)
@@ -57,7 +56,7 @@ public partial class ChatPageViewModel
             }
 
             existing.PersistedSequence = incoming.Sequence ?? existing.PersistedSequence;
-            if (CurrentConversation.Fresh == true || incoming.ConversationSources != null)
+            if (!CanShowSources || incoming.ConversationSources != null)
                 existing.ConversationSources = incoming.ConversationSources;
             existing.ApplyRealtimeMetadata(incoming);
         }
@@ -100,8 +99,7 @@ public partial class ChatPageViewModel
                     continue;
                 }
 
-                if (CurrentConversation.Fresh == true)
-                    row.ConversationSources = null;
+                row.ConversationSources = VisibleSources(row.ConversationSources);
                 var added = _chatMessageViewModelFactory.CreateViewModelFromDto(row);
                 Messages.Insert(successor == null ? Messages.Count : Messages.IndexOf(successor), added);
                 known[row.Id] = added;

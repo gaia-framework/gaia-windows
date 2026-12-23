@@ -5,7 +5,7 @@ namespace GaiaDesktop.Shared.Services.Conversations
 {
     public interface IConversationRecallNotifications
     {
-        event EventHandler? RecallDisabled;
+        event EventHandler<bool>? RecallAvailabilityChanged;
     }
 
     public interface IConversationService

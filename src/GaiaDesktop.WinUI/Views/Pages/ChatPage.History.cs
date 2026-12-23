@@ -180,7 +180,7 @@ public sealed partial class ChatPage
         dialog.SecondaryButtonClick += async (_, args) =>
         {
             args.Cancel = true;
-            if (answer.ConversationSources is not { Length: > 1 } choices)
+            if (answer.ConversationSources is not { Length: > 0 } choices)
                 return;
 
             source = choices[(Array.IndexOf(choices, source) + 1) % choices.Length];
@@ -229,10 +229,14 @@ public sealed partial class ChatPage
             panel.Children.Clear();
             dialog.Title = "Source unavailable";
             dialog.PrimaryButtonText = "";
-            dialog.SecondaryButtonText = "";
+            var hasAlternative = answer.ConversationSources?.Any(choice => choice != source) == true;
+            dialog.IsSecondaryButtonEnabled = hasAlternative;
+            dialog.SecondaryButtonText = hasAlternative ? "Next source" : "";
             panel.Children.Add(new TextBlock
             {
-                Text = "This message couldn’t be loaded. Return to the answer to check the available sources.",
+                Text = hasAlternative
+                    ? "This message couldn’t be loaded. You can still check the next source."
+                    : "This message couldn’t be loaded. Return to the answer to check the available sources.",
                 TextWrapping = TextWrapping.Wrap
             });
         }

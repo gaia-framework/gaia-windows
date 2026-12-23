@@ -186,6 +186,13 @@ internal sealed partial class IdentityPageSmoke
         Trace("Opened both cited messages in one dialog and returned to the answer.");
     }
 
+    private static async Task<bool> InvokePinShortcutAsync(ChatsPage chats)
+    {
+        var handled = chats.TryPinShortcut(out var operation);
+        await operation;
+        return handled;
+    }
+
     private async Task VerifySharedChatsAsync(Frame frame, Grid surface, IConversationsClient client, string pinnedId)
     {
         var recentId = Environment.GetEnvironmentVariable("GAIA_WINDOWS_SHARED_ANDROID")
@@ -220,7 +227,7 @@ internal sealed partial class IdentityPageSmoke
             recentList.ScrollIntoView(later);
             await Until(() => recentList.ContainerFromItem(later) is ListViewItem);
             var row = (ListViewItem)recentList.ContainerFromItem(later);
-            Require(row.Focus(FocusState.Keyboard) && chats.InvokePinShortcut(), "Native keyboard pin rejected.");
+            Require(row.Focus(FocusState.Keyboard) && await InvokePinShortcutAsync(chats), "Native keyboard pin rejected.");
             await Until(() => later.IsPinned && !later.PinPending);
 
             try
@@ -426,12 +433,12 @@ internal sealed partial class IdentityPageSmoke
         Require(AutomationProperties.GetName(unpin) == "Unpin chat" && unpin.KeyboardAcceleratorTextOverride == "Ctrl+Shift+P", "Missing pin command.");
         vm.SelectedChat = pinned;
         Require(((ListViewItem)pinnedList.ContainerFromItem(pinned)).Focus(FocusState.Keyboard), "Keyboard focus unavailable.");
-        Require(chats.InvokePinShortcut(), "Keyboard command failed.");
+        Require(await InvokePinShortcutAsync(chats), "Keyboard command failed.");
         await Until(() => !pinned.IsPinned && !pinned.PinPending);
         Require(!vm.HasPins && vm.RecentChats[^1] == pinned && vm.SelectedChat == pinned && !pinned.PinPending, "Unpin lost selection.");
         var recentList = (ListView)chats.FindName("ChatsListView");
         await Until(() => recentList.ContainerFromItem(pinned) is ListViewItem { FocusState: FocusState.Keyboard });
-        Require(chats.InvokePinShortcut(), "The moved chat could not be pinned again from the keyboard.");
+        Require(await InvokePinShortcutAsync(chats), "The moved chat could not be pinned again from the keyboard.");
         await Until(() => pinned.IsPinned && !pinned.PinPending);
         await Until(() => pinnedList.ContainerFromItem(pinned) is ListViewItem { FocusState: FocusState.Keyboard });
         Require(vm.PinnedChats.Single() == pinned && pinned.HasUnread && !pinned.PinPending, "Pin changed receipt.");
@@ -451,7 +458,7 @@ internal sealed partial class IdentityPageSmoke
         Require(AutomationProperties.GetName(source).Contains("Framework release", StringComparison.Ordinal), "Missing source name.");
         await Until(() => source.TransformToVisual(list).TransformPoint(default).Y + source.ActualHeight <= list.ActualHeight + 1);
         var composer = (Control)page.FindName("InputTextBox");
-        Require(composer.Focus(FocusState.Keyboard) && !chats.InvokePinShortcut(), "Pin shortcut took over the composer.");
+        Require(composer.Focus(FocusState.Keyboard) && !await InvokePinShortcutAsync(chats), "Pin shortcut took over the composer.");
         Require(model.UserInput == "Can we check the latest run?" && !selected.IsPinned, "Composer shortcut changed the chat.");
         Trace("Focused composer ignored the pin shortcut without losing the draft.");
 
@@ -491,7 +498,8 @@ internal sealed partial class IdentityPageSmoke
         Invoke((Button)page.FindName("JumpLatest"));
         await Until(() => model.Messages.Count == 50 && !model.ShowJumpToLatest);
         Require(model.Messages[^1].Id == "m100000" && model.UserInput == "Can we check the latest run?", "Jump lost the draft or latest reply.");
-        Trace("Bounded at 200 saved rows after four prepends. Jump to latest restored the draft and m100000.");
+        Require(!model.Messages[^1].HasConversationSources, "Reloading a page restored a Fresh source.");
+        Trace("Bounded at 200 saved rows after four prepends. Jump to latest restored the draft and m100000 without the revoked source.");
         Require(server.LegacyReads == 0 && server.Receipts == 0, "Unexpected full read or receipt.");
         Trace("Paged history with 100,000 synthetic messages, 50 initial rows, 100 after prepend. No legacy reads.");
 

@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace GaiaDesktop.WinUI.Views.Pages
 {
@@ -144,27 +145,31 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         public static string PinGlyph(bool pinned) => pinned ? "\uE77A" : "\uE718";
 
-        private void PinShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args) =>
-            args.Handled = InvokePinShortcut();
-
-        internal bool InvokePinShortcut()
+        private async void PinShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
+            args.Handled = TryPinShortcut(out var operation);
+            await operation;
+        }
+
+        internal bool TryPinShortcut(out Task operation)
+        {
+            operation = Task.CompletedTask;
             if (FocusManager.GetFocusedElement(XamlRoot) is not FrameworkElement focused ||
                 (focused.DataContext as ConversationViewModel ?? (focused as ListViewItem)?.Content as ConversationViewModel) is not { CanChangePin: true } chat ||
                 !ViewModel.Chats.Contains(chat))
                 return false;
 
-            ChangePin(chat, FocusState.Keyboard);
+            operation = ChangePinAsync(chat, FocusState.Keyboard);
             return true;
         }
 
-        private void PinChat_Click(object sender, RoutedEventArgs e)
+        private async void PinChat_Click(object sender, RoutedEventArgs e)
         {
             if (sender is MenuFlyoutItem { Tag: ConversationViewModel chat })
-                ChangePin(chat);
+                await ChangePinAsync(chat);
         }
 
-        private async void ChangePin(ConversationViewModel chat, FocusState focusState = FocusState.Programmatic)
+        private async Task ChangePinAsync(ConversationViewModel chat, FocusState focusState = FocusState.Programmatic)
         {
             var selected = ViewModel.SelectedChat;
             var wasPinned = chat.IsPinned;

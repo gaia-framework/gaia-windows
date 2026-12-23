@@ -86,7 +86,8 @@ namespace GaiaDesktop.Shared.ViewModels
             return timestamp.ToLocalTime();
         }
 
-        public void ApplyPersistedMetadata(ChatResponseDto dto, bool allowConversationSources = true)
+        public void ApplyPersistedMetadata(ChatResponseDto dto, bool allowConversationSources = true,
+            Func<ConversationSource[], ConversationSource[]?>? filter = null)
         {
             if (!string.IsNullOrWhiteSpace(dto.MessageId))
                 Id = dto.MessageId;
@@ -94,7 +95,7 @@ namespace GaiaDesktop.Shared.ViewModels
             if (!allowConversationSources)
                 ConversationSources = null;
             else if (dto.ConversationSources != null)
-                ConversationSources = dto.ConversationSources.ToArray();
+                ConversationSources = filter == null ? dto.ConversationSources.ToArray() : filter(dto.ConversationSources);
             if (dto.WebSources != null)
                 WebSources = dto.WebSources.Clone();
         }

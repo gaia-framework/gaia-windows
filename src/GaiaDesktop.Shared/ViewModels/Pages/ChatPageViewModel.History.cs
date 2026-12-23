@@ -151,8 +151,7 @@ public partial class ChatPageViewModel
         var dto = ChatMessageDto.FromChatMessage(message);
         if (!_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             dto.Content = dto.Content.Where(item => item.Type != "intermediate_text" || item.IsSubagentProgressUpdate).ToList();
-        if (CurrentConversation.Fresh == true)
-            dto.ConversationSources = null;
+        dto.ConversationSources = VisibleSources(dto.ConversationSources);
         return _chatMessageViewModelFactory.CreateViewModelFromDto(dto);
     }
 
@@ -323,7 +322,29 @@ public partial class ChatPageViewModel
         return MarkConversationReadIfNeededAsync(boundary.Value);
     }
 
-    private void OnRecallDisabled(object? sender, EventArgs args) => ForgetSources();
+    // A page or voice result may have left the server before a local privacy change.
+    // Recheck the display boundary when the result reaches this view.
+    private bool _recallDisabled;
+    private readonly HashSet<string> _unavailableSources = [];
+
+    private bool CanShowSources => !_recallDisabled && CurrentConversation.Fresh != true;
+
+    private ConversationSource[]? VisibleSources(ConversationSource[]? sources)
+    {
+        if (!CanShowSources || sources == null)
+            return null;
+
+        return _unavailableSources.Count == 0
+            ? sources
+            : sources.Where(source => !_unavailableSources.Contains(source.ConversationId)).ToArray();
+    }
+
+    private void OnRecallAvailabilityChanged(object? sender, bool enabled)
+    {
+        _recallDisabled = !enabled;
+        if (_recallDisabled)
+            ForgetSources();
+    }
 
     private void ForgetSources(string? conversationId = null, string? messageId = null)
     {
@@ -372,7 +393,7 @@ public partial class ChatPageViewModel
 
         return null;
 
-        bool MayPreview() => !_isDisposed && CurrentConversation.Fresh != true && CurrentConversation.MessagePagingSupported == true &&
+        bool MayPreview() => !_isDisposed && CanShowSources && CurrentConversation.MessagePagingSupported == true &&
             !string.IsNullOrEmpty(answer.Id) && answer.ConversationId == CurrentConversation.Id && Messages.Contains(answer) &&
             answer.HasConversationSources && answer.ConversationSources!.Contains(source);
     }

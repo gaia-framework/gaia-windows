@@ -534,6 +534,59 @@ public sealed class ConversationHistoryLoadingTests
         Assert.Equal(0, fixture.LegacyReads);
     }
 
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("fresh")]
+    [InlineData("deleted")]
+    public async Task RevocationDuringHistoryLoadAlsoFiltersLateVoiceReplies(string mode)
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        var source = new ConversationSource("earlier", "decision", "Launch");
+        var other = new ConversationSource("archive", "original", "Other");
+        var response = new TaskCompletionSource<MessagePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Window = (_, _) => response.Task;
+        var load = page.LoadMessages();
+
+        if (mode == "disabled")
+            await fixture.Service.UpdateRecallPreferenceAsync(false);
+        else if (mode == "fresh")
+            fixture.Events.PublishChatUpdated(new() { Conversation = new() { Id = source.ConversationId, Fresh = true } });
+        else
+            fixture.Events.PublishConversationDeleted(new(source.ConversationId));
+
+        var message = VoiceMessage("history", "assistant", "session");
+        message.ConversationSources = [source, other];
+        response.SetResult(new() { AtLatest = true, Messages = [message] });
+        await load;
+
+        var reply = ChatMessageDto.FromChatMessage(VoiceMessage("late", "assistant", "session"));
+        reply.ConversationSources = [source, other];
+        var apply = typeof(ChatPageViewModel).GetMethod("ApplyLiveTimelineMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        apply.Invoke(page, [reply, 1, 2]);
+
+        Assert.Equal(2, page.Messages.Count);
+        foreach (var row in page.Messages)
+        {
+            if (mode == "disabled")
+                Assert.False(row.HasConversationSources);
+            else
+                Assert.Equal(other, Assert.Single(row.ConversationSources!));
+        }
+
+        if (mode == "deleted")
+            return;
+
+        await fixture.Service.UpdateRecallPreferenceAsync(true);
+        fixture.Events.PublishChatUpdated(new() { Conversation = new() { Id = source.ConversationId, Fresh = false } });
+        Assert.DoesNotContain(source, page.Messages[0].ConversationSources ?? []);
+        var current = ChatMessageDto.FromChatMessage(VoiceMessage("current", "assistant", "session"));
+        current.ConversationSources = [source];
+        apply.Invoke(page, [current, 1, 3]);
+        Assert.Equal(source, Assert.Single(page.Messages[^1].ConversationSources!));
+    }
+
     [Fact]
     public async Task NewSummaryDuringPageReadStaysPendingUntilTheLiveReplyArrives()
     {

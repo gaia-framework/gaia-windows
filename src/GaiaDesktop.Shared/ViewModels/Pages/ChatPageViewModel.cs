@@ -274,7 +274,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _eventAggregator.ChatUpdated += OnChatUpdated;
             _eventAggregator.ConversationDeleted += OnConversationDeleted;
             if (_conversationService is IConversationRecallNotifications recall)
-                recall.RecallDisabled += OnRecallDisabled;
+                recall.RecallAvailabilityChanged += OnRecallAvailabilityChanged;
 
             _eventAggregator.LogoutRequested += OnApprovalLogoutRequested;
             _userSettingsService.SettingChanged += OnUserSettingChanged;
@@ -323,7 +323,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _eventAggregator.ChatUpdated -= OnChatUpdated;
             _eventAggregator.ConversationDeleted -= OnConversationDeleted;
             if (_conversationService is IConversationRecallNotifications recall)
-                recall.RecallDisabled -= OnRecallDisabled;
+                recall.RecallAvailabilityChanged -= OnRecallAvailabilityChanged;
 
             _eventAggregator.LogoutRequested -= OnApprovalLogoutRequested;
             _runService.ActiveRunRegistered -= OnActiveRunRegistered;
@@ -1086,7 +1086,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     if (chatResponseDto.ReplaceContent)
                     {
                         ReplaceAssistantContent(content, chatResponseDto.RunId, chatResponseDto.LatestSequence);
-                        _activeRunAssistantMessage?.ApplyPersistedMetadata(chatResponseDto, CurrentConversation.Fresh != true);
+                        if (_activeRunAssistantMessage is { } answer)
+                            answer.ApplyPersistedMetadata(chatResponseDto, CanShowSources, VisibleSources);
                         ObserveSummary();
 
                         return;
@@ -1125,7 +1126,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     }
                     if (_activeRunAssistantMessage is { } recovered && recovered.SourceRunId == chatResponseDto.RunId)
                     {
-                        recovered.ApplyPersistedMetadata(chatResponseDto, CurrentConversation.Fresh != true);
+                        recovered.ApplyPersistedMetadata(chatResponseDto, CanShowSources, VisibleSources);
                         ObserveSummary();
                     }
                     return;
@@ -1932,8 +1933,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void CompleteRealtimeMessage(ChatMessageDto message, RealtimeTimelineMetadata? metadata = null)
         {
-            if (CurrentConversation.Fresh == true)
-                message.ConversationSources = null;
+            message.ConversationSources = VisibleSources(message.ConversationSources);
 
             var existingMessage = !string.IsNullOrWhiteSpace(message.Id) ? Messages.FirstOrDefault(item => item.Id == message.Id) : null;
             var realtimeMessage = metadata?.HasPlacement == true ? FindRealtimeMessage(metadata, message.Role) : null;
@@ -1962,7 +1962,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 targetMessage.PersistedSequence = message.Sequence ?? targetMessage.PersistedSequence;
                 targetMessage.ConversationSources = message.ConversationSources ??
-                    (CurrentConversation.Fresh != true && targetMessage.Id == message.Id ? targetMessage.ConversationSources : null);
+                    (CanShowSources && targetMessage.Id == message.Id ? targetMessage.ConversationSources : null);
                 targetMessage.WebSources = message.WebSources?.Clone() ?? (targetMessage.Id == message.Id ? targetMessage.WebSources : null);
                 targetMessage.Id = message.Id ?? targetMessage.Id;
                 targetMessage.ConversationId = message.ConversationId ?? CurrentConversation.Id ?? string.Empty;
@@ -2553,7 +2553,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         {
                             Id = botChatResponseDto.MessageId ?? string.Empty,
                             WebSources = botChatResponseDto.WebSources,
-                            ConversationSources = botChatResponseDto.ConversationSources,
+                            ConversationSources = VisibleSources(botChatResponseDto.ConversationSources),
                             Sequence = botChatResponseDto.Sequence,
                             RunId = botChatResponseDto.RunId ?? _currentRunId,
                             Role = botChatResponseDto.Role,
@@ -3683,8 +3683,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void OnChatUpdated(object? sender, ChatUpdatedEvent e)
         {
-            if (e.Conversation.Fresh == true && e.Conversation.Id != CurrentConversation?.Id)
-                ForgetSources(e.Conversation.Id);
+            if (e.Conversation.Fresh is bool fresh && e.Conversation.Id != CurrentConversation?.Id)
+            {
+                if (fresh)
+                {
+                    _unavailableSources.Add(e.Conversation.Id);
+                    ForgetSources(e.Conversation.Id);
+                }
+                else
+                    _unavailableSources.Remove(e.Conversation.Id);
+            }
 
             if (CurrentConversation != null && CurrentConversation.Id == e.Conversation.Id)
             {
@@ -3776,6 +3784,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (CurrentConversation?.Id != e.ConversationId)
             {
+                _unavailableSources.Add(e.ConversationId);
                 ForgetSources(e.ConversationId);
                 return;
             }

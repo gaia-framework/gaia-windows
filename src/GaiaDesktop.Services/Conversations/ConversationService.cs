@@ -10,7 +10,7 @@ namespace GaiaDesktop.Services.Conversations
 {
     public class ConversationService : IConversationService, IConversationRecallNotifications
     {
-        public event EventHandler? RecallDisabled;
+        public event EventHandler<bool>? RecallAvailabilityChanged;
 
         private readonly IConversationsClient _conversationsClient;
         private readonly ILoggerService _loggerService;
@@ -94,8 +94,7 @@ namespace GaiaDesktop.Services.Conversations
 
         private ConversationRecallPreference ObserveRecall(ConversationRecallPreference preference)
         {
-            if (!preference.Enabled || !preference.Available)
-                RecallDisabled?.Invoke(this, EventArgs.Empty);
+            RecallAvailabilityChanged?.Invoke(this, preference.Enabled && preference.Available);
 
             return preference;
         }
