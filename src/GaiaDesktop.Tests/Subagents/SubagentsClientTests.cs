@@ -165,11 +165,14 @@ public sealed class SubagentsClientTests
         Assert.EndsWith("Retrieval unknown", model.Notes[3].Delivery);
 
         board = board with { Status = "sealed" };
-        await model.RefreshAsync();
+        await model.PollAsync(CancellationToken.None);
+        Assert.True(model.ShouldPoll);
+        Assert.False(model.Active);
         Assert.EndsWith("Pending retrieval", model.Notes[2].Delivery);
 
         board = board with { Status = "partial" };
-        await model.RefreshAsync();
+        await model.PollAsync(CancellationToken.None);
+        Assert.False(model.ShouldPoll);
         Assert.All(model.Notes.Take(4), row => Assert.EndsWith("Unretrieved", row.Delivery));
         Assert.Contains("Retrieved", model.Notes[4].Delivery);
     }

@@ -60,8 +60,8 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
             while (!disposed && await timer.WaitForNextTickAsync(token))
             {
-                if (!model.Active) continue;
-                if (refreshWorkers != null) await refreshWorkers(token);
+                if (!model.ShouldPoll) continue;
+                if (model.Active && refreshWorkers != null) await refreshWorkers(token);
                 token.ThrowIfCancellationRequested();
                 await model.PollAsync(token);
             }

@@ -147,6 +147,9 @@ public sealed partial class AgentTeamBoardViewModel(
 
     public bool Active => board?.Status == "active" || CanPlan;
 
+    // A sealed board is read-only while the parent finishes. Keep observing until its final state arrives.
+    public bool ShouldPoll => Active || board?.Status == "sealed";
+
     public bool HasTasks => Tasks.Count > 0;
 
     private PendingMutation? Unconfirmed => pending.FirstOrDefault(item => item.ParentId == parent?.Id);
