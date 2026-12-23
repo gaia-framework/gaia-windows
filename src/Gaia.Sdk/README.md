@@ -20,6 +20,8 @@ Apply the advertised sample rate before collecting timings. On older servers `Re
 
 ## Agent teams
 
+On the board, `TeamNote.SenderRunId` and `RecipientRunId` identify the exact attempts when available. `DeliveredAt` records inbox retrieval. A closed board or a finished recipient can no longer retrieve a pending message. `TeamAttempt.CompletedAt` uses Unix milliseconds.
+
 Resolve `Gaia.Sdk.Subagents.IAgentTeamsClient` after calling `AddGaiaSdk`. Offer team settings only when
 `GetCapabilitiesAsync` returns `Enabled == true`. A missing endpoint returns `null`. Keep ordinary delegation
 available after failed discovery. For users who opt in, set `DelegationSettings.Mode` to `"team"` with

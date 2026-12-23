@@ -16,7 +16,11 @@ public sealed record TeamInput(string TaskKey, int Revision, string FindingKey);
 
 public sealed record TeamAttempt(int Attempt, string SubagentId, string ChildRunId, string Status,
     IReadOnlyList<TeamInput> Inputs, string? Result = null, string? Reason = null, string? Decision = null,
-    string? Instructions = null, int? Revision = null, IReadOnlyList<TeamPrerequisite>? Prerequisites = null);
+    string? Instructions = null, int? Revision = null, IReadOnlyList<TeamPrerequisite>? Prerequisites = null)
+{
+    /// <summary>Completion time in Unix milliseconds, when reported by the board.</summary>
+    public long? CompletedAt { get; init; }
+}
 
 public sealed record TeamPrerequisite(string Key, int Revision);
 
@@ -25,7 +29,12 @@ public sealed record TeamTask(string Key, string Role, string Instructions, stri
     bool AllowMessages = false);
 
 public sealed record TeamNote(string Id, string From, string To, string Text, DateTimeOffset CreatedAt,
-    DateTimeOffset? DeliveredAt = null);
+    DateTimeOffset? DeliveredAt = null)
+{
+    public string? SenderRunId { get; init; }
+
+    public string? RecipientRunId { get; init; }
+}
 
 public sealed record TeamEvent(int Sequence, int Revision, string Kind, string Actor, DateTimeOffset CreatedAt,
     string? TaskKey = null, string? Reason = null, string? ChildRunId = null, int? Attempt = null);

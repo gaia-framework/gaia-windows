@@ -71,8 +71,9 @@ public sealed class TeamInspectionView
         Workers = WorkerUsage(run, work);
         Warning = Coverage(run, team, work, work.Count != all.Length);
         Allowances = team.Allowances.Select(DescribeAllowance).ToArray();
-        Messages = MessageHistory(team.Messages, work);
-        MessageSummary = DescribeMessages(team.Messages);
+        var messages = team.Messages.Select(message => MessageStatus(message, team.Status)).ToArray();
+        Messages = MessageHistory(messages, work);
+        MessageSummary = DescribeMessages(messages);
     }
 
     public string Summary { get; }
@@ -221,19 +222,26 @@ public sealed class TeamInspectionView
         return timeline;
     }
 
-    private static string DescribeMessages(IReadOnlyList<TeamInspectionMessage> messages)
+    private static TeamInspectionMessage MessageStatus(TeamInspectionMessage message, string status)
+    {
+        if (message.RetrievedAt.HasValue) return message with { Status = "retrieved" };
+        if (message.Status == "pending" && TeamLabels.IsClosed(status)) return message with { Status = "unretrieved" };
+        return message;
+    }
+
+    private static string DescribeMessages(TeamInspectionMessage[] messages)
     {
         var retrieved = messages.Count(message => message.Status == "retrieved");
         var pending = messages.Count(message => message.Status == "pending");
         var unretrieved = messages.Count(message => message.Status == "unretrieved");
-        var unknown = messages.Count - retrieved - pending - unretrieved;
-        return Join($"{Count(messages.Count)} queued", $"{Count(retrieved)} retrieved",
+        var unknown = messages.Length - retrieved - pending - unretrieved;
+        return Join($"{Count(messages.Length)} queued", $"{Count(retrieved)} retrieved",
             pending > 0 ? $"{Count(pending)} pending" : null,
             unretrieved > 0 ? $"{Count(unretrieved)} unretrieved" : null,
             unknown > 0 ? $"{Count(unknown)} unknown" : null);
     }
 
-    private static InspectionRow[] MessageHistory(IReadOnlyList<TeamInspectionMessage> messages, List<Work> work)
+    private static InspectionRow[] MessageHistory(TeamInspectionMessage[] messages, List<Work> work)
     {
         var labels = work.ToLookup(item => item.Attempt.ChildRunId, item => item.Label);
         string Participant(string id) => labels[id].FirstOrDefault() ?? "Unknown attempt";

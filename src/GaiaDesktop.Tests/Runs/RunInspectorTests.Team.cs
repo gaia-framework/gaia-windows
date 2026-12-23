@@ -217,6 +217,23 @@ public sealed partial class RunInspectorTests
     }
 
     [Fact]
+    public void AClosedPlanCannotLeaveAnInboxPending()
+    {
+        var run = TeamRun();
+        var plan = run.Team!;
+        var team = new RunInspectionView(run with
+        {
+            Team = plan with { Messages = [
+                plan.Messages[0] with { Status = "pending" },
+                plan.Messages[1] with { Status = "pending" },
+            ] },
+        }).Team!;
+        Assert.Equal("2 queued · 1 retrieved · 1 unretrieved", team.MessageSummary);
+        Assert.Contains("Retrieved", team.Messages[0].Detail);
+        Assert.Contains("without retrieval", team.Messages[1].Detail);
+    }
+
+    [Fact]
     public void PartialRecordsDoNotGuessAtWorkersOrTimestamps()
     {
         var run = TeamRun();

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Inspect team turns in a conversation and open **Inspect run → Agent team** to compare worker timing, decisions, message retrieval and costs. Open an exact attempt when its child run is available. Gaia.Sdk adds optional team metadata to existing inspection responses.
+- Inspect team turns in a conversation and open **Inspect run → Agent team** to compare worker timing, decisions, message retrieval and costs. Open an exact attempt when its child run is available. The team board distinguishes pending, retrieved and unretrieved messages. Gaia.Sdk adds optional team inspection and message metadata.
 - Choose **Agent Teams** under **Agent delegation** on compatible servers to plan tasks, assign workers and review evidence from chat or Live. Save role presets for future conversations. Gaia.Sdk adds an optional Agent Teams client and keeps standard delegation as the default.
 
 - Use **Edit layers** on PNG, JPEG and WebP images in the Media Library or chat. Compatible servers offer Ideogram 4.6 for automatic or guided separation of objects and text, and Ideogram 3 for text only. Nano Banana images keep their original editor. Open layers prepared in chat without repeating extraction.
