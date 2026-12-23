@@ -761,6 +761,11 @@ namespace GaiaDesktop.Services.Session
                 LastActivityAt = lastActivityAt?.UtcDateTime,
                 LastActivityType = summary.TryGetProperty("lastActivityType", out var lastActivityTypeProperty) ? lastActivityTypeProperty.GetString() : null,
                 SummaryVersion = summaryVersion,
+                PinRevision = summary.TryGetProperty("pinRevision", out var revision) && summary.TryGetProperty("pinnedAt", out _)
+                    ? ParseNullableInt64(revision) : null,
+                PinnedAt = summary.TryGetProperty("pinnedAt", out var pinnedAt) ? ParseDateTimeOffset(pinnedAt.GetString()) : null,
+                MessagePagingSupported = summary.TryGetProperty("messagePagingSupported", out var paging) &&
+                    paging.ValueKind is JsonValueKind.True or JsonValueKind.False ? paging.GetBoolean() : null,
                 LastReadMessageSequence = lastReadSequence,
                 LatestMessageSequence = latestMessageSequence,
                 Model = summary.TryGetProperty("model", out var modelProperty) ? modelProperty.GetString() ?? string.Empty : string.Empty,

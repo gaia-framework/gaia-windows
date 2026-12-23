@@ -190,6 +190,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void RunStatusPageLoaded(object sender, RoutedEventArgs args)
         {
             _runStatusWindow = App.MainWindow?.AppWindow;
+            if (App.MainWindow != null)
+                App.MainWindow.Activated += ActivationChanged;
             if (_runStatusWindow != null) _runStatusWindow.Changed += RunStatusWindowChanged;
             UpdateRunStatusVisibility();
             AttachChatScrollViewer();
@@ -201,6 +203,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
             ChatViewModel.IsRunStatusViewVisible = false;
             if (_runStatusWindow != null) _runStatusWindow.Changed -= RunStatusWindowChanged;
             _runStatusWindow = null;
+            if (App.MainWindow != null)
+                App.MainWindow.Activated -= ActivationChanged;
+            EndHistoryView();
         }
 
         private void ChatPage_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -242,6 +247,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             if (_conversationReleased) return;
             _conversationReleased = true;
+            EndHistoryView();
             if (Companion.Detach(ChatViewModel))
             {
                 ChatViewModel.IsRunStatusViewVisible = false;
@@ -811,8 +817,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     // Conversation was selected from the chat list or new convo was created
                     // Note: Can be either a normal chat or a chat with an assistant
                     ChatViewModel.InitializeChat(conversation);
-                    await ChatViewModel.LoadMessages(recoverInBackground: true);
-                    ScheduleScrollToBottom();
+                    await ChatViewModel.LoadMessages(recoverInBackground: true, aroundMessageId: _identityCitationId);
+                    if (_identityCitationId == null)
+                        ScheduleScrollToBottom();
                     break;
                 case PromptDto promptDto:
                     await ChatViewModel.InitializeInstantChat(promptDto);
@@ -1032,6 +1039,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ChatListView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
         {
+            TrackHistoryContainer(args);
             if (!_pendingInitialScrollToBottom)
             {
                 return;
@@ -1105,7 +1113,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ChatViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(ChatPageViewModel.IsTyping) && ChatViewModel.IsTyping)
+            if (e.PropertyName == nameof(ChatPageViewModel.CurrentConversation) &&
+                _sourceAnswer != null && (_sourceAnswer.ConversationId != ChatViewModel.CurrentConversation?.Id ||
+                ChatViewModel.CurrentConversation?.Fresh == true))
+                _sourceDialog?.Hide();
+
+            if (e.PropertyName == nameof(ChatPageViewModel.IsTyping) && ChatViewModel.IsTyping &&
+                !_paging && _identityCitationId == null && _viewportFollow.IsFollowingLatest)
             {
                 _viewportFollow.FollowLatest();
                 ScheduleScrollToBottom();
@@ -1151,7 +1165,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ScheduleScrollToBottom()
         {
-            if (_isInitializingChat || _conversationReleased || !IsLoaded || !ChatViewModel.IsActiveViewModel) return;
+            if (_paging || _isInitializingChat || _conversationReleased || !IsLoaded || !ChatViewModel.IsActiveViewModel) return;
             if (_scrollScheduled) return;
             if (DispatcherQueue == null)
             {
@@ -1172,7 +1186,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void ChatScrollViewer_LayoutUpdated(object? sender, object e) => ObserveViewport();
         private void ObserveViewport()
         {
-            if (_isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
+            if (_paging || _isInitializingChat || !ChatViewModel.IsActiveViewModel) return;
+            ReportVisibleBoundary();
             if (_chatScrollViewer is { } viewer
                 && _viewportFollow.Observe(viewer.VerticalOffset, viewer.ScrollableHeight)) ScheduleScrollToBottom();
         }

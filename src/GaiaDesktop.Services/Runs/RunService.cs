@@ -139,7 +139,7 @@ namespace GaiaDesktop.Services.Runs
                     var result = await GetRunResultWithRetryAsync(createdRun.RunId, cancellationToken);
                     if (result?.Message?.Content != null)
                     {
-                        PublishRecoveredContent(chatRequest.ChatId, streamState, result.Message.Content, result.Message.WebSources);
+                        PublishRecoveredContent(chatRequest.ChatId, streamState, result.Message.Content, result.Message.WebSources, result.Message.ConversationSources, result.Message.Id, result.Message.Sequence);
                         ClearActiveRun(chatRequest.ChatId, createdRun.RunId);
                         return ExtractTextContent(result.Message.Content) ?? streamState.AssistantText;
                     }
@@ -304,7 +304,7 @@ namespace GaiaDesktop.Services.Runs
                     var result = await GetRunResultWithRetryAsync(runId, cancellationToken);
                     if (result?.Message?.Content != null)
                     {
-                        PublishRecoveredContent(chatId, initialState, result.Message.Content, result.Message.WebSources);
+                        PublishRecoveredContent(chatId, initialState, result.Message.Content, result.Message.WebSources, result.Message.ConversationSources, result.Message.Id, result.Message.Sequence);
                     }
                 }
 
@@ -319,7 +319,7 @@ namespace GaiaDesktop.Services.Runs
                 var result = await GetRunResultWithRetryAsync(runId, cancellationToken);
                 if (result?.Message?.Content != null)
                 {
-                    PublishRecoveredContent(chatId, streamState, result.Message.Content, result.Message.WebSources);
+                    PublishRecoveredContent(chatId, streamState, result.Message.Content, result.Message.WebSources, result.Message.ConversationSources, result.Message.Id, result.Message.Sequence);
                 }
 
                 ClearActiveRun(chatId, runId);
@@ -850,10 +850,13 @@ namespace GaiaDesktop.Services.Runs
                     && TryGetStringProperty(messageProperty, "id", out var messageId))
                 {
                     streamState.ResultMessageId = messageId;
-                    if (messageProperty.TryGetProperty("webSources", out var webSources) &&
-                        messageProperty.TryGetProperty("content", out var messageContent) &&
-                        messageContent.Deserialize<List<MessageContentItem>>(JsonOptions) is { } items)
-                        PublishRecoveredContent(chatId, streamState, items, webSources.Deserialize<MessageWebSourcesDto>(JsonOptions));
+                    if ((messageProperty.TryGetProperty("webSources", out _) || messageProperty.TryGetProperty("conversationSources", out _)
+                        || messageProperty.TryGetProperty("sequence", out _)) && messageProperty.TryGetProperty("content", out _)
+                        && messageProperty.Deserialize<ChatMessageDto>(JsonOptions) is { } completed)
+                    {
+                        PublishRecoveredContent(chatId, streamState, completed.Content, completed.WebSources,
+                            completed.ConversationSources, completed.Id, completed.Sequence);
+                    }
                 }
 
                 if (string.Equals(currentEvent, "message.intermediate.completed", StringComparison.Ordinal)
@@ -967,11 +970,12 @@ namespace GaiaDesktop.Services.Runs
                 .Where(ShouldPublishRecoveredDisplayItem)
                 .ToList();
 
-            var sources = recovery.PartialMessage is { MessageId: { } messageId } partial &&
-                (recovery.ResultMessageId is null || messageId == recovery.ResultMessageId) ? partial.WebSources : null;
-            if (visibleRecoveredDisplayItems.Count > 0 || sources is not null)
+            var recovered = recovery.PartialMessage is { MessageId: { } messageId } partial &&
+                (recovery.ResultMessageId is null || messageId == recovery.ResultMessageId) ? partial : null;
+            if (visibleRecoveredDisplayItems.Count > 0 || recovered?.WebSources != null || recovered?.ConversationSources != null)
             {
-                PublishContentItems(chatId, visibleRecoveredDisplayItems, runId, recovery.LatestSequence, sources);
+                PublishContentItems(chatId, visibleRecoveredDisplayItems, runId, recovery.LatestSequence,
+                    recovered?.WebSources, recovered?.ConversationSources, recovered?.MessageId);
             }
 
             state.AssistantText = MergeAuthoritativeText(state.AssistantText, recoveredText);
@@ -1020,7 +1024,8 @@ namespace GaiaDesktop.Services.Runs
                 || string.Equals(item.Type, "tool_invocation", StringComparison.Ordinal);
         }
 
-        private void PublishRecoveredContent(string chatId, StreamRunState state, IReadOnlyCollection<MessageContentItem> content, MessageWebSourcesDto? sources = null)
+        private void PublishRecoveredContent(string chatId, StreamRunState state, IReadOnlyCollection<MessageContentItem> content, MessageWebSourcesDto? sources = null,
+            ConversationSource[]? conversationSources = null, string? messageId = null, long? persistedSequence = null)
         {
             EnsureCurrentSession(state.SessionVersion);
             var finalText = ExtractTextContent(content) ?? string.Empty;
@@ -1032,7 +1037,7 @@ namespace GaiaDesktop.Services.Runs
 
             if (visibleContent.Count > 0)
             {
-                PublishAuthoritativeContent(chatId, visibleContent, state.RunId, state.LastSequence, sources);
+                PublishAuthoritativeContent(chatId, visibleContent, state.RunId, state.LastSequence, sources, conversationSources, messageId, persistedSequence);
             }
 
             state.AssistantText = MergeAuthoritativeText(state.AssistantText, finalText);
@@ -1251,7 +1256,8 @@ namespace GaiaDesktop.Services.Runs
             });
         }
 
-        private void PublishContentItems(string chatId, List<MessageContentItem> content, string? runId = null, int? sequence = null, MessageWebSourcesDto? sources = null)
+        private void PublishContentItems(string chatId, List<MessageContentItem> content, string? runId = null, int? sequence = null, MessageWebSourcesDto? sources = null,
+            ConversationSource[]? conversationSources = null, string? messageId = null, long? persistedSequence = null)
         {
             _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
             {
@@ -1262,13 +1268,17 @@ namespace GaiaDesktop.Services.Runs
                     Content = content,
                     RunId = runId,
                     WebSources = sources,
+                    ConversationSources = conversationSources,
+                    MessageId = messageId,
+                    Sequence = persistedSequence,
                     LatestSequence = sequence,
                     IsIntermediateMessageComplete = true,
                 }
             });
         }
 
-        private void PublishAuthoritativeContent(string chatId, List<MessageContentItem> content, string? runId, int? sequence, MessageWebSourcesDto? sources = null)
+        private void PublishAuthoritativeContent(string chatId, List<MessageContentItem> content, string? runId, int? sequence, MessageWebSourcesDto? sources = null,
+            ConversationSource[]? conversationSources = null, string? messageId = null, long? persistedSequence = null)
         {
             _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
             {
@@ -1281,6 +1291,9 @@ namespace GaiaDesktop.Services.Runs
                     LatestSequence = sequence,
                     IsIntermediateMessageComplete = true,
                     WebSources = sources,
+                    ConversationSources = conversationSources,
+                    MessageId = messageId,
+                    Sequence = persistedSequence,
                     ReplaceContent = true,
                 }
             });
@@ -1385,6 +1398,9 @@ namespace GaiaDesktop.Services.Runs
                 RunId = result.RunId,
                 Content = result.Message.Content,
                 WebSources = result.Message.WebSources,
+                ConversationSources = result.Message.ConversationSources,
+                MessageId = result.Message.Id,
+                Sequence = result.Message.Sequence,
             };
         }
 

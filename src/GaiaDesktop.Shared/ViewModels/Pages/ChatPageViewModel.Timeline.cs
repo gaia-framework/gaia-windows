@@ -42,15 +42,29 @@ public partial class ChatPageViewModel
             else visible.Insert(trigger + 1, row);
         }
 
-        foreach (var hidden in _timelineMessages.Where(message => !visible.Contains(message)).ToList())
-            _timelineMessages.Remove(hidden);
+        // Preserve realized rows on ordinary appends and prepends. Only search
+        // for a move when two retained rows actually changed relative order.
+        var retained = visible.ToHashSet();
+        if (!retained.Overlaps(_timelineMessages) && _timelineMessages.Count > 0)
+            _timelineMessages.Clear();
+
+        for (var i = _timelineMessages.Count - 1; i >= 0; i--)
+        {
+            if (!retained.Contains(_timelineMessages[i]))
+                _timelineMessages.RemoveAt(i);
+        }
+
+        var mounted = _timelineMessages.ToHashSet();
         for (var index = 0; index < visible.Count; index++)
         {
             var message = visible[index];
-            if (index < _timelineMessages.Count && ReferenceEquals(_timelineMessages[index], message)) continue;
-            var previousIndex = _timelineMessages.IndexOf(message);
-            if (previousIndex >= 0) _timelineMessages.Move(previousIndex, index);
-            else _timelineMessages.Insert(index, message);
+            if (index < _timelineMessages.Count && ReferenceEquals(_timelineMessages[index], message))
+                continue;
+
+            if (mounted.Add(message))
+                _timelineMessages.Insert(index, message);
+            else
+                _timelineMessages.Move(_timelineMessages.IndexOf(message), index);
         }
     }
 

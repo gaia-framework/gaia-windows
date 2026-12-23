@@ -7,6 +7,8 @@ param(
     [switch] $ReviewSetup,
     [switch] $SyntheticInsightActivation,
     [switch] $SyntheticContext,
+    [switch] $SyntheticConversation,
+    [switch] $LiveConversation,
     [switch] $LiveContext,
     [switch] $MarkReviewed,
     [switch] $RoundTripDateQuestions,
@@ -58,13 +60,21 @@ if ($ReviewSetup -and (!$Insights -or $MarkReviewed -or $RoundTripDateQuestions 
     throw 'Use -ReviewSetup separately with -Insights on a disposable owner with Insights off.'
 }
 $env:GAIA_INSIGHTS_SMOKE_SETUP = if ($ReviewSetup) { 'true' } else { 'false' }
+if ($LiveConversation -and (!$LoginFile -or $SyntheticContext -or $SyntheticInsightActivation -or $Insights -or $SyntheticConversation)) {
+    throw 'Use -LiveConversation with a disposable loopback login.'
+}
+$env:GAIA_LIVE_CONVERSATION = if ($LiveConversation) { 'true' } else { 'false' }
+if ($SyntheticConversation -and ($LoginFile -or $SyntheticContext -or $SyntheticInsightActivation -or $Insights)) {
+    throw 'Run -SyntheticConversation alone without a login.'
+}
+$env:GAIA_CONVERSATION_SMOKE = if ($SyntheticConversation) { 'true' } else { 'false' }
 if ($SyntheticContext -and ($Insights -or $LoginFile -or $SyntheticInsightActivation)) { throw 'Run -SyntheticContext alone without a login.' }
 if ($LiveContext -and (!$Insights -or !$LoginFile -or $VoiceModel -or $LiveActivityVoice -or $MarkReviewed -or $ReviewSetup -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }))) {
     throw 'Use -LiveContext separately with -Insights and a disposable login.'
 }
 $env:GAIA_CONTEXT_SMOKE = if ($SyntheticContext) { 'true' } elseif ($LiveContext) { 'live' } else { 'false' }
 if ($SyntheticInsightActivation -and ($Insights -or $LoginFile)) { throw 'Run the synthetic notification check separately without a login.' }
-if (!$SyntheticInsightActivation -and !$SyntheticContext -and !$LoginFile) { throw 'Supply a disposable login file.' }
+if (!$SyntheticConversation -and !$SyntheticInsightActivation -and !$SyntheticContext -and !$LoginFile) { throw 'Supply a disposable login file.' }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVATION = if ($SyntheticInsightActivation) { 'true' } else { 'false' }
 if (($RoundTripReliability -or $RoundTripRanking) -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or ($RoundTripRanking -and $RoundTripReliability))) {
     throw 'Use -RoundTripReliability or -RoundTripRanking separately with -Insights and a disposable owner.'

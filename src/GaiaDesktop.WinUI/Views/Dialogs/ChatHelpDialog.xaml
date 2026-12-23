@@ -22,6 +22,11 @@
                     Text="Standard chats use the model and instructions you choose. Assistant chats also use the assistant’s instructions and tools. Chat instructions apply only to that conversation." />
             </StackPanel>
             <StackPanel Spacing="4">
+                <TextBlock Text="Pin a chat" Style="{StaticResource SectionHeadingStyle}" />
+                <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
+                    Text="Choose Pin chat from the chat’s menu or focus a chat and press Ctrl+Shift+P. Repeat to unpin. Pins sync across devices and never change what GAIA remembers." />
+            </StackPanel>
+            <StackPanel Spacing="4">
                 <TextBlock Text="Attach media" Style="{StaticResource SectionHeadingStyle}" />
                 <TextBlock IsTextSelectionEnabled="True" Style="{StaticResource PageDescriptionStyle}"
                     Text="Choose the paperclip to attach files or record audio. Options and limits depend on the model. The microphone beside the message box dictates text instead." />
