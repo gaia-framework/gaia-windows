@@ -316,7 +316,7 @@ namespace GaiaDesktop.Shared.ViewModels
             LastActivityAt = conversation.LastActivityAt;
             LastActivityType = conversation.LastActivityType ?? string.Empty;
             SummaryVersion = conversation.SummaryVersion;
-            UpdateCapabilities(conversation.PinRevision, conversation.PinnedAt, conversation.MessagePagingSupported);
+            UpdateCapabilities(conversation.PinRevision, conversation.PinnedAt, conversation.MessagePagingSupported, fullList: true);
             LastReadMessageSequence = conversation.LastReadMessageSequence;
             LatestMessageSequence = conversation.LatestMessageSequence;
             HasUnread = conversation.HasUnread;
@@ -407,15 +407,19 @@ namespace GaiaDesktop.Shared.ViewModels
             };
         }
 
-        private void UpdateCapabilities(long? revision, DateTimeOffset? pinnedAt, bool? paging)
+        private void UpdateCapabilities(long? revision, DateTimeOffset? pinnedAt, bool? paging, bool fullList = false)
         {
-            if (revision >= (PinRevision ?? 0))
+            // List rows and summaries carrying paging metadata advertise the current rollout.
+            // A partial title or read-state change, however, may omit both fields.
+            var authoritative = fullList || paging.HasValue;
+            if (revision >= (PinRevision ?? 0) || (authoritative && revision == null))
             {
                 PinRevision = revision;
-                PinnedAt = pinnedAt;
+                PinnedAt = revision.HasValue ? pinnedAt : null;
             }
 
-            MessagePagingSupported = paging ?? MessagePagingSupported;
+            if (authoritative)
+                MessagePagingSupported = paging;
         }
 
         public void UpdateFromDto(ConversationDto dto)

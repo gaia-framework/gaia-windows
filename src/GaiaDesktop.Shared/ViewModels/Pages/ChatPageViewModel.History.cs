@@ -340,7 +340,27 @@ public partial class ChatPageViewModel
     // A page or voice result may have left the server before a local privacy change.
     // Recheck the display boundary when the result reaches this view.
     private bool _recallDisabled;
-    private readonly HashSet<string> _unavailableSources = [];
+    private readonly Dictionary<string, SourceRestriction> _unavailableSources = [];
+
+    private readonly record struct SourceRestriction(long? SummaryVersion, bool Deleted = false);
+
+    private void UpdateSourcePrivacy(string id, bool fresh, long? version)
+    {
+        // A stale or unversioned summary cannot override a known restriction.
+        if (_unavailableSources.TryGetValue(id, out var restriction)
+            && (restriction.Deleted || restriction.SummaryVersion is long blockedAt && !(version > blockedAt)))
+            return;
+
+        if (fresh)
+        {
+            _unavailableSources[id] = new(version);
+            ForgetSources(id);
+        }
+        else
+        {
+            _unavailableSources.Remove(id);
+        }
+    }
 
     private bool CanShowSources => !_recallDisabled && CurrentConversation.Fresh != true;
 
@@ -351,7 +371,7 @@ public partial class ChatPageViewModel
 
         return _unavailableSources.Count == 0
             ? sources
-            : sources.Where(source => !_unavailableSources.Contains(source.ConversationId)).ToArray();
+            : sources.Where(source => !_unavailableSources.ContainsKey(source.ConversationId)).ToArray();
     }
 
     private void OnRecallAvailabilityChanged(object? sender, bool enabled)

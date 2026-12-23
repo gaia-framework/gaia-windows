@@ -497,6 +497,45 @@ public sealed class SubagentSettingsProjectionTests
     }
 
     [Fact]
+    public async Task FullRefreshWithdrawsUnsupportedActionsWhilePartialSummariesPreserveThem()
+    {
+        var fixture = new Fixture
+        {
+            Conversations = [new()
+            {
+                Id = "chat", SummaryVersion = 3, PinRevision = 1, PinnedAt = DateTimeOffset.UtcNow,
+                MessagePagingSupported = true
+            }]
+        };
+        using var vm = fixture.Create<ChatsPageViewModel>();
+        await vm.LoadChats();
+        var chat = Assert.Single(vm.PinnedChats);
+
+        fixture.Publish(new() { Id = "chat", SummaryVersion = 4, Title = "Updated" });
+        Assert.True(chat.IsPinned);
+        Assert.True(chat.MessagePagingSupported);
+
+        var pending = new TaskCompletionSource<Conversation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.PinResponse = pending.Task;
+        var unpin = vm.TogglePinAsync(chat);
+        fixture.Publish(new() { Id = "chat", SummaryVersion = 5, MessagePagingSupported = true });
+        pending.SetResult(new() { Id = "chat", PinRevision = 2 });
+        await unpin;
+        Assert.Same(chat, Assert.Single(vm.RecentChats));
+        Assert.False(chat.CanChangePin);
+        Assert.True(chat.MessagePagingSupported);
+
+        fixture.Publish(new() { Id = "chat", SummaryVersion = 6, PinRevision = 3, PinnedAt = DateTimeOffset.UtcNow });
+        Assert.Same(chat, Assert.Single(vm.PinnedChats));
+
+        fixture.Conversations = [new() { Id = "chat", SummaryVersion = 6, Title = "Updated" }];
+        await vm.LoadChats();
+        Assert.Same(chat, Assert.Single(vm.RecentChats));
+        Assert.False(chat.CanChangePin);
+        Assert.Null(chat.MessagePagingSupported);
+    }
+
+    [Fact]
     public async Task PinChangesPreserveEqualActivityOrderAndRefreshAvailableActions()
     {
         var timestamp = new DateTime(2026, 1, 15, 14, 30, 0, DateTimeKind.Utc);

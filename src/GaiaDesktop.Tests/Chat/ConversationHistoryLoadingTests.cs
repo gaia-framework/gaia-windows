@@ -587,6 +587,41 @@ public sealed class ConversationHistoryLoadingTests
         Assert.Equal(source, Assert.Single(page.Messages[^1].ConversationSources!));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DelayedSummaryCannotRestoreARevokedSourceDuringHistoryLoad(bool deleted)
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.CurrentConversation = ConversationViewModel.FromDto(new() { Id = "conversation", MessagePagingSupported = true });
+        var source = new ConversationSource("earlier", "decision", "Release");
+        var response = new TaskCompletionSource<MessagePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Window = (_, _) => response.Task;
+        var load = page.LoadMessages();
+
+        void Publish(bool fresh, long revision) => fixture.Events.PublishChatUpdated(new()
+        {
+            Conversation = new() { Id = source.ConversationId, Fresh = fresh, SummaryVersion = revision }
+        });
+
+        if (deleted)
+            fixture.Events.PublishConversationDeleted(new(source.ConversationId));
+        else
+            Publish(true, 8);
+
+        Publish(false, 7);
+        var message = VoiceMessage("history", "assistant", "session");
+        message.ConversationSources = [source];
+        response.SetResult(new() { AtLatest = true, Messages = [message] });
+        await load;
+        Assert.False(Assert.Single(page.Messages).HasConversationSources);
+
+        Publish(false, 9);
+        await page.LoadMessages();
+        Assert.Equal(!deleted, Assert.Single(page.Messages).HasConversationSources);
+    }
+
     [Fact]
     public async Task NewSummaryDuringPageReadStaysPendingUntilTheLiveReplyArrives()
     {

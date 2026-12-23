@@ -3687,15 +3687,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void OnChatUpdated(object? sender, ChatUpdatedEvent e)
         {
             if (e.Conversation.Fresh is bool fresh && e.Conversation.Id != CurrentConversation?.Id)
-            {
-                if (fresh)
-                {
-                    _unavailableSources.Add(e.Conversation.Id);
-                    ForgetSources(e.Conversation.Id);
-                }
-                else
-                    _unavailableSources.Remove(e.Conversation.Id);
-            }
+                UpdateSourcePrivacy(e.Conversation.Id, fresh, e.Conversation.SummaryVersion);
 
             if (CurrentConversation != null && CurrentConversation.Id == e.Conversation.Id)
             {
@@ -3785,9 +3777,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void OnConversationDeleted(object? sender, ConversationDeletedEvent e)
         {
+            _unavailableSources[e.ConversationId] = new(null, Deleted: true);
             if (CurrentConversation?.Id != e.ConversationId)
             {
-                _unavailableSources.Add(e.ConversationId);
                 ForgetSources(e.ConversationId);
                 return;
             }

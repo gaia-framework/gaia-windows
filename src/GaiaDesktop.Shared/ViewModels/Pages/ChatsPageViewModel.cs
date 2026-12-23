@@ -189,7 +189,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var generation = _chatAuthorization?.AuthorizationGeneration;
             var endpoint = _chatEndpoint?.ApiBaseUrl;
             bool Current() => !_isDisposed && generation == _chatAuthorization?.AuthorizationGeneration &&
-                endpoint == _chatEndpoint?.ApiBaseUrl && Chats.Contains(chat);
+                endpoint == _chatEndpoint?.ApiBaseUrl && chat.CanPin && Chats.Contains(chat);
 
             var id = chat.Id;
             var desired = !chat.IsPinned;
