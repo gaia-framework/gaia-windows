@@ -35,6 +35,8 @@ namespace GaiaDesktop.WinUI.Services.Navigation
                     return typeof(ComputersPage);
                 case NavigationPageKeys.IdentityPage:
                     return typeof(IdentityPage);
+                case NavigationPageKeys.AgentTeamsPage:
+                    return typeof(AgentTeamsPage);
                 case NavigationPageKeys.ProjectsPage:
                     return typeof(ProjectsPage);
                 case NavigationPageKeys.InsightsPage:

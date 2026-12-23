@@ -248,6 +248,69 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         };
     }
 
+    private Expander TeamPicker(JsonObject value, Action<WorkflowTeamSelection?> select, CancellationToken token)
+    {
+        var selected = new TextBlock
+        {
+            Text = value["teamId"] == null ? "Single agent" : $"Saved team · Revision {value["teamRevision"]}",
+            TextWrapping = TextWrapping.Wrap
+        };
+        const string revisionHint = "This step requires the selected revision. If the team changes, select its new revision before running.";
+        var notice = new TextBlock { Text = revisionHint, TextWrapping = TextWrapping.Wrap };
+        var expander = new Expander
+        {
+            Header = "Agent Teams",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel { Spacing = 8, Children = { selected, notice } }
+        };
+        expander.Expanding += async (_, _) =>
+        {
+            if (expander.Content is not StackPanel details || details.Children.Count != 2) return;
+            var choices = new ComboBox { Header = "Team", DisplayMemberPath = "Label", HorizontalAlignment = HorizontalAlignment.Stretch };
+            details.Children.Add(choices);
+            try
+            {
+                var teams = Services.GetRequiredService<Gaia.Sdk.Subagents.IAgentTeamsClient>();
+                var options = WorkflowTeamSelection.Options(await teams.GetCapabilitiesAsync(token), model.Current?.ProjectId);
+                if (token.IsCancellationRequested) return;
+                var savedId = value["teamId"]?.ToString() ?? "";
+                if (options.Count == 0 && savedId.Length == 0)
+                {
+                    choices.Visibility = Visibility.Collapsed;
+                    notice.Text = "Team assignment is unavailable on this deployment.";
+                    return;
+                }
+
+                // An unavailable revision stays pinned until the owner explicitly selects a replacement.
+                if (options.Count == 0) options = new[] { WorkflowTeamSelection.None };
+                var revision = int.TryParse(value["teamRevision"]?.ToString(), out var current) ? current : 0;
+                var match = options.FirstOrDefault(item => item.Id == savedId && item.Revision == revision);
+                choices.ItemsSource = options;
+                choices.SelectedItem = match;
+                selected.Text = match?.Label ?? selected.Text;
+                notice.Text = match == null
+                    ? "This revision is unavailable. Choose a current team or Single agent before running."
+                    : revisionHint;
+                choices.SelectionChanged += (_, _) =>
+                {
+                    var team = choices.SelectedItem as WorkflowTeamSelection;
+                    select(team);
+                    if (team == null) return;
+                    selected.Text = team.Label;
+                    notice.Text = team == WorkflowTeamSelection.None ? "This step runs without a team." : revisionHint;
+                };
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception)
+            {
+                details.Children.Remove(choices);
+                notice.Text = "Could not load teams. Reopen this section to retry. The saved choice is unchanged.";
+            }
+        };
+        return expander;
+    }
+
     private async Task<bool> EditFields(string title, JsonObject value, string verb, CancellationToken token,
         IReadOnlyList<WorkflowValueSource>? prior = null, JsonObject? inputSchema = null)
     {
@@ -261,12 +324,13 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             prior ?? [], inputSchema, token) : null;
         var functions = kind == "agent" ? new WorkflowFunctionAllowlist(value["tools"]?.AsArray(), model.Functions) : null;
         var identifiers = new StackPanel { Spacing = 8 };
+        WorkflowTeamSelection? team = null;
         if (child is not null) panel.Children.Add(child);
         if (branches is not null) panel.Children.Add(branches);
         foreach (var (name, property) in value)
         {
             if (name == "kind" || (child is not null && name is "workflowId" or "version") ||
-                (branches is not null && name == "branches") || (functions is not null && name == "tools")) continue;
+                (branches is not null && name == "branches") || (functions is not null && name is "tools" or "teamId" or "teamRevision")) continue;
             if (prior != null && WorkflowDraftEditor.ExpressionFieldType(value["kind"]?.ToString(), name) is { } type)
             {
                 var expression = new WorkflowExpressionForm(name, new JsonObject { ["type"] = type },
@@ -281,7 +345,11 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             target.Children.Add(input);
         }
         AddDiscovery(panel, value, inputs, token);
-        if (functions is not null) panel.Children.Add(functions);
+        if (functions is not null)
+        {
+            panel.Children.Add(TeamPicker(value, choice => team = choice, token));
+            panel.Children.Add(functions);
+        }
         if (identifiers.Children.Count > 0)
             panel.Children.Add(new Expander { Header = "Advanced identifiers", Content = identifiers,
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
@@ -296,6 +364,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         };
         if (await Show(editor, token) != ContentDialogResult.Primary) return false;
         child?.Apply(value);
+        team?.Apply(value);
         if (branches is not null) value["branches"] = branches.Value();
         if (functions is not null)
         {
@@ -393,11 +462,18 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             var preview = WorkflowTemplatePreview.Parse(model.Template);
             if (!await CanLeaveDraftAsync(token)) return;
 
-            var review = new WorkflowTemplateReview(preview);
+            var capabilities = preview.RequiresTeams
+                ? await Services.GetRequiredService<Gaia.Sdk.Subagents.IAgentTeamsClient>().GetCapabilitiesAsync(token) : null;
+            if (preview.RequiresTeams && capabilities is not { Enabled: true, CoordinationVersion: >= 1 })
+                throw new InvalidOperationException("This template requires Agent Teams support on the current server.");
+
+            var projects = preview.RequiresTeams
+                ? await Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>().ListAsync(token) : [];
+            var review = new WorkflowTemplateReview(preview, new WorkflowTeamBindings(preview, capabilities), projects);
             if (await Show(review.Dialog, token) != ContentDialogResult.Primary) return;
 
             var previous = model.Current?.Id;
-            await model.ImportAsync(preview.Template, review.Bindings, token);
+            await model.ImportAsync(preview.Template, review.Bindings, token, review.ProjectId);
             if (model.Current?.Id != previous) WorkflowSections.SelectedItem = DesignerTab;
         });
     }

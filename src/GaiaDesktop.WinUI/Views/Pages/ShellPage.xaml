@@ -123,6 +123,7 @@
                     <muxc:NavigationViewItem Content="Knowledge" Tag="Knowledge" Icon="Library" />
                     <muxc:NavigationViewItem Content="Speech" Tag="Speech" Icon="Microphone" />
                     <muxc:NavigationViewItem Content="Computers" Tag="Computers" Icon="Manage"/>
+                    <muxc:NavigationViewItem Content="Agent Teams" Tag="AgentTeams" Icon="People" />
                     <muxc:NavigationViewItem Content="Projects" Tag="Projects" Icon="Folder" />
                     <muxc:NavigationViewItem Content="Insights" Tag="Insights" Icon="Bullets" ToolTipService.ToolTip="Insights and briefing" />
                     <muxc:NavigationViewItem Content="Watchers" Tag="Watchers" Icon="View" ToolTipService.ToolTip="Watchers and check history" />

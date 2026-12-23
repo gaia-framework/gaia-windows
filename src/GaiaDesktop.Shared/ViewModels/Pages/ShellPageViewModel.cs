@@ -107,6 +107,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (tag == "Knowledge") return NavigationPageKeys.KnowledgePage;
             if (tag == "Speech") return NavigationPageKeys.SpeechPage;
             if (tag == "Computers") return NavigationPageKeys.ComputersPage;
+            if (tag == "AgentTeams") return NavigationPageKeys.AgentTeamsPage;
             if (tag == "Projects") return NavigationPageKeys.ProjectsPage;
             if (tag == "Insights") return NavigationPageKeys.InsightsPage;
             if (tag == "Activity") return NavigationPageKeys.ActivityPage;

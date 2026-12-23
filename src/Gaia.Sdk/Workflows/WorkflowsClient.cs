@@ -185,8 +185,11 @@ public sealed class WorkflowsClient(HttpClient http, IGaiaEndpointProvider endpo
     public async Task<JsonObject> ExportDraftTemplateAsync(string id, CancellationToken token) =>
         (await GetJsonAsync<TemplateResponse>(WorkflowPath(id) + "/template", token)).Template;
 
-    public async Task<Workflow> ImportTemplateAsync(JsonObject template, JsonObject bindings, CancellationToken token) =>
-        (await SendJsonAsync<Definition>(HttpMethod.Post, "/workflows/imports", new { template, bindings }, token)).Workflow;
+    public Task<Workflow> ImportTemplateAsync(JsonObject template, JsonObject bindings, CancellationToken token) =>
+        ImportTemplateAsync(template, bindings, null, token);
+
+    public async Task<Workflow> ImportTemplateAsync(JsonObject template, JsonObject bindings, string? projectId, CancellationToken token) =>
+        (await SendJsonAsync<Definition>(HttpMethod.Post, "/workflows/imports", new { template, bindings, projectId }, token)).Workflow;
 
     private async Task<T> MutateAsync<T>(HttpMethod method, string path, object body, CancellationToken token, string? key = null, int? revision = null)
     {

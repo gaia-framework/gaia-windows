@@ -20,6 +20,25 @@ Apply the advertised sample rate before collecting timings. On older servers `Re
 
 ## Agent teams
 
+Use the four-argument `WorkflowsClient.ImportTemplateAsync` overload to set the destination project.
+The existing three-argument overload still imports a personal draft. For each agent step with a
+team, bind the `teamId` and numeric `teamRevision` slots together from the selected local preset.
+
+`TeamCapabilities.CoordinationVersion >= 1` enables `CreateTemplateAsync` and advanced board options.
+Use `UpdatePresetAsync` with the previous `TeamPreset.Revision` to update a saved template.
+`TeamPreset` can supply a project scope, strategy, strict roles and a task graph. Existing servers
+continue to support the original `CreatePresetAsync` when team creation is enabled. Send only
+`TeamFinding.ArtifactKeys` when accepting evidence. The server pins the versions from the exact
+attempt and returns `ArtifactVersions`. Open `TeamAttempt.ChildRunId` for the full result if
+`ResultTruncated` is true.
+
+For `TeamCapabilities.CoordinationVersion >= 2`, saved templates support ordered `TeamRole.FallbackModels`
+and opt-in `TeamPreset.ShareKnowledge` within a project. Active plans and edits cannot set a fallback
+policy. Use `TeamTaskSpec.ReadResources` for shared readers and `Resources` for exclusive access. Check
+`TeamBoard.CoordinationVersion` for existing boards. `TeamBoard.Knowledge` contains earlier accepted
+findings and artifact text. Keep these separate from evidence for the current attempt. `TeamAttempt.Model`
+and `FallbackReason` describe the actual model and reason when the server reports them.
+
 On the board, `TeamNote.SenderRunId` and `RecipientRunId` identify the exact attempts when available. `DeliveredAt` records inbox retrieval. A closed board or a finished recipient can no longer retrieve a pending message. `TeamAttempt.CompletedAt` uses Unix milliseconds.
 
 Resolve `Gaia.Sdk.Subagents.IAgentTeamsClient` after calling `AddGaiaSdk`. Offer team settings only when

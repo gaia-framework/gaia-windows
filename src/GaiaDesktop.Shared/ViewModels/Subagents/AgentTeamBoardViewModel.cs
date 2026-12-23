@@ -67,6 +67,7 @@ public sealed partial class AgentTeamBoardViewModel(
             if (Busy || value == null || !SetProperty(ref parent, value)) return;
             OnPropertyChanged(nameof(RetryLabel));
             board = null;
+            FocusMessages = false;
             cursor = 0;
             Events.Clear();
             Notice = "";
@@ -84,13 +85,23 @@ public sealed partial class AgentTeamBoardViewModel(
         {
             if (!SetProperty(ref selectedTask, value)) return;
             Reason = Finding = "";
-            SummaryFinding = value == null ? null : new(media, lifetime.Token);
+            SummaryFinding = value == null ? null : FindingEditor();
             AdditionalFindings.Clear();
+            if (CanAccept)
+            {
+                foreach (var key in value?.RequiredFindings ?? [])
+                {
+                    if (key == "summary") continue;
+                    var required = FindingEditor();
+                    required.Key = key;
+                    AdditionalFindings.Add(required);
+                }
+            }
             RevisedInstructions = value?.Instructions ?? "";
             Evidence = value == null ? [] : Tasks.Where(prerequisite => value.DependsOn.Contains(prerequisite.Key))
                 .SelectMany(prerequisite => (prerequisite.Findings ?? []).Select(finding =>
                     new TeamEvidence(new(prerequisite.Key, prerequisite.Revision, finding.Key),
-                        $"{prerequisite.Key} · {finding.Key} — {finding.Text}"))).ToArray();
+                        $"{prerequisite.Key} · {finding.Key} — {finding.Text}{ArtifactLabel(finding)}"))).ToArray();
             NotifySelection();
         }
     }
@@ -163,9 +174,10 @@ public sealed partial class AgentTeamBoardViewModel(
         return false;
     }
 
-    private bool AttemptsRemaining => EffectiveLimits == null || SelectedTask?.Attempts.Count < EffectiveLimits.MaxAttempts;
+    private bool AttemptsRemaining => SelectedTask is not { } task ||
+        task.Attempts.Count < Math.Min(task.MaxAttempts ?? int.MaxValue, EffectiveLimits?.MaxAttempts ?? int.MaxValue);
 
-    public bool CanAssign => Active && SelectedTask?.State == "ready" && AttemptsRemaining;
+    public bool CanAssign => Active && SelectedTask is { State: "ready" } task && AttemptsRemaining && AssignmentBlocker(task) == null;
 
     public bool CanStop => Active && SelectedTask?.State == "assigned" && SelectedTask.Attempts.Count > 0;
 
@@ -176,6 +188,9 @@ public sealed partial class AgentTeamBoardViewModel(
     private TeamAttempt? LatestAttempt => Latest(SelectedTask);
 
     public bool CanAccept => CanDecide && SelectedTask?.State == "review" && LatestAttempt?.Status == "completed";
+
+    public string SummaryHeader => SelectedTask?.RequiredFindings?.Contains("summary") == true
+        ? "Summary finding (required)" : "Summary finding (optional)";
 
     public bool CanRevise => CanDecide && SelectedTask?.Attempts.Count > 0 && AttemptsRemaining;
 
@@ -213,17 +228,26 @@ public sealed partial class AgentTeamBoardViewModel(
             worker.CurrentRunId == attempt.ChildRunId && worker.StatusLabel == "Needs approval"))
         .Select(attempt => new TeamApproval($"Review {task.Key} · {WorkerName(attempt.SubagentId)}", attempt))).ToArray();
 
+    public bool NoReviews => !NeedsReview && !NeedsApproval;
+
     public bool NeedsApproval => Approvals.Count != 0;
 
     public string EvidenceSummary => SelectedTask is not { } task ? "" : string.Join(Environment.NewLine,
         task.Attempts.Reverse().Select(attempt => string.Join(Environment.NewLine, new[]
         {
             $"Attempt {attempt.Attempt}  ·  {TeamLabels.State(attempt.Status)}  ·  {WorkerName(attempt.SubagentId)}",
-            attempt.Result, attempt.Reason, attempt.Inputs.Count > 0
+            string.IsNullOrWhiteSpace(attempt.Model) ? null : $"Model · {attempt.Model}",
+            string.IsNullOrWhiteSpace(attempt.FallbackReason) ? null : $"Fallback · {TeamLabels.Fallback(attempt.FallbackReason)}",
+            attempt.Role != null && attempt.Role != task.Role ? $"Original role · {attempt.Role}" : null,
+            attempt.Acceptance != null && attempt.Acceptance != task.Acceptance ? $"Original criteria · {attempt.Acceptance}" : null,
+            attempt.Instructions != null && attempt.Instructions != task.Instructions ? $"Original instructions · {attempt.Instructions}" : null,
+            OriginalRequirements(attempt),
+            attempt.Result, attempt.ResultTruncated == true ? "Preview only. Open this attempt for the full result." : null, attempt.Reason, attempt.Inputs.Count > 0
                 ? "Inputs — " + string.Join(", ", attempt.Inputs.Select(input => $"{input.TaskKey} / {input.FindingKey} (revision {input.Revision})"))
                 : null
         }.Where(item => !string.IsNullOrWhiteSpace(item))))
         .Concat((task.Findings ?? []).Select(finding => $"{finding.Key} — {finding.Text}" +
+            ArtifactLabel(finding) +
             (finding.MediaIds is { Count: > 0 } media ? $" · {media.Count} media {(media.Count == 1 ? "item" : "items")} in the attempt" : ""))));
 
     public string Roles => board == null ? "" : string.Join(Environment.NewLine, board.Roles.Select(role =>
@@ -232,15 +256,30 @@ public sealed partial class AgentTeamBoardViewModel(
         var assistant = Assistants.FirstOrDefault(option => option.Id == role.AssistantId)?.Label;
         var model = Workers.FirstOrDefault(worker => worker.Id == role.SubagentId)?.ProviderModelLabel;
         return string.Join(" · ", new[] { role.Name, name == role.Name ? null : name,
-            role.AssistantId == null ? model ?? "Parent model" : assistant ?? "Saved assistant" }
+            role.AssistantId == null ? model ?? "Parent model" : assistant ?? "Saved assistant",
+            role.FallbackModels is { Count: > 0 } choices ? "Fallback order · " + string.Join(" → ", choices) : null }
             .Where(value => !string.IsNullOrWhiteSpace(value)));
     }));
 
-    public sealed record PeerMessage(string Route, string Delivery, string Text);
+    public sealed record PeerMessage(string Route, string Delivery, string Text, string Reply,
+        TeamAttempt? Sender, TeamAttempt? Recipient)
+    {
+        public bool HasSender => Sender != null;
+        public bool HasRecipient => Recipient != null;
+    }
 
-    public IReadOnlyList<PeerMessage> Notes => board?.Notes.Select(DescribeNote).ToArray() ?? [];
+    public IReadOnlyList<PeerMessage> Notes => MessageRows(false);
 
-    public bool NoNotes => board?.Notes.Count is null or 0;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Conversations))]
+    [NotifyPropertyChangedFor(nameof(NoNotes))]
+    public partial bool FocusMessages { get; set; }
+
+    public string FocusLabel => $"Only messages for {SelectedTask?.Key}";
+
+    public IReadOnlyList<PeerMessage> Conversations => MessageRows(true);
+
+    public bool NoNotes => board == null || !board.Notes.Any(IsVisibleMessage);
 
     public string MessageLink
     {
@@ -252,13 +291,44 @@ public sealed partial class AgentTeamBoardViewModel(
         }
     }
 
-    private PeerMessage DescribeNote(TeamNote note)
+    private bool IsVisibleMessage(TeamNote note) => !FocusMessages || SelectedTask == null
+        || note.From == SelectedTask.Key || note.To == SelectedTask.Key;
+
+    private PeerMessage[] MessageRows(bool threaded)
+    {
+        if (board?.Notes is not { Count: > 0 } notes) return [];
+        // Board order is causal. Link a reply only to a previous message from
+        // the reverse assignment pair. Reusing a role never merges attempts.
+        var seen = new Dictionary<string, (TeamNote Note, string Root)>(StringComparer.Ordinal);
+        List<(string Root, PeerMessage Row)> rows = [];
+        foreach (var note in notes)
+        {
+            var root = note.Id;
+            TeamNote? parentNote = null;
+            if (note.ReplyTo != null && seen.TryGetValue(note.ReplyTo, out var prior) &&
+                prior.Note.From == note.To && prior.Note.To == note.From &&
+                prior.Note.SenderRunId == note.RecipientRunId && prior.Note.RecipientRunId == note.SenderRunId)
+            {
+                root = prior.Root;
+                parentNote = prior.Note;
+            }
+            seen[note.Id] = (note, root);
+            if (!threaded || IsVisibleMessage(note)) rows.Add((root, DescribeNote(note, parentNote)));
+        }
+        var ordered = threaded ? rows.GroupBy(row => row.Root).SelectMany(group => group) : rows;
+        return ordered.Select(item => item.Row).ToArray();
+    }
+
+    private PeerMessage DescribeNote(TeamNote note, TeamNote? original)
     {
         var sender = NoteAttempt(note.From, note.SenderRunId);
         var recipient = NoteAttempt(note.To, note.RecipientRunId);
         var delivery = note.DeliveredAt is { } at ? $"Retrieved {at.LocalDateTime:G}" : RetrievalStatus(recipient);
-        return new($"{NoteSource(note.From, sender)} → {NoteSource(note.To, recipient)}",
-            $"Queued {note.CreatedAt.LocalDateTime:G}  ·  {delivery}", note.Text);
+        var kind = string.IsNullOrWhiteSpace(note.Kind) ? "" : TeamLabels.MessageKind(note.Kind) + " · ";
+        if (note.AcknowledgedAt is { } acknowledged) delivery += $" · Acknowledged {acknowledged.LocalDateTime:G}";
+        else if (note.DeliveredAt != null && Coordination) delivery += " · No acknowledgment";
+        return new($"{kind}{NoteSource(note.From, sender)} → {NoteSource(note.To, recipient)}",
+            $"Queued {note.CreatedAt.LocalDateTime:G}  ·  {delivery}", note.Text, ReplyContext(note, original), sender, recipient);
     }
 
     // A task may already have a new worker. Never infer a message recipient from the latest assignment.
@@ -297,6 +367,8 @@ public sealed partial class AgentTeamBoardViewModel(
             lifetime.Token.ThrowIfCancellationRequested();
             messagingAvailable = capabilities?.Messaging == true;
             limits = capabilities?.Limits;
+            Coordination = capabilities?.CoordinationVersion >= 1;
+            modernDeployment = capabilities?.CoordinationVersion >= 2;
             if (assistants != null) Assistants = TeamAssistantOption.From(await assistants.GetAssistantsAsync().WaitAsync(lifetime.Token));
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
@@ -350,6 +422,7 @@ public sealed partial class AgentTeamBoardViewModel(
             if (cursor < current.Sequence) await EventsAsync(id, token);
             OnPropertyChanged(nameof(Approvals));
             OnPropertyChanged(nameof(NeedsApproval));
+            OnPropertyChanged(nameof(NoReviews));
         }
         catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.NotFound && board == null && Parent is { HasBoard: false })
         {
@@ -359,14 +432,17 @@ public sealed partial class AgentTeamBoardViewModel(
 
     private bool BoardChanged(TeamBoard current)
     {
-        if (board?.Revision != current.Revision || board.Status != current.Status || !board.Notes.SequenceEqual(current.Notes))
+        if (board?.Revision != current.Revision || board.Sequence != current.Sequence || board.Status != current.Status ||
+            board.Knowledge?.Count != current.Knowledge?.Count || board.Artifacts?.Count != current.Artifacts?.Count || !board.Notes.SequenceEqual(current.Notes))
             return true;
 
         return current.Tasks.Where(task => task.State == "assigned").Any(task =>
         {
             var previous = Latest(Tasks.FirstOrDefault(item => item.Key == task.Key));
             var latest = Latest(task);
-            return previous?.Status != latest?.Status || previous?.CompletedAt != latest?.CompletedAt;
+            return previous?.ChildRunId != latest?.ChildRunId || previous?.Attempt != latest?.Attempt
+                || previous?.Status != latest?.Status || previous?.CompletedAt != latest?.CompletedAt
+                || previous?.Model != latest?.Model || previous?.FallbackReason != latest?.FallbackReason;
         });
     }
 
@@ -393,17 +469,31 @@ public sealed partial class AgentTeamBoardViewModel(
         MoreEvents = page.NextCursor != null;
     }
 
+    private static bool SameReview(TeamTask? previous, TeamTask? current)
+    {
+        if (previous == null || current == null || previous.Key != current.Key ||
+            previous.Revision != current.Revision || previous.State != current.State)
+            return false;
+
+        var before = Latest(previous);
+        var after = Latest(current);
+        return before?.ChildRunId == after?.ChildRunId && before?.Attempt == after?.Attempt;
+    }
+
     private void ShowBoard(TeamBoard? current, string? select)
     {
         var previous = SelectedTask;
         var draft = (Reason, Finding, RevisedInstructions, SummaryFinding);
         var otherFindings = AdditionalFindings.ToArray();
         var included = Evidence.Where(item => item.Include).Select(item => item.Source).ToHashSet();
+        var changeStrategy = board == null || board.Strategy != current?.Strategy;
         board = current;
+        Rules.SupportsSharedReads = SupportsSharedReads;
+        if (changeStrategy) Strategy = TeamStrategy.From(board?.Strategy);
         if (current != null) Objective = current.Objective;
         Tasks = current?.Tasks ?? [];
         SelectedTask = Tasks.FirstOrDefault(item => item.Key == select) ?? (Tasks.Count > 0 ? Tasks[0] : null);
-        if (previous != null && SelectedTask?.Key == previous.Key && SelectedTask.Revision == previous.Revision)
+        if (SameReview(previous, SelectedTask))
         {
             (Reason, Finding, RevisedInstructions, SummaryFinding) = draft;
             AdditionalFindings.Clear();
@@ -411,7 +501,8 @@ public sealed partial class AgentTeamBoardViewModel(
             foreach (var item in Evidence) item.Include = included.Contains(item.Source);
         }
         UpdateOptions();
-        foreach (var name in new[] { nameof(AcceptedCount), nameof(Active), nameof(CanPlan), nameof(HasTasks), nameof(Summary), nameof(Roles), nameof(Notes), nameof(NoNotes) })
+        foreach (var name in new[] { nameof(AcceptedCount), nameof(Active), nameof(CanPlan), nameof(HasTasks), nameof(Graph), nameof(TaskGroups), nameof(SharedFindings), nameof(HasSharedFindings), nameof(PendingReviews), nameof(NoReviews), nameof(NeedsReview), nameof(Workspace), nameof(NoArtifacts), nameof(Knowledge), nameof(HasKnowledge), nameof(StrategyHint),
+            nameof(CanChangeStrategy), nameof(Summary), nameof(Roles), nameof(Notes) })
             OnPropertyChanged(name);
         NotifySelection();
     }
@@ -419,8 +510,8 @@ public sealed partial class AgentTeamBoardViewModel(
     private void NotifySelection()
     {
         foreach (var name in new[] { nameof(TaskSummary), nameof(Links), nameof(Dependents), nameof(HasLinks), nameof(HasDependents),
-            nameof(NotePolicy), nameof(MessageLink), nameof(AssignmentHint), nameof(EvidenceSummary), nameof(CanAssign), nameof(CanStop),
-            nameof(CanAccept), nameof(CanDecide), nameof(CanRevise), nameof(CanEdit) })
+            nameof(NotePolicy), nameof(Conversations), nameof(FocusLabel), nameof(NoNotes), nameof(Requirements), nameof(MessageLink), nameof(AssignmentHint), nameof(EvidenceSummary), nameof(CanAssign), nameof(CanStop),
+            nameof(CanAccept), nameof(SummaryHeader), nameof(CanDecide), nameof(CanRevise), nameof(CanEdit) })
             OnPropertyChanged(name);
     }
 
@@ -511,9 +602,15 @@ public sealed partial class AgentTeamBoardViewModel(
             token.ThrowIfCancellationRequested();
             await operation(id, token);
         }
-        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.Conflict)
+        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.Conflict ||
+            error.Code is "team_resource_busy" or "team_resource_lost")
         {
-            Notice = "This plan changed. Check the latest task and attempt before trying again.";
+            Notice = error.Code switch
+            {
+                "team_resource_busy" => "Another task is using a required resource. Wait for it to finish before assigning this task.",
+                "team_resource_lost" => "The resource reservation expired. Review the worker’s progress before assigning it again.",
+                _ => "This plan changed. Check the latest task and attempt before trying again."
+            };
             try { await ReadAsync(id, token); }
             catch (Exception refreshError) { Notice = refreshError.Message; }
         }

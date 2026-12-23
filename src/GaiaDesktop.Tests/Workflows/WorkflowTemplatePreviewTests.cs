@@ -23,6 +23,75 @@ public sealed class WorkflowTemplatePreviewTests
         }
         """;
 
+    private const string TeamTemplate = """
+        {
+          "format":"gaia.workflow.template","formatVersion":1,"name":"Check",
+          "definition":{"schemaVersion":1,"nodes":[{"id":"verify","kind":"agent"}],"edges":[]},
+          "slots":[
+            {"id":"slot-1","label":"Revision","type":"number","path":["nodes","0","teamRevision"]},
+            {"id":"slot-2","label":"Prompt","type":"string","path":["nodes","0","prompt"]},
+            {"id":"slot-3","label":"Team","type":"string","path":["nodes","0","teamId"]}
+          ]
+        }
+        """;
+
+    [Fact]
+    public void ImportPairsTheSlotsByStepAndClearsOnlyTeamChoicesWhenSwitchingProjects()
+    {
+        var preview = WorkflowTemplatePreview.Parse(TeamTemplate);
+        Assert.True(preview.RequiresTeams);
+        Assert.Equal(2, preview.Fields.Count);
+        var team = preview.Fields[1];
+        Assert.Equal("slot-1", team.TeamRevisionSlot);
+        Assert.Equal("Team for verify", team.Label);
+        var selection = new WorkflowTeamBindings(preview, new(true, false,
+            [new("public", "Shared", [], 7), new("personal", "Research", [], 5) { ProjectId = "p" }])
+        {
+            CoordinationVersion = 1
+        });
+        selection.Bindings["slot-2"] = "Keep this prompt";
+        selection.Choose(team, Assert.Single(selection.Choices));
+        Assert.Equal("public", selection.Selected(team)?.Id);
+        selection.ChangeProject("p");
+        Assert.Null(selection.Selected(team));
+        var scoped = Assert.Single(selection.Choices, item => item.Id == "personal");
+        selection.Choose(team, scoped);
+        Assert.Equal(5, selection.Bindings["slot-1"]!.GetValue<int>());
+        Assert.Equal("personal", selection.Bindings["slot-3"]!.GetValue<string>());
+        selection.ChangeProject(null);
+        Assert.Single(selection.Bindings);
+        Assert.Equal("Keep this prompt", selection.Bindings["slot-2"]!.GetValue<string>());
+        Assert.Throws<FormatException>(() => selection.Choose(team, scoped));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(TeamTemplate), preview.Template));
+    }
+
+    [Fact]
+    public void ReopeningAReviewPageRestoresTheLastChoiceBeforeContinuing()
+    {
+        var preview = WorkflowTemplatePreview.Parse(TeamTemplate);
+        var team = preview.Fields[1];
+        var bindings = new WorkflowTeamBindings(preview, new(true, false,
+            [new("first", "Review", [], 2), new("second", "Verify", [], 5)]) { CoordinationVersion = 1 });
+        bindings.Choose(team, bindings.Choices[0]);
+        bindings.Choose(team, bindings.Choices[1]);
+
+        var reopened = WorkflowTemplatePreview.Parse(TeamTemplate).Fields[1];
+        Assert.Equal("second", bindings.Selected(reopened)?.Id);
+        Assert.Equal(5, bindings.Selected(reopened)?.Revision);
+        bindings.ChangeProject("different");
+        Assert.Null(bindings.Selected(reopened));
+    }
+
+    [Theory]
+    [InlineData("teamRevision", "revision")]
+    [InlineData("teamRevision", "teamId")]
+    [InlineData("agent", "tool")]
+    [InlineData("number", "string")]
+    public void InvalidTeamSlotsCannotFallBackToFreeText(string from, string replacement)
+    {
+        Assert.Throws<FormatException>(() => WorkflowTemplatePreview.Parse(TeamTemplate.Replace(from, replacement, StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void PreviewKeepsTemplateSeparateFromReplacements()
     {

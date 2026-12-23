@@ -10,11 +10,16 @@ using GaiaDesktop.Shared.Services.Assistants;
 
 namespace GaiaDesktop.Shared.ViewModels.Subagents;
 
+public sealed record TeamLibraryItem(TeamPreset Preset, string Details);
+
 public sealed partial class AgentTeamSettingsViewModel : ObservableObject
 {
     private static readonly TeamPreset Automatic = new("", "Choose roles for each task", [], 0);
     private IAgentTeamsClient? client;
     private string? savedId;
+    private bool chatScoped;
+    private string? chatProject;
+    private IReadOnlyList<TeamPreset> availablePresets = [];
     private bool loading;
     private TeamPreset selected = Automatic;
     private bool useTeam;
@@ -50,11 +55,40 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
     public partial bool Saving { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SavedTeams), nameof(EmptyLibrary))]
     public partial IReadOnlyList<TeamPreset> Presets { get; private set; } = [Automatic];
 
     public ObservableCollection<TeamRoleEditor> Roles { get; } = [];
 
     public bool CanEdit => !Saving;
+
+    public bool EmptyLibrary => !Presets.Any(IsSaved);
+
+    public IReadOnlyList<TeamLibraryItem> SavedTeams => Presets.Where(IsSaved)
+        .OrderBy(team => team.Name, StringComparer.CurrentCultureIgnoreCase)
+        .Select(team => new TeamLibraryItem(team, TeamDetails(team))).ToArray();
+
+    private static bool IsSaved(TeamPreset team) => team.Id.Length > 0 && team.Revision > 0;
+
+    private string TeamDetails(TeamPreset team)
+    {
+        var tasks = team.Tasks?.Count ?? 0;
+        var roles = team.Roles.Count;
+        List<string> details = [$"{roles} {(roles == 1 ? "role" : "roles")}"];
+        if (Coordination)
+        {
+            details.Add(tasks == 0 ? "Plan in chat" : $"{tasks} {(tasks == 1 ? "task" : "tasks")}");
+            details.Add(TeamStrategy.From(team.Strategy).Name);
+        }
+        if (team.ProjectId != null)
+        {
+            details.Add(Projects.FirstOrDefault(item => item.Id == team.ProjectId)?.Name ?? "Project team");
+            if (team.ShareKnowledge == true) details.Add("Reuses findings");
+        }
+        if (team.Roles.Any(role => role.FallbackModels is { Count: > 0 })) details.Add("Fallbacks configured");
+        details.Add($"Revision {team.Revision}");
+        return string.Join("  ·  ", details);
+    }
 
     public bool ChoosingTeam => !Editing;
 
@@ -84,12 +118,14 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         }
     }
 
-    public bool HasPreset => Selected.Id.Length > 0 && Selected.Revision > 0;
+    public bool HasPreset => IsSaved(Selected);
 
     public string SaveLabel => EditingExisting ? "Save changes" : "Create team";
 
     public string PresetSummary => HasPreset
-        ? string.Join(Environment.NewLine, Selected.Roles.Select(role =>
+        ? (Coordination ? $"{TeamStrategy.From(Selected.Strategy).Name} · {Selected.Tasks?.Count ?? 0} saved tasks · Revision {Selected.Revision}\n" : "")
+            + (Selected.ShareKnowledge == true ? "Shares successful findings in this project.\n" : "")
+            + string.Join(Environment.NewLine, Selected.Roles.Select(role =>
             $"{role.Name} · {options.FirstOrDefault(option => option.Id == role.AssistantId)?.Label ?? "Saved assistant unavailable"}"))
         : Selected.Id.Length > 0 ? "Choose another team or let the lead choose roles." :
             "The lead can choose the roles this task needs.";
@@ -97,19 +133,33 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
     public DelegationSettings Build(bool enabled) =>
         enabled && UseTeam ? new(true) { Mode = "team", TeamId = savedId } : new(enabled);
 
+    public void RestoreForChat(DelegationSettings? settings, string? projectId)
+    {
+        chatScoped = true;
+        chatProject = projectId;
+        Projects.Clear();
+        Projects.Add(TeamProjectOption.Personal);
+        if (!string.IsNullOrWhiteSpace(projectId)) Projects.Add(new(projectId, "This project"));
+        Project = TeamProjectOption.Personal;
+        Restore(settings);
+    }
+
     public void Restore(DelegationSettings? settings)
     {
         loading = true;
         UseTeam = settings?.Mode == "team";
         savedId = settings?.TeamId;
         // The inherited Assistant can finish loading after capability discovery.
-        if (Available) ApplyPresets(Presets.Where(item => item.Revision > 0).ToArray());
+        if (Available) ApplyPresets(availablePresets);
         else Selected = Automatic;
         loading = false;
     }
 
     private void ApplyPresets(IReadOnlyList<TeamPreset> presets)
     {
+        availablePresets = presets;
+        if (chatScoped)
+            presets = presets.Where(item => item.ProjectId == null || item.ProjectId == chatProject).ToArray();
         Presets = savedId != null && presets.All(item => item.Id != savedId)
             ? [Automatic, .. presets, new(savedId, "Saved team unavailable", [], 0)]
             : [Automatic, .. presets];
@@ -147,6 +197,10 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
             }
             token.ThrowIfCancellationRequested();
             loading = true;
+            Coordination = capabilities.CoordinationVersion >= 1;
+            SupportsCoordinationV2 = capabilities.CoordinationVersion >= 2;
+            limits = capabilities.Limits;
+            messaging = capabilities.Messaging;
             roleLimit = Math.Min(64, capabilities.Limits?.MaxTasks ?? 64);
             ApplyPresets(capabilities.Presets);
             Available = true;
@@ -167,6 +221,7 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
     private void NewPreset()
     {
         ResetEditor();
+        Notice = "";
         Name = "";
         AddRole();
         Editing = true;
@@ -176,8 +231,10 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
     private void EditPreset()
     {
         if (!HasPreset) return;
+        Notice = "";
         ResetEditor();
-        foreach (var role in Selected.Roles) Roles.Add(new(options, role));
+        foreach (var role in Selected.Roles) Roles.Add(new(options, role, SupportsCoordinationV2));
+        SetTemplate(Selected);
         EditingExisting = true;
         Editing = true;
     }
@@ -186,6 +243,7 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
     private void ResetEditor()
     {
         Name = HasPreset ? Selected.Name : "";
+        SetTemplate(null);
         Roles.Clear();
         EditingExisting = false;
         Editing = false;
@@ -200,11 +258,20 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
             Notice = $"This server allows up to {roleLimit} roles.";
             return;
         }
-        Roles.Add(new(options));
+        Roles.Add(new(options, supportsFallbacks: SupportsCoordinationV2));
     }
 
     [RelayCommand]
-    private void RemoveRole(TeamRoleEditor role) => Roles.Remove(role);
+    private void RemoveRole(TeamRoleEditor role)
+    {
+        if (TemplateTasks.FirstOrDefault(task => task.Role == role) is { } task)
+        {
+            Notice = $"Choose a different role for {task.Label} before removing this role.";
+            return;
+        }
+        Roles.Remove(role);
+        Notice = "";
+    }
 
     [RelayCommand]
     private Task SaveAsync(CancellationToken token) => ApplyAsync(false, token);
@@ -230,9 +297,8 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         Saving = true;
         try
         {
-            var name = Name.Trim();
-            var roles = delete ? [] : ReadRoles();
-            var signature = System.Text.Json.JsonSerializer.Serialize(new { delete, previous.Id, previous.Revision, name, roles });
+            var template = delete ? previous : Template(previous, ReadRoles());
+            var signature = System.Text.Json.JsonSerializer.Serialize(new { delete, template });
             if (operation != signature)
             {
                 operation = signature;
@@ -246,9 +312,10 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
             }
             else
             {
-                var result = previous.Id.Length == 0
-                    ? await client.CreatePresetAsync(name, roles, operationKey!, token)
-                    : await client.UpdatePresetAsync(previous with { Name = name, Roles = roles }, operationKey!, token);
+                var result = previous.Id.Length > 0
+                    ? await client.UpdatePresetAsync(template, operationKey!, token)
+                    : Coordination ? await client.CreateTemplateAsync(template, operationKey!, token)
+                    : await client.CreatePresetAsync(template.Name, template.Roles, operationKey!, token);
                 savedId = result.Id;
             }
 
