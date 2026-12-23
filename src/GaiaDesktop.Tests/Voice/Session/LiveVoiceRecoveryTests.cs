@@ -282,7 +282,7 @@ public sealed class LiveVoiceRecoveryTests
 
             return Task.FromResult<ILiveVoiceSession>(next);
         }, (_, _) => Task.CompletedTask, delays: [TimeSpan.Zero], startupTimeout: TimeSpan.FromSeconds(1), websocketFallbackEnabled: permitted);
-        await session.ConfigureAsync(new() { Voice = "marin", ClientTransports = ["webrtc", "websocket"], SupportsSubagents = true });
+        await session.ConfigureAsync(new() { Voice = "marin", ClientTransports = ["webrtc", "websocket"], SupportsSubagents = true, SupportsAgentTeams = true });
         first.Ready();
         await session.ReceiveAsync();
 
@@ -300,6 +300,7 @@ public sealed class LiveVoiceRecoveryTests
         Assert.True(first.Disposed);
         Assert.Equal(permitted ? "websocket" : "webrtc,websocket", string.Join(",", next.Configuration!.ClientTransports));
         Assert.True(next.Configuration.SupportsSubagents);
+        Assert.True(next.Configuration.SupportsAgentTeams);
         Assert.Empty(next.Text);
         Assert.Empty(next.Audio);
         Assert.Empty(next.Recordings);

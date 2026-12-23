@@ -36,6 +36,9 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
     private readonly IChatMessageViewModelFactory? messageFactory;
     private readonly IWindowsClipboardService? clipboard;
     public bool SupportsSubagents => subagents != null && messageFactory != null && clipboard != null && data != null;
+
+    public Task<bool> SupportsAgentTeamsAsync(CancellationToken token = default) =>
+        SupportsSubagents ? subagents!.SupportsAgentTeamsAsync(token) : Task.FromResult(false);
     public IVoiceSessionDataService? TaskData => data;
     private IVoiceRoomAudio? roomAudio;
     private int mediaGeneration;

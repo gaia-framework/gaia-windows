@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose **Agent Teams** under **Agent delegation** on compatible servers to plan tasks, assign workers and review evidence from chat or Live. Save role presets for future conversations. Gaia.Sdk adds an optional Agent Teams client and keeps standard delegation as the default.
+
 - Use **Edit layers** on PNG, JPEG and WebP images in the Media Library or chat. Compatible servers offer Ideogram 4.6 for automatic or guided separation of objects and text, and Ideogram 3 for text only. Nano Banana images keep their original editor. Open layers prepared in chat without repeating extraction.
 
 ## v1.16.0 - 2026-12-22

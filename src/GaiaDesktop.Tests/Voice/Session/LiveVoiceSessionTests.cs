@@ -25,9 +25,21 @@ public sealed partial class LiveVoiceSessionTests
         using var sent = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
         var payload = sent.RootElement.GetProperty("payload");
         Assert.Equal(supports, payload.GetProperty("clientCapabilities").TryGetProperty("subagents", out var advertised));
+        Assert.False(payload.GetProperty("clientCapabilities").TryGetProperty("agentTeams", out _));
         if (supports) Assert.True(advertised.GetBoolean());
         Assert.Equal("call-chat", payload.GetProperty("conversationId").GetString());
         Assert.Equal("saved-call", payload.GetProperty("recoverSessionId").GetString());
+    }
+
+    [Fact]
+    public async Task ConfigureAdvertisesAgentTeamsAfterExplicitCapabilityProbe()
+    {
+        using var socket = new Socket();
+        await using var session = new LiveVoiceSession(socket, "openai:gpt-live-1", "call-chat", "saved-call");
+        await session.ConfigureAsync(new() { SupportsSubagents = true, SupportsAgentTeams = true });
+        using var sent = JsonDocument.Parse(await socket.Sent.Reader.ReadAsync());
+        var capabilities = sent.RootElement.GetProperty("payload").GetProperty("clientCapabilities");
+        Assert.True(capabilities.GetProperty("agentTeams").GetBoolean());
     }
 
     [Fact]

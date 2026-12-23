@@ -28,20 +28,26 @@ public sealed partial class SubagentDetailsDialog : ContentDialog, INotifyProper
     private bool overviewFocusApplied;
     private bool pendingInstructionFocus;
     private bool openingAssignment;
+    private readonly bool teamInspection;
+    private readonly string? initialAssignment;
     private readonly Func<CancellationToken, System.Threading.Tasks.Task<bool>>? refreshOverview;
     public string OverviewSummary => $"{Workers.Count} subagent{(Workers.Count == 1 ? "" : "s")} shown from recent tasks";
 
     public SubagentDetailsDialog(ObservableCollection<SubagentWorkerViewModel> workers, DataTemplateSelector? timelineSelector = null,
         IVoiceSessionDataService? artifactData = null, bool conversationOverview = true, string? inspectionParentRunId = null, HashSet<string>? focusedWorkerIds = null,
-        Func<CancellationToken, System.Threading.Tasks.Task<bool>>? refreshOverview = null)
+        Func<CancellationToken, System.Threading.Tasks.Task<bool>>? refreshOverview = null, bool teamInspection = false,
+        string? initialAssignment = null)
     {
         this.artifactData = artifactData;
+        this.teamInspection = teamInspection;
+        this.initialAssignment = initialAssignment;
         this.refreshOverview = refreshOverview;
         Workers = workers;
         this.focusedWorkerIds = focusedWorkerIds ?? [];
         foreach (var worker in workers) worker.SetInspectionParent(this.focusedWorkerIds.Contains(worker.Id) ? inspectionParentRunId : null);
         ViewModel = workers.FirstOrDefault(worker => this.focusedWorkerIds.Contains(worker.Id)) ?? workers[0];
         InitializeComponent();
+        if (teamInspection) PrimaryButtonText = "Back to team";
         OverviewTab.Visibility = Visibility.Visible;
         DetailsTabs.SelectedItem = OverviewTab;
         UpdateSectionVisibility();
@@ -105,7 +111,8 @@ public sealed partial class SubagentDetailsDialog : ContentDialog, INotifyProper
         if (WorkerHeader == null || WorkerFooter == null) return;
         var visibility = ReferenceEquals(DetailsTabs.SelectedItem, OverviewTab) ? Visibility.Collapsed : Visibility.Visible;
         WorkerHeader.Visibility = visibility;
-        WorkerFooter.Visibility = ReferenceEquals(DetailsTabs.SelectedItem, ActivityTab) && ViewModel.IsAllActivity ? Visibility.Visible : Visibility.Collapsed;
+        WorkerFooter.Visibility = !teamInspection && ReferenceEquals(DetailsTabs.SelectedItem, ActivityTab) && ViewModel.IsAllActivity
+            ? Visibility.Visible : Visibility.Collapsed;
         BackToAllActivity.Visibility = ViewModel.IsAllActivity ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -117,7 +124,12 @@ public sealed partial class SubagentDetailsDialog : ContentDialog, INotifyProper
     private void Assignment_Click(object sender, RoutedEventArgs args)
     {
         if (sender is not FrameworkElement { DataContext: SubagentRunHistoryItem assignment }) return;
-        ViewModel.SelectAssignment(assignment.Id);
+        ShowAssignment(assignment.Id);
+    }
+
+    private void ShowAssignment(string id)
+    {
+        ViewModel.SelectAssignment(id);
         pendingInstructionFocus = true;
         openingAssignment = true;
         try { DetailsTabs.SelectedItem = ActivityTab; }
@@ -192,6 +204,16 @@ public sealed partial class SubagentDetailsDialog : ContentDialog, INotifyProper
         viewportRoot = XamlRoot;
         if (viewportRoot != null) viewportRoot.Changed += ViewportChanged;
         UpdateViewportLayout();
+        if (initialAssignment != null && focusedWorkerIds.Contains(ViewModel.Id))
+        {
+            ShowAssignment(initialAssignment);
+            return;
+        }
+        if (teamInspection && focusedWorkerIds.Contains(ViewModel.Id))
+        {
+            DetailsTabs.SelectedItem = ActivityTab;
+            return;
+        }
         if (focusedWorkerIds.Contains(ViewModel.Id))
         {
             OverviewWorkers.ScrollIntoView(ViewModel);

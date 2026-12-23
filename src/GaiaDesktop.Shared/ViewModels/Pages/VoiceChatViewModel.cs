@@ -911,6 +911,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 ClientTransports = LiveCall.ClientTransports,
                 DelegationMode = LiveToolHandling.Mode,
                 SupportsSubagents = LiveCall.SupportsSubagents,
+                SupportsAgentTeams = await LiveCall.SupportsAgentTeamsAsync(),
                 Instructions = instructions,
                 VoiceInstructions = SelectedVoiceModel?.IsLive == true && !string.IsNullOrWhiteSpace(SessionInstructions) ? SessionInstructions.Trim() : null,
                 Tools = tools,

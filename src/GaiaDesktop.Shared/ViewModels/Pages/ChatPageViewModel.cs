@@ -1464,6 +1464,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 ClientTransports = LiveCall.ClientTransports,
                 DelegationMode = LiveToolHandling.Mode,
                 SupportsSubagents = LiveCall.SupportsSubagents,
+                SupportsAgentTeams = await LiveCall.SupportsAgentTeamsAsync(callToken),
                 Instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim(),
                 Tools = BuildRealtimeSelectedTools(),
                 Voice = SelectedVoice?.Id ?? _userSettingsService.Get<string>(UserSettings.RealtimeVoice),

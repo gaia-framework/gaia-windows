@@ -109,6 +109,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         _rtcSupported = options.ClientTransports.Contains("webrtc");
         var capabilities = new Dictionary<string, object> { ["transports"] = options.ClientTransports };
         if (options.SupportsSubagents) capabilities["subagents"] = true;
+        if (options.SupportsSubagents && options.SupportsAgentTeams) capabilities["agentTeams"] = true;
 
         return JsonAsync(new { version = 1, id = "configure", type = "voice.session.configure", payload = new { conversationId = _conversationId, modelId = _modelId, voice = options.Voice, delegationMode = _recoverSessionId == null ? options.DelegationMode : null, recoverSessionId = _recoverSessionId, tools = _recoverSessionId == null ? options.Tools : null, voiceInstructions = _recoverSessionId == null ? options.VoiceInstructions : null, clientCapabilities = capabilities } }, cancellationToken);
     }

@@ -15,6 +15,29 @@ namespace GaiaDesktop.Tests.Subagents;
 
 public sealed class SubagentSettingsProjectionTests
 {
+    [Fact]
+    public async Task AgentTeamModeRequiresOptInAndPreservesSavedPresetsWithoutAProbe()
+    {
+        var fixture = new Fixture();
+        var vm = fixture.Create<NewChatDialogViewModel>();
+        vm.Title = "Team";
+        vm.SelectedModel = "model";
+        vm.Instructions = "Compare options";
+        Assert.False(vm.TeamSettings.UseTeam);
+        vm.DelegationEnabled = true;
+        vm.TeamSettings.UseTeam = true;
+        Assert.True(await vm.CreateChat());
+        Assert.Equal("team", fixture.LastCreate?.Delegation?.Mode);
+
+        var edit = fixture.Create<EditChatDialogViewModel>();
+        edit.CurrentChat = new() { Id = "chat", Delegation = new(true) { Mode = "team", TeamId = "saved" } };
+        Assert.True(edit.TeamSettings.UseTeam);
+        Assert.Equal("saved", edit.TeamSettings.Build(true).TeamId);
+        edit.TeamSettings.UseTeam = false;
+        Assert.Null(edit.CurrentChat.Delegation?.Mode);
+        Assert.Null(edit.CurrentChat.Delegation?.TeamId);
+    }
+
     [Theory]
     [InlineData(0, null)]
     [InlineData(1, true)]

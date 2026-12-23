@@ -11,9 +11,23 @@ using GaiaDesktop.Shared.Services.Subagents;
 namespace GaiaDesktop.Services.Subagents;
 
 public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient runs, IConversationsClient conversations,
-    IGaiaTokenProvider? tokenProvider = null, IGaiaEndpointProvider? endpointProvider = null) : ISubagentsService
+    IGaiaTokenProvider? tokenProvider = null, IGaiaEndpointProvider? endpointProvider = null, IAgentTeamsClient? teams = null) : ISubagentsService
 {
-    private readonly ConcurrentDictionary<string, (long Generation, string Endpoint, IReadOnlyList<SubagentDto> Workers)> _settledParents = new();
+    private readonly ConcurrentDictionary<string, (long Generation, string Endpoint, SubagentListResponse Page)> _settledParents = new();
+
+    public async Task<bool> SupportsAgentTeamsAsync(CancellationToken cancellationToken = default)
+    {
+        if (teams == null) return false;
+        try
+        {
+            return (await teams.GetCapabilitiesAsync(cancellationToken))?.Enabled == true;
+        }
+        catch (Exception error) when (error is GaiaApiException or HttpRequestException or System.Text.Json.JsonException
+            || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
     // Memory-only, scoped to the signed-in authorization and API. Navigation does not retire an instruction.
     private readonly ConcurrentDictionary<(long Generation, string Endpoint, string Worker), SubagentFollowUpOperation> _pendingFollowUps = new();
     private (long Generation, string Endpoint, string Worker) OperationScope(string id) =>
@@ -42,11 +56,14 @@ public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient run
         var parent = await runs.GetRunAsync(parentRunId, cancellationToken);
         if (parent.Id != parentRunId || parent.ConversationId != conversationId || parent.SubagentId != null)
             throw new InvalidDataException("The parent Run does not belong to this call.");
-        var workers = await ReadWorkersAsync(parentRunId, cancellationToken);
-        if (workers.Any(worker => worker.ParentConversationId is { } owner ? owner != conversationId : worker.ParentRunId != parentRunId))
+        var page = await ReadWorkersAsync(parentRunId, cancellationToken);
+        if (page.Subagents.Any(worker => worker.ParentConversationId is { } owner ? owner != conversationId : worker.ParentRunId != parentRunId))
             throw new InvalidDataException("The workers do not belong to this task.");
-        return new(parent, workers);
+        return Activity(parent, page);
     }
+
+    private static SubagentActivity Activity(RunDto parent, SubagentListResponse page) =>
+        new(parent, page.Subagents) { Team = page.Team, TeamMode = page.TeamMode == true || page.Team != null };
 
     public async Task<IReadOnlyList<SubagentActivity>> ListActivitiesAsync(string conversationId, CancellationToken cancellationToken = default)
     {
@@ -58,42 +75,45 @@ public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient run
         using var gate = new SemaphoreSlim(4);
         var activities = await Task.WhenAll(parents.Where(parent => parent.ConversationId == conversationId).Select(async parent =>
         {
-            IReadOnlyList<SubagentDto> workers;
+            SubagentListResponse page;
             if (generation.HasValue && endpoint != null && _settledParents.TryGetValue(parent.Id, out var cached)
                 && cached.Generation == generation && cached.Endpoint == endpoint)
-                workers = cached.Workers;
+                page = cached.Page;
             else
             {
                 await gate.WaitAsync(cancellationToken);
-                try { workers = await ReadWorkersAsync(parent.Id, cancellationToken); }
+                try { page = await ReadWorkersAsync(parent.Id, cancellationToken); }
                 finally { gate.Release(); }
                 if (generation.HasValue && endpoint != null && parent.Status is "completed" or "failed" or "cancelled"
-                    && workers.All(worker => worker.State == "closed") && authorization!.AuthorizationGeneration == generation)
+                    && page.Team?.Status is not ("active" or "sealed")
+                    && page.Subagents.All(worker => worker.State == "closed") && authorization!.AuthorizationGeneration == generation)
                 {
                     if (_settledParents.Count > 512) _settledParents.Clear();
-                    _settledParents[parent.Id] = (generation.Value, endpoint, workers);
+                    _settledParents[parent.Id] = (generation.Value, endpoint, page);
                 }
             }
-            if (workers.Any(worker => worker.ParentConversationId is { } owner ? owner != conversationId : worker.ParentRunId != parent.Id))
+            if (page.Subagents.Any(worker => worker.ParentConversationId is { } owner ? owner != conversationId : worker.ParentRunId != parent.Id))
                 throw new InvalidDataException("The workers do not belong to this conversation.");
-            return workers.Count == 0 ? null : new SubagentActivity(parent, workers);
+            return page.Subagents.Count == 0 && page.Team == null && page.TeamMode != true ? null : Activity(parent, page);
         }));
         if (generation.HasValue && authorization!.AuthorizationGeneration != generation)
             throw new OperationCanceledException("The signed-in account changed during activity recovery.");
         return activities.OfType<SubagentActivity>().ToList();
     }
 
-    private async Task<IReadOnlyList<SubagentDto>> ReadWorkersAsync(string parentId, CancellationToken cancellationToken)
+    private async Task<SubagentListResponse> ReadWorkersAsync(string parentId, CancellationToken cancellationToken)
     {
-        var workers = new List<SubagentDto>();
+        var result = new SubagentListResponse();
         string? cursor = null;
         do
         {
             var page = await subagents.ListAsync(parentId, cursor, cancellationToken: cancellationToken);
-            workers.AddRange(page.Subagents);
+            result.Subagents.AddRange(page.Subagents);
+            result.Team ??= page.Team;
+            result.TeamMode ??= page.TeamMode;
             cursor = page.NextCursor;
         } while (!string.IsNullOrEmpty(cursor));
-        return workers;
+        return result;
     }
 
     public async Task<SubagentDetail> GetDetailAsync(string id, CancellationToken cancellationToken = default)

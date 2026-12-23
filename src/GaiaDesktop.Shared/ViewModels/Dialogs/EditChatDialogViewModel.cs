@@ -44,6 +44,10 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             _session = drafts?.SessionVersion ?? 0;
 
             Models = new ObservableCollection<string>();
+            TeamSettings.Changed += () =>
+            {
+                if (CurrentChat != null && CanEditDelegation) CurrentChat.Delegation = TeamSettings.Build(DelegationEnabled);
+            };
             RetryDelegationCommand = new AsyncRelayCommand(LoadAssistantNameAsync, () => !_isLoadingAssistant);
         }
 
@@ -158,6 +162,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 OnPropertyChanged(nameof(WorkUpdatesIndex));
                 OnPropertyChanged(nameof(HasProject));
                 ProjectName = HasProject ? "Loading project name…" : string.Empty;
+                TeamSettings.Restore(value?.Delegation);
                 _inheritedDelegationEnabled = false;
                 _inheritanceResolved = false;
                 OnPropertyChanged(nameof(DelegationEnabled));
@@ -250,13 +255,15 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 ProjectName = name ?? "Project name unavailable";
         }
 
+        public GaiaDesktop.Shared.ViewModels.Subagents.AgentTeamSettingsViewModel TeamSettings { get; } = new();
+
         public bool DelegationEnabled
         {
             get => CurrentChat?.Delegation?.Enabled ?? _inheritedDelegationEnabled;
             set
             {
                 if (CurrentChat == null) return;
-                CurrentChat.Delegation = new() { Enabled = value };
+                CurrentChat.Delegation = TeamSettings.Build(value);
                 OnPropertyChanged();
                 NotifyDelegationAvailability();
             }
@@ -316,6 +323,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 AssistantName = assistant?.Name ?? "Unavailable assistant";
                 _inheritanceResolved = assistant != null;
                 _inheritedDelegationEnabled = assistant?.Delegation?.Enabled == true;
+                if (chat?.Delegation == null) TeamSettings.Restore(assistant?.Delegation);
                 OnPropertyChanged(nameof(DelegationEnabled));
             }
             catch
