@@ -340,7 +340,7 @@ public sealed class SubagentsClientTests
         var scheduled = model.PollAsync(CancellationToken.None);
         Assert.False(scheduled.IsCompleted);
         Assert.True(model.Ready);
-        model.Parent = model.Parents[1];
+        await model.InitializeAsync("second");
         waiting.SetResult(Json(JsonSerializer.Serialize(new TeamBoard("first", "stale", 2, "active", [], [], 0, []), GaiaJson.Options)));
         await scheduled;
         Assert.Equal("second", model.Objective);

@@ -459,16 +459,18 @@ public sealed partial class AgentTeamBoardViewModel(
     {
         if (Busy || Parent == null || lifetime.IsCancellationRequested) return;
         var id = Parent.Id;
+        var token = lifetime.Token;
         Busy = true;
-        polling?.Cancel();
         try
         {
-            await operation(id, lifetime.Token);
+            if (polling is { } scheduled) await scheduled.CancelAsync();
+            token.ThrowIfCancellationRequested();
+            await operation(id, token);
         }
         catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.Conflict)
         {
             Notice = "This plan changed. Check the latest task and attempt before trying again.";
-            try { await ReadAsync(id, lifetime.Token); }
+            try { await ReadAsync(id, token); }
             catch (Exception refreshError) { Notice = refreshError.Message; }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
