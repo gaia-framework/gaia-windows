@@ -17,8 +17,12 @@ public sealed class WorkflowsClientTests
         using var http = new HttpClient(new ImportHandler(projectId));
         var client = new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh());
         var bindings = new JsonObject { ["slot-1"] = "team", ["slot-2"] = 5 };
-        if (projectId == null) await client.ImportTemplateAsync(new(), bindings, CancellationToken.None);
-        else await client.ImportTemplateAsync(new(), bindings, projectId, CancellationToken.None);
+        var draft = projectId == null
+            ? await client.ImportTemplateAsync(new(), bindings, CancellationToken.None)
+            : await client.ImportTemplateAsync(new(), bindings, projectId, CancellationToken.None);
+
+        Assert.Equal("new", draft.Id);
+        Assert.Equal(1, draft.Revision);
     }
 
     private sealed class ImportHandler(string? projectId) : HttpMessageHandler
