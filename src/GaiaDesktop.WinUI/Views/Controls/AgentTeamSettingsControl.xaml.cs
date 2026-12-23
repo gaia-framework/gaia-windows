@@ -46,6 +46,7 @@ public sealed partial class AgentTeamSettingsControl : UserControl
         modelCatalog = null;
         pending?.Cancel();
         loadingProjects?.Cancel();
+        loadingProjects = null;
         if (settings != null) settings.PropertyChanged -= SettingsChanged;
         settings = null;
     }
@@ -152,14 +153,26 @@ public sealed partial class AgentTeamSettingsControl : UserControl
         }
     }
 
-    private async void OpenProjects(object sender, object args)
+    private void OpenProjects(object sender, object args)
     {
         if (settings == null || loadingProjects != null) return;
+
+        var projects = App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>();
+        _ = LoadProjectChoicesAsync(settings, projects);
+    }
+
+    private async Task LoadProjectChoicesAsync(AgentTeamSettingsViewModel model, Gaia.Sdk.Projects.ProjectsClient projects)
+    {
         using var source = new CancellationTokenSource();
         loadingProjects = source;
-        var projects = App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>();
-        await settings.LoadProjectsAsync(projects, source.Token);
-        loadingProjects = null;
+        try
+        {
+            await model.LoadProjectsAsync(projects, source.Token);
+        }
+        finally
+        {
+            if (ReferenceEquals(loadingProjects, source)) loadingProjects = null;
+        }
     }
 
     private void RemoveTask_Click(object sender, RoutedEventArgs args)
