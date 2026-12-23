@@ -103,6 +103,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(KnowledgePage) => "Knowledge",
                 nameof(SpeechPage) => "Speech",
                 nameof(ComputersPage) => "Computers",
+                nameof(AgentTeamsPage) => "AgentTeams",
                 nameof(ProjectsPage) => "Projects",
                 nameof(IdentityPage) => "Settings",
                 nameof(InsightsPage) => "Insights",

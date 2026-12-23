@@ -2,6 +2,7 @@
     x:Class="GaiaDesktop.WinUI.Views.Controls.AgentTeamSettingsControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GaiaDesktop.WinUI.Views.Controls"
     xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
     <UserControl.Resources>
         <converters:BooleanToVisibilityConverter x:Key="Visible" />
@@ -17,19 +18,58 @@
             </ComboBox>
             <TextBlock x:Name="Help" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
             <StackPanel x:Name="TeamPanel" Visibility="Collapsed" Spacing="8">
-                <StackPanel Spacing="8" Visibility="{Binding ChoosingTeam, Converter={StaticResource Visible}}">
-                    <ComboBox Header="Team" ItemsSource="{Binding Presets}" DisplayMemberPath="Name"
-                              SelectedItem="{Binding Selected, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                    <TextBlock Text="{Binding PresetSummary}" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="New team" Command="{Binding NewPresetCommand}" />
-                        <Button Content="Edit team" Command="{Binding EditPresetCommand}"
-                                Visibility="{Binding HasPreset, Converter={StaticResource Visible}}" />
+                <StackPanel x:Name="Library" Visibility="Collapsed">
+                    <StackPanel Spacing="12" Visibility="{Binding ChoosingTeam, Converter={StaticResource Visible}}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="Saved teams" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Style="{ThemeResource AccentButtonStyle}" Command="{Binding NewPresetCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE710;" FontSize="14" />
+                                    <TextBlock Text="New team" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                        <TextBlock Text="Start with a team name and roles. You can add a repeatable plan or let the lead create one in chat."
+                                   TextWrapping="Wrap" Visibility="{Binding EmptyLibrary, Converter={StaticResource Visible}}" />
+                        <ItemsControl ItemsSource="{Binding SavedTeams}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="OpenSavedTeam" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            Margin="0,0,0,8" Padding="14,12" ToolTipService.ToolTip="Edit team">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{Binding Preset.Name}" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                                <TextBlock Text="{Binding Preset.Objective}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                                           Visibility="{Binding Preset.Objective, Converter={StaticResource Present}}" />
+                                                <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                           Style="{ThemeResource CaptionTextBlockStyle}" />
+                                            </StackPanel>
+                                            <FontIcon Grid.Column="1" Glyph="&#xE70F;" FontSize="15" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel x:Name="TeamChooser">
+                    <StackPanel Spacing="8" Visibility="{Binding ChoosingTeam, Converter={StaticResource Visible}}">
+                        <ComboBox Header="Team" ItemsSource="{Binding Presets}" DisplayMemberPath="Name"
+                                  SelectedItem="{Binding Selected, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+                        <TextBlock Text="{Binding PresetSummary}" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="New team" Command="{Binding NewPresetCommand}" />
+                            <Button Content="Edit team" Command="{Binding EditPresetCommand}"
+                                    Visibility="{Binding HasPreset, Converter={StaticResource Visible}}" />
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel Spacing="8" Visibility="{Binding Editing, Converter={StaticResource Visible}}">
-                    <TextBox Header="Team name" MaxLength="80" PlaceholderText="e.g. Research team"
+                    <TextBox x:Name="TeamName" Header="Team name" MaxLength="80" PlaceholderText="e.g. Research team"
                              Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="Roles" Margin="0,8,0,0" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <TextBlock Text="Give each worker a role. Use the chat model or select a saved assistant."
+                               Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                     <ItemsControl ItemsSource="{Binding Roles}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -52,6 +92,21 @@
                                         <ComboBox Header="Assistant and model" ItemsSource="{Binding Assistants}"
                                                   SelectedItem="{Binding Assistant, Mode=TwoWay}" DisplayMemberPath="Label"
                                                   HorizontalAlignment="Stretch" />
+                                        <Expander Header="{Binding FallbackTitle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                  Visibility="{Binding SupportsFallbacks, Converter={StaticResource Visible}}" Expanding="OpenFallbacks">
+                                            <StackPanel Spacing="8">
+                                                <TextBlock Text="In Hybrid and Automatic, GAIA can try these models in order after a temporary failure, before the worker takes action. Task data may go to another provider."
+                                                           TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                                <ComboBox Header="First choice" ItemsSource="{Binding FallbackChoices}" DisplayMemberPath="Label" HorizontalAlignment="Stretch"
+                                                          SelectedItem="{Binding FirstFallback, Mode=TwoWay}" />
+                                                <ComboBox Header="Second choice" ItemsSource="{Binding FallbackChoices}" DisplayMemberPath="Label" HorizontalAlignment="Stretch"
+                                                          SelectedItem="{Binding SecondFallback, Mode=TwoWay}" />
+                                                <ComboBox Header="Third choice" ItemsSource="{Binding FallbackChoices}" DisplayMemberPath="Label" HorizontalAlignment="Stretch"
+                                                          SelectedItem="{Binding ThirdFallback, Mode=TwoWay}" />
+                                                <TextBlock Text="{Binding FallbackNotice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                                           Visibility="{Binding FallbackNotice, Converter={StaticResource Present}}" />
+                                            </StackPanel>
+                                        </Expander>
                                         <TextBox Header="Role key (optional)" PlaceholderText="Generated from the role name" MaxLength="48"
                                                  Text="{Binding Key, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                     </StackPanel>
@@ -60,6 +115,61 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <Button Content="Add role" Command="{Binding AddRoleCommand}" />
+                    <StackPanel Spacing="8" Visibility="{Binding Coordination, Converter={StaticResource Visible}}">
+                        <CheckBox Content="Only use the roles above" IsChecked="{Binding StrictRoles, Mode=TwoWay}" />
+                        <ComboBox Header="Strategy" HorizontalAlignment="Stretch" ItemsSource="{Binding Strategies}"
+                                  DisplayMemberPath="Name" SelectedItem="{Binding Strategy, Mode=TwoWay}" />
+                        <TextBlock Text="{Binding Strategy.Description}" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+                        <ComboBox Header="Project" HorizontalAlignment="Stretch" ItemsSource="{Binding Projects}"
+                                  DropDownOpened="OpenProjects" DisplayMemberPath="Name" SelectedItem="{Binding Project, Mode=TwoWay}" />
+                        <StackPanel Visibility="{Binding SupportsCoordinationV2, Converter={StaticResource Visible}}" Spacing="4">
+                            <CheckBox IsChecked="{Binding ShareKnowledge, Mode=TwoWay}" IsEnabled="{Binding CanShareKnowledge}">
+                                <TextBlock Text="Reuse findings in this project" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <TextBlock Text="Select a project to let this saved team reuse accepted findings and linked artifact text from its successful runs in that project."
+                                       Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock Text="Task template" Style="{ThemeResource BodyStrongTextBlockStyle}" Margin="0,6,0,0" />
+                        <TextBlock Text="Save a reusable plan, or leave tasks empty to let the lead plan each time."
+                                   TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+                        <TextBox Header="Objective" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000"
+                                 Text="{Binding Objective, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <ItemsControl ItemsSource="{Binding TemplateTasks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Expander Header="{Binding Label}" IsExpanded="{Binding Expanded, Mode=TwoWay}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,6">
+                                        <StackPanel Spacing="8">
+                                            <TextBox Header="Task key" PlaceholderText="e.g. verify" MaxLength="48"
+                                                     Text="{Binding Key, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <ComboBox Header="Role" HorizontalAlignment="Stretch" ItemsSource="{Binding Roles}"
+                                                      DisplayMemberPath="Name" SelectedItem="{Binding Role, Mode=TwoWay}" />
+                                            <TextBox Header="Instructions" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="12000"
+                                                     Text="{Binding Instructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBox Header="Acceptance criteria" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000"
+                                                     Text="{Binding Acceptance, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Wait for these tasks" Visibility="{Binding HasDependencies, Converter={StaticResource Visible}}" />
+                                            <ItemsControl ItemsSource="{Binding Dependencies}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}">
+                                                            <TextBlock Text="{Binding Task.Label}" TextWrapping="Wrap" />
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <CheckBox Content="Allow peer messages" Visibility="{Binding Messaging, Converter={StaticResource Visible}}"
+                                                      IsChecked="{Binding AllowMessages, Mode=TwoWay}" />
+                                            <local:TeamTaskRulesControl DataContext="{Binding Rules}" />
+                                            <TextBlock Text="Both tasks must allow messages. Workers can exchange questions and handoffs while they are active."
+                                                       Visibility="{Binding Messaging, Converter={StaticResource Visible}}" Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                                            <Button Content="Remove task" Click="RemoveTask_Click" />
+                                        </StackPanel>
+                                    </Expander>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Add task" Command="{Binding AddTemplateTaskCommand}" />
+                    </StackPanel>
                     <TextBlock Text="Saving updates this team across your account. Each new chat starts with fresh workers."
                                TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -72,7 +182,7 @@
                     </StackPanel>
                 </StackPanel>
             </StackPanel>
-            <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+            <TextBlock x:Name="NoticeText" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                        Visibility="{Binding Notice, Converter={StaticResource Present}}" />
         </StackPanel>
     </ContentControl>

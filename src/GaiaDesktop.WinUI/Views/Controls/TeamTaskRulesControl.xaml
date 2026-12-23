@@ -1,0 +1,65 @@
+<UserControl
+    x:Class="GaiaDesktop.WinUI.Views.Controls.TeamTaskRulesControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:converters="using:GaiaDesktop.WinUI.Common.Converters">
+    <UserControl.Resources>
+        <converters:BooleanToVisibilityConverter x:Key="Visible" />
+    </UserControl.Resources>
+    <Expander Header="Evidence and limits" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel Spacing="8">
+            <TextBox Header="Exact result (optional)" PlaceholderText="e.g. 42" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="2000" Text="{Binding ExpectedResult, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Text="Automatic mode can accept an exact text match when no findings or artifacts are required. Leave blank for manual review."
+                       TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+            <Expander Header="Structured result" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Use up to 12 fields in place of an exact result. The server checks names and types. You still assess the content."
+                               TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+                    <ItemsControl ItemsSource="{Binding Fields}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Spacing="6" Margin="0,0,0,8">
+                                    <TextBox Header="Field key" MaxLength="48" PlaceholderText="e.g. count"
+                                             Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <ComboBox Header="Type" ItemsSource="{Binding Types}" HorizontalAlignment="Stretch"
+                                              SelectedItem="{Binding Type, Mode=TwoWay}" />
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <CheckBox Content="Required" IsChecked="{Binding Required, Mode=TwoWay}" />
+                                        <Button Grid.Column="1" Click="RemoveField_Click" ToolTipService.ToolTip="Remove field"
+                                                AutomationProperties.Name="Remove field">
+                                            <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Add field" Command="{Binding AddFieldCommand}" />
+                </StackPanel>
+            </Expander>
+            <TextBlock Text="Separate keys with commas. Start each with a letter and use letters, digits, hyphens or underscores."
+                       TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+            <TextBox Header="Required findings (up to 4)" PlaceholderText="e.g. coverage, regression"
+                     Text="{Binding Findings, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBox Header="Required artifacts (up to 4)" PlaceholderText="e.g. test_report"
+                     Text="{Binding Artifacts, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBox Header="Exclusive resources (up to 8)" PlaceholderText="e.g. spreadsheet"
+                     Text="{Binding Resources, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Visibility="{Binding SupportsSharedReads, Converter={StaticResource Visible}}" Spacing="4">
+                <TextBox Header="Read-only resources (up to 8)" PlaceholderText="e.g. source_data"
+                         Text="{Binding ReadResources, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Text="Readers can run together. Exclusive access waits until other readers and writers release the same key."
+                           TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+            </StackPanel>
+            <TextBlock Text="Limits are fixed after the first assignment." TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
+            <TextBox Header="Attempt limit" IsEnabled="{Binding CanEditLimits}" MaxLength="3" PlaceholderText="Server default"
+                     Text="{Binding AttemptLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBox Header="Model request limit (1–1,000)" IsEnabled="{Binding CanEditLimits}" MaxLength="4" PlaceholderText="Server default"
+                     Text="{Binding RequestLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <CheckBox IsChecked="{Binding Independent, Mode=TwoWay}">
+                <TextBlock Text="Use a different worker from the prerequisite tasks" TextWrapping="Wrap" />
+            </CheckBox>
+        </StackPanel>
+    </Expander>
+</UserControl>

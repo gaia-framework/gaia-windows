@@ -12,7 +12,7 @@ using GaiaDesktop.Services.Subagents;
 
 namespace GaiaDesktop.Tests.Subagents;
 
-public sealed class SubagentsClientTests
+public sealed partial class SubagentsClientTests
 {
     [Fact]
     public async Task TeamDiscoveryHidesUnsupportedOlderServers()

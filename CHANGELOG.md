@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Save team templates with dependencies, evidence requirements, execution strategy and project scope on compatible servers. Inspect the dependency graph, workspace revisions, peer threads and review evidence in chat and Live.
+- Pin a saved team revision on workflow agent steps. Configure exact or structured results, independent review, request limits and exclusive resources on team tasks.
+- On compatible deployments, opt into project knowledge, reserve read-only or exclusive resources, and choose fallback models per saved role. Review model changes and earlier findings on the team board.
+- Gaia.Sdk 4.11.0 adds optional coordination fields and template creation while preserving existing preset and team constructors.
+
 ## v1.17.0 - 2026-12-23
 
 ### Agent Teams
