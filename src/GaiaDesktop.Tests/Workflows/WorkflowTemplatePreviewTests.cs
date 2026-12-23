@@ -65,6 +65,23 @@ public sealed class WorkflowTemplatePreviewTests
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(TeamTemplate), preview.Template));
     }
 
+    [Fact]
+    public void ReopeningAReviewPageRestoresTheLastChoiceBeforeContinuing()
+    {
+        var preview = WorkflowTemplatePreview.Parse(TeamTemplate);
+        var team = preview.Fields[1];
+        var bindings = new WorkflowTeamBindings(preview, new(true, false,
+            [new("first", "Review", [], 2), new("second", "Verify", [], 5)]) { CoordinationVersion = 1 });
+        bindings.Choose(team, bindings.Choices[0]);
+        bindings.Choose(team, bindings.Choices[1]);
+
+        var reopened = WorkflowTemplatePreview.Parse(TeamTemplate).Fields[1];
+        Assert.Equal("second", bindings.Selected(reopened)?.Id);
+        Assert.Equal(5, bindings.Selected(reopened)?.Revision);
+        bindings.ChangeProject("different");
+        Assert.Null(bindings.Selected(reopened));
+    }
+
     [Theory]
     [InlineData("teamRevision", "revision")]
     [InlineData("teamRevision", "teamId")]

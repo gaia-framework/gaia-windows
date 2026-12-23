@@ -115,6 +115,11 @@ internal sealed class WorkflowTemplateReview
             PlaceholderText = teams.Choices.Count == 0 ? "No saved teams for this project" : "Choose a team and revision"
         };
         AutomationProperties.SetName(picker, field.Label);
+        // Back skips Continue and rebuilds the page, so retain each choice immediately.
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedItem is WorkflowTeamSelection choice) teams.Choose(field, choice);
+        };
         return picker;
     }
 
@@ -171,8 +176,8 @@ internal sealed class WorkflowTemplateReview
             try
             {
                 if (field.TeamRevisionSlot == null) Bindings[field.Id] = field.Read(values[i]);
-                else if (inputs.Children[i - offset] is ComboBox { SelectedItem: WorkflowTeamSelection team }) teams.Choose(field, team);
-                else throw new FormatException("Select a saved team. If none are available, change projects or save a team first.");
+                else if (teams.Selected(field) == null)
+                    throw new FormatException("Select a saved team. If none are available, change projects or save a team first.");
             }
             catch (FormatException ex)
             {
