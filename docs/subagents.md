@@ -28,6 +28,10 @@ prerequisites. For a workflow agent step, choose
 the saved template revision to pin or choose **Single agent** to remove it. A changed or deleted
 template leaves the pinned revision unavailable. Choose a replacement before running the workflow.
 
+When importing a workflow template with team steps, choose the destination project first. Pick a
+saved team for each agent step to pin its displayed revision. Changing the destination clears the
+team choices and keeps other replacement values.
+
 ### Project knowledge, resources and fallback models
 
 Deployments with coordination version 2 add three optional controls.

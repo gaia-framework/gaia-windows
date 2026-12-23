@@ -20,6 +20,10 @@ Apply the advertised sample rate before collecting timings. On older servers `Re
 
 ## Agent teams
 
+Use the four-argument `WorkflowsClient.ImportTemplateAsync` overload to set the destination project.
+The existing three-argument overload still imports a personal draft. For each agent step with a
+team, bind the `teamId` and numeric `teamRevision` slots together from the selected local preset.
+
 `TeamCapabilities.CoordinationVersion >= 1` enables `CreateTemplateAsync` and advanced board options.
 Use `UpdatePresetAsync` with the previous `TeamPreset.Revision` to update a saved template.
 `TeamPreset` can supply a project scope, strategy, strict roles and a task graph. Existing servers

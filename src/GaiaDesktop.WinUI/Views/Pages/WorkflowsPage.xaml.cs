@@ -462,11 +462,18 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             var preview = WorkflowTemplatePreview.Parse(model.Template);
             if (!await CanLeaveDraftAsync(token)) return;
 
-            var review = new WorkflowTemplateReview(preview);
+            var capabilities = preview.RequiresTeams
+                ? await Services.GetRequiredService<Gaia.Sdk.Subagents.IAgentTeamsClient>().GetCapabilitiesAsync(token) : null;
+            if (preview.RequiresTeams && capabilities is not { Enabled: true, CoordinationVersion: >= 1 })
+                throw new InvalidOperationException("This template requires Agent Teams support on the current server.");
+
+            var projects = preview.RequiresTeams
+                ? await Services.GetRequiredService<Gaia.Sdk.Projects.ProjectsClient>().ListAsync(token) : [];
+            var review = new WorkflowTemplateReview(preview, new WorkflowTeamBindings(preview, capabilities), projects);
             if (await Show(review.Dialog, token) != ContentDialogResult.Primary) return;
 
             var previous = model.Current?.Id;
-            await model.ImportAsync(preview.Template, review.Bindings, token);
+            await model.ImportAsync(preview.Template, review.Bindings, token, review.ProjectId);
             if (model.Current?.Id != previous) WorkflowSections.SelectedItem = DesignerTab;
         });
     }

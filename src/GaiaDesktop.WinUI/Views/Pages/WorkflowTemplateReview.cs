@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
+using Gaia.Sdk.Projects;
 using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Subagents;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -21,7 +23,11 @@ internal sealed class WorkflowTemplateReview
     private readonly string[] values;
     private int offset;
 
-    public JsonObject Bindings { get; } = new();
+    private readonly WorkflowTeamBindings teams;
+
+    public JsonObject Bindings => teams.Bindings;
+
+    public string? ProjectId => teams.ProjectId;
 
     public ContentDialog Dialog { get; } = new()
     {
@@ -30,11 +36,13 @@ internal sealed class WorkflowTemplateReview
         DefaultButton = ContentDialogButton.None,
     };
 
-    public WorkflowTemplateReview(WorkflowTemplatePreview preview)
+    public WorkflowTemplateReview(WorkflowTemplatePreview preview, WorkflowTeamBindings teams, IReadOnlyList<GaiaProject> projects)
     {
+        this.teams = teams;
         fields = preview.Fields;
         values = new string[fields.Count];
         Array.Fill(values, "");
+        inputs.Padding = new Thickness(0, 0, 14, 0);
         scroll.Content = inputs;
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(progress, AutomationLiveSetting.Polite);
@@ -52,6 +60,12 @@ internal sealed class WorkflowTemplateReview
             },
         };
 
+        if (preview.RequiresTeams)
+        {
+            body.Children.Add(ProjectPicker(projects));
+            body.Children.Add(Paragraph("Choose a saved team for each agent step. Changing projects clears all team choices."));
+        }
+
         if (fields.Count > 0)
         {
             body.Children.Add(Paragraph("Use local values. Keep passwords and API keys in your GAIA connections."));
@@ -65,6 +79,43 @@ internal sealed class WorkflowTemplateReview
         Dialog.PrimaryButtonClick += Continue;
         back.Click += (_, _) => ShowPage(offset - PageSize);
         ShowPage(0);
+    }
+
+    private ComboBox ProjectPicker(IReadOnlyList<GaiaProject> projects)
+    {
+        var picker = new ComboBox
+        {
+            Header = "Import into",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            DisplayMemberPath = nameof(TeamProjectOption.Name)
+        };
+        picker.Items.Add(TeamProjectOption.Personal);
+        foreach (var project in projects)
+            picker.Items.Add(new TeamProjectOption(project.Id, project.Name));
+        picker.SelectedIndex = 0;
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedItem is not TeamProjectOption choice || teams.ProjectId == choice.Id) return;
+
+            teams.ChangeProject(choice.Id);
+            ShowPage(0);
+        };
+        return picker;
+    }
+
+    private ComboBox TeamPicker(WorkflowTemplateField field)
+    {
+        var picker = new ComboBox
+        {
+            Header = Paragraph(field.Label),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            DisplayMemberPath = nameof(WorkflowTeamSelection.Label),
+            ItemsSource = teams.Choices,
+            SelectedItem = teams.Selected(field),
+            PlaceholderText = teams.Choices.Count == 0 ? "No saved teams for this project" : "Choose a team and revision"
+        };
+        AutomationProperties.SetName(picker, field.Label);
+        return picker;
     }
 
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
@@ -87,6 +138,12 @@ internal sealed class WorkflowTemplateReview
         {
             var index = i;
             var field = fields[index];
+            if (field.TeamRevisionSlot != null)
+            {
+                inputs.Children.Add(TeamPicker(field));
+                continue;
+            }
+
             var editor = new TextBox
             {
                 Header = Paragraph(field.Label),
@@ -113,14 +170,16 @@ internal sealed class WorkflowTemplateReview
             var field = fields[i];
             try
             {
-                Bindings[field.Id] = field.Read(values[i]);
+                if (field.TeamRevisionSlot == null) Bindings[field.Id] = field.Read(values[i]);
+                else if (inputs.Children[i - offset] is ComboBox { SelectedItem: WorkflowTeamSelection team }) teams.Choose(field, team);
+                else throw new FormatException("Select a saved team. If none are available, change projects or save a team first.");
             }
             catch (FormatException ex)
             {
                 args.Cancel = true;
                 error.Text = ex.Message;
                 error.Visibility = Visibility.Visible;
-                var editor = (TextBox)inputs.Children[i - offset];
+                var editor = (Control)inputs.Children[i - offset];
                 editor.Focus(FocusState.Programmatic);
                 editor.StartBringIntoView();
                 return;

@@ -533,10 +533,10 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         Template = WorkflowDraftEditor.Show(await service.ExportDraftTemplateAsync(Current.Id, token));
     }
 
-    public async Task ImportAsync(JsonObject template, JsonObject bindings, CancellationToken token)
+    public async Task ImportAsync(JsonObject template, JsonObject bindings, CancellationToken token, string? projectId = null)
     {
         var load = ++workflowLoad;
-        var record = await service.ImportTemplateAsync(template, bindings, token);
+        var record = await service.ImportTemplateAsync(template, bindings, projectId, token);
         token.ThrowIfCancellationRequested();
         if (load != workflowLoad) return;
 

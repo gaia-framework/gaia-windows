@@ -29,3 +29,43 @@ public sealed record WorkflowTeamSelection(string Id, int Revision, string Label
         node["teamRevision"] = Revision;
     }
 }
+
+public sealed class WorkflowTeamBindings(WorkflowTemplatePreview preview, TeamCapabilities? capabilities)
+{
+    public JsonObject Bindings { get; } = new();
+
+    public string? ProjectId { get; private set; }
+
+    public IReadOnlyList<WorkflowTeamSelection> Choices { get; private set; } = Available(capabilities, null);
+
+    private static WorkflowTeamSelection[] Available(TeamCapabilities? teams, string? projectId) =>
+        WorkflowTeamSelection.Options(teams, projectId).Where(item => item.Id.Length > 0 && item.Revision > 0).ToArray();
+
+    public void ChangeProject(string? id)
+    {
+        if (ProjectId == id) return;
+
+        ProjectId = id;
+        Choices = Available(capabilities, id);
+        foreach (var field in preview.Fields)
+        {
+            if (field.TeamRevisionSlot == null) continue;
+
+            Bindings.Remove(field.Id);
+            Bindings.Remove(field.TeamRevisionSlot);
+        }
+    }
+
+    public WorkflowTeamSelection? Selected(WorkflowTemplateField field) =>
+        Choices.FirstOrDefault(team => team.Id == Bindings[field.Id]?.GetValue<string>() &&
+            team.Revision == Bindings[field.TeamRevisionSlot!]?.GetValue<int>());
+
+    public void Choose(WorkflowTemplateField field, WorkflowTeamSelection team)
+    {
+        if (field.TeamRevisionSlot == null || !Choices.Contains(team))
+            throw new FormatException("Choose a saved team in the selected project.");
+
+        Bindings[field.Id] = team.Id;
+        Bindings[field.TeamRevisionSlot] = team.Revision;
+    }
+}
