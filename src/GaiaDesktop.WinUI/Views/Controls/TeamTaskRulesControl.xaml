@@ -8,11 +8,11 @@
     </UserControl.Resources>
     <Expander Header="Evidence and limits" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="8">
-            <TextBox Header="Exact result (optional)" PlaceholderText="e.g. 42" AcceptsReturn="True" TextWrapping="Wrap"
+            <TextBox Header="Exact result (optional)" IsEnabled="{Binding CanUseExactResult}" PlaceholderText="e.g. 42" AcceptsReturn="True" TextWrapping="Wrap"
                      MaxLength="2000" Text="{Binding ExpectedResult, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-            <TextBlock Text="Automatic mode can accept an exact text match when no findings or artifacts are required. Leave blank for manual review."
+            <TextBlock Text="Choose exact text or structured fields. Clear one to use the other. Automatic mode can accept an exact match without required findings or artifacts."
                        TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
-            <Expander Header="Structured result" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+            <Expander Header="{Binding SchemaLabel}" IsEnabled="{Binding CanUseSchema}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Use up to 12 fields in place of an exact result. The server checks names and types. You still assess the content."
                                TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />

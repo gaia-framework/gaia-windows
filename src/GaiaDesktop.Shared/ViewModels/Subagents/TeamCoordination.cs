@@ -24,6 +24,8 @@ public sealed record TeamProjectOption(string? Id, string Name)
 public sealed partial class TeamTaskRules : ObservableObject
 {
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddFieldCommand))]
+    [NotifyPropertyChangedFor(nameof(CanUseSchema))]
     public partial string ExpectedResult { get; set; } = "";
 
     [ObservableProperty]

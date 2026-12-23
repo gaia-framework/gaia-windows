@@ -288,6 +288,21 @@ public sealed partial class SubagentsClientTests
     }
 
     [Fact]
+    public void ChangingTheRuleTypeRequiresClearingThePreviousChoice()
+    {
+        var rules = new TeamTaskRules { ExpectedResult = "42" };
+        Assert.False(rules.CanUseSchema);
+        Assert.False(rules.AddFieldCommand.CanExecute(null));
+        rules.ExpectedResult = "";
+        Assert.True(rules.AddFieldCommand.CanExecute(null));
+        rules.AddFieldCommand.Execute(null);
+        Assert.Equal("Structured result (1)", rules.SchemaLabel);
+        Assert.False(rules.CanUseExactResult);
+        rules.RemoveFieldCommand.Execute(Assert.Single(rules.Fields));
+        Assert.True(rules.CanUseExactResult);
+    }
+
+    [Fact]
     public void WorkflowTeamRequiresTheCapabilityAndPinsTheChosenRevision()
     {
         var capabilities = new TeamCapabilities(true, false,

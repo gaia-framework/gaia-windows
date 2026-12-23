@@ -28,21 +28,34 @@ public sealed partial class TeamTaskRules
     [ObservableProperty]
     public partial string RequestLimit { get; set; } = "";
 
-    private bool CanAddField() => Fields.Count < FieldLimit;
+    public bool CanUseSchema => string.IsNullOrWhiteSpace(ExpectedResult);
+
+    public bool CanUseExactResult => Fields.Count == 0;
+
+    public string SchemaLabel => CanUseExactResult ? "Structured result" : $"Structured result ({Fields.Count})";
+
+    private bool CanAddField() => CanUseSchema && Fields.Count < FieldLimit;
+
+    private void NotifyFieldsChanged()
+    {
+        OnPropertyChanged(nameof(CanUseExactResult));
+        OnPropertyChanged(nameof(SchemaLabel));
+        AddFieldCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand(CanExecute = nameof(CanAddField))]
     private void AddField()
     {
         if (!CanAddField()) return;
         Fields.Add(new());
-        AddFieldCommand.NotifyCanExecuteChanged();
+        NotifyFieldsChanged();
     }
 
     [RelayCommand]
     private void RemoveField(TeamResultField field)
     {
         Fields.Remove(field);
-        AddFieldCommand.NotifyCanExecuteChanged();
+        NotifyFieldsChanged();
     }
 
     private int? ReadRequestLimit()

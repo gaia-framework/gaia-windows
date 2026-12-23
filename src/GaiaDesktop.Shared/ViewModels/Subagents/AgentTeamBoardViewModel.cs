@@ -440,7 +440,8 @@ public sealed partial class AgentTeamBoardViewModel(
         {
             var previous = Latest(Tasks.FirstOrDefault(item => item.Key == task.Key));
             var latest = Latest(task);
-            return previous?.Status != latest?.Status || previous?.CompletedAt != latest?.CompletedAt
+            return previous?.ChildRunId != latest?.ChildRunId || previous?.Attempt != latest?.Attempt
+                || previous?.Status != latest?.Status || previous?.CompletedAt != latest?.CompletedAt
                 || previous?.Model != latest?.Model || previous?.FallbackReason != latest?.FallbackReason;
         });
     }
@@ -468,6 +469,17 @@ public sealed partial class AgentTeamBoardViewModel(
         MoreEvents = page.NextCursor != null;
     }
 
+    private static bool SameReview(TeamTask? previous, TeamTask? current)
+    {
+        if (previous == null || current == null || previous.Key != current.Key ||
+            previous.Revision != current.Revision || previous.State != current.State)
+            return false;
+
+        var before = Latest(previous);
+        var after = Latest(current);
+        return before?.ChildRunId == after?.ChildRunId && before?.Attempt == after?.Attempt;
+    }
+
     private void ShowBoard(TeamBoard? current, string? select)
     {
         var previous = SelectedTask;
@@ -481,7 +493,7 @@ public sealed partial class AgentTeamBoardViewModel(
         if (current != null) Objective = current.Objective;
         Tasks = current?.Tasks ?? [];
         SelectedTask = Tasks.FirstOrDefault(item => item.Key == select) ?? (Tasks.Count > 0 ? Tasks[0] : null);
-        if (previous != null && SelectedTask?.Key == previous.Key && SelectedTask.Revision == previous.Revision)
+        if (SameReview(previous, SelectedTask))
         {
             (Reason, Finding, RevisedInstructions, SummaryFinding) = draft;
             AdditionalFindings.Clear();

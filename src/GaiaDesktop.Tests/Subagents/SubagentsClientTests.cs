@@ -397,13 +397,14 @@ public sealed partial class SubagentsClientTests
     {
         var revision = 1;
         var taskRevision = 1;
+        var childId = "child";
         using var http = new HttpClient(new Handler(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/agent-teams")
                 return Task.FromResult(Json("""{"enabled":true,"messaging":true,"presets":[]}"""));
             var board = new TeamBoard("parent", "Verify", revision, "active", [new("review", "Review")],
                 [new("A", "review", "Check", "Verified", [], taskRevision, "review",
-                    [new(1, "worker", "child", "completed", [], "Validated")])], 0,
+                    [new(1, "worker", childId, "completed", [], "Validated")])], 0,
                 [new("note", "A", "B", "Read the evidence", DateTimeOffset.UtcNow)]);
             return Task.FromResult(Json(JsonSerializer.Serialize(board, GaiaJson.Options)));
         }));
@@ -422,6 +423,13 @@ public sealed partial class SubagentsClientTests
         Assert.Equal("View peer messages (1)", model.MessageLink);
         Assert.Equal("Test passed", model.Reason);
         Assert.Equal("The result is reproducible", model.Finding);
+        childId = "replacement";
+        revision++;
+        await model.RefreshAsync();
+        Assert.Empty(model.Reason);
+        Assert.Empty(model.Finding);
+        model.Reason = "Checked replacement";
+        model.Finding = "Updated evidence";
         revision++;
         taskRevision++;
         await model.RefreshAsync();
