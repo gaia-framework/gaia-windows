@@ -84,14 +84,65 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             var activity = (sender as FrameworkElement)?.DataContext as GaiaDesktop.Shared.ViewModels.Subagents.SubagentActivityMessageViewModel;
             if (!ChatViewModel.HasConversationSubagents) return;
-            var dialog = new Dialogs.SubagentDetailsDialog(ChatViewModel.ConversationSubagents,
-                (DataTemplateSelector)Resources["ChatMessageTemplateSelector"], conversationOverview: true,
-                inspectionParentRunId: activity?.ParentRunId, focusedWorkerIds: activity?.Workers.Select(worker => worker.Id).ToHashSet())
+            var parents = ChatViewModel.SubagentTaskGroups.Select(group => group.Team)
+                .OfType<GaiaDesktop.Shared.ViewModels.Subagents.TeamParent>().ToList();
+            var parentId = activity?.ParentRunId;
+            var focus = activity?.Workers.Select(worker => worker.Id).ToHashSet();
+            var openTeam = activity?.Team != null || (activity == null && parents.Count > 0);
+            var conversation = ChatViewModel.CurrentConversation.Id;
+
+            async Task<bool> ShowWorkersAsync(string? assignmentId)
+            {
+                if (ChatViewModel.ConversationSubagents.Count == 0) return false;
+                var dialog = new Dialogs.SubagentDetailsDialog(ChatViewModel.ConversationSubagents,
+                    (DataTemplateSelector)Resources["ChatMessageTemplateSelector"], conversationOverview: true,
+                    inspectionParentRunId: parentId, focusedWorkerIds: focus, teamInspection: openTeam, initialAssignment: assignmentId)
+                { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+                RoutedEventHandler closeOnUnload = (_, _) => dialog.Hide();
+                Unloaded += closeOnUnload;
+                try { return await dialog.ShowAsync() == ContentDialogResult.Primary; }
+                finally
+                {
+                    Unloaded -= closeOnUnload;
+                    dialog.EndInspection();
+                }
+            }
+
+            if (!openTeam)
+            {
+                await ShowWorkersAsync(null);
+                return;
+            }
+
+            using var team = new Dialogs.AgentTeamDialog(parents, parentId, ChatViewModel.ConversationSubagents,
+                canInspectRuns: ChatViewModel.Inspector is { Valid: true })
             { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-            RoutedEventHandler closeOnUnload = (_, _) => dialog.Hide();
-            Unloaded += closeOnUnload;
-            try { await dialog.ShowAsync(); }
-            finally { Unloaded -= closeOnUnload; dialog.EndInspection(); }
+            RoutedEventHandler closeTeam = (_, _) => team.Hide();
+            void CheckParent(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+            {
+                if (conversation != ChatViewModel.CurrentConversation.Id || ChatViewModel.SubagentTaskGroups.Count == 0) team.Hide();
+            }
+            while (IsLoaded && conversation == ChatViewModel.CurrentConversation.Id && ChatViewModel.SubagentTaskGroups.Count > 0)
+            {
+                Unloaded += closeTeam;
+                ChatViewModel.SubagentTaskGroups.CollectionChanged += CheckParent;
+                try { await team.ShowAsync(); }
+                finally
+                {
+                    Unloaded -= closeTeam;
+                    ChatViewModel.SubagentTaskGroups.CollectionChanged -= CheckParent;
+                }
+                if (!IsLoaded || conversation != ChatViewModel.CurrentConversation.Id) return;
+                if (team.InspectionId is { } inspectionId && ChatViewModel.Inspector is { Valid: true } inspector)
+                {
+                    await inspector.OpenAsync(inspectionId);
+                    return;
+                }
+                if (team.WorkerId == null || !ChatViewModel.ConversationSubagents.Any(item => item.Id == team.WorkerId)) return;
+                parentId = team.ParentRunId;
+                focus = [team.WorkerId];
+                if (!await ShowWorkersAsync(team.ChildRunId)) return;
+            }
         }
 
         private void InteractiveLoaded(object sender, RoutedEventArgs e)

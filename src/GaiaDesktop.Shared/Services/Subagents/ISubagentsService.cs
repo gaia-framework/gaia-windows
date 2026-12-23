@@ -4,13 +4,20 @@ using Gaia.Sdk.Contracts.Models.Chat;
 
 namespace GaiaDesktop.Shared.Services.Subagents;
 
-public sealed record SubagentActivity(RunDto ParentRun, IReadOnlyList<SubagentDto> Workers);
+public sealed record SubagentActivity(RunDto ParentRun, IReadOnlyList<SubagentDto> Workers)
+{
+    public TeamSummary? Team { get; init; }
+
+    public bool TeamMode { get; init; }
+}
 public sealed record SubagentDetail(SubagentDto Worker, IReadOnlyList<RunDto> Runs, IReadOnlyList<ChatMessage> Messages, RunRecoveryResponseDto? Recovery);
 
 public sealed record SubagentFollowUpOperation(string Text, string Key, string? ParentRunId = null);
 
 public interface ISubagentsService
 {
+    Task<bool> SupportsAgentTeamsAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     SubagentFollowUpOperation? GetPendingFollowUp(string id) => null;
     Task<string?> GetActiveParentRunIdAsync(string conversationId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     Task<SubagentActivity> GetActivityAsync(string conversationId, string parentRunId, CancellationToken cancellationToken = default) =>

@@ -9,6 +9,57 @@ namespace GaiaDesktop.Tests.Subagents;
 
 public sealed class SubagentsServiceTests
 {
+    [Theory]
+    [InlineData(200, """{"enabled":true,"presets":[]}""", true)]
+    [InlineData(200, """{"enabled":false,"presets":[]}""", false)]
+    [InlineData(200, "Malformed body", false)]
+    [InlineData(404, "", false)]
+    [InlineData(503, "", false)]
+    public async Task LiveRequiresAnEnabledTeamProbe(int status, string body, bool expected)
+    {
+        var service = Create(request =>
+        {
+            Assert.Equal("/agent-teams", request.RequestUri!.PathAndQuery);
+            return new((HttpStatusCode)status) { Content = new StringContent(body) };
+        });
+        Assert.Equal(expected, await service.SupportsAgentTeamsAsync());
+    }
+
+    [Fact]
+    public async Task TeamDiscoveryAllowsLiveAfterTimeoutButHonorsCancellation()
+    {
+        var service = Create(_ => throw new TaskCanceledException());
+        Assert.False(await service.SupportsAgentTeamsAsync());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.SupportsAgentTeamsAsync(new(true)));
+    }
+
+    [Fact]
+    public async Task DirectAnswersDoNotLeaveEmptyTeamCardsInHistory()
+    {
+        var service = Create(request => request.RequestUri!.AbsolutePath == "/runs"
+            ? Json("""
+                {"runs":[{"id":"active","conversationId":"chat","status":"running"},
+                         {"id":"direct","conversationId":"chat","status":"completed"}]}
+                """)
+            : Json("""{"teamMode":true,"subagents":[]}"""));
+
+        var activity = Assert.Single(await service.ListActivitiesAsync("chat"));
+        Assert.True(activity.TeamMode);
+        Assert.Equal("active", activity.ParentRun.Id);
+    }
+
+    [Fact]
+    public async Task BoardsRemainDiscoverableWithNoWorkers()
+    {
+        var service = Create(request => request.RequestUri!.AbsolutePath == "/runs"
+            ? Json("""{"runs":[{"id":"parent","conversationId":"chat","status":"running"}]}""")
+            : Json("""{"team":{"objective":"Investigate","revision":2,"status":"active"},"subagents":[]}"""));
+        var activity = Assert.Single(await service.ListActivitiesAsync("chat"));
+        Assert.True(activity.TeamMode);
+        Assert.Empty(activity.Workers);
+        Assert.Equal("Investigate", activity.Team?.Objective);
+    }
+
     [Fact]
     public async Task ActiveParentDiscoveryIncludesNewRunsBeforeTheyHaveWorkersAndRejectsForeignOrChildRuns()
     {
@@ -249,7 +300,8 @@ public sealed class SubagentsServiceTests
     {
         var http = new HttpClient(new Handler(callback));
         var endpoint = new Endpoint(); var token = suppliedToken ?? new Token(); var refresh = new Refresh();
-        return new(new SubagentsClient(http, endpoint, token, refresh), new RunsClient(http, endpoint, token, refresh), new ConversationsClient(http, endpoint, token, refresh), token, endpoint);
+        return new(new SubagentsClient(http, endpoint, token, refresh), new RunsClient(http, endpoint, token, refresh),
+            new ConversationsClient(http, endpoint, token, refresh), token, endpoint, new AgentTeamsClient(http, endpoint, token, refresh));
     }
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> callback) : HttpMessageHandler

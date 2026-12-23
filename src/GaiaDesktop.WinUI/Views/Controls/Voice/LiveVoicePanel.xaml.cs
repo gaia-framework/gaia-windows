@@ -250,29 +250,57 @@ public sealed partial class LiveVoicePanel : UserControl
             || !IsLoaded || !owner.Tasks.Contains(task) || !ReferenceEquals(ViewModel, owner))
             return null;
 
-        var children = new Dialogs.SubagentDetailsDialog(activity.ConversationWorkers, artifactData: owner.TaskData,
-            inspectionParentRunId: activity.ParentRunId, focusedWorkerIds: activity.Workers.Select(worker => worker.Id).ToHashSet(),
-            refreshOverview: activity.LoadConversationOverviewAsync)
-        {
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme
-        };
+        var focus = activity.Workers.Select(worker => worker.Id).ToHashSet();
+        bool Current() => IsLoaded && owner.Tasks.Contains(task) && ReferenceEquals(ViewModel, owner);
 
-        void ScopeChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
+        async Task<bool> ShowWorkersAsync(string? assignmentId)
         {
-            if (!owner.Tasks.Contains(task))
-                children.Hide();
+            if (activity.ConversationWorkers.Count == 0) return false;
+            var children = new Dialogs.SubagentDetailsDialog(activity.ConversationWorkers, artifactData: owner.TaskData,
+                inspectionParentRunId: activity.ParentRunId, focusedWorkerIds: focus,
+                refreshOverview: activity.LoadConversationOverviewAsync, teamInspection: activity.Team != null, initialAssignment: assignmentId)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme
+            };
+
+            void ScopeChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
+            {
+                if (!Current()) children.Hide();
+            }
+
+            owner.Tasks.CollectionChanged += ScopeChanged;
+            try { return await children.ShowAsync() == ContentDialogResult.Primary; }
+            finally
+            {
+                owner.Tasks.CollectionChanged -= ScopeChanged;
+                children.EndInspection();
+            }
         }
 
-        owner.Tasks.CollectionChanged += ScopeChanged;
-        try
+        if (activity.Team is { } parent)
         {
-            await children.ShowAsync();
+            using var team = new Dialogs.AgentTeamDialog(new[] { parent }, parent.Id, activity.ConversationWorkers,
+                activity.LoadConversationOverviewAsync)
+            { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            void CloseIfRemoved(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
+            {
+                if (!Current()) team.Hide();
+            }
+            while (Current())
+            {
+                owner.Tasks.CollectionChanged += CloseIfRemoved;
+                try { await team.ShowAsync(); }
+                finally { owner.Tasks.CollectionChanged -= CloseIfRemoved; }
+                if (!Current() || team.WorkerId == null) return null;
+                focus = [team.WorkerId];
+                if (!await ShowWorkersAsync(team.ChildRunId)) break;
+            }
         }
-        finally
+        else
         {
-            owner.Tasks.CollectionChanged -= ScopeChanged;
-            children.EndInspection();
+            if (activity.ConversationWorkers.Count == 0) return null;
+            await ShowWorkersAsync(null);
         }
 
         return owner.Tasks.Contains(task) ? task.RunId : null;

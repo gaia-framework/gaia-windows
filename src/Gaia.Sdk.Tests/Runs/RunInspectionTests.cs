@@ -112,8 +112,34 @@ public sealed class RunInspectionTests
 
         var sample = await client.GetRunEvaluationSampleAsync("r");
 
+        Assert.Null(sample.Team);
         Assert.Equal("custom_1", Assert.Single(sample.Tools).Tool);
         Assert.DoesNotContain("private", JsonSerializer.Serialize(sample, GaiaJson.Options));
+    }
+
+    [Fact]
+    public async Task TeamEvaluationExportsOnlyReviewedCountsAndOptionalUsage()
+    {
+        var client = Client(_ => """
+            {"version":1,"status":"completed","partial":false,"prompt":"private","approvals":[],"children":[],
+            "tools":[{"tool":"team_decide","status":"completed","input":"private"}],
+            "team":{"status":"partial","tasks":3,"accepted":2,"abandoned":1,"attempts":4,"retries":1,
+            "dependencies":2,"messages":3,"delivered":1,"taskDescriptions":["private"],"findings":["private"],
+            "reasoning":"private","notes":["private"],"tree":{"partial":false,"runId":"private","inputTokens":82,"outputTokens":14,"reportedCostMicroUnits":0}}}
+            """);
+        var sample = await client.GetRunEvaluationSampleAsync("r");
+        var team = Assert.IsType<RunEvaluationTeam>(sample.Team);
+
+        Assert.Equal("partial", team.Status);
+        Assert.Equal((3, 2, 1, 4, 1), (team.Tasks, team.Accepted, team.Abandoned, team.Attempts, team.Retries));
+        Assert.Equal((2, 3, 1), (team.Dependencies, team.Messages, team.Delivered));
+        Assert.Equal(new RunEvaluationTreeUsage(false, 82, 14, 0), team.Tree);
+        Assert.Equal("team_decide", Assert.Single(sample.Tools).Tool);
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(sample, GaiaJson.Options));
+
+        var usage = JsonSerializer.Deserialize<RunEvaluationTreeUsage>("""{"partial":true}""", GaiaJson.Options);
+        Assert.Equal(new RunEvaluationTreeUsage(true), usage);
+        Assert.Equal("""{"partial":true}""", JsonSerializer.Serialize(usage, GaiaJson.Options));
     }
 
     [Fact]

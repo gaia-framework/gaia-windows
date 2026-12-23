@@ -1,0 +1,493 @@
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Gaia.Sdk.Contracts.Dto.Subagents;
+using Gaia.Sdk.Core;
+using Gaia.Sdk.Subagents;
+using GaiaDesktop.Shared.Services.Subagents;
+using GaiaDesktop.Shared.Services.Assistants;
+using GaiaDesktop.Shared.Services.Media;
+
+namespace GaiaDesktop.Shared.ViewModels.Subagents;
+
+public sealed record TeamParent(string Id, string Title, string Status, bool HasBoard)
+{
+    public string Label => $"{Title}  ·  {TeamLabels.State(Status)}";
+}
+
+public sealed partial class TeamEvidence(TeamInput source, string text) : ObservableObject
+{
+    public TeamInput Source { get; } = source;
+    public string Text { get; } = text;
+
+    [ObservableProperty]
+    public partial bool Include { get; set; }
+}
+
+public sealed partial class AgentTeamBoardViewModel(
+    IAgentTeamsClient client, ISubagentsService subagents, IReadOnlyList<TeamParent> parents,
+    ObservableCollection<SubagentWorkerViewModel> workers, IAssistantService? assistants = null,
+    bool canInspectRuns = false, IMediaService? media = null) : ObservableObject, IDisposable
+{
+    private readonly CancellationTokenSource lifetime = new();
+    private sealed record PendingMutation(string ParentId, string TaskKey, string Action, string Signature,
+        string Key, Func<string, CancellationToken, Task> Send);
+
+    private readonly List<PendingMutation> pending = [];
+    private CancellationTokenSource? polling;
+    private Task parentRefresh = Task.CompletedTask;
+    private TeamTask? selectedTask;
+    private TeamParent? parent;
+    private TeamBoard? board;
+    private int cursor;
+    private (int Revision, string Key)? editing;
+
+    public IReadOnlyList<TeamParent> Parents => parents;
+
+    public bool MultipleParents => Parents.Count > 1;
+
+    public ObservableCollection<SubagentWorkerViewModel> Workers => workers;
+
+    public ObservableCollection<TeamEventRow> Events { get; } = [];
+
+    public bool CanInspectRuns => canInspectRuns;
+
+    public sealed record TeamEventRow(string Text, string Detail, string? Reason, TeamAttempt? Target)
+    {
+        public bool CanOpen => Target != null;
+    }
+
+    public TeamParent? Parent
+    {
+        get => parent;
+        set
+        {
+            if (Busy || value == null || !SetProperty(ref parent, value)) return;
+            OnPropertyChanged(nameof(RetryLabel));
+            board = null;
+            cursor = 0;
+            Events.Clear();
+            Notice = "";
+            MoreEvents = false;
+            ClearEditor();
+            ShowBoard(null, null);
+            parentRefresh = RefreshAsync();
+        }
+    }
+
+    public TeamTask? SelectedTask
+    {
+        get => selectedTask;
+        set
+        {
+            if (!SetProperty(ref selectedTask, value)) return;
+            Reason = Finding = "";
+            SummaryFinding = value == null ? null : new(media, lifetime.Token);
+            AdditionalFindings.Clear();
+            RevisedInstructions = value?.Instructions ?? "";
+            Evidence = value == null ? [] : Tasks.Where(prerequisite => value.DependsOn.Contains(prerequisite.Key))
+                .SelectMany(prerequisite => (prerequisite.Findings ?? []).Select(finding =>
+                    new TeamEvidence(new(prerequisite.Key, prerequisite.Revision, finding.Key),
+                        $"{prerequisite.Key} · {finding.Key} — {finding.Text}"))).ToArray();
+            NotifySelection();
+        }
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Ready))]
+    public partial bool Busy { get; private set; }
+
+    [ObservableProperty]
+    public partial string Notice { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial IReadOnlyList<TeamTask> Tasks { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<TeamEvidence> Evidence { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial string Objective { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string TaskKey { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string RoleName { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Instructions { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Acceptance { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool AllowMessages { get; set; }
+
+    [ObservableProperty]
+    public partial string Reason { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Finding { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string RevisedInstructions { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool Messaging { get; private set; }
+
+    [ObservableProperty]
+    public partial bool MoreEvents { get; private set; }
+
+    public bool Ready => !Busy;
+
+    public bool CanPlan => board == null && Parent is { HasBoard: false, Status: "running" or "queued" };
+
+    public bool Active => board?.Status == "active" || CanPlan;
+
+    public bool HasTasks => Tasks.Count > 0;
+
+    private PendingMutation? Unconfirmed => pending.FirstOrDefault(item => item.ParentId == parent?.Id);
+
+    public string RetryLabel => Unconfirmed is { } item ? $"Retry {item.Action} for {item.TaskKey}" : "";
+
+    public bool CanInspect(string workerId)
+    {
+        if (Workers.Any(worker => worker.Id == workerId)) return true;
+        Notice = "This worker’s history is unavailable. Refresh the team and try again.";
+        return false;
+    }
+
+    private bool AttemptsRemaining => EffectiveLimits == null || SelectedTask?.Attempts.Count < EffectiveLimits.MaxAttempts;
+
+    public bool CanAssign => Active && SelectedTask?.State == "ready" && AttemptsRemaining;
+
+    public bool CanStop => Active && SelectedTask?.State == "assigned" && SelectedTask.Attempts.Count > 0;
+
+    public bool CanDecide => Active && SelectedTask?.State is "review" or "blocked" or "ready" or "waiting";
+
+    private static TeamAttempt? Latest(TeamTask? task) => task?.Attempts is { Count: > 0 } attempts ? attempts[^1] : null;
+
+    private TeamAttempt? LatestAttempt => Latest(SelectedTask);
+
+    public bool CanAccept => CanDecide && SelectedTask?.State == "review" && LatestAttempt?.Status == "completed";
+
+    public bool CanRevise => CanDecide && SelectedTask?.Attempts.Count > 0 && AttemptsRemaining;
+
+    public bool CanEdit => CanDecide && SelectedTask?.State != "review";
+
+    public int AcceptedCount => Tasks.Count(task => task.State == "accepted");
+
+    public string Summary => board == null ? CanPlan ? "Add a task to start a plan." : "No team plan was created." :
+        $"{TeamLabels.State(board.Status)}  ·  {AcceptedCount} of {Tasks.Count} accepted";
+
+    private string RoleNameFor(string key) => board?.Roles.FirstOrDefault(role => role.Key == key)?.Name ?? key;
+
+    public string TaskSummary => SelectedTask is { } task ? $"{task.Key}  ·  {TeamLabels.State(task.State)}  ·  {RoleNameFor(task.Role)}" : "";
+
+    public IReadOnlyList<TeamDependency> Links => Tasks.Where(item => SelectedTask?.DependsOn.Contains(item.Key) == true)
+        .Select(item => new TeamDependency(item)).ToArray();
+
+    public IReadOnlyList<TeamDependency> Dependents => Tasks.Where(item => SelectedTask != null && item.DependsOn.Contains(SelectedTask.Key))
+        .Select(item => new TeamDependency(item)).ToArray();
+
+    public bool HasLinks => Links.Count > 0;
+
+    public bool HasDependents => Dependents.Count > 0;
+
+    public string NotePolicy => SelectedTask?.AllowMessages == true
+        ? "This task allows peer messages with other opted-in tasks." : "";
+
+    public string AssignmentHint => SelectedTask != null && board?.Roles.FirstOrDefault(role => role.Key == SelectedTask.Role) is { } role
+        ? role.SubagentId is { } id ? $"Reuse {WorkerName(id)} and its history." : $"Start a fresh worker for {role.Name}." : "";
+
+    public sealed record TeamApproval(string Label, TeamAttempt Target);
+
+    public IReadOnlyList<TeamApproval> Approvals => Tasks.Where(task => task.State == "assigned").SelectMany(task => task.Attempts
+        .Where(attempt => Workers.Any(worker => worker.Id == attempt.SubagentId &&
+            worker.CurrentRunId == attempt.ChildRunId && worker.StatusLabel == "Needs approval"))
+        .Select(attempt => new TeamApproval($"Review {task.Key} · {WorkerName(attempt.SubagentId)}", attempt))).ToArray();
+
+    public bool NeedsApproval => Approvals.Count != 0;
+
+    public string EvidenceSummary => SelectedTask is not { } task ? "" : string.Join(Environment.NewLine,
+        task.Attempts.Reverse().Select(attempt => string.Join(Environment.NewLine, new[]
+        {
+            $"Attempt {attempt.Attempt}  ·  {TeamLabels.State(attempt.Status)}  ·  {WorkerName(attempt.SubagentId)}",
+            attempt.Result, attempt.Reason, attempt.Inputs.Count > 0
+                ? "Inputs — " + string.Join(", ", attempt.Inputs.Select(input => $"{input.TaskKey} / {input.FindingKey} (revision {input.Revision})"))
+                : null
+        }.Where(item => !string.IsNullOrWhiteSpace(item))))
+        .Concat((task.Findings ?? []).Select(finding => $"{finding.Key} — {finding.Text}" +
+            (finding.MediaIds is { Count: > 0 } media ? $" · {media.Count} media {(media.Count == 1 ? "item" : "items")} in the attempt" : ""))));
+
+    public string Roles => board == null ? "" : string.Join(Environment.NewLine, board.Roles.Select(role =>
+    {
+        var name = role.SubagentId == null ? "Fresh worker" : WorkerName(role.SubagentId);
+        var assistant = Assistants.FirstOrDefault(option => option.Id == role.AssistantId)?.Label;
+        var model = Workers.FirstOrDefault(worker => worker.Id == role.SubagentId)?.ProviderModelLabel;
+        return string.Join(" · ", new[] { role.Name, name == role.Name ? null : name,
+            role.AssistantId == null ? model ?? "Parent model" : assistant ?? "Saved assistant" }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+    }));
+
+    public sealed record PeerMessage(string Route, string Delivery, string Text);
+
+    public IReadOnlyList<PeerMessage> Notes => board?.Notes.Select(note => new PeerMessage(
+        $"{NoteSource(note.From)} → {NoteSource(note.To)}",
+        $"{note.CreatedAt.LocalDateTime:g}  ·  {(note.DeliveredAt == null ? "Pending" : "Delivered")}",
+        note.Text)).ToArray() ?? [];
+
+    public bool NoNotes => board?.Notes.Count is null or 0;
+
+    public string MessageLink
+    {
+        get
+        {
+            if (SelectedTask == null || board == null) return "";
+            var count = board.Notes.Count(note => note.From == SelectedTask.Key || note.To == SelectedTask.Key);
+            return count == 0 ? "" : $"View peer messages ({count})";
+        }
+    }
+
+    private string NoteSource(string key) => Tasks.FirstOrDefault(task => task.Key == key) is { } task
+        ? $"{RoleNameFor(task.Role)} ({key})" : key;
+
+    private string WorkerName(string id) => Workers.FirstOrDefault(worker => worker.Id == id)?.DisplayName ?? id;
+
+    public async Task InitializeAsync(string? parentId)
+    {
+        try
+        {
+            var capabilities = await client.GetCapabilitiesAsync(lifetime.Token);
+            lifetime.Token.ThrowIfCancellationRequested();
+            messagingAvailable = capabilities?.Messaging == true;
+            limits = capabilities?.Limits;
+            if (assistants != null) Assistants = TeamAssistantOption.From(await assistants.GetAssistantsAsync().WaitAsync(lifetime.Token));
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception error)
+        {
+            Notice = error.Message;
+        }
+        if (lifetime.IsCancellationRequested || Parents.Count == 0) return;
+        Parent = Parents.FirstOrDefault(item => item.Id == parentId) ?? Parents[0];
+        await parentRefresh;
+    }
+
+    [RelayCommand]
+    public Task RefreshAsync() => ExecuteAsync((id, token) => ReadAsync(id, token));
+
+    // Scheduled reads never disable the editor or swallow a click. A user action supersedes
+    // the in-flight read, including any pending page of events.
+    public async Task PollAsync(CancellationToken token)
+    {
+        if (Busy || polling != null || Parent == null || lifetime.IsCancellationRequested) return;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, token);
+        polling = source;
+        try
+        {
+            await ReadAsync(Parent.Id, source.Token);
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!source.IsCancellationRequested) Notice = error.Message;
+        }
+        finally
+        {
+            polling = null;
+        }
+    }
+
+    private async Task ReadAsync(string id, CancellationToken token, string? select = null)
+    {
+        try
+        {
+            var current = await client.GetBoardAsync(id, token);
+            token.ThrowIfCancellationRequested();
+            if (id != Parent?.Id || current.RootRunId != id) throw new InvalidDataException("Team ownership changed.");
+            if (board?.Revision > current.Revision) return;
+            if (board?.Revision != current.Revision || select != null || current.Tasks.Any(task => task.State == "assigned"
+                && Latest(Tasks.FirstOrDefault(previous => previous.Key == task.Key))?.Status != Latest(task)?.Status))
+                ShowBoard(current, select ?? SelectedTask?.Key);
+            if (cursor < current.Sequence) await EventsAsync(id, token);
+            OnPropertyChanged(nameof(Approvals));
+            OnPropertyChanged(nameof(NeedsApproval));
+        }
+        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.NotFound && board == null && Parent is { HasBoard: false })
+        {
+            // A team-enabled parent may answer directly without ever creating a board.
+        }
+    }
+
+    [RelayCommand]
+    private Task LoadEventsAsync() => ExecuteAsync(EventsAsync);
+
+    private async Task EventsAsync(string id, CancellationToken token)
+    {
+        var page = await client.GetEventsAsync(id, cursor, 50, token);
+        token.ThrowIfCancellationRequested();
+        if (Parent?.Id != id) return;
+        foreach (var item in page.Items.Where(item => item.Sequence > cursor))
+        {
+            // Historical events can predate attempt references. Never link those events to the latest child.
+            var target = item.ChildRunId == null ? null : Tasks.Where(task => item.TaskKey == null || task.Key == item.TaskKey)
+                .SelectMany(task => task.Attempts).FirstOrDefault(attempt => attempt.ChildRunId == item.ChildRunId
+                    && (item.Attempt == null || attempt.Attempt == item.Attempt));
+            var title = TeamLabels.Activity(item.Kind);
+            if (!string.IsNullOrWhiteSpace(item.TaskKey)) title += $" · {item.TaskKey}";
+            var details = $"{TeamLabels.Actor(item.Actor)} · {item.CreatedAt.LocalDateTime:g}";
+            Events.Insert(0, new(title, details, item.Reason, target));
+            cursor = item.Sequence;
+        }
+        MoreEvents = page.NextCursor != null;
+    }
+
+    private void ShowBoard(TeamBoard? current, string? select)
+    {
+        var previous = SelectedTask;
+        var draft = (Reason, Finding, RevisedInstructions, SummaryFinding);
+        var otherFindings = AdditionalFindings.ToArray();
+        var included = Evidence.Where(item => item.Include).Select(item => item.Source).ToHashSet();
+        board = current;
+        if (current != null) Objective = current.Objective;
+        Tasks = current?.Tasks ?? [];
+        SelectedTask = Tasks.FirstOrDefault(item => item.Key == select) ?? (Tasks.Count > 0 ? Tasks[0] : null);
+        if (previous != null && SelectedTask?.Key == previous.Key && SelectedTask.Revision == previous.Revision)
+        {
+            (Reason, Finding, RevisedInstructions, SummaryFinding) = draft;
+            AdditionalFindings.Clear();
+            foreach (var item in otherFindings) AdditionalFindings.Add(item);
+            foreach (var item in Evidence) item.Include = included.Contains(item.Source);
+        }
+        UpdateOptions();
+        foreach (var name in new[] { nameof(AcceptedCount), nameof(Active), nameof(CanPlan), nameof(HasTasks), nameof(Summary), nameof(Roles), nameof(Notes), nameof(NoNotes) })
+            OnPropertyChanged(name);
+        NotifySelection();
+    }
+
+    private void NotifySelection()
+    {
+        foreach (var name in new[] { nameof(TaskSummary), nameof(Links), nameof(Dependents), nameof(HasLinks), nameof(HasDependents),
+            nameof(NotePolicy), nameof(MessageLink), nameof(AssignmentHint), nameof(EvidenceSummary), nameof(CanAssign), nameof(CanStop),
+            nameof(CanAccept), nameof(CanDecide), nameof(CanRevise), nameof(CanEdit) })
+            OnPropertyChanged(name);
+    }
+
+    [RelayCommand]
+    private Task AssignAsync() => ExecuteAsync(async (id, token) =>
+    {
+        if (!CanAssign || SelectedTask is not { } task) return;
+        var role = board!.Roles.Single(item => item.Key == task.Role);
+        if (Evidence.Count(item => item.Include) > 8) throw new InvalidOperationException("Choose up to eight findings.");
+        var assignment = new TeamAssignment(task.Revision, role.BindingRevision ?? 1,
+            Evidence.Where(item => item.Include).Select(item => item.Source).ToArray());
+        await SendAsync(id, task.Key, "assignment", assignment,
+            (request, ct) => client.AssignAsync(id, task.Key, assignment, request, ct), token);
+        await ReadAsync(id, token, task.Key);
+    });
+
+    [RelayCommand]
+    private Task StopAsync() => ExecuteAsync(async (id, token) =>
+    {
+        if (!CanStop || LatestAttempt is not { } attempt) return;
+        await subagents.StopAsync(attempt.ChildRunId, token);
+        await ReadAsync(id, token);
+    });
+
+    [RelayCommand]
+    private Task DecideAsync(string? decision) => ExecuteAsync(async (id, token) =>
+    {
+        if (!CanDecide || SelectedTask is not { } task || decision == null) return;
+        if (decision == "revise" && !CanRevise || decision == "accept" && !CanAccept) return;
+        if (decision == "revise" && string.IsNullOrWhiteSpace(RevisedInstructions))
+            throw new InvalidOperationException("Describe what the worker should revise.");
+        if (string.IsNullOrWhiteSpace(Reason)) throw new InvalidOperationException("Enter a reason for this decision.");
+        var attempt = LatestAttempt;
+        var input = new TeamDecision(task.Revision, decision, Reason.Trim(), attempt?.Attempt, attempt?.ChildRunId,
+            decision == "accept" ? ReadFindings() : null,
+            decision == "revise" ? RevisedInstructions.Trim() : null);
+        await SendAsync(id, task.Key, "decision", input,
+            (request, ct) => client.DecideAsync(id, task.Key, input, request, ct), token);
+        await ReadAsync(id, token, task.Key);
+    });
+
+    [RelayCommand]
+    private Task RetryAsync() => ExecuteAsync(async (id, token) =>
+    {
+        if (Unconfirmed is not { } original) return;
+        await SubmitAsync(original, token);
+        await ReadAsync(id, token);
+    });
+
+    private Task SendAsync(string id, string key, string action, object body, Func<string, CancellationToken, Task> send,
+        CancellationToken token)
+    {
+        var signature = JsonSerializer.Serialize(new { id, key, action, body }, GaiaJson.Options);
+        var original = pending.FirstOrDefault(item => item.Signature == signature);
+        return SubmitAsync(original ?? new(id, key, action, signature, Guid.NewGuid().ToString(), send), token);
+    }
+
+    private async Task SubmitAsync(PendingMutation operation, CancellationToken token)
+    {
+        pending.Remove(operation);
+        Notice = "";
+        try
+        {
+            await operation.Send(operation.Key, token);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested && (error is HttpRequestException or TaskCanceledException
+            or JsonException || error is GaiaApiException api && (api.Uncertain == true || (int)api.StatusCode >= 500)))
+        {
+            // Keep the original parent, observed attempt, payload and key even if task selection changes.
+            pending.Add(operation);
+            throw new InvalidOperationException("Could not confirm the change. Refresh the plan or retry the original request.", error);
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(RetryLabel));
+        }
+    }
+
+    private async Task ExecuteAsync(Func<string, CancellationToken, Task> operation)
+    {
+        if (Busy || Parent == null || lifetime.IsCancellationRequested) return;
+        var id = Parent.Id;
+        var token = lifetime.Token;
+        Busy = true;
+        try
+        {
+            if (polling is { } scheduled) await scheduled.CancelAsync();
+            token.ThrowIfCancellationRequested();
+            await operation(id, token);
+        }
+        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.Conflict)
+        {
+            Notice = "This plan changed. Check the latest task and attempt before trying again.";
+            try { await ReadAsync(id, token); }
+            catch (Exception refreshError) { Notice = refreshError.Message; }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            Notice = error.Message;
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        pending.Clear();
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

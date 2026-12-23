@@ -21,9 +21,12 @@ public sealed class VoiceSubagentActivityViewModel(
     public string ParentRunId { get; } = parentRunId;
     public string ConversationId { get; } = conversationId;
     public ObservableCollection<SubagentWorkerViewModel> Workers { get; } = [];
-    public bool HasWorkers => Workers.Count > 0;
+    public TeamParent? Team { get; private set; }
+
+    public bool HasWorkers => Workers.Count > 0 || Team != null;
     public bool NeedsAttention => Error.Length > 0 || Workers.Any(worker => worker.StatusLabel is "Needs approval" or "Needs attention" || worker.HasError);
-    public string Label => $"Subagents ({Workers.Count})" + (NeedsAttention ? " · Needs attention" : "");
+    public string Label => (Team == null ? $"Subagents ({Workers.Count})" : $"Agent team · {TeamLabels.State(Team.Status)}")
+        + (NeedsAttention ? " · Needs attention" : "");
     public string Error { get => error; private set { SetProperty(ref error, value); Notify(); } }
 
     public async Task RefreshAsync(CancellationToken token)
@@ -38,6 +41,8 @@ public sealed class VoiceSubagentActivityViewModel(
             await dispatcher.RunOnUIThreadAsync(() =>
             {
                 if (disposed || token.IsCancellationRequested) return;
+                Team = activity.TeamMode ? new(ParentRunId, activity.Team?.Objective ?? "Live task",
+                    activity.Team?.Status ?? activity.ParentRun.Status, activity.Team != null) : null;
                 foreach (var removed in Workers.Where(worker => !activity.Workers.Any(item => item.Id == worker.Id)).ToArray())
                 { removed.PropertyChanged -= WorkerChanged; removed.Dispose(); Workers.Remove(removed); }
                 foreach (var worker in activity.Workers)

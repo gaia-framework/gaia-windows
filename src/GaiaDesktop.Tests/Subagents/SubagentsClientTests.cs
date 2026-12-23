@@ -2,14 +2,427 @@ using System.Net;
 using System.Text.Json;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Subagents;
+using Gaia.Sdk.Media;
+using GaiaDesktop.Services.Media;
 using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Dto.Subagents;
 using Gaia.Sdk.Contracts.Models.Conversations;
+using GaiaDesktop.Shared.ViewModels.Subagents;
+using GaiaDesktop.Services.Subagents;
 
 namespace GaiaDesktop.Tests.Subagents;
 
 public sealed class SubagentsClientTests
 {
+    [Fact]
+    public async Task TeamDiscoveryHidesUnsupportedOlderServers()
+    {
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        Assert.Null(await teams.GetCapabilitiesAsync());
+        var settings = new AgentTeamSettingsViewModel();
+        await settings.LoadAsync(teams, CancellationToken.None);
+        Assert.False(settings.Available);
+        Assert.False(settings.UseTeam);
+    }
+
+    [Fact]
+    public async Task LateInheritedPresetShowsTheUnavailableTeamUntilTheUserChangesIt()
+    {
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(Json("""{"enabled":true,"presets":[]}"""))));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var model = new AgentTeamSettingsViewModel();
+        await model.LoadAsync(teams, CancellationToken.None);
+
+        model.Restore(new(true) { Mode = "team", TeamId = "missing" });
+        Assert.Equal("missing", model.Selected.Id);
+        Assert.False(model.HasPreset);
+        Assert.Contains("unavailable", model.Notice);
+        Assert.Equal("missing", model.Build(true).TeamId);
+
+        model.Selected = model.Presets[0];
+        Assert.Null(model.Build(true).TeamId);
+        Assert.Empty(model.Notice);
+    }
+
+    [Fact]
+    public async Task TeamEditorPreservesSelectionOnCancelAndSavesNamedRolesWithinServerLimit()
+    {
+        var assistantOptions = TeamAssistantOption.From([new() { Id = "assist", Name = "Reviewer", Model = "provider/model" }]);
+        Assert.Equal("Reviewer · provider/model", assistantOptions[1].Label);
+        var original = new TeamPreset("preset", "Team", [new("role", "Reviewer", "unavailable")], 1);
+        var presets = new List<TeamPreset> { original };
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                var created = new TeamPreset("new", body.RootElement.GetProperty("name").GetString()!,
+                    body.RootElement.GetProperty("roles").Deserialize<TeamRole[]>(GaiaJson.Options)!, 1);
+                presets.Add(created);
+                return Json(JsonSerializer.Serialize(created, GaiaJson.Options));
+            }
+            return Json(JsonSerializer.Serialize(new TeamCapabilities(true, false, presets, new(1, 2, 3, false, 0)), GaiaJson.Options));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var model = new AgentTeamSettingsViewModel();
+        model.Restore(new(true) { Mode = "team", TeamId = "preset" });
+        await model.LoadAsync(teams, CancellationToken.None);
+        model.EditPresetCommand.Execute(null);
+        Assert.Equal("unavailable", Assert.Single(model.Roles).Assistant.Id);
+        model.NewPresetCommand.Execute(null);
+        model.ResetEditorCommand.Execute(null);
+        Assert.Equal("preset", model.Build(true).TeamId);
+        model.NewPresetCommand.Execute(null);
+        model.AddRoleCommand.Execute(null);
+        Assert.Contains("up to 1", model.Notice);
+        var role = Assert.Single(model.Roles);
+        model.Name = "Research team";
+        role.Name = "First reviewer";
+        role.Assistant = assistantOptions[1];
+        await model.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("new", model.Build(true).TeamId);
+        Assert.Equal(new TeamRole("firstreviewer", "First reviewer", "assist"), Assert.Single(model.Selected.Roles));
+        Assert.False(model.Editing);
+    }
+
+    [Fact]
+    public async Task ManualTasksChooseDistinctFreshRolesAndRejectCyclicDependencies()
+    {
+        var edits = new List<TeamEdit>();
+        var board = new TeamBoard("parent", "Check", 2, "active",
+            [new("review", "Review", null, "worker")],
+            [new("A", "review", "Check", "Evidence", [], 1, "ready", []),
+             new("B", "review", "Summarize", "Report", ["A"], 1, "waiting", [])], 0, [], new(3, 2, 3, false, 0));
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/agent-teams") return Json("""{"enabled":true,"messaging":true,"presets":[]}""");
+            if (request.Method == HttpMethod.Post)
+                edits.Add(JsonSerializer.Deserialize<TeamEdit>(await request.Content!.ReadAsStringAsync(), GaiaJson.Options)!);
+            return Json(JsonSerializer.Serialize(board, GaiaJson.Options));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Check", "active", true)], []);
+        await model.InitializeAsync("parent");
+        Assert.False(model.Messaging);
+        Assert.Equal("B", Assert.Single(model.Dependents).Task.Key);
+        model.EditTaskCommand.Execute(null);
+        Assert.Equal("review", model.Role?.Role?.Key);
+        Assert.Single(model.Dependencies).Include = true;
+        await model.SaveTaskCommand.ExecuteAsync(null);
+        Assert.Empty(edits);
+        Assert.Contains("cycle", model.Notice);
+        model.SelectedTask = model.Tasks[1];
+        Assert.Equal("A", Assert.Single(model.Links).Task.Key);
+        model.FollowUpCommand.Execute(null);
+        Assert.Equal("worker", model.Role?.Role?.SubagentId);
+        model.ClearEditorCommand.Execute(null);
+        model.TaskKey = "C";
+        model.Instructions = "Verify";
+        model.Acceptance = "Confirmed independently";
+        model.Dependencies[0].Include = true;
+        await model.SaveTaskCommand.ExecuteAsync(null);
+        var edit = Assert.Single(edits);
+        var fresh = Assert.Single(edit.Roles!);
+        Assert.Null(fresh.SubagentId);
+        Assert.StartsWith("fresh_", fresh.Key);
+        var spec = Assert.Single(edit.Tasks!);
+        Assert.Equal(fresh.Key, spec.Role);
+        Assert.Equal("A", Assert.Single(spec.DependsOn));
+    }
+
+    [Fact]
+    public async Task AcceptedFindingsPublishOnlyExplicitlySelectedReadyLibraryFiles()
+    {
+        TeamDecision? decision = null;
+        var board = new TeamBoard("parent", "Review", 3, "active", [new("review", "Review")],
+            [new("A", "review", "Check", "Evidence", [], 3, "review", [new(1, "worker", "child", "completed", [])])], 0, []);
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/agent-teams") return Json("""{"enabled":true,"presets":[]}""");
+            if (request.RequestUri.AbsolutePath == "/media")
+                return request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal)
+                    ? Json("""{"items":[{"id":"file2","fileName":"Totals","status":"ready"},{"id":"file3","fileName":"Costs","status":"ready"}]}""")
+                    : Json("""{"items":[{"id":"file1","fileName":"Venue","status":"ready"},{"id":"ignore","status":"processing"}],"nextCursor":"more"}""");
+            if (request.Method == HttpMethod.Post)
+                decision = JsonSerializer.Deserialize<TeamDecision>(await request.Content!.ReadAsStringAsync(), GaiaJson.Options);
+            return Json(JsonSerializer.Serialize(board, GaiaJson.Options));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var media = new MediaService(new MediaClient(http, new Endpoint(), new Token(), new Refresh()));
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Review", "active", true)], [], media: media);
+        await model.InitializeAsync("parent");
+        var finding = Assert.IsType<TeamFindingEditor>(model.SummaryFinding);
+        await finding.BrowseMediaCommand.ExecuteAsync(null);
+        Assert.False(Assert.Single(finding.Media).Include);
+        await finding.BrowseMediaCommand.ExecuteAsync(null);
+        Assert.Equal(3, finding.Media.Count);
+        Assert.False(finding.CanBrowse);
+        finding.Media[1].Include = true;
+        model.Reason = "Checked";
+        await model.DecideCommand.ExecuteAsync("accept");
+        Assert.Null(decision);
+        model.Finding = "Attached totals";
+        await model.DecideCommand.ExecuteAsync("accept");
+        Assert.Equal("file2", Assert.Single(Assert.Single(decision!.Findings!).MediaIds!));
+    }
+
+    [Fact]
+    public async Task ApprovalNavigationTracksOnlyTheCurrentlyWaitingChild()
+    {
+        var board = new TeamBoard("parent", "Review", 2, "active", [new("review", "Review")],
+            [new("A", "review", "Check", "Evidence", [], 2, "assigned",
+                [new(1, "worker", "prior", "completed", []), new(2, "worker", "current", "running", [])])], 0, []);
+        using var http = new HttpClient(new Handler(request => Task.FromResult(request.RequestUri!.AbsolutePath == "/agent-teams"
+            ? Json("""{"enabled":true,"presets":[]}""") : Json(JsonSerializer.Serialize(board, GaiaJson.Options)))));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        var dto = new SubagentDto
+        {
+            Id = "worker", State = "open", Name = "Reviewer", CurrentRunId = "current",
+            CurrentRunStatus = "running", CurrentRunStatusDetail = "waiting_for_approval"
+        };
+        using var worker = new SubagentWorkerViewModel(dto, workers, null!, null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Review", "active", true)], [worker]);
+        await model.InitializeAsync("parent");
+        Assert.Equal("current", Assert.Single(model.Approvals).Target.ChildRunId);
+        Assert.False(model.CanAccept);
+        dto.CurrentRunId = "other";
+        worker.Update(dto);
+        Assert.False(model.NeedsApproval);
+    }
+
+    [Fact]
+    public async Task ActivityTargetsOnlyTheExactRecordedAttemptAndAcceptancePublishesSelectedFindings()
+    {
+        TeamDecision? decision = null;
+        var now = DateTimeOffset.UtcNow;
+        var events = new TeamEvents([new(1, 1, "review", "lead", now, "A", ChildRunId: "first", Attempt: 1),
+            new(2, 2, "review", "lead", now, "A"), new(3, 3, "review", "lead", now, "A", ChildRunId: "first", Attempt: 2),
+            new(4, 3, "send", "worker", now, "A"), new(5, 3, "inbox", "worker", now, "B")]);
+        var board = new TeamBoard("parent", "Review", 3, "active", [new("review", "Review")],
+            [new("A", "review", "Check", "Evidence", [], 3, "review",
+                [new(1, "worker", "first", "completed", []), new(2, "worker", "second", "completed", [])])], 5, []);
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/agent-teams") return Json("""{"enabled":true,"presets":[]}""");
+            if (request.RequestUri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal))
+                return Json(JsonSerializer.Serialize(events, GaiaJson.Options));
+            if (request.Method == HttpMethod.Post)
+                decision = JsonSerializer.Deserialize<TeamDecision>(await request.Content!.ReadAsStringAsync(), GaiaJson.Options);
+            return Json(JsonSerializer.Serialize(board, GaiaJson.Options));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Review", "active", true)], []);
+        await model.InitializeAsync("parent");
+        Assert.Equal("first", Assert.Single(model.Events, item => item.CanOpen).Target?.ChildRunId);
+        Assert.Equal("Received messages · B", model.Events[0].Text);
+        Assert.Equal("Sent a message · A", model.Events[1].Text);
+        Assert.Contains("Needs review", model.TaskSummary);
+        model.Reason = "Checked";
+        model.Finding = "Summary";
+        model.AddFindingCommand.Execute(null);
+        var extra = Assert.Single(model.AdditionalFindings);
+        extra.Key = "summary";
+        extra.Text = "Check A";
+        await model.DecideCommand.ExecuteAsync("accept");
+        Assert.Null(decision);
+        extra.Key = "coverage";
+        await model.DecideCommand.ExecuteAsync("accept");
+        Assert.Equal("second", decision?.ChildRunId);
+        Assert.Equal(["summary", "coverage"], decision!.Findings!.Select(item => item.Key));
+    }
+
+    [Fact]
+    public async Task PresetsAreAccountScopedAndDoNotSaveWorkerHistory()
+    {
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            Assert.Equal("operation", request.Headers.GetValues("Idempotency-Key").Single());
+            if (request.Method == HttpMethod.Delete)
+            {
+                Assert.Equal("/agent-teams/template?expectedRevision=2", request.RequestUri!.PathAndQuery);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            var body = await request.Content!.ReadAsStringAsync();
+            Assert.DoesNotContain("subagentId", body);
+            Assert.DoesNotContain("bindingRevision", body);
+            Assert.Contains("assistantId", body);
+            return Json("""{"id":"template","name":"Export","revision":2,"roles":[]}""");
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var preset = await teams.CreatePresetAsync("Export", [new("review", "Review", "assistant", "old-worker", 3)], "operation");
+        await teams.DeletePresetAsync(preset.Id, preset.Revision, "operation");
+    }
+
+    [Fact]
+    public async Task AssignmentRetainsItsKeyAndEvidenceAcrossARefresh()
+    {
+        var requests = new List<string>();
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            Assert.Equal("assign", request.Headers.GetValues("Idempotency-Key").Single());
+            Assert.Equal("/runs/parent%2Fid/team/tasks/B/attempts", request.RequestUri!.PathAndQuery);
+            requests.Add(await request.Content!.ReadAsStringAsync());
+            return requests.Count == 1 ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                : Json("""{"key":"B","revision":3,"attempt":1,"childRunId":"child","subagentId":"worker"}""");
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var receipt = await teams.AssignAsync("parent/id", "B", new(2, 1, [new("A", 4, "summary")]), "assign");
+        Assert.Equal("child", receipt.ChildRunId);
+        Assert.Equal(requests[0], requests[1]);
+        Assert.Contains("\"taskKey\":\"A\"", requests[0]);
+        Assert.Contains("\"revision\":4", requests[0]);
+    }
+
+    [Fact]
+    public async Task LostDecisionRetriesTheOriginalAttemptAndParentAfterNavigation()
+    {
+        var submitted = new List<(string Path, string Key, string Body)>();
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/agent-teams") return Json("""{"enabled":true,"presets":[]}""");
+            if (request.Method == HttpMethod.Post)
+            {
+                submitted.Add((path, request.Headers.GetValues("Idempotency-Key").Single(), await request.Content!.ReadAsStringAsync()));
+                if (submitted.Count == 1) throw new HttpRequestException("Response lost");
+            }
+            var parent = path.Split('/')[2];
+            var board = new TeamBoard(parent, "Verify", 1, "active", [new("review", "Review")],
+                [new("A", "review", "Check", "Verified", [], 2, "review", [new(1, "worker", "child", "completed", [])]),
+                 new("B", "review", "Read", "Evidence", [], 1, "ready", [])], 0, []);
+            return Json(JsonSerializer.Serialize(board, GaiaJson.Options));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers,
+            [new("first", "Verify", "active", true), new("other", "Other", "active", true)], []);
+        await model.InitializeAsync("first");
+        model.Reason = "Checked";
+        await model.DecideCommand.ExecuteAsync("accept");
+        Assert.Contains("decision for A", model.RetryLabel);
+        model.Parent = model.Parents[1];
+        Assert.Empty(model.RetryLabel);
+        model.Parent = model.Parents[0];
+        model.SelectedTask = model.Tasks[1];
+        await model.RetryCommand.ExecuteAsync(null);
+        Assert.Equal(2, submitted.Count);
+        Assert.Equal(submitted[0], submitted[1]);
+        Assert.Equal("/runs/first/team/tasks/A/decisions", submitted[1].Path);
+        Assert.Contains("child", submitted[1].Body);
+        Assert.Equal("B", model.SelectedTask?.Key);
+        Assert.Empty(model.RetryLabel);
+    }
+
+    [Fact]
+    public async Task BackgroundPollingLeavesTheEditorInteractiveAndYieldsToParentChanges()
+    {
+        var waiting = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReads = 0;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/agent-teams") return Task.FromResult(Json("""{"enabled":true,"presets":[]}"""));
+            var id = path.Split('/')[2];
+            if (id == "first" && ++firstReads == 2) return waiting.Task;
+            var board = new TeamBoard(id, id, 1, "active", [], [], 0, []);
+            return Task.FromResult(Json(JsonSerializer.Serialize(board, GaiaJson.Options)));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers,
+            [new("first", "First", "active", true), new("second", "Second", "active", true)], []);
+        await model.InitializeAsync("first");
+        var scheduled = model.PollAsync(CancellationToken.None);
+        Assert.False(scheduled.IsCompleted);
+        Assert.True(model.Ready);
+        await model.InitializeAsync("second");
+        waiting.SetResult(Json(JsonSerializer.Serialize(new TeamBoard("first", "stale", 2, "active", [], [], 0, []), GaiaJson.Options)));
+        await scheduled;
+        Assert.Equal("second", model.Objective);
+        Assert.Empty(model.Notice);
+    }
+
+    [Fact]
+    public async Task BackgroundEventsKeepTheReviewDraftOnlyForTheObservedTaskRevision()
+    {
+        var revision = 1;
+        var taskRevision = 1;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/agent-teams")
+                return Task.FromResult(Json("""{"enabled":true,"messaging":true,"presets":[]}"""));
+            var board = new TeamBoard("parent", "Verify", revision, "active", [new("review", "Review")],
+                [new("A", "review", "Check", "Verified", [], taskRevision, "review",
+                    [new(1, "worker", "child", "completed", [], "Validated")])], 0,
+                [new("note", "A", "B", "Read the evidence", DateTimeOffset.UtcNow)]);
+            return Task.FromResult(Json(JsonSerializer.Serialize(board, GaiaJson.Options)));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Verify", "active", true)], []);
+        await model.InitializeAsync("parent");
+        model.Reason = "Test passed";
+        model.Finding = "The result is reproducible";
+        revision++;
+        await model.RefreshAsync();
+        var note = Assert.Single(model.Notes);
+        Assert.Equal("Read the evidence", note.Text);
+        Assert.Equal("Review (A) → B", note.Route);
+        Assert.Contains("Pending", note.Delivery);
+        Assert.Equal("View peer messages (1)", model.MessageLink);
+        Assert.Equal("Test passed", model.Reason);
+        Assert.Equal("The result is reproducible", model.Finding);
+        revision++;
+        taskRevision++;
+        await model.RefreshAsync();
+        Assert.Empty(model.Reason);
+        Assert.Empty(model.Finding);
+        Assert.False(model.CanInspect("unavailable"));
+        Assert.Contains("unavailable", model.Notice);
+    }
+
+    [Fact]
+    public async Task DecisionUsesExactReviewedAttemptThenRefreshesOnConflict()
+    {
+        var reviewed = false;
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/agent-teams") return Json("""{"enabled":true,"messaging":true,"presets":[]}""");
+            if (request.Method == HttpMethod.Post)
+            {
+                Assert.Equal("/runs/parent/team/tasks/A/decisions", request.RequestUri.AbsolutePath);
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                Assert.Equal("accept", body.RootElement.GetProperty("decision").GetString());
+                Assert.Equal("child", body.RootElement.GetProperty("childRunId").GetString());
+                Assert.Equal(3, body.RootElement.GetProperty("expectedTaskRevision").GetInt32());
+                Assert.Equal(2, body.RootElement.GetProperty("attempt").GetInt32());
+                reviewed = true;
+                return new HttpResponseMessage(HttpStatusCode.Conflict);
+            }
+            var board = new TeamBoard("parent", "Verify", reviewed ? 4 : 3, "active", [new("review", "Review")],
+                [new("A", "review", "Check", "Verified", [], reviewed ? 4 : 3, reviewed ? "blocked" : "review",
+                    [new(2, "worker", "child", "completed", [], "Validated")])], 0, []);
+            return Json(JsonSerializer.Serialize(board, GaiaJson.Options));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Verify", "active", true)], []);
+        await model.InitializeAsync("parent");
+        Assert.True(model.CanAccept);
+        Assert.Contains("Validated", model.EvidenceSummary);
+        model.Reason = "Test passed";
+        await model.DecideCommand.ExecuteAsync("accept");
+        Assert.True(reviewed);
+        Assert.False(model.CanAccept);
+        Assert.Equal("blocked", model.SelectedTask?.State);
+        Assert.Contains("plan changed", model.Notice);
+    }
+
     [Fact]
     public async Task Spawn_RetainsOperationKeyAcrossAuthenticationRefresh()
     {

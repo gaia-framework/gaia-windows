@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose **Agent Teams** under **Agent delegation** on compatible servers to plan tasks, assign workers and review evidence from chat or Live. Save role presets for future conversations. Gaia.Sdk adds an optional Agent Teams client and keeps standard delegation as the default.
+
 - Use **Edit layers** on PNG, JPEG and WebP images in the Media Library or chat. Compatible servers offer Ideogram 4.6 for automatic or guided separation of objects and text, and Ideogram 3 for text only. Nano Banana images keep their original editor. Open layers prepared in chat without repeating extraction.
 - Pin chats from the chat menu or with Ctrl+Shift+P. Pins sync across devices without changing recent activity. Chats with the same title show a number and local activity time.
 - Browse long chats in pages, jump to the latest messages and step through cited messages without leaving a draft or call. These capabilities require a compatible server.

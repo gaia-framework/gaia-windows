@@ -1,4 +1,5 @@
 <ContentDialog
+    xmlns:teams="using:GaiaDesktop.WinUI.Views.Controls"
     x:Class="GaiaDesktop.WinUI.Views.Dialogs.NewChatDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:layout="using:GaiaDesktop.WinUI.Common.Behaviors"
@@ -144,9 +145,10 @@
                         <TextBlock Text="{x:Bind ViewModel.WorkUpdatesHelp, Mode=OneWay}"
                             Style="{StaticResource DetailCaptionStyle}" TextWrapping="Wrap" Margin="0,4,0,0"
                             Visibility="{x:Bind ViewModel.SupportsWorkUpdates, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <ToggleSwitch Margin="0,12,0,0" Header="Allow subagents" IsOn="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}"
+                        <teams:AgentTeamSettingsControl DataContext="{x:Bind ViewModel.TeamSettings}"
+                            DelegationEnabled="{x:Bind ViewModel.DelegationEnabled, Mode=TwoWay}"
                             Visibility="{x:Bind ViewModel.IsStandardConversation, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock Text="Subagent permission is inherited from the selected assistant."
+                        <TextBlock Text="Agent delegation is inherited from the selected assistant."
                             Visibility="{x:Bind ViewModel.IsStandardConversation, Mode=OneWay, Converter={StaticResource BooleanToInverseVisibilityConverter}}"
                             TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBox

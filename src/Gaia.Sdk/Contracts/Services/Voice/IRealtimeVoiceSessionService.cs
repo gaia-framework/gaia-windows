@@ -46,6 +46,8 @@ public sealed class RealtimeVoiceConfigureOptions
     /// <summary>The host provides call-owned child inspection and canonical child approval review.</summary>
     public bool SupportsSubagents { get; init; }
 
+    public bool SupportsAgentTeams { get; init; }
+
     public string? Instructions { get; init; }
 
     public string? DelegationMode { get; init; }

@@ -12,6 +12,29 @@ When both `InspectionEnabled` and `ConversationInspectionEnabled` are true, call
 
 Apply the advertised sample rate before collecting timings. On older servers `ReportRunExperienceAsync` accepts 1–24 content-free timing samples. When sampling is enabled and `CoverageEnabled` is true, use `ReportRunExperienceBatchAsync` with up to 24 samples and up to 21 unique stage and outcome pairs. Count only `started`, `discarded` and `dropped`. Counts range from 1 to 1,000,000. Either list can be empty when the other has data. See [Run inspection](../../docs/run-inspection.md) for Windows measurement boundaries and exclusions.
 
+## Agent teams
+
+Resolve `Gaia.Sdk.Subagents.IAgentTeamsClient` after calling `AddGaiaSdk`. Offer team settings only when
+`GetCapabilitiesAsync` returns `Enabled == true`. A missing endpoint returns `null`. Keep ordinary delegation
+available after failed discovery. For users who opt in, set `DelegationSettings.Mode` to `"team"` with
+`Enabled = true` and an optional saved preset ID in `TeamId`. An enabled parent can still answer directly.
+
+```csharp
+var teams = services.GetRequiredService<Gaia.Sdk.Subagents.IAgentTeamsClient>();
+var board = await teams.GetBoardAsync(parentRunId, cancellationToken);
+var page = await teams.GetEventsAsync(parentRunId, after: board.Sequence, cancellationToken: cancellationToken);
+```
+
+Use the optional `TeamCapabilities.Limits` to guide team creation and `TeamBoard.Limits` for an existing
+plan. Check `TeamEvent.ChildRunId` and `TeamEvent.Attempt` against the board before linking historical
+events to an assignment. Older events can omit these fields.
+
+Use the board sequence for team events and the Run sequence for Run events. Continue with `NextCursor`
+while it is present. A task assignment includes the task revision, role binding revision and selected findings.
+A review decision identifies the observed task revision, attempt and child Run. Supply a new idempotency key
+for each user action. Retry a lost response with the same key, parent, task and payload. On HTTP 409,
+read the current task and ask the reviewer to check the latest attempt before submitting another decision.
+
 ## Music generation
 
 After registering `AddGaiaSdk`, use `ListMusicModelsAsync` before showing creation controls.

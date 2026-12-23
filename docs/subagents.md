@@ -1,6 +1,42 @@
 # Subagents in GAIA Windows
 
-Ordinary chat Runs can delegate only when the server permits subagents. Use **Allow subagents** when creating or editing an assistant or a normal chat. A new assistant chat starts with the assistant’s current setting. A saved chat setting takes precedence, including an explicit opt-out. If the chat has no saved setting, GAIA uses the assistant’s current setting. If neither has a setting, delegation is off.
+## Agent teams
+
+Use **Agent delegation** in chat or assistant settings to choose **Off**, **Subagents** or, on
+compatible servers, **Agent Teams**. Existing enabled settings keep standard Subagents behavior.
+The lead can answer directly or make a plan. Tasks and review can use additional model requests.
+
+Pick a team or let the lead choose roles for each task. **New team** and **Edit team** let you name
+roles and choose saved Assistants by name and model. Leave a role key blank to generate it from the
+role name. **Create team** and **Save changes** update the account immediately. Reusable teams store
+roles and Assistant selections. Each new conversation starts with fresh workers.
+
+Open **Subagents** on a message or Live task to inspect that parent. The conversation launcher lets you switch parents.
+
+- **Plan** shows acceptance criteria, blockers and results. Use **Requires** or **Required by** to
+  navigate dependencies. On smaller screens choose a task from the dropdown. **Add task** defaults to
+  a fresh worker. **Follow up** uses the selected role and its worker history. Select prerequisites
+  in the editor. Accept, request a revision, block or abandon with a reason. Acceptance can publish
+  up to four findings. Use **Attach from Media Library** to select up to four ready files for each
+  finding. When assigning a ready task, choose up to eight findings to share with the worker.
+- **Agents** shows roles, models and worker conversations. Use the existing worker controls for tool
+  approvals, stopping and closing. Task acceptance never authorizes a tool. **Back to team** returns
+  to the same task after you check an assignment.
+- **Activity** shows peer messages and their delivery state, decisions and plan history. Messages require
+  server support and task opt-in. Open an attempt from history when the event identifies its exact run.
+
+Use **Inspect run** or **Inspect attempt** in chat to see tool activity, usage and timing when run
+inspection is available.
+
+The active board refreshes while open. If another reviewer changes a task, check its latest result before deciding.
+If a plan change loses its response, return to the original parent and choose **Retry** while the dialog is open.
+The request keeps its original task, evidence, revision and request key even if you selected another task.
+When you reopen the dialog, check the latest board before submitting a new change.
+Older servers continue to support ordinary delegation independently of team discovery.
+
+## Standard delegation
+
+Ordinary chat Runs can delegate only when the server permits subagents. Choose **Subagents** under **Agent delegation** when creating or editing an assistant or a normal chat. A new assistant chat starts with the assistant’s current setting. A saved chat setting takes precedence, including an explicit opt-out. If the chat has no saved setting, GAIA uses the assistant’s current setting. If neither has a setting, delegation is off.
 
 Open the **Subagents** launcher on the Run/message to inspect its workers. The inspector retains the existing worker objects, transcripts, approvals and drafts, with parent tasks identified by their original request, status and delegation time. Worker lifetime and actions remain owned by the parent Run. In short windows, the inspector reserves room for scrolling activity by collapsing the latest-update preview; worker selection, status, review controls and Done remain available.
 

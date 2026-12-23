@@ -19,6 +19,8 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         private readonly IModelManagerService _modelManagerService;
         private string _name = string.Empty;
         private bool _delegationEnabled;
+        public GaiaDesktop.Shared.ViewModels.Subagents.AgentTeamSettingsViewModel TeamSettings { get; } = new();
+
         public bool DelegationEnabled { get => _delegationEnabled; set => SetProperty(ref _delegationEnabled, value); }
         private string _description = string.Empty;
         private string _instructions = string.Empty;
@@ -179,7 +181,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                     Model = SelectedModel,
                     Instructions = Instructions,
                     Tools = ToolSelection.GetSelectedTools(),
-                    Delegation = new() { Enabled = DelegationEnabled },
+                    Delegation = TeamSettings.Build(DelegationEnabled),
                 });
 
                 if (created == null)

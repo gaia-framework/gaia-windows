@@ -74,6 +74,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Gaia.Sdk.Computers.ComputersClient>();
         services.AddSingleton<Gaia.Sdk.Computers.WorkspaceGuiClient>();
         services.AddSingleton<ISubagentsClient, SubagentsClient>();
+        services.AddSingleton<IAgentTeamsClient, AgentTeamsClient>();
         services.AddSingleton<ISpeechClient, SpeechClient>();
         services.AddSingleton<IToolsClient, ToolsClient>();
         services.AddSingleton<IUsersClient, UsersClient>();

@@ -150,6 +150,27 @@ public sealed record RunEvaluationSample(
     long? InputTokens = null,
     long? OutputTokens = null,
     long? ReportedCostMicroUnits = null,
-    int? Compactions = null);
+    int? Compactions = null)
+{
+    public RunEvaluationTeam? Team { get; init; }
+}
+
+public sealed record RunEvaluationTeam(
+    string Status,
+    int Tasks,
+    int Accepted,
+    int Abandoned,
+    int Attempts,
+    int Retries,
+    int Dependencies,
+    int Messages,
+    int Delivered,
+    RunEvaluationTreeUsage Tree);
+
+public sealed record RunEvaluationTreeUsage(
+    bool Partial,
+    long? InputTokens = null,
+    long? OutputTokens = null,
+    long? ReportedCostMicroUnits = null);
 
 public sealed record RunEvaluationTool(string Tool, string Status);

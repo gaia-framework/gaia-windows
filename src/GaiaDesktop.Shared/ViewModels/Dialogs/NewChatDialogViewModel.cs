@@ -124,6 +124,8 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             OnPropertyChanged(nameof(WorkUpdatesHelp));
         }
 
+        public GaiaDesktop.Shared.ViewModels.Subagents.AgentTeamSettingsViewModel TeamSettings { get; } = new();
+
         public bool DelegationEnabled { get => _delegationEnabled; set => SetProperty(ref _delegationEnabled, value); }
 
         private static readonly ChatProjectOption NoProject = new(null, "No project");
@@ -256,7 +258,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                     Instructions = instructions,
                     Fresh = MemoryModeIndex == 0 ? null : MemoryModeIndex == 1,
                     WorkUpdates = CanChooseWorkUpdates && WorkUpdatesIndex == 1 ? "on_request" : null,
-                    Delegation = IsStandardConversation ? new() { Enabled = DelegationEnabled } : null,
+                    Delegation = IsStandardConversation ? TeamSettings.Build(DelegationEnabled) : null,
                     AssistantId = SelectedAssistant?.Id
                 });
 
