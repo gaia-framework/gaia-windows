@@ -65,6 +65,8 @@
                 Visibility="{Binding CanInspectRuns, Converter={StaticResource Visible}}" />
         </Grid>
         <StackPanel Grid.Row="2" Spacing="6">
+            <Button Visibility="{Binding NeedsApproval, Converter={StaticResource Visible}}"
+                    Content="Review tool approvals" Click="OpenActivity_Click" />
             <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding Notice}" TextWrapping="Wrap" Visibility="{Binding Notice, Converter={StaticResource HasText}}" />
             <Button Content="{Binding RetryLabel}" Command="{Binding RetryCommand}" IsEnabled="{Binding Ready}"
                 Visibility="{Binding RetryLabel, Converter={StaticResource HasText}}" />
@@ -73,6 +75,7 @@
             <PivotItem Header="Plan">
                 <Grid ColumnDefinitions="Auto,*">
                     <ListView x:Name="TaskList" Width="212" Margin="0,0,16,0" AutomationProperties.Name="Plan tasks"
+                              SelectionChanged="TaskSelectionChanged"
                               ItemsSource="{Binding Tasks}" ItemTemplate="{StaticResource TaskRow}"
                               SelectedItem="{Binding SelectedTask, Mode=TwoWay}" />
                     <ScrollViewer x:Name="Details" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -109,6 +112,8 @@
                                     <ItemsControl ItemsSource="{Binding Dependents}" ItemTemplate="{StaticResource TaskLink}" />
                                     <TextBlock Text="{Binding NotePolicy}" Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                                         Visibility="{Binding NotePolicy, Converter={StaticResource HasText}}" />
+                                    <Button Content="{Binding MessageLink}" Click="OpenActivity_Click"
+                                        Visibility="{Binding MessageLink, Converter={StaticResource HasText}}" />
                                     <TextBlock Text="Results and findings" FontWeight="SemiBold"
                                         Visibility="{Binding EvidenceSummary, Converter={StaticResource HasText}}" />
                                     <TextBlock Text="{Binding EvidenceSummary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"
@@ -240,7 +245,7 @@
             </PivotItem>
             <PivotItem Header="Agents">
                 <ScrollViewer>
-                    <StackPanel Spacing="12">
+                    <StackPanel Spacing="12" Padding="0,0,14,16">
                         <TextBlock Text="Roles and workers" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Roles}" TextWrapping="Wrap" />
                         <TextBlock Text="Conversation workers" FontWeight="SemiBold" />
@@ -263,9 +268,9 @@
                     </StackPanel>
                 </ScrollViewer>
             </PivotItem>
-            <PivotItem Header="Activity">
-                <ScrollViewer>
-                    <StackPanel Spacing="10">
+            <PivotItem x:Name="Activity" Header="Activity">
+                <ScrollViewer x:Name="ActivityScroll">
+                    <StackPanel Spacing="10" Padding="0,0,14,16">
                         <StackPanel Spacing="6" Visibility="{Binding NeedsApproval, Converter={StaticResource Visible}}">
                             <TextBlock Text="Tool approval required" FontWeight="SemiBold" />
                             <TextBlock Text="Review the requested tool in its original conversation. Accepting a task never grants tool access." TextWrapping="Wrap" />
@@ -282,7 +287,23 @@
                         <TextBlock Text="Peer messages" FontWeight="SemiBold" />
                         <TextBlock Text="Messages go only to the named task. They cannot grant permissions, unblock tasks or approve work."
                                    Style="{ThemeResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Notes}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                        <TextBlock Text="No peer messages." Visibility="{Binding NoNotes, Converter={StaticResource Visible}}" />
+                        <ItemsControl ItemsSource="{Binding Notes}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="12" Margin="0,0,0,6" CornerRadius="6"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="{Binding Route}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Delivery}" Style="{ThemeResource CaptionTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock Text="Plan history" FontWeight="SemiBold" />
                         <ItemsControl ItemsSource="{Binding Events}">
                             <ItemsControl.ItemTemplate>

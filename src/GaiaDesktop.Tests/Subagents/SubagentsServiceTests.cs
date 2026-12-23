@@ -34,6 +34,21 @@ public sealed class SubagentsServiceTests
     }
 
     [Fact]
+    public async Task DirectAnswersDoNotLeaveEmptyTeamCardsInHistory()
+    {
+        var service = Create(request => request.RequestUri!.AbsolutePath == "/runs"
+            ? Json("""
+                {"runs":[{"id":"active","conversationId":"chat","status":"running"},
+                         {"id":"direct","conversationId":"chat","status":"completed"}]}
+                """)
+            : Json("""{"teamMode":true,"subagents":[]}"""));
+
+        var activity = Assert.Single(await service.ListActivitiesAsync("chat"));
+        Assert.True(activity.TeamMode);
+        Assert.Equal("active", activity.ParentRun.Id);
+    }
+
+    [Fact]
     public async Task BoardsRemainDiscoverableWithNoWorkers()
     {
         var service = Create(request => request.RequestUri!.AbsolutePath == "/runs"

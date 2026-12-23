@@ -63,7 +63,13 @@ public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient run
     }
 
     private static SubagentActivity Activity(RunDto parent, SubagentListResponse page) =>
-        new(parent, page.Subagents) { Team = page.Team, TeamMode = page.TeamMode == true || page.Team != null };
+        new(parent, page.Subagents)
+        {
+            Team = page.Team,
+            // A lead can answer directly. Keep the planner available while it runs, but
+            // don't add empty team cards to history when it never created a board.
+            TeamMode = page.Team != null || page.TeamMode == true && parent.Status is "queued" or "running"
+        };
 
     public async Task<IReadOnlyList<SubagentActivity>> ListActivitiesAsync(string conversationId, CancellationToken cancellationToken = default)
     {
@@ -94,7 +100,8 @@ public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient run
             }
             if (page.Subagents.Any(worker => worker.ParentConversationId is { } owner ? owner != conversationId : worker.ParentRunId != parent.Id))
                 throw new InvalidDataException("The workers do not belong to this conversation.");
-            return page.Subagents.Count == 0 && page.Team == null && page.TeamMode != true ? null : Activity(parent, page);
+            var activity = Activity(parent, page);
+            return activity.Workers.Count > 0 || activity.TeamMode ? activity : null;
         }));
         if (generation.HasValue && authorization!.AuthorizationGeneration != generation)
             throw new OperationCanceledException("The signed-in account changed during activity recovery.");

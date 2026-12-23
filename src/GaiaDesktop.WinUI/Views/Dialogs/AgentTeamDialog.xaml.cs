@@ -22,6 +22,7 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
     private readonly string? initialParent;
     private readonly Func<CancellationToken, System.Threading.Tasks.Task<bool>>? refreshWorkers;
     private bool disposed;
+    private string? displayedTask;
 
     public string? WorkerId { get; private set; }
 
@@ -61,7 +62,8 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
             {
                 if (!model.Active) continue;
                 if (refreshWorkers != null) await refreshWorkers(token);
-                await model.RefreshAsync();
+                token.ThrowIfCancellationRequested();
+                await model.PollAsync(token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -114,6 +116,19 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
         model.SelectedTask = link.Task;
         TaskList.ScrollIntoView(link.Task);
         Details.ChangeView(null, 0, null);
+    }
+
+    private void TaskSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (args.AddedItems.Count == 0 || args.AddedItems[0] is not TeamTask task || displayedTask == task.Key) return;
+        displayedTask = task.Key;
+        Details.ChangeView(null, 0, null, true);
+    }
+
+    private void OpenActivity_Click(object sender, RoutedEventArgs args)
+    {
+        Tabs.SelectedItem = Activity;
+        ActivityScroll.ChangeView(null, 0, null, true);
     }
 
     private void RemoveFinding_Click(object sender, RoutedEventArgs args)

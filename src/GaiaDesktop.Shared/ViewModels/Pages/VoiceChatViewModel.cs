@@ -894,13 +894,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var payload = await BuildRealtimeConfigurePayloadAsync();
+            var payload = await BuildRealtimeConfigurePayloadAsync(callToken);
             callToken.ThrowIfCancellationRequested();
             await session.ConfigureAsync(payload, callToken);
             await AppendMessageAsync("Sent realtime.configure.", "sent", session);
         }
 
-        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeConfigurePayloadAsync()
+        private async Task<RealtimeVoiceConfigureOptions> BuildRealtimeConfigurePayloadAsync(CancellationToken callToken)
         {
             var tools = BuildSelectedTools();
             var instructions = SelectedVoiceModel?.IsLive == true ? null : await ResolveRealtimeInstructionsAsync();
@@ -911,7 +911,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 ClientTransports = LiveCall.ClientTransports,
                 DelegationMode = LiveToolHandling.Mode,
                 SupportsSubagents = LiveCall.SupportsSubagents,
-                SupportsAgentTeams = await LiveCall.SupportsAgentTeamsAsync(),
+                SupportsAgentTeams = SelectedVoiceModel?.IsLive == true && await LiveCall.SupportsAgentTeamsAsync(callToken),
                 Instructions = instructions,
                 VoiceInstructions = SelectedVoiceModel?.IsLive == true && !string.IsNullOrWhiteSpace(SessionInstructions) ? SessionInstructions.Trim() : null,
                 Tools = tools,

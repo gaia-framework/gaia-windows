@@ -36,6 +36,8 @@ public sealed partial class AgentTeamBoardViewModel(
         string Key, Func<string, CancellationToken, Task> Send);
 
     private readonly List<PendingMutation> pending = [];
+    private CancellationTokenSource? polling;
+    private Task parentRefresh = Task.CompletedTask;
     private TeamTask? selectedTask;
     private TeamParent? parent;
     private TeamBoard? board;
@@ -60,21 +62,19 @@ public sealed partial class AgentTeamBoardViewModel(
     public TeamParent? Parent
     {
         get => parent;
-        set => _ = SelectParentAsync(value);
-    }
-
-    private Task SelectParentAsync(TeamParent? value)
-    {
-        if (Busy || value == null || !SetProperty(ref parent, value, nameof(Parent))) return Task.CompletedTask;
-        OnPropertyChanged(nameof(RetryLabel));
-        board = null;
-        cursor = 0;
-        Events.Clear();
-        Notice = "";
-        MoreEvents = false;
-        ClearEditor();
-        ShowBoard(null, null);
-        return RefreshAsync();
+        set
+        {
+            if (Busy || value == null || !SetProperty(ref parent, value)) return;
+            OnPropertyChanged(nameof(RetryLabel));
+            board = null;
+            cursor = 0;
+            Events.Clear();
+            Notice = "";
+            MoreEvents = false;
+            ClearEditor();
+            ShowBoard(null, null);
+            parentRefresh = RefreshAsync();
+        }
     }
 
     public TeamTask? SelectedTask
@@ -233,9 +233,24 @@ public sealed partial class AgentTeamBoardViewModel(
             .Where(value => !string.IsNullOrWhiteSpace(value)));
     }));
 
-    public string Notes => board?.Notes is not { Count: > 0 } notes ? "No peer messages." :
-        string.Join(Environment.NewLine + Environment.NewLine, notes.Select(note =>
-            $"{NoteSource(note.From)} → {NoteSource(note.To)}  ·  {note.CreatedAt.LocalDateTime:g}  ·  {(note.DeliveredAt == null ? "Pending" : "Delivered")}{Environment.NewLine}{note.Text}"));
+    public sealed record PeerMessage(string Route, string Delivery, string Text);
+
+    public IReadOnlyList<PeerMessage> Notes => board?.Notes.Select(note => new PeerMessage(
+        $"{NoteSource(note.From)} → {NoteSource(note.To)}",
+        $"{note.CreatedAt.LocalDateTime:g}  ·  {(note.DeliveredAt == null ? "Pending" : "Delivered")}",
+        note.Text)).ToArray() ?? [];
+
+    public bool NoNotes => board?.Notes.Count is null or 0;
+
+    public string MessageLink
+    {
+        get
+        {
+            if (SelectedTask == null || board == null) return "";
+            var count = board.Notes.Count(note => note.From == SelectedTask.Key || note.To == SelectedTask.Key);
+            return count == 0 ? "" : $"View peer messages ({count})";
+        }
+    }
 
     private string NoteSource(string key) => Tasks.FirstOrDefault(task => task.Key == key) is { } task
         ? $"{RoleNameFor(task.Role)} ({key})" : key;
@@ -260,12 +275,35 @@ public sealed partial class AgentTeamBoardViewModel(
         {
             Notice = error.Message;
         }
-        if (!lifetime.IsCancellationRequested && Parents.Count != 0)
-            await SelectParentAsync(Parents.FirstOrDefault(item => item.Id == parentId) ?? Parents[0]);
+        if (lifetime.IsCancellationRequested || Parents.Count == 0) return;
+        Parent = Parents.FirstOrDefault(item => item.Id == parentId) ?? Parents[0];
+        await parentRefresh;
     }
 
     [RelayCommand]
-    public Task RefreshAsync() => ExecuteAsync(async (id, token) => await ReadAsync(id, token));
+    public Task RefreshAsync() => ExecuteAsync((id, token) => ReadAsync(id, token));
+
+    // Scheduled reads never disable the editor or swallow a click. A user action supersedes
+    // the in-flight read, including any pending page of events.
+    public async Task PollAsync(CancellationToken token)
+    {
+        if (Busy || polling != null || Parent == null || lifetime.IsCancellationRequested) return;
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, token);
+        polling = source;
+        try
+        {
+            await ReadAsync(Parent.Id, source.Token);
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!source.IsCancellationRequested) Notice = error.Message;
+        }
+        finally
+        {
+            polling = null;
+        }
+    }
 
     private async Task ReadAsync(string id, CancellationToken token, string? select = null)
     {
@@ -282,7 +320,7 @@ public sealed partial class AgentTeamBoardViewModel(
             OnPropertyChanged(nameof(Approvals));
             OnPropertyChanged(nameof(NeedsApproval));
         }
-        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.NotFound && CanPlan)
+        catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.NotFound && board == null && Parent is { HasBoard: false })
         {
             // A team-enabled parent may answer directly without ever creating a board.
         }
@@ -329,7 +367,7 @@ public sealed partial class AgentTeamBoardViewModel(
             foreach (var item in Evidence) item.Include = included.Contains(item.Source);
         }
         UpdateOptions();
-        foreach (var name in new[] { nameof(AcceptedCount), nameof(Active), nameof(CanPlan), nameof(HasTasks), nameof(Summary), nameof(Roles), nameof(Notes) })
+        foreach (var name in new[] { nameof(AcceptedCount), nameof(Active), nameof(CanPlan), nameof(HasTasks), nameof(Summary), nameof(Roles), nameof(Notes), nameof(NoNotes) })
             OnPropertyChanged(name);
         NotifySelection();
     }
@@ -337,7 +375,7 @@ public sealed partial class AgentTeamBoardViewModel(
     private void NotifySelection()
     {
         foreach (var name in new[] { nameof(TaskSummary), nameof(Links), nameof(Dependents), nameof(HasLinks), nameof(HasDependents),
-            nameof(NotePolicy), nameof(AssignmentHint), nameof(EvidenceSummary), nameof(CanAssign), nameof(CanStop),
+            nameof(NotePolicy), nameof(MessageLink), nameof(AssignmentHint), nameof(EvidenceSummary), nameof(CanAssign), nameof(CanStop),
             nameof(CanAccept), nameof(CanDecide), nameof(CanRevise), nameof(CanEdit) })
             OnPropertyChanged(name);
     }
@@ -422,6 +460,7 @@ public sealed partial class AgentTeamBoardViewModel(
         if (Busy || Parent == null || lifetime.IsCancellationRequested) return;
         var id = Parent.Id;
         Busy = true;
+        polling?.Cancel();
         try
         {
             await operation(id, lifetime.Token);

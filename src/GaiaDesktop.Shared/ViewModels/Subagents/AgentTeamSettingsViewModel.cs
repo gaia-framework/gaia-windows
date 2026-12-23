@@ -102,8 +102,23 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         loading = true;
         UseTeam = settings?.Mode == "team";
         savedId = settings?.TeamId;
-        Selected = Presets.FirstOrDefault(item => item.Id == savedId) ?? Automatic;
+        // The inherited Assistant can finish loading after capability discovery.
+        if (Available) ApplyPresets(Presets.Where(item => item.Revision > 0).ToArray());
+        else Selected = Automatic;
         loading = false;
+    }
+
+    private void ApplyPresets(IReadOnlyList<TeamPreset> presets)
+    {
+        Presets = savedId != null && presets.All(item => item.Id != savedId)
+            ? [Automatic, .. presets, new(savedId, "Saved team unavailable", [], 0)]
+            : [Automatic, .. presets];
+        Selected = Presets.FirstOrDefault(item => item.Id == savedId) ?? Automatic;
+        // Replacing ItemsSource resets WinUI's selection even when the same automatic item is retained.
+        OnPropertyChanged(nameof(Selected));
+        OnPropertyChanged(nameof(PresetSummary));
+        if (savedId != null && !HasPreset)
+            Notice = "The saved team is unavailable. Choose another team or turn off team mode.";
     }
 
     public async Task LoadAsync(IAgentTeamsClient source, CancellationToken token, IAssistantService? assistants = null)
@@ -133,16 +148,8 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
             token.ThrowIfCancellationRequested();
             loading = true;
             roleLimit = Math.Min(64, capabilities.Limits?.MaxTasks ?? 64);
-            Presets = savedId != null && capabilities.Presets.All(item => item.Id != savedId)
-                ? [Automatic, .. capabilities.Presets, new(savedId, "Saved team unavailable", [], 0)]
-                : [Automatic, .. capabilities.Presets];
-            Selected = Presets.FirstOrDefault(item => item.Id == savedId) ?? Automatic;
-            // Replacing ItemsSource resets WinUI's selection even when the same automatic item is retained.
-            OnPropertyChanged(nameof(Selected));
-            OnPropertyChanged(nameof(PresetSummary));
+            ApplyPresets(capabilities.Presets);
             Available = true;
-            if (savedId != null && !HasPreset)
-                Notice = "The saved team is unavailable. Choose another team or turn off team mode.";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception) when (!token.IsCancellationRequested)

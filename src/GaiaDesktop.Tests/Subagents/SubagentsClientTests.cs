@@ -27,6 +27,25 @@ public sealed class SubagentsClientTests
     }
 
     [Fact]
+    public async Task LateInheritedPresetShowsTheUnavailableTeamUntilTheUserChangesIt()
+    {
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(Json("""{"enabled":true,"presets":[]}"""))));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var model = new AgentTeamSettingsViewModel();
+        await model.LoadAsync(teams, CancellationToken.None);
+
+        model.Restore(new(true) { Mode = "team", TeamId = "missing" });
+        Assert.Equal("missing", model.Selected.Id);
+        Assert.False(model.HasPreset);
+        Assert.Contains("unavailable", model.Notice);
+        Assert.Equal("missing", model.Build(true).TeamId);
+
+        model.Selected = model.Presets[0];
+        Assert.Null(model.Build(true).TeamId);
+        Assert.Empty(model.Notice);
+    }
+
+    [Fact]
     public async Task TeamEditorPreservesSelectionOnCancelAndSavesNamedRolesWithinServerLimit()
     {
         var assistantOptions = TeamAssistantOption.From([new() { Id = "assist", Name = "Reviewer", Model = "provider/model" }]);
@@ -300,6 +319,35 @@ public sealed class SubagentsClientTests
     }
 
     [Fact]
+    public async Task BackgroundPollingLeavesTheEditorInteractiveAndYieldsToParentChanges()
+    {
+        var waiting = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReads = 0;
+        using var http = new HttpClient(new Handler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == "/agent-teams") return Task.FromResult(Json("""{"enabled":true,"presets":[]}"""));
+            var id = path.Split('/')[2];
+            if (id == "first" && ++firstReads == 2) return waiting.Task;
+            var board = new TeamBoard(id, id, 1, "active", [], [], 0, []);
+            return Task.FromResult(Json(JsonSerializer.Serialize(board, GaiaJson.Options)));
+        }));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers,
+            [new("first", "First", "active", true), new("second", "Second", "active", true)], []);
+        await model.InitializeAsync("first");
+        var scheduled = model.PollAsync(CancellationToken.None);
+        Assert.False(scheduled.IsCompleted);
+        Assert.True(model.Ready);
+        model.Parent = model.Parents[1];
+        waiting.SetResult(Json(JsonSerializer.Serialize(new TeamBoard("first", "stale", 2, "active", [], [], 0, []), GaiaJson.Options)));
+        await scheduled;
+        Assert.Equal("second", model.Objective);
+        Assert.Empty(model.Notice);
+    }
+
+    [Fact]
     public async Task BackgroundEventsKeepTheReviewDraftOnlyForTheObservedTaskRevision()
     {
         var revision = 1;
@@ -322,7 +370,11 @@ public sealed class SubagentsClientTests
         model.Finding = "The result is reproducible";
         revision++;
         await model.RefreshAsync();
-        Assert.Contains("Read the evidence", model.Notes);
+        var note = Assert.Single(model.Notes);
+        Assert.Equal("Read the evidence", note.Text);
+        Assert.Equal("Review (A) → B", note.Route);
+        Assert.Contains("Pending", note.Delivery);
+        Assert.Equal("View peer messages (1)", model.MessageLink);
         Assert.Equal("Test passed", model.Reason);
         Assert.Equal("The result is reproducible", model.Finding);
         revision++;
