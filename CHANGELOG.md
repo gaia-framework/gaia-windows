@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.18.0 - 2026-12-23
+
 - Save team templates with dependencies, evidence requirements, execution strategy and project scope on compatible servers. Inspect the dependency graph, workspace revisions, peer threads and review evidence in chat and Live.
 - Pin a saved team revision on workflow agent steps or choose local teams when importing into a project. Configure exact or structured results, independent review, request limits and exclusive resources on team tasks.
 - On compatible deployments, opt into project knowledge, reserve read-only or exclusive resources, and choose fallback models per saved role. Review model changes and earlier findings on the team board.
