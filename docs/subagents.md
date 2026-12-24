@@ -11,6 +11,46 @@ roles and choose saved Assistants by name and model. Leave a role key blank to g
 role name. **Create team** and **Save changes** update the account immediately. Reusable teams store
 roles and Assistant selections. Each new conversation starts with fresh workers.
 
+Open **Agent Teams** in the sidebar to see your saved teams. Select a row to edit a team or
+choose **New team**. The list shows each saved revision and any project or fallback settings.
+Choose an optional project and set the strategy. **Lead managed** leaves assignment and review to
+the lead. **Hybrid** starts ready tasks and waits for review. **Automatic** can also accept an exact
+text result you specify when no findings or artifacts are required. **Human supervised** leaves
+assignment and review to you. Strict roles restrict new assignments to saved roles.
+
+Add an objective and tasks to reuse a plan. Select prerequisites on each task. To remove a
+prerequisite task, clear it from its dependents first. Under **Evidence and
+limits**, configure required finding and artifact keys and reserve resources. Set attempt and model
+request limits before the first assignment. Choose an exact result or specify up to 12 structured
+fields, marking each required or optional. Structured validation checks the fields and types.
+You still assess the content. Independent review needs a separate role and worker from the
+prerequisites. For a workflow agent step, choose
+the saved template revision to pin or choose **Single agent** to remove it. A changed or deleted
+template leaves the pinned revision unavailable. Choose a replacement before running the workflow.
+
+When importing a workflow template with team steps, choose the destination project first. Pick a
+saved team for each agent step to pin its displayed revision. Changing the destination clears the
+team choices and keeps other replacement values.
+
+### Project knowledge, resources and fallback models
+
+Deployments with coordination version 2 add three optional controls.
+
+- In **Agent Teams**, choose a project and select **Reuse findings in this project** to share accepted
+  findings and linked artifact text from successful runs with later runs of that saved team in that
+  project. Changing the project clears the checkbox. Review the source run and task under **Workspace**
+  before using earlier results. Earlier findings cannot satisfy the current attempt’s evidence checks.
+- Under **Evidence and limits**, enter up to eight read-only resource keys and eight exclusive keys.
+  Readers can share a key. Writers require exclusive access. Use each key in just one list per task.
+  The server coordinates and renews reservations across runtimes. If a reservation is lost, check the
+  worker’s progress before reassigning work.
+- Expand **Fallback models** on a saved role to select up to three tool-enabled models in order.
+  Hybrid and Automatic strategies may try a backup after a transient provider failure before the worker
+  takes action. Only choose providers permitted to receive the task data. The board shows the model and
+  fallback reason for each attempt when available.
+
+### Reviewing a run
+
 Open **Subagents** on a message or Live task to inspect that parent. The conversation launcher lets you switch parents.
 
 - **Plan** shows acceptance criteria, blockers and results. Use **Requires** or **Required by** to
@@ -19,11 +59,22 @@ Open **Subagents** on a message or Live task to inspect that parent. The convers
   in the editor. Accept, request a revision, block or abandon with a reason. Acceptance can publish
   up to four findings. Use **Attach from Media Library** to select up to four ready files for each
   finding. When assigning a ready task, choose up to eight findings to share with the worker.
+- **Dependencies** groups tasks by stage. Choose **Group by task status** to spot blocked work.
+  Select a task to see its requirements and any resource conflicts on the plan.
+- **Workspace** separates prior project knowledge from this run’s findings and artifacts.
+  Select a finding to review the task it came from. Only the current attempt’s
+  artifacts can be attached to its findings. A result marked as a preview has more detail in the
+  original attempt. Expand a deliverable to compare the previous version or check file details.
 - **Agents** shows roles, models and worker conversations. Use the existing worker controls for tool
   approvals, stopping and closing. Task acceptance never authorizes a tool. **Back to team** returns
   to the same task after you check an assignment.
-- **Activity** shows peer messages and their delivery state, decisions and plan history. Messages require
-  server support and task opt-in. Open an attempt from history when the event identifies its exact run.
+- **Messages** groups peer replies by thread. Use **View peer messages** on a task to see only its
+  exchanges. **View sender** and **View recipient** open the original assignments when available.
+  A broadcast has a separate receipt per recipient. Retrieval means a worker fetched a
+  message. Acknowledgment means the worker confirmed receipt. Neither grants a permission or confirms
+  that a worker carried out a request. Peer messaging requires server support and task opt-in.
+- **Reviews** groups pending reviews, blocked tasks and tool approvals.
+- **Activity** shows plan history. Open an attempt when the event identifies its exact run.
 
 Use **Inspect run** or **Inspect attempt** in chat to see tool activity, usage and timing when run
 inspection is available.

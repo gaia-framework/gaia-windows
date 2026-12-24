@@ -33,8 +33,20 @@ public sealed partial class TeamRoleEditor : ObservableObject
 
     public IReadOnlyList<TeamAssistantOption> Assistants { get; }
 
-    public TeamRoleEditor(IReadOnlyList<TeamAssistantOption> options, TeamRole? source = null)
+    private readonly TeamRole? original;
+
+    public TeamRoleEditor(IReadOnlyList<TeamAssistantOption> options, TeamRole? source = null, bool supportsFallbacks = false)
     {
+        original = source;
+        SupportsFallbacks = supportsFallbacks;
+        if (supportsFallbacks)
+        {
+            foreach (var model in source?.FallbackModels ?? [])
+                FallbackChoices.Add(new(model, model));
+            if (FallbackChoices.Count > 1) FirstFallback = FallbackChoices[1];
+            if (FallbackChoices.Count > 2) SecondFallback = FallbackChoices[2];
+            if (FallbackChoices.Count > 3) ThirdFallback = FallbackChoices[3];
+        }
         Key = source?.Key ?? "";
         Name = source?.Name ?? "";
         Assistants = TeamAssistantOption.WithSelection(options, source?.AssistantId);
@@ -58,6 +70,6 @@ public sealed partial class TeamRoleEditor : ObservableObject
         if (!ValidKey(key))
             throw new FormatException("Start each role key with a letter. Use letters, numbers, underscores or hyphens.");
 
-        return new(key, name, Assistant.Id);
+        return new(key, name, Assistant.Id) { Extensions = original?.Extensions, FallbackModels = ReadFallbacks(name) };
     }
 }

@@ -162,7 +162,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 OnPropertyChanged(nameof(WorkUpdatesIndex));
                 OnPropertyChanged(nameof(HasProject));
                 ProjectName = HasProject ? "Loading project name…" : string.Empty;
-                TeamSettings.Restore(value?.Delegation);
+                TeamSettings.RestoreForChat(value?.Delegation, value?.ProjectId);
                 _inheritedDelegationEnabled = false;
                 _inheritanceResolved = false;
                 OnPropertyChanged(nameof(DelegationEnabled));

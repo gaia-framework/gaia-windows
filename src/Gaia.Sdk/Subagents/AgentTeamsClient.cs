@@ -27,9 +27,12 @@ public sealed class AgentTeamsClient(HttpClient httpClient, IGaiaEndpointProvide
         CancellationToken cancellationToken = default) =>
         WriteAsync<TeamPreset>(HttpMethod.Post, Presets, new { name, roles = TemplateRoles(roles) }, idempotencyKey, cancellationToken);
 
+    public Task<TeamPreset> CreateTemplateAsync(TeamPreset preset, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        WriteAsync<TeamPreset>(HttpMethod.Post, Presets, PresetBody(preset, false), idempotencyKey, cancellationToken);
+
     public Task<TeamPreset> UpdatePresetAsync(TeamPreset preset, string idempotencyKey, CancellationToken cancellationToken = default) =>
         WriteAsync<TeamPreset>(HttpMethod.Put, $"{Presets}/{Segment(preset.Id)}",
-            new { preset.Name, roles = TemplateRoles(preset.Roles), expectedRevision = preset.Revision }, idempotencyKey, cancellationToken);
+            PresetBody(preset, true), idempotencyKey, cancellationToken);
 
     public Task DeletePresetAsync(string presetId, int expectedRevision, string idempotencyKey, CancellationToken cancellationToken = default) =>
         MutateAsync(HttpMethod.Delete, $"{Presets}/{Segment(presetId)}?expectedRevision={expectedRevision}", null, idempotencyKey, cancellationToken);
@@ -49,10 +52,10 @@ public sealed class AgentTeamsClient(HttpClient httpClient, IGaiaEndpointProvide
     }
 
     public Task<TeamBoard> PlanAsync(string parentRunId, TeamPlan plan, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        WriteAsync<TeamBoard>(HttpMethod.Post, Board(parentRunId), plan, idempotencyKey, cancellationToken);
+        WriteAsync<TeamBoard>(HttpMethod.Post, Board(parentRunId), plan with { Roles = BoardRoles(plan.Roles) }, idempotencyKey, cancellationToken);
 
     public Task<TeamBoard> EditAsync(string parentRunId, TeamEdit edit, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        WriteAsync<TeamBoard>(HttpMethod.Post, $"{Board(parentRunId)}/edits", edit, idempotencyKey, cancellationToken);
+        WriteAsync<TeamBoard>(HttpMethod.Post, $"{Board(parentRunId)}/edits", edit with { Roles = edit.Roles == null ? null : BoardRoles(edit.Roles) }, idempotencyKey, cancellationToken);
 
     public Task<TeamAssignmentReceipt> AssignAsync(string parentRunId, string key, TeamAssignment assignment,
         string idempotencyKey, CancellationToken cancellationToken = default) =>
@@ -62,8 +65,25 @@ public sealed class AgentTeamsClient(HttpClient httpClient, IGaiaEndpointProvide
         string idempotencyKey, CancellationToken cancellationToken = default) =>
         WriteAsync<TeamBoard>(HttpMethod.Post, $"{Work(parentRunId, key)}/decisions", decision, idempotencyKey, cancellationToken);
 
+    private static System.Text.Json.Nodes.JsonObject PresetBody(TeamPreset preset, bool replacing)
+    {
+        var payload = JsonSerializer.SerializeToNode(preset with
+        {
+            Roles = preset.Roles.Select(role => role with { SubagentId = null, BindingRevision = null }).ToArray()
+        }, GaiaJson.Options)!.AsObject();
+        payload.Remove("id");
+        payload.Remove("revision");
+        payload.Remove("expectedRevision");
+        if (replacing) payload["expectedRevision"] = preset.Revision;
+        return payload;
+    }
+
+    // Routing policy is owner-configured on the saved template. Board updates never set it.
+    private static TeamRole[] BoardRoles(IEnumerable<TeamRole> roles) =>
+        roles.Select(role => role with { FallbackModels = null }).ToArray();
+
     private static IEnumerable<object> TemplateRoles(IEnumerable<TeamRole> roles) =>
-        roles.Select(role => new { role.Key, role.Name, role.AssistantId });
+        roles.Select(role => new { role.Key, role.Name, role.AssistantId, role.FallbackModels });
 
     private static string Board(string id) => $"/runs/{Segment(id)}/team";
 

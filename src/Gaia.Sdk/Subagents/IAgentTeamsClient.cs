@@ -8,6 +8,9 @@ public interface IAgentTeamsClient
 
     Task<TeamPreset> CreatePresetAsync(string name, IReadOnlyList<TeamRole> roles, string idempotencyKey, CancellationToken cancellationToken = default);
 
+    Task<TeamPreset> CreateTemplateAsync(TeamPreset preset, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This client does not support team templates.");
+
     Task<TeamPreset> UpdatePresetAsync(TeamPreset preset, string idempotencyKey, CancellationToken cancellationToken = default);
 
     Task DeletePresetAsync(string presetId, int expectedRevision, string idempotencyKey, CancellationToken cancellationToken = default);

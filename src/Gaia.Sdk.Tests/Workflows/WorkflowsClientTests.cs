@@ -9,6 +9,38 @@ namespace Gaia.Sdk.Tests.Workflows;
 
 public sealed class WorkflowsClientTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("project")]
+    public async Task ImportIncludesProjectOnlyForScopedDrafts(string? projectId)
+    {
+        using var http = new HttpClient(new ImportHandler(projectId));
+        var client = new WorkflowsClient(http, new Endpoint(), new Token(), new Refresh());
+        var bindings = new JsonObject { ["slot-1"] = "team", ["slot-2"] = 5 };
+        var draft = projectId == null
+            ? await client.ImportTemplateAsync(new(), bindings, CancellationToken.None)
+            : await client.ImportTemplateAsync(new(), bindings, projectId, CancellationToken.None);
+
+        Assert.Equal("new", draft.Id);
+        Assert.Equal(1, draft.Revision);
+    }
+
+    private sealed class ImportHandler(string? projectId) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("/api/v1/workflows/imports", request.RequestUri?.AbsolutePath);
+            var body = await request.Content!.ReadFromJsonAsync<JsonObject>(token);
+            Assert.Equal(projectId != null, body!.ContainsKey("projectId"));
+            Assert.Equal(projectId, body["projectId"]?.GetValue<string>());
+            Assert.Equal(5, body["bindings"]!["slot-2"]!.GetValue<int>());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"workflow":{"id":"new","name":"Workflow","revision":1,"status":"active","draft":{}}}""")
+            };
+        }
+    }
+
     [Fact]
     public async Task StartSendsAnExplicitNullInputWithTheDefaultRuntime()
     {

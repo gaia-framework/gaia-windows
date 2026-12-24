@@ -15,6 +15,23 @@ public static class TeamLabels
         _ => Sentence(value)
     };
 
+    internal static string Fallback(string reason) => reason switch
+    {
+        "provider_rate_limited" => "Provider rate limit reached",
+        "provider_timeout" => "Provider timed out",
+        "provider_unavailable" => "Provider unavailable",
+        "provider_model_unavailable" => "Model unavailable",
+        _ => "Provider failure"
+    };
+
+    internal static string MessageKind(string kind) => kind switch
+    {
+        "info" => "Information",
+        "review" => "Review request",
+        "assistance" => "Assistance request",
+        _ => Sentence(kind)
+    };
+
     internal static string Activity(string kind) => kind switch
     {
         "plan" or "planned" => "Created the plan",
@@ -27,6 +44,8 @@ public static class TeamLabels
         "abandon" => "Abandoned the task",
         "send" => "Sent a message",
         "inbox" => "Received messages",
+        "ack" => "Acknowledged a message",
+        "publish" => "Published an artifact",
         "sealed" => "Closed the plan to changes",
         "complete" => "Completed the plan",
         "partial" => "Completed part of the plan",

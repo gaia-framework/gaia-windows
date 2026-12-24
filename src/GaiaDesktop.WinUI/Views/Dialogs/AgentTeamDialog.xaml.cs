@@ -110,6 +110,20 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
         Hide();
     }
 
+    private void OpenArtifact_Click(object sender, RoutedEventArgs args)
+    {
+        if (sender is FrameworkElement { DataContext: TeamWorkspaceItem { Attempt: { } attempt } }) ShowAttempt(attempt);
+    }
+
+    private void OpenNode_Click(object sender, RoutedEventArgs args)
+    {
+        if (sender is not FrameworkElement { DataContext: TeamGraphNode node }) return;
+        Tabs.SelectedItem = PlanTab;
+        model.SelectedTask = node.Task;
+        TaskList.ScrollIntoView(node.Task);
+        Details.ChangeView(null, 0, null);
+    }
+
     private void OpenDependency_Click(object sender, RoutedEventArgs args)
     {
         if (sender is not FrameworkElement { DataContext: TeamDependency link }) return;
@@ -125,10 +139,17 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
         Details.ChangeView(null, 0, null, true);
     }
 
-    private void OpenActivity_Click(object sender, RoutedEventArgs args)
+    private void OpenMessages_Click(object sender, RoutedEventArgs args)
     {
-        Tabs.SelectedItem = Activity;
-        ActivityScroll.ChangeView(null, 0, null, true);
+        model.FocusMessages = true;
+        Tabs.SelectedItem = Messages;
+        if (MessageList.Items.Count > 0) MessageList.ScrollIntoView(MessageList.Items[0]);
+    }
+
+    private void OpenReviews_Click(object sender, RoutedEventArgs args)
+    {
+        Tabs.SelectedItem = Reviews;
+        ReviewScroll.ChangeView(null, 0, null, true);
     }
 
     private void RemoveFinding_Click(object sender, RoutedEventArgs args)

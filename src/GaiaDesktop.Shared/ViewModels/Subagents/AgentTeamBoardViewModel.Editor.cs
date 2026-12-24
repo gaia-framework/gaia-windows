@@ -55,6 +55,17 @@ public sealed partial class TeamFindingEditor(IMediaService? media, Cancellation
 
     public ObservableCollection<TeamMediaChoice> Media { get; } = [];
 
+    public ObservableCollection<TeamMediaChoice> Artifacts { get; } = [];
+
+    public bool HasArtifacts => Artifacts.Count > 0;
+
+    internal string[]? SelectedArtifacts()
+    {
+        var keys = Artifacts.Where(option => option.Include).Select(option => option.Id).ToArray();
+        if (keys.Length > 4) throw new InvalidOperationException("Choose up to four artifacts per finding.");
+        return keys.Length == 0 ? null : keys;
+    }
+
     [RelayCommand]
     private async Task BrowseMediaAsync()
     {
@@ -147,9 +158,10 @@ public sealed partial class AgentTeamBoardViewModel
         var roleKey = Role?.Role?.Key;
         var chosen = Dependencies.Where(item => item.Include).Select(item => item.Task.Key).ToHashSet();
         var assigned = Assignment?.Worker;
-        RoleOptions = [TeamRoleChoice.New, .. (board?.Roles ?? []).Select(role => new TeamRoleChoice(role,
-            $"{role.Name} · {(role.SubagentId == null ? "new worker" : WorkerName(role.SubagentId))}"))];
-        Role = RoleOptions.FirstOrDefault(item => item.Role?.Key == roleKey) ?? TeamRoleChoice.New;
+        var available = (board?.Roles ?? []).Select(role => new TeamRoleChoice(role,
+            $"{role.Name} · {(role.SubagentId == null ? "new worker" : WorkerName(role.SubagentId))}"));
+        RoleOptions = board?.StrictRoles == true ? [.. available] : [TeamRoleChoice.New, .. available];
+        Role = RoleOptions.FirstOrDefault(item => item.Role?.Key == roleKey) ?? (RoleOptions.Count == 0 ? null : RoleOptions[0]);
         WorkerOptions = [TeamWorkerChoice.New, .. Workers.Where(worker => worker.CanAcceptInstructions && !worker.HasCurrentWork)
             .Select(worker => new TeamWorkerChoice(worker, $"{worker.DisplayName} · {worker.ProviderModelLabel}"))];
         Assignment = WorkerOptions.FirstOrDefault(item => item.Worker == assigned) ?? TeamWorkerChoice.New;
@@ -173,6 +185,18 @@ public sealed partial class AgentTeamBoardViewModel
         Instructions = task.Instructions;
         Acceptance = task.Acceptance;
         AllowMessages = task.AllowMessages;
+        Rules = TeamTaskRules.From(new(task.Key, task.Role, task.Instructions, task.Acceptance, task.DependsOn)
+        {
+            ExpectedResult = task.ExpectedResult,
+            ResultSchema = task.ResultSchema,
+            MaxRequests = task.MaxRequests,
+            RequiredFindings = task.RequiredFindings,
+            RequiredArtifacts = task.RequiredArtifacts,
+            Resources = task.Resources,
+            ReadResources = task.ReadResources,
+            MaxAttempts = task.MaxAttempts,
+            IndependentReview = task.IndependentReview
+        }, task.Attempts.Count > 0, SupportsSharedReads);
         UpdateOptions();
         Role = RoleOptions.Single(item => item.Role?.Key == task.Role);
         foreach (var item in Dependencies) item.Include = task.DependsOn.Contains(item.Task.Key);
@@ -196,6 +220,7 @@ public sealed partial class AgentTeamBoardViewModel
         freshKey = FreshKey();
         TaskKey = RoleName = Instructions = Acceptance = "";
         AllowMessages = false;
+        Rules = new() { SupportsSharedReads = SupportsSharedReads };
         Assignment = TeamWorkerChoice.New;
         Role = TeamRoleChoice.New;
         Assistant = TeamAssistantOption.Default;
@@ -236,13 +261,18 @@ public sealed partial class AgentTeamBoardViewModel
         if (Adding && Tasks.Any(item => item.Key == key))
             throw new InvalidOperationException("That key is in use. Choose another key or select Edit task.");
         var existing = Role?.Role;
+        if (board?.StrictRoles == true && existing == null)
+            throw new InvalidOperationException("Choose a role from the saved team.");
         var binding = existing ?? new TeamRole(freshKey, string.IsNullOrWhiteSpace(RoleName) ? key : RoleName.Trim(),
             CanChooseAssistant ? Assistant?.Id : null, Assignment?.Worker?.Id);
         var task = new TeamTaskSpec(key, binding.Key, Instructions.Trim(), Acceptance.Trim(),
             ReadDependencies(key), AllowMessages && Messaging);
+        if (Coordination) task = Rules.Apply(task, EffectiveLimits);
+        if (task.IndependentReview == true && Tasks.Any(item => task.DependsOn.Contains(item.Key) && item.Role == task.Role))
+            throw new InvalidOperationException("Choose a different role from the prerequisites for independent review.");
         if (board == null)
         {
-            var plan = new TeamPlan(Objective.Trim(), [binding], [task]);
+            var plan = new TeamPlan(Objective.Trim(), [binding], [task]) { Strategy = Coordination ? Strategy?.Key : null };
             await SendAsync(id, key, "plan", plan, (request, ct) => client.PlanAsync(id, plan, request, ct), token);
         }
         else
@@ -263,25 +293,31 @@ public sealed partial class AgentTeamBoardViewModel
             Notice = "Share up to four findings per task.";
             return;
         }
-        AdditionalFindings.Add(new(media, lifetime.Token));
+        AdditionalFindings.Add(FindingEditor());
     }
 
     private List<TeamFinding>? ReadFindings()
     {
         var findings = new List<TeamFinding>();
         var files = SummaryFinding?.SelectedFiles();
-        if (!string.IsNullOrWhiteSpace(Finding)) findings.Add(new("summary", Finding.Trim(), files));
-        else if (files != null) throw new InvalidOperationException("Add a finding to describe the files you selected.");
+        var artifacts = SummaryFinding?.SelectedArtifacts();
+        if (!string.IsNullOrWhiteSpace(Finding))
+            findings.Add(new("summary", Finding.Trim(), files) { ArtifactKeys = artifacts });
+        else if (files != null || artifacts != null)
+            throw new InvalidOperationException("Add a finding to describe the files or artifacts you selected.");
         foreach (var item in AdditionalFindings)
         {
             var key = item.Key.Trim();
+            if (string.IsNullOrWhiteSpace(item.Text) && SelectedTask?.RequiredFindings?.Contains(key) == true)
+                throw new InvalidOperationException($"Describe the required finding ‘{key}’ before accepting.");
             if (!TeamRoleEditor.ValidKey(key) || string.IsNullOrWhiteSpace(item.Text))
                 throw new InvalidOperationException("Give each finding a short key starting with a letter and a description.");
             if (findings.Any(entry => string.Equals(entry.Key, key, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Use a different key for each finding. The first finding uses ‘summary’.");
-            findings.Add(new(key, item.Text.Trim(), item.SelectedFiles()));
+            findings.Add(new(key, item.Text.Trim(), item.SelectedFiles()) { ArtifactKeys = item.SelectedArtifacts() });
         }
         if (findings.Count > 4) throw new InvalidOperationException("Share up to four findings per task.");
+        ValidateEvidence(findings);
         return findings.Count == 0 ? null : findings;
     }
 }

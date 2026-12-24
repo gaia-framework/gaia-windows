@@ -29,6 +29,7 @@ namespace GaiaDesktop.Shared.Enums
         WorkflowsPage,
         IdentityPage,
         InsightsPage,
-        ActivityPage
+        ActivityPage,
+        AgentTeamsPage
     }
 }

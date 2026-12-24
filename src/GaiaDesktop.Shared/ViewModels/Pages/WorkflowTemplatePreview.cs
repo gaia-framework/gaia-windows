@@ -7,6 +7,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public sealed record WorkflowTemplateField(string Id, string Label, string Type)
 {
+    public string? TeamRevisionSlot { get; init; }
+
     public string Hint => Type switch
     {
         "number" => "Published version, starting at 1",
@@ -44,6 +46,8 @@ public sealed record WorkflowTemplateField(string Id, string Label, string Type)
 public sealed record WorkflowTemplatePreview(
     JsonObject Template, string Name, int StepCount, int ConnectionCount, IReadOnlyList<WorkflowTemplateField> Fields)
 {
+    public bool RequiresTeams => Fields.Any(item => item.TeamRevisionSlot != null);
+
     public const int FileLimit = 2 * 1024 * 1024;
 
     public static WorkflowTemplatePreview Parse(string text)
@@ -67,7 +71,7 @@ public sealed record WorkflowTemplatePreview(
             if (template["slots"] is not JsonArray { Count: <= 512 } slots)
                 throw new FormatException("The template must declare up to 512 replacement values.");
 
-            return new(template, name, nodes.Count, edges.Count, slots.Select(ReadField).ToArray());
+            return new(template, name, nodes.Count, edges.Count, PairTeamFields(slots, nodes));
         }
         catch (JsonException ex)
         {
@@ -84,6 +88,34 @@ public sealed record WorkflowTemplatePreview(
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
             ? text : null;
+
+    private static WorkflowTemplateField[] PairTeamFields(JsonArray slots, JsonArray nodes)
+    {
+        var fields = slots.Select(ReadField).ToArray();
+        var paired = new Dictionary<(int Step, string Key), int>();
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var path = slots[i]!["path"]!.AsArray();
+            if (path.Count != 3 || Text(path[2]) is not ("teamId" or "teamRevision")) continue;
+            var key = Text(path[2])!;
+            if (!int.TryParse(Text(path[1]), NumberStyles.None, CultureInfo.InvariantCulture, out var step)
+                || step >= nodes.Count || Text(nodes[step]!["kind"]) != "agent"
+                || fields[i].Type != (key == "teamId" ? "string" : "number")
+                || !paired.TryAdd((step, key), i))
+                throw new FormatException("Check the team fields for this agent step.");
+        }
+
+        var hidden = new HashSet<int>();
+        foreach (var step in paired.Keys.Select(item => item.Step).Distinct())
+        {
+            if (!paired.TryGetValue((step, "teamId"), out var id) || !paired.TryGetValue((step, "teamRevision"), out var revision))
+                throw new FormatException("A team step needs both a team and a revision.");
+            fields[id] = fields[id] with { TeamRevisionSlot = fields[revision].Id, Label = $"Team for {nodes[step]!["id"]}" };
+            hidden.Add(revision);
+        }
+
+        return fields.Where((_, index) => !hidden.Contains(index)).ToArray();
+    }
 
     private static WorkflowTemplateField ReadField(JsonNode? node, int index)
     {
