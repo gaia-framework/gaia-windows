@@ -178,10 +178,12 @@ public sealed class CodePageViewModelTests
     {
         var review = Done with
         {
-            TargetId = "calendar", Review = new CodeReview("r", "", false, [new("Tests", "passed", "ok")])
+            TargetId = "calendar",
+            Review = new CodeReview("r", "", false, [new("Tests", "passed", "ok")])
         };
         using var peer = new Peer(review, new { current = false, version = 3 }, HttpStatusCode.ServiceUnavailable,
-            new { current = true, version = 2 }, new { current = true, version = 3 }) { Local = true };
+            new { current = true, version = 2 }, new { current = true, version = 3 })
+        { Local = true };
         using var http = new HttpClient(peer);
         var vm = peer.ViewModel(http);
         Assert.True(await vm.RefreshAsync(default));
@@ -227,8 +229,12 @@ public sealed class CodePageViewModelTests
         var reviewed = Done with { Id = "past" };
         var item = new CodeRoutine("lint", "Run checks", "calendar", "", "checks", "Tests", "rev",
             RecentRuns: [new("past", "review", DateTimeOffset.UtcNow, "failed")]);
-        var hidden = item with { Id = "private", TargetId = "unavailable",
-            RecentRuns = [new("private", "review", DateTimeOffset.UtcNow, "passed")] };
+        var hidden = item with
+        {
+            Id = "private",
+            TargetId = "unavailable",
+            RecentRuns = [new("private", "review", DateTimeOffset.UtcNow, "passed")]
+        };
         using var peer = new Peer(new CodeRoutineList([item, hidden]), reviewed) { Routines = true };
         using var http = new HttpClient(peer);
         var vm = peer.ViewModel(http);
@@ -277,7 +283,8 @@ public sealed class CodePageViewModelTests
         var item = new CodeRoutine("review", "Review", "calendar", "luna", "review", "Review tests", "r1");
         var published = Done with { Github = true, Pushed = "a1" };
         using var peer = new Peer(new CodeRoutineList([item]), new HttpRequestException(), published,
-            new CodeCiReport("a1", "pending", [], false)) { Routines = true };
+            new CodeCiReport("a1", "pending", [], false))
+        { Routines = true };
         using var http = new HttpClient(peer);
         var vm = peer.ViewModel(http);
         Assert.True(await vm.RefreshAsync(default));

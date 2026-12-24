@@ -390,8 +390,11 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             or OperationCanceledException or ArgumentException)
         {
             if (ticket != visit || token.IsCancellationRequested) return false;
-            if (owner != Scope || error is GaiaApiException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
-                or HttpStatusCode.NotFound } or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
+            if (owner != Scope || error is GaiaApiException
+                {
+                    StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
+                or HttpStatusCode.NotFound
+                } or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
                 Unavailable();
             else if (refreshOnConflict && error is GaiaApiException { StatusCode: HttpStatusCode.Conflict })
             {

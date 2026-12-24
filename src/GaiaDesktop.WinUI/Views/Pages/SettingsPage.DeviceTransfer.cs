@@ -19,21 +19,35 @@ public sealed partial class SettingsPage
             {
                 var content = new StackPanel { Spacing = 12, Margin = new Thickness(4, 4, 16, 4) };
                 var pid = new TextBox { Header = "Tray process ID", MaxLength = 10 };
-                content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                content.Children.Add(new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
                     Text = "In the standalone tray, select Connect device and use a device key issued for this device. " +
-                        "The original sign-in, permissions and folders stay in Assistant." });
-                content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
-                    Text = $"{device.Endpoint}\n{device.Device:D}" });
-                content.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                        "The original sign-in, permissions and folders stay in Assistant."
+                });
+                content.Children.Add(new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    Text = $"{device.Endpoint}\n{device.Device:D}"
+                });
+                content.Children.Add(new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
                     Text = $"After connecting, allow a status check for Assistant process {Environment.ProcessId} in the tray. " +
                         "Verification checks this device and server before turning off Assistant’s agent startup. " +
-                        "Choose sign-in startup separately in the tray." });
+                        "Choose sign-in startup separately in the tray."
+                });
                 content.Children.Add(pid);
                 var dialog = new ContentDialog
                 {
-                    XamlRoot = XamlRoot, Title = "Move this device?", Content = new ScrollViewer { Content = content },
-                    PrimaryButtonText = "Verify and switch", CloseButtonText = "Cancel",
-                    DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false
+                    XamlRoot = XamlRoot,
+                    Title = "Move this device?",
+                    Content = new ScrollViewer { Content = content },
+                    PrimaryButtonText = "Verify and switch",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                    IsPrimaryButtonEnabled = false
                 };
                 pid.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = int.TryParse(pid.Text, out var id) && id > 0;
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary || !IsLoaded ||

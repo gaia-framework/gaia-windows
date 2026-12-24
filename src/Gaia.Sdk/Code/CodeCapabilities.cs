@@ -84,9 +84,7 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
            !string.IsNullOrWhiteSpace(session.Review?.Revision) && Actions?.Contains(action, StringComparer.Ordinal) == true &&
            (action switch
            {
-               "commit" => session.ReadyToPublish && session.CommitRevision != session.Review.Revision,
-               "push" => session.ReadyToPublish && session.HasPushTarget && session.Pushed != session.CommitSha,
-               "draft" => session.ReadyToPublish && session.CanDraft,
+               "commit" or "push" or "draft" => session.CanPublish(action, paired: false),
                _ => true
            });
 }

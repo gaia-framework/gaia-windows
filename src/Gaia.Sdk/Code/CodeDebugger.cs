@@ -65,6 +65,8 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
 {
     public string? Mode { get; init; }
 
+    public string? BreakpointPath { get; init; }
+
     public string[]? Conditions { get; init; }
 
     public int? FrameId { get; init; }
@@ -121,14 +123,27 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
         var adapter = shell.AvailableAdapters.FirstOrDefault(a => a.Id == (Runtime ?? shell.Debug?.Runtime));
         if (Action == "start" && Runtime != null && adapter != null && Path != null && adapter.Supports(Path) && ValidLines(Lines))
         {
+            if (BreakpointPath != null)
+            {
+                if (shell.Adapters == null || Mode == null || !adapter.Modes.Contains(Mode) ||
+                    !ValidPath(BreakpointPath) || Lines!.Length == 0)
+                    throw new ArgumentException("Invalid initial breakpoint file.");
+            }
+
             if (Conditions != null)
             {
                 if (Mode == null || !adapter.Modes.Contains(Mode) || !adapter.Offers("conditional") ||
                     Conditions.Length != Lines!.Length || !Conditions.All(ValidCondition))
                     throw new ArgumentException("Invalid debugger conditions.");
 
+                if (BreakpointPath != null)
+                    return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions, BreakpointPath };
+
                 return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions };
             }
+
+            if (BreakpointPath != null)
+                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, BreakpointPath };
 
             if (Mode == null)
                 return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines };
@@ -137,7 +152,7 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
                 return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode };
         }
 
-        if (Runtime != null || Mode != null)
+        if (Runtime != null || Mode != null || BreakpointPath != null)
             throw new ArgumentException("Invalid debugger launch profile.");
 
         if (Action == "breakpoints" && ValidLines(Lines))

@@ -102,12 +102,8 @@ namespace GaiaDesktop.WinUI.Services
             return builder.Build();
         }
 
-        /// <summary>
-                ///Configure services for dependency injection
-                /// </summary>
-                /// <param name = "services"></param>
-                /// <param name = "appsettings"></param>
-                private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        /// <summary>Registers the desktop services for this configuration.</summary>
+        private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
         {
             services.AddSingleton<VoiceRoomAudioFactory>();
             services.AddTransient<ILiveCamera, LiveCamera>();

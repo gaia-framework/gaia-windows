@@ -137,9 +137,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         if (session is not { State: "review", Version: > 0 } || string.IsNullOrWhiteSpace(session.Review?.Revision))
             throw new ArgumentException("Expected a reviewable session.", nameof(session));
         if (action is not ("rerun" or "comment" or "commit" or "push" or "draft" or "stage" or "unstage") ||
-            (action is "commit" or "push" or "draft" && !session.ReadyToPublish) ||
-            (action == "draft" && !session.CanDraft) ||
-            (action == "push" && (!session.HasPushTarget || session.Pushed == session.CommitSha)))
+            (action is "commit" or "push" or "draft" && !session.CanPublish(action, Paired)))
             throw new ArgumentException("Unsupported review action.", nameof(action));
         if (action is "comment" or "commit" or "draft")
             ArgumentException.ThrowIfNullOrWhiteSpace(body);

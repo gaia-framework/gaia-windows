@@ -18,6 +18,24 @@ public sealed partial class CodeSessionsClientTests
     private static readonly CodeMergePreview Preview = new(File.Path, File.Revision, "base", "ours", "incoming", "combined", 0, "tip");
 
     [Theory]
+    [InlineData("browser", "index.html", "src/App.tsx")]
+    [InlineData("dotnet", "App.csproj", "src/Program.cs")]
+    public void LaunchSupportsAnIndependentInitialBreakpointFile(string runtime, string path, string file)
+    {
+        var shell = new CodeShell("leased", "revision", 2, "")
+        {
+            Dap = true,
+            Adapters = [new(runtime, runtime, [Path.GetExtension(path)], [], ["run"])]
+        };
+        var request = new CodeDebugRequest("start", runtime, path, [10]) { Mode = "run", BreakpointPath = file };
+        var json = JsonSerializer.SerializeToElement(request.ForShell(shell), GaiaJson.Options);
+        Assert.Equal(path, json.GetProperty("path").GetString());
+        Assert.Equal(file, json.GetProperty("breakpointPath").GetString());
+        Assert.Throws<ArgumentException>(() => (request with { BreakpointPath = "../Other.cs" }).ForShell(shell));
+        Assert.Throws<ArgumentException>(() => (request with { Lines = [] }).ForShell(shell));
+    }
+
+    [Theory]
     [InlineData("count", true)]
     [InlineData("screen.view.width", true)]
     [InlineData("alert()", false)]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Code SDK rejects duplicate commits and stale pushes before sending a request. Paired clients can only push to local destinations. GitHub publication remains an Assistant action.
+
+- Windows SDK debugger launches can specify a source file for initial breakpoints separately from the entry point.
+
 - The Code SDK discovers adapter profiles on paired shells. New actions include frame and thread selection, variable expansion, conditional breakpoints, watches and isolated browser captures. Older shells retain the Python and Node.js launch options.
 
 - Windows clients can request isolated debugging on a specific task turn and display revision-tagged browser evidence. Queued turns cannot request debugger access. Local debugger sessions do not grant shell input.

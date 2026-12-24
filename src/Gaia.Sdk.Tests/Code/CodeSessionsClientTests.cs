@@ -291,6 +291,48 @@ public sealed partial class CodeSessionsClientTests
     }
 
     [Fact]
+    public async Task PublicationIsBoundToCurrentCommitAndPairingAuthority()
+    {
+        using var peer = new Peer(HttpStatusCode.OK, Review);
+        using var http = new HttpClient(peer);
+        var assistant = new CodeSessionsClient(http, peer, peer, peer);
+        var paired = new CodeSessionsClient(http, peer, peer, peer) { Paired = true };
+        var detail = await assistant.GetAsync("abc");
+        var current = detail with
+        {
+            Destination = "target",
+            CommitSha = "abc123",
+            CommitRevision = detail.Review!.Revision,
+            Review = detail.Review with { Truncated = false }
+        };
+        var hosted = current with { Github = true };
+        var caps = new CodeCapabilities(true, 1, true, true, [], ["commit", "push", "draft"]);
+        Assert.False(caps.Allows(current, "commit"));
+        Assert.True(caps.Allows(hosted, "push"));
+        Assert.False(caps.Allows(current with { CommitRevision = "stale" }, "push"));
+        Assert.False((current with { Review = null, CommitRevision = null }).HasPushTarget);
+
+        foreach (var client in new[] { assistant, paired })
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                client.ActAsync(Guid.NewGuid(), current, "commit", "Duplicate"));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                client.ActAsync(Guid.NewGuid(), current with { CommitRevision = "stale" }, "push"));
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                client.ActAsync(Guid.NewGuid(), current with { Pushed = current.CommitSha }, "push"));
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() => paired.ActAsync(Guid.NewGuid(), hosted, "push"));
+        await Assert.ThrowsAsync<ArgumentException>(() => paired.ActAsync(Guid.NewGuid(),
+            hosted with { Pushed = hosted.CommitSha }, "draft", "Draft"));
+        Assert.Single(peer.Requests);
+
+        await paired.ActAsync(Guid.NewGuid(), current, "push");
+        await assistant.ActAsync(Guid.NewGuid(), hosted, "push");
+        Assert.Equal(3, peer.Requests.Count);
+    }
+
+    [Fact]
     public async Task ValidatesReviewAndSendsOnlyTypedActions()
     {
         using var peer = new Peer(HttpStatusCode.OK, Review);

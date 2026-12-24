@@ -78,10 +78,19 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
 
     [JsonIgnore]
     public bool HasPushTarget => !string.IsNullOrWhiteSpace(Destination) && !string.IsNullOrWhiteSpace(CommitSha)
-        && CommitRevision == Review?.Revision;
+        && !string.IsNullOrWhiteSpace(CommitRevision) && CommitRevision == Review?.Revision;
 
     [JsonIgnore]
     public bool CanDraft => Github == true && HasPushTarget && Pushed == CommitSha && PullRequest == null;
+
+    internal bool CanPublish(string action, bool paired) =>
+        ReadyToPublish && !string.IsNullOrWhiteSpace(Review?.Revision) && (action switch
+        {
+            "commit" => CommitRevision != Review.Revision,
+            "push" => (!paired || Github != true) && HasPushTarget && Pushed != CommitSha,
+            "draft" => !paired && CanDraft,
+            _ => false
+        });
 
     [JsonIgnore]
     public string PublicationSummary => $"{Repository} · {Host}\nBranch  {Branch}\nReview  {Review?.Revision}\n" +

@@ -46,8 +46,13 @@ public sealed partial class CodePage
             return;
         }
         var panel = new StackPanel { Spacing = 12, Margin = new Thickness(4) };
-        var picker = new ComboBox { Header = "Approved routine", ItemsSource = model.Routines,
-            DisplayMemberPath = nameof(CodeRoutine.Name), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var picker = new ComboBox
+        {
+            Header = "Approved routine",
+            ItemsSource = model.Routines,
+            DisplayMemberPath = nameof(CodeRoutine.Name),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
         var details = Description("");
         details.IsTextSelectionEnabled = true;
         var mode = new ComboBox { Header = "Action", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -70,10 +75,17 @@ public sealed partial class CodePage
             foreach (var run in history)
             {
                 var description = new StackPanel { Spacing = 2 };
-                description.Children.Add(new TextBlock { Text = run.Heading,
-                    TextWrapping = TextWrapping.Wrap });
-                description.Children.Add(new TextBlock { Text = run.CheckSummary,
-                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap });
+                description.Children.Add(new TextBlock
+                {
+                    Text = run.Heading,
+                    TextWrapping = TextWrapping.Wrap
+                });
+                description.Children.Add(new TextBlock
+                {
+                    Text = run.CheckSummary,
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    TextWrapping = TextWrapping.Wrap
+                });
                 var content = new Grid { ColumnSpacing = 12 };
                 content.ColumnDefinitions.Add(new ColumnDefinition());
                 content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
