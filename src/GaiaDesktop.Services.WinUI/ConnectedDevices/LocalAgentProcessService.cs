@@ -94,6 +94,31 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             }
         }
 
+        public async Task<(Uri Endpoint, Guid Device)?> GetTransferDeviceAsync(bool requireOnline,
+            CancellationToken cancellationToken = default)
+        {
+            var subject = TryGetUserDeviceKey(_tokenStorageService.GetToken());
+            if (subject == null || !ReadStoredDeviceIdsByUser().TryGetValue(subject, out var stored)
+                || !Guid.TryParse(stored, out var id) || !Uri.TryCreate(_appSettingsService.ApiBaseUrl, UriKind.Absolute, out var endpoint))
+                return null;
+            var devices = await _connectedDevicesService.ListDevicesAsync(cancellationToken);
+            lock (_syncRoot)
+            {
+                if (_process != null && !HasProcessExited(_process) || _state is LocalAgentProcessState.Starting
+                    or LocalAgentProcessState.Reconnecting or LocalAgentProcessState.Stopping ||
+                    subject != TryGetUserDeviceKey(_tokenStorageService.GetToken()) ||
+                    _appSettingsService.ApiBaseUrl != endpoint.OriginalString) return null;
+            }
+            return devices.Any(device => string.Equals(device.Id, stored, StringComparison.OrdinalIgnoreCase) &&
+                device.RuntimeKind == "local_agent" && !IsRevoked(device) && (!requireOnline || IsOnline(device)))
+                ? (endpoint, id) : null;
+        }
+
+        private bool ReservedForTray()
+            => Guid.TryParse(GetStoredDeviceIdForCurrentUser(), out var id) &&
+               Uri.TryCreate(_appSettingsService.ApiBaseUrl, UriKind.Absolute, out var endpoint)
+               && Gaia.Sdk.Code.WindowsAgentStatus.IsReserved(endpoint, id);
+
         public void SyncStateFromDevices(IReadOnlyList<ConnectedDevice> devices)
         {
             if (!IsAvailable)
@@ -171,6 +196,8 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             }
 
             _currentUserDeviceKey = TryGetUserDeviceKey(token);
+            if (ReservedForTray())
+                return new LocalAgentStartResult { Success = false, Message = "Manage this device from the Local Agent tray." };
             var storedDeviceId = await ResolveStoredDeviceIdAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(storedDeviceId))
             {
@@ -246,6 +273,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
 
             if (process == null || HasProcessExited(process))
             {
+                if (ReservedForTray()) return;
                 if (!string.IsNullOrWhiteSpace(activeDeviceId))
                 {
                     await DisconnectDeviceQuietlyAsync(activeDeviceId, cancellationToken);

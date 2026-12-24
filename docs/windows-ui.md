@@ -4,6 +4,18 @@ The desktop app uses WinUI controls, theme resources and the existing view model
 Keep layout decisions in XAML or presentation code; backend and provider contracts
 belong in the shared services and SDK.
 
+## Code preview
+
+When the server grants access, open **Code preview** to find a task started on the web or in GAIA Code. Select the same task to review the latest patch and checks. A new edit clears previous check evidence. Run the checks again before approving a commit. Publishing requires its own confirmation.
+
+**Routines** shows the approved prompt, repository and model. Open a recent run to inspect it without starting a new one. Assistant can schedule up to 30 runs spaced 60 to 10,080 minutes apart. Canceling a schedule stops future runs only.
+
+### Transfer an existing device
+
+Finish local work and stop the bundled helper. Open **Settings → Local Agent → Move device to standalone Local Agent**. Connect the standalone tray to the displayed server and device using a key for that exact device. Grant temporary status access to the displayed Assistant process, then enter the tray process ID and choose **Verify and switch**. Never give the tray your Assistant access token.
+
+Assistant verifies the server registration and live tray connection. When Assistant startup is enabled, the switch checks the Windows registration, turns it off and verifies the new connection again before saving the preference. A failed switch attempts to restore previously active startup. If Windows denies the change, check Startup apps before retrying. Sign-in startup for the tray remains a separate choice. Original device identifiers and permissions stay in Assistant.
+
 ## Activity and goal review
 
 Use **Activity → Briefing** to plan in the selected destination. **Planning options** controls

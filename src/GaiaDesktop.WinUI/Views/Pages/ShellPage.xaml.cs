@@ -67,6 +67,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             _isDetached = true;
             DetachActivity();
+            if (authorization != null) authorization.AuthorizationChanged -= CodeAccountChanged;
             Loaded -= Page_Loaded;
             Unloaded -= ShellPage_Unloaded;
             _eventAggregator.NotificationRaised -= EventAggregator_NotificationRaised;
@@ -104,6 +105,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(SpeechPage) => "Speech",
                 nameof(ComputersPage) => "Computers",
                 nameof(AgentTeamsPage) => "AgentTeams",
+                nameof(CodePage) => "Code",
                 nameof(ProjectsPage) => "Projects",
                 nameof(IdentityPage) => "Settings",
                 nameof(InsightsPage) => "Insights",
@@ -280,6 +282,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             UpdateNavigationInset();
             AttachActivity();
+            if (authorization != null) authorization.AuthorizationChanged += CodeAccountChanged;
+            _ = DiscoverCodeAsync();
 
             if (App.MainWindow != null)
             {

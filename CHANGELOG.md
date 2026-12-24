@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Choose a model for the next Code turn on compatible servers. Preserve drafts across refresh and queue a follow-up during an active run.
+- Review each checked revision separately for commit, push and GitHub draft approval. Local worktrees report when the last review is stale or unavailable.
+
+- Open **Code preview** on compatible servers to manage sessions, review changes, leave comments, rerun checks and approve individual Git actions. Pair the independent Windows workbench when permitted.
+- Gaia.Sdk adds typed session, pairing, per-target permissions and numbered Git review operations. Existing Assistant credentials remain separate from Code-only connections.
+- Select an approved Local Agent repository by name, host and branch. Added or deleted files now have one line-number column, while mixed edits keep both.
+
 ## v1.18.0 - 2026-12-23
 
 - Save team templates with dependencies, evidence requirements, execution strategy and project scope on compatible servers. Inspect the dependency graph, workspace revisions, peer threads and review evidence in chat and Live.

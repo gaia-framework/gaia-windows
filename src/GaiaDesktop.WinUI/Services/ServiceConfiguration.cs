@@ -230,6 +230,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<IdentityJournalViewModel>();
             services.AddSingleton<TrayIconViewModel>();
             services.AddSingleton<ShellPageViewModel>();
+            services.AddTransient<CodePageViewModel>();
             services.AddTransient<AssistantDialogViewModel>();
             services.AddTransient<AssistantsPageViewModel>();
             services.AddTransient<ChatsPageViewModel>();

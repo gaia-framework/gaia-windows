@@ -1,0 +1,351 @@
+using System.Net;
+using System.Text.Json;
+using Gaia.Sdk.Code;
+using Gaia.Sdk.Core;
+using GaiaDesktop.Shared.ViewModels.Pages;
+
+namespace GaiaDesktop.Tests.Code;
+
+public sealed class CodePageViewModelTests
+{
+    private static readonly CodeSession Running = new("one", "Fix dates", "Calendar", "develop",
+        "Docker", "qa", "running", 2, DateTimeOffset.UtcNow);
+
+    private static readonly CodeSession Done = Running with { State = "review", Version = 3 };
+
+    [Fact]
+    public async Task FollowsLatestSnapshotAndTreatsUnknownStatesAsReadOnly()
+    {
+        using var peer = new Peer(Running, Done, Done, Running, Done with { Version = 4, State = "new-state" });
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.True(vm.CanStop);
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.True(vm.CanSend);
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(await vm.OpenAsync("one", default));
+        Assert.Equal(Done, Assert.Single(vm.Sessions));
+        Assert.Equal(Done, vm.Detail);
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(vm.CanSend);
+        Assert.False(vm.CanStop);
+    }
+
+    [Fact]
+    public async Task RetriesWithSameKeyAndHidesDeniedDetails()
+    {
+        using var peer = new Peer(new HttpRequestException(), Running, HttpStatusCode.Forbidden);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.False(await vm.SendAsync("unknown", "Fix dates", default));
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", default));
+        Assert.True(await vm.SendAsync("calendar", "Fix dates", default));
+        Assert.Equal(peer.Writes[0], peer.Writes[1]);
+        Assert.False(await vm.StopAsync(default));
+        Assert.Empty(vm.Sessions);
+        Assert.Null(vm.Detail);
+        Assert.False(vm.CanSend);
+        Assert.False(vm.CanStop);
+    }
+
+    [Fact]
+    public async Task SelectsOnlyAnAdvertisedModelAndSeparatesRetries()
+    {
+        using var peer = new Peer(new HttpRequestException(), Running);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.Equal("default", vm.Access?.SelectModel(null));
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", "other", default));
+        Assert.Empty(peer.Writes);
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", "alternate", default));
+        Assert.True(await vm.SendAsync("calendar", "Fix dates", "default", default));
+        using var first = JsonDocument.Parse(peer.Writes[0]);
+        using var second = JsonDocument.Parse(peer.Writes[1]);
+        Assert.Equal("alternate", first.RootElement.GetProperty("model").GetString());
+        Assert.Equal("default", second.RootElement.GetProperty("model").GetString());
+        Assert.NotEqual(first.RootElement.GetProperty("requestId").GetGuid(), second.RootElement.GetProperty("requestId").GetGuid());
+    }
+
+    [Fact]
+    public async Task StopConflictRefreshesWithoutReplayingTheAction()
+    {
+        using var peer = new Peer(Running, HttpStatusCode.Conflict, Done);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(await vm.StopAsync(default));
+        Assert.Equal(Done, vm.Detail);
+        Assert.Single(peer.Writes);
+        Assert.Contains("changed", vm.Notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ChangingServerPreventsSubmissionAndClosingClearsState()
+    {
+        using var peer = new Peer(Running);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        peer.ApiBaseUrl = "https://other.invalid";
+        Assert.False(await vm.StopAsync(default));
+        Assert.Empty(peer.Writes);
+        vm.Close();
+        Assert.Null(vm.Access);
+        Assert.Null(vm.Detail);
+        Assert.Empty(vm.Sessions);
+    }
+
+    [Fact]
+    public async Task RejectsUnadvertisedAndStaleActionsAndExpiredPairings()
+    {
+        var first = Done with { Review = new("first", "", false, []) };
+        var second = Done with { Version = 4, Review = new("second", "", false, []) };
+        using var peer = new Peer(first, second, new CodePairing("expired", DateTimeOffset.UtcNow.AddMinutes(-1)));
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        var reviewed = Assert.IsType<CodeSession>(vm.Detail);
+        Assert.True(vm.Allows("rerun"));
+        Assert.False(vm.Allows("commit"));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(await vm.ActAsync(reviewed, "rerun", null, null, null, default));
+        Assert.Empty(peer.Writes);
+        Assert.Null(await vm.PairAsync(default));
+        Assert.Single(peer.Writes);
+    }
+
+    [Fact]
+    public async Task SelectedFollowUpModelStaysBoundToTheActiveAttempt()
+    {
+        var active = Running with { Attempt = "active", Version = 5 };
+        using var peer = new Peer(Done, active, active with { QueuedPrompt = "check", Version = 6 }) { TurnModels = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(await vm.SendAsync(null, "Work", "unknown", default));
+        Assert.True(await vm.SendAsync(null, "Work", "alternate", default));
+        Assert.True(await vm.SendAsync(null, "check", "default", default));
+        Assert.False(vm.CanCompose);
+        Assert.Equal(2, peer.Writes.Count);
+        using var first = JsonDocument.Parse(peer.Writes[0]);
+        using var second = JsonDocument.Parse(peer.Writes[1]);
+        Assert.Equal("alternate", first.RootElement.GetProperty("model").GetString());
+        Assert.False(first.RootElement.TryGetProperty("attempt", out _));
+        Assert.Equal("active", second.RootElement.GetProperty("attempt").GetString());
+        Assert.Equal("default", second.RootElement.GetProperty("model").GetString());
+    }
+
+    [Fact]
+    public async Task LegacyFollowUpAndPollingPreserveExistingSessionModel()
+    {
+        using var peer = new Peer(Running, Done, Done with { Version = 4 });
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        await vm.PollAsync(default);
+        Assert.Equal(Done, vm.Detail);
+        Assert.False(await vm.SendAsync(null, "work", "alternate", default));
+        Assert.True(await vm.SendAsync(null, "work", null, default));
+        Assert.DoesNotContain("model", Assert.Single(peer.Writes));
+    }
+
+    [Fact]
+    public async Task RetryClearsWarningEvenWhenStatusHasNotChanged()
+    {
+        using var peer = new Peer(Running, HttpStatusCode.ServiceUnavailable, Running);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        await vm.PollAsync(default);
+        Assert.Contains("Retrying", vm.Notice);
+        await vm.PollAsync(default);
+        Assert.Null(vm.Notice);
+        Assert.Empty(peer.Writes);
+    }
+
+    [Fact]
+    public async Task LocalApprovalRequiresAnAvailableAndCurrentWorktree()
+    {
+        var review = Done with
+        {
+            TargetId = "calendar", Review = new CodeReview("r", "", false, [new("Tests", "passed", "ok")])
+        };
+        using var peer = new Peer(review, new { current = false, version = 3 }, HttpStatusCode.ServiceUnavailable,
+            new { current = true, version = 2 }, new { current = true, version = 3 }) { Local = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        await vm.VerifyWorkspaceAsync(default);
+        Assert.Contains("changed", vm.WorkspaceNotice);
+        Assert.False(vm.Allows("commit"));
+        Assert.True(vm.Allows("rerun"));
+        await vm.VerifyWorkspaceAsync(default);
+        Assert.Contains("unavailable", vm.WorkspaceNotice);
+        Assert.False(vm.Allows("commit"));
+        Assert.True(vm.ShouldPoll);
+        await vm.PollAsync(default);
+        Assert.False(vm.ShouldPoll);
+        Assert.False(vm.Allows("commit"));
+        await vm.VerifyWorkspaceAsync(default);
+        Assert.Null(vm.WorkspaceNotice);
+        Assert.True(vm.Allows("commit"));
+        Assert.Empty(peer.Writes);
+    }
+
+    [Fact]
+    public async Task InterruptedRefreshPreservesCurrentSessionUntilAnExplicitDenial()
+    {
+        using var peer = new Peer(Done);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        peer.Failure = HttpStatusCode.ServiceUnavailable;
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.Equal(Done, vm.Detail);
+        peer.Failure = HttpStatusCode.Forbidden;
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.Null(vm.Detail);
+        Assert.Null(vm.Access);
+        Assert.Empty(peer.Writes);
+    }
+
+    [Fact]
+    public async Task OnlyAuthorizedRoutineHistoryCanOpenOutsideTheSessionList()
+    {
+        var reviewed = Done with { Id = "past" };
+        var item = new CodeRoutine("lint", "Run checks", "calendar", "", "checks", "Tests", "rev",
+            RecentRuns: [new("past", "review", DateTimeOffset.UtcNow, "failed")]);
+        var hidden = item with { Id = "private", TargetId = "unavailable",
+            RecentRuns = [new("private", "review", DateTimeOffset.UtcNow, "passed")] };
+        using var peer = new Peer(new CodeRoutineList([item, hidden]), reviewed) { Routines = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.False(await vm.OpenAsync("past", default));
+        Assert.True(await vm.LoadRoutinesAsync(default));
+        Assert.False(await vm.OpenAsync("private", default));
+        Assert.True(await vm.OpenAsync("past", default));
+        Assert.Equal(reviewed, vm.Detail);
+        Assert.Contains(vm.Sessions, entry => entry.Id == "past");
+    }
+
+    [Fact]
+    public async Task OnlyListedRoutinesCanBeConfirmedAndSchedulesRespectBounds()
+    {
+        var item = new CodeRoutine("lint", "Run checks", "calendar", "", "checks", "Check tests", "a1");
+        var other = item with { Id = "private", TargetId = "other" };
+        var scope = new CodeRoutineList([item, other]);
+        var active = item with { Schedule = new CodeSchedule("slot", DateTimeOffset.UtcNow.AddHours(2), 2, 120) };
+        using var peer = new Peer(scope, new CodeRoutineList([active]), scope, Running) { Routines = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.False(await vm.RunRoutineAsync(item, default));
+        Assert.True(await vm.LoadRoutinesAsync(default));
+        Assert.Equal(item, Assert.Single(vm.Routines));
+        Assert.False(await vm.RunRoutineAsync(other, default));
+        Assert.False(await vm.RunRoutineAsync(item with { Prompt = "tampered" }, default));
+        Assert.False(await vm.ChangeScheduleAsync(item, null, null, default));
+        Assert.False(await vm.ChangeScheduleAsync(item, 60, 31, default));
+        Assert.True(await vm.ChangeScheduleAsync(item, 120, 2, default));
+        Assert.Equal(active, Assert.Single(vm.Routines));
+        Assert.False(await vm.ChangeScheduleAsync(item, 60, 1, default));
+        Assert.True(await vm.ChangeScheduleAsync(active, null, null, default));
+        Assert.True(await vm.RunRoutineAsync(item, default));
+        Assert.Equal(Running, vm.Detail);
+        Assert.Equal(3, peer.Writes.Count);
+        vm.Close();
+        Assert.Empty(vm.Routines);
+        Assert.False(await vm.RunRoutineAsync(item, default));
+    }
+
+    [Fact]
+    public async Task AmbiguousRoutineFailureRetriesWithSameKeyAndHostedChecksAreReadOnly()
+    {
+        var item = new CodeRoutine("review", "Review", "calendar", "luna", "review", "Review tests", "r1");
+        var published = Done with { Github = true, Pushed = "a1" };
+        using var peer = new Peer(new CodeRoutineList([item]), new HttpRequestException(), published,
+            new CodeCiReport("a1", "pending", [], false)) { Routines = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.Null(await vm.HostedChecksAsync(default));
+        Assert.True(await vm.LoadRoutinesAsync(default));
+        Assert.False(await vm.RunRoutineAsync(item, default));
+        Assert.True(await vm.RunRoutineAsync(item, default));
+        var ci = await vm.HostedChecksAsync(default);
+        Assert.Equal("pending", ci?.State);
+        Assert.Equal(published, vm.Detail);
+        Assert.Equal(2, peer.Writes.Count);
+        Assert.Equal(peer.Writes[0], peer.Writes[1]);
+    }
+
+    [Fact]
+    public async Task NoRequestsForDisabledCapabilities()
+    {
+        using var peer = new Peer(Done with { Github = true, Pushed = "a1" });
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(await vm.LoadRoutinesAsync(default));
+        Assert.Null(await vm.HostedChecksAsync(default));
+        Assert.Empty(peer.Writes);
+    }
+
+    private sealed class Peer(params object[] responses) : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
+    {
+        private readonly Queue<object> replies = new(responses);
+
+        public HttpStatusCode? Failure { get; set; }
+        public bool Local { get; init; }
+
+        public bool Routines { get; init; }
+
+        public bool TurnModels { get; init; }
+
+        public List<string> Writes { get; } = [];
+
+        public string ApiBaseUrl { get; set; } = "https://test.invalid";
+
+        public string? GetAccessToken() => "test";
+
+        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+
+        public CodePageViewModel ViewModel(HttpClient http) => new(new CodeSessionsClient(http, this, this, this), this, this);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content != null)
+                Writes.Add(await request.Content.ReadAsStringAsync(cancellationToken));
+
+            object reply = request.RequestUri!.AbsolutePath switch
+            {
+                "/code/capabilities" when Failure.HasValue => Failure.Value,
+                "/code/capabilities" => new CodeCapabilities(true, 1, true, true,
+                    [new CodeTarget("calendar", "Calendar", "develop", "Local", Local: Local)],
+                    Local ? ["rerun", "commit"] : ["rerun"], CanPair: true, WorktreeStatus: Local,
+                    Model: "default", Models: ["alternate", "default"], TurnModels: TurnModels, Routines: Routines, Ci: Routines),
+                "/code/sessions" when request.Method == HttpMethod.Get => new CodeSessionList([Running]),
+                _ => replies.Dequeue()
+            };
+            if (reply is Exception error) throw error;
+            return new HttpResponseMessage(reply is HttpStatusCode status ? status : HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(reply, GaiaJson.Options))
+            };
+        }
+    }
+}

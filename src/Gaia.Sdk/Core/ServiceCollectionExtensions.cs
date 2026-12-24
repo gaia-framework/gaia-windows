@@ -71,6 +71,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRealtimeMediaClient, RealtimeMediaClient>();
         services.AddSingleton<Gaia.Sdk.Contracts.Services.ConnectedDevices.IRealtimeMediaService>(provider => provider.GetRequiredService<IRealtimeMediaClient>());
         services.AddSingleton<IRunsClient, RunsClient>();
+        services.AddSingleton<Gaia.Sdk.Code.CodeSessionsClient>();
         services.AddSingleton<Gaia.Sdk.Computers.ComputersClient>();
         services.AddSingleton<Gaia.Sdk.Computers.WorkspaceGuiClient>();
         services.AddSingleton<ISubagentsClient, SubagentsClient>();

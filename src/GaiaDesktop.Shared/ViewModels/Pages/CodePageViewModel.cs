@@ -1,0 +1,423 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Gaia.Sdk.Code;
+using Gaia.Sdk.Core;
+using System.Net;
+using System.Text.Json;
+
+namespace GaiaDesktop.Shared.ViewModels.Pages;
+
+public sealed record CodeSessionChoice(CodeSession Session, string Label);
+
+public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
+    IGaiaTokenProvider tokens) : ObservableObject
+{
+    private sealed record Mutation(string? SessionId, long? Version, string? TargetId, string? Prompt, bool Stop,
+        string? Action = null, string? Revision = null, string? Path = null, int? Line = null, string? Model = null, string? Attempt = null);
+
+    private (Mutation Action, Guid Key)? retry;
+    private readonly record struct RoutineDecision(string Id, string Revision, string? Cancel, int? Interval, int? Limit);
+    private (RoutineDecision Action, Guid Key)? pendingRoutine;
+
+    public CodeRoutine[] Routines { get; private set; } = [];
+
+    public bool CanLoadRoutines => !Busy && owner == Scope && Access?.CanRunRoutines == true;
+
+    public Task<bool> LoadRoutinesAsync(CancellationToken token)
+    {
+        if (!CanLoadRoutines) return Task.FromResult(false);
+        return ExecuteAsync(async () =>
+        {
+            var list = await client.RoutinesAsync(token);
+            return () => Routines = list.Where(item => item.Target(Access) != null).ToArray();
+        }, token);
+    }
+
+    public Task<bool> RunRoutineAsync(CodeRoutine routine, CancellationToken token)
+    {
+        if (!CanLoadRoutines || !Routines.Contains(routine) || routine.Target(Access) == null) return Task.FromResult(false);
+        var key = RequestId(new(routine.Id, routine.Revision, null, null, null));
+        return ExecuteAsync(async () =>
+        {
+            var result = await client.RunRoutineAsync(routine, key, token);
+            return () =>
+            {
+                pendingRoutine = null;
+                Accept(result);
+            };
+        }, token, refreshOnConflict: true);
+    }
+
+    public Task<bool> ChangeScheduleAsync(CodeRoutine routine, int? interval, int? limit, CancellationToken token)
+    {
+        if (!CanLoadRoutines || !Routines.Contains(routine) || routine.Target(Access) == null ||
+            (routine.Schedule == null ? !CodeSchedule.InBounds(interval ?? 0, limit ?? 0) : interval != null || limit != null))
+            return Task.FromResult(false);
+        var key = RequestId(new(routine.Id, routine.Revision, routine.Schedule?.Id, interval, limit));
+        return ExecuteAsync(async () =>
+        {
+            var result = routine.Schedule != null
+                ? await client.CancelScheduleAsync(routine, key, token)
+                : await client.ScheduleAsync(routine, key, interval!.Value, limit!.Value, token);
+            return () =>
+            {
+                pendingRoutine = null;
+                Routines = result.Where(item => item.Target(Access) != null).ToArray();
+                Notice = null;
+            };
+        }, token, refreshOnConflict: true);
+    }
+
+    private Guid RequestId(RoutineDecision action)
+    {
+        if (pendingRoutine is { } last && last.Action == action) return last.Key;
+        var id = Guid.NewGuid();
+        pendingRoutine = (action, id);
+        return id;
+    }
+
+    public async Task<CodeCiReport?> HostedChecksAsync(CancellationToken token)
+    {
+        if (Busy || owner != Scope || Detail is not { } selected || Access?.CanInspectCi(selected) != true) return null;
+        CodeCiReport? evidence = null;
+        bool success = await ExecuteAsync(async () =>
+        {
+            var report = await client.HostedChecksAsync(selected, token);
+            return () => evidence = report;
+        }, token);
+        return success && selected == Detail ? evidence : null;
+    }
+    private (string Endpoint, long? Generation)? owner;
+    private int visit;
+
+    public CodeCapabilities? Access { get; private set; }
+
+    public CodeSession[] Sessions { get; private set; } = [];
+
+    public CodeProjects? Projects { get; private set; }
+
+    public CodeSessionChoice[] Choices()
+    {
+        var labels = (Projects?.Projects ?? []).ToDictionary(project => project.Id, project => project.Name);
+        var assignments = (Projects?.Items ?? []).ToDictionary(item => item.SessionId);
+        return Sessions.OrderByDescending(item => assignments.GetValueOrDefault(item.Id)?.Pinned == true)
+            .ThenByDescending(item => item.UpdatedAt)
+            .Select(item =>
+            {
+                var entry = assignments.GetValueOrDefault(item.Id);
+                var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
+                var state = entry?.ArchivedVersion == item.Version ? "Archived" : item.StateLabel;
+                var label = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host} · {state}";
+                return new CodeSessionChoice(item, label);
+            }).ToArray();
+    }
+
+    public CodeSession? Detail { get; private set; }
+
+    public bool Busy { get; private set; }
+
+    public string? WorkspaceNotice { get; private set; }
+
+    private const string AgentOffline = "Local Agent unavailable. Retrying automatically while this page stays open.";
+    private const string Interrupted = "Connection interrupted. Retrying automatically…";
+    public bool ShouldPoll => Detail?.InProgress == true || (LocalReview && WorkspaceNotice == AgentOffline);
+
+    public bool LocalReview => Access?.WorktreeStatus == true && Detail is { State: "review", Review: not null }
+        && Access.Targets?.Any(item => item.Id == Detail.TargetId && item.Local) == true;
+
+    public Task<bool> VerifyWorkspaceAsync(CancellationToken token)
+    {
+        if (!LocalReview || Detail is not { } selected || Busy) return Task.FromResult(false);
+        return ExecuteAsync(async () =>
+        {
+            try
+            {
+                var current = await client.IsWorktreeCurrentAsync(selected, token);
+                return () => WorkspaceNotice = current ? null :
+                    "The worktree changed since the last review. Rerun checks before approving a commit.";
+            }
+            catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                return () => WorkspaceNotice = AgentOffline;
+            }
+        }, token);
+    }
+
+    public string? Notice { get; private set; }
+
+    public bool CanWrite => Access?.CanCreate == true && owner == Scope;
+
+    public bool CanCompose => CanWrite && (Detail == null ? Access?.Targets?.Length > 0 :
+        Detail.CanContinue || Detail.CanQueue);
+
+    public bool CanSend => CanCompose && !Busy;
+
+    public bool CanStop => CanWrite && !Busy && Detail?.CanStop == true;
+
+    private (string, long?) Scope => (endpoint.ApiBaseUrl, (tokens as IGaiaAuthorizationNotifications)?.AuthorizationGeneration);
+
+    public void Close()
+    {
+        visit++;
+        owner = null;
+        Access = null;
+        Projects = null;
+        Routines = [];
+        pendingRoutine = null;
+        Detail = null;
+        WorkspaceNotice = null;
+        Sessions = [];
+        retry = null;
+        Notice = null;
+        Busy = false;
+        OnPropertyChanged(string.Empty);
+    }
+
+    public void NewSession()
+    {
+        if (Busy || !CanWrite) return;
+        Detail = null;
+        WorkspaceNotice = null;
+        Notice = null;
+        OnPropertyChanged(string.Empty);
+    }
+
+    public Task<bool> RefreshAsync(CancellationToken token)
+    {
+        if (owner != Scope)
+        {
+            Close();
+            owner = Scope;
+        }
+
+        return ExecuteAsync(async () =>
+        {
+            var access = Access == null ? await client.DiscoverAsync(token) : await client.RefreshCapabilitiesAsync(token);
+            if (access?.CanReview != true)
+                return () => Unavailable();
+
+            Guard(token);
+            var sessions = await client.ListAsync(token);
+            Guard(token);
+            var projects = access.Projects ? await client.ProjectsAsync(token) : null;
+            Guard(token);
+            var existing = sessions.FirstOrDefault(item => item.Id == Detail?.Id);
+            var detail = existing is null ? null : await client.GetAsync(existing.Id, token);
+            return () =>
+            {
+                Access = access;
+                Routines = [];
+                if (Detail is { } prior && detail != null && (prior.Version > detail.Version || existing!.Version > detail.Version))
+                {
+                    Notice = "Refresh again to load the latest session.";
+                    return;
+                }
+
+                Projects = projects;
+                Sessions = sessions;
+                if (detail == null && Detail != null)
+                {
+                    Detail = null;
+                    WorkspaceNotice = null;
+                    retry = null;
+                    Notice = "That session is no longer available.";
+                }
+                else if (detail != null)
+                    Accept(detail);
+            };
+        }, token);
+    }
+
+    public async Task PollAsync(CancellationToken token)
+    {
+        if (Busy || owner != Scope || !ShouldPoll || Detail is not { } current) return;
+        var ticket = visit;
+        try
+        {
+            if (!current.InProgress)
+            {
+                var fresh = await client.IsWorktreeCurrentAsync(current, token);
+                if (Busy || ticket != visit || token.IsCancellationRequested || Detail != current || owner != Scope || !ShouldPoll) return;
+                WorkspaceNotice = fresh ? null : "The worktree changed since the last review. Rerun checks before approving a commit.";
+                OnPropertyChanged(string.Empty);
+                return;
+            }
+            var next = await client.GetAsync(current.Id, token);
+            if (Busy || ticket != visit || token.IsCancellationRequested || Detail != current || owner != Scope) return;
+            if (next.Version <= current.Version && Notice != Interrupted) return;
+            if (Notice == Interrupted) Notice = null;
+            if (next.Version > current.Version) Accept(next);
+            OnPropertyChanged(string.Empty);
+        }
+        catch (Exception error) when (error is HttpRequestException or GaiaApiException or JsonException or OperationCanceledException)
+        {
+            if (Busy || ticket != visit || token.IsCancellationRequested || Detail != current) return;
+            if (owner != Scope || error is GaiaApiException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound })
+                Unavailable();
+            else if (current.InProgress && Notice == null)
+            {
+                Notice = Interrupted;
+                OnPropertyChanged(string.Empty);
+            }
+        }
+    }
+
+    public Task<bool> OpenAsync(string id, CancellationToken token)
+    {
+        bool known = Sessions.Any(item => item.Id == id) ||
+            Access?.CanRunRoutines == true && Routines.Any(item => item.RecentRuns?.Any(run => run.Id == id) == true);
+        if (Access?.CanReview != true || !known)
+            return Task.FromResult(false);
+
+        return ExecuteAsync(async () =>
+        {
+            var detail = await client.GetAsync(id, token);
+            return () => Accept(detail);
+        }, token);
+    }
+
+    public Task<bool> SendAsync(string? targetId, string prompt, CancellationToken token)
+        => SendAsync(targetId, prompt, null, token);
+
+    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CancellationToken token)
+    {
+        if (model != null && (Access?.CanChooseModel(Detail) != true || Access.SelectModel(model) != model)) return Task.FromResult(false);
+        if (!CanSend || string.IsNullOrWhiteSpace(prompt) ||
+            (Detail == null && Access?.Targets?.Any(target => target.Id == targetId) != true))
+            return Task.FromResult(false);
+
+        return SubmitAsync(new(Detail?.Id, Detail?.Version, Detail == null ? targetId : null, prompt.Trim(), false,
+            Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null), token);
+    }
+
+    public Task<bool> StopAsync(CancellationToken token)
+        => CanStop && Detail != null
+            ? SubmitAsync(new(Detail.Id, Detail.Version, null, null, true), token)
+            : Task.FromResult(false);
+
+    public bool Allows(string action) => !Busy && owner == Scope && Access?.Allows(Detail, action) == true
+        && (WorkspaceNotice == null || action is not ("commit" or "push" or "draft"));
+
+    public bool CanPair => !Busy && owner == Scope && Access?.CanPair == true;
+
+    public string? PairingEndpoint => Uri.TryCreate(endpoint.ApiBaseUrl, UriKind.Absolute, out var api)
+        && api.UserInfo.Length == 0 && api.Query.Length == 0 && api.Fragment.Length == 0
+        ? api.AbsoluteUri.TrimEnd('/') : null;
+
+    public async Task<CodePairing?> PairAsync(CancellationToken token)
+    {
+        if (!CanPair) return null;
+
+        CodePairing? pairing = null;
+        bool ok = await ExecuteAsync(async () =>
+        {
+            var ticket = await client.IssuePairingAsync(token);
+            return () => pairing = ticket;
+        }, token);
+        return ok && pairing?.ExpiresAt > DateTimeOffset.UtcNow && !string.IsNullOrWhiteSpace(pairing.Code) ? pairing : null;
+    }
+
+    public Task<bool> ActAsync(CodeSession reviewed, string action, string? body, string? path, int? line, CancellationToken token)
+    {
+        if (!Allows(action) || reviewed != Detail) return Task.FromResult(false);
+        return SubmitAsync(new(reviewed.Id, reviewed.Version, null, body, false, action,
+            reviewed.RecoveryRevision(action) ?? reviewed.Review?.Revision, path, line), token);
+    }
+
+    private Task<bool> SubmitAsync(Mutation action, CancellationToken token)
+    {
+        var key = retry is { } previous && previous.Action == action ? previous.Key : Guid.NewGuid();
+        retry = (action, key);
+        return ExecuteAsync(async () =>
+        {
+            var detail = action switch
+            {
+                { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
+                { SessionId: null } => await client.CreateWithModelAsync(key, action.TargetId!, action.Prompt!, action.Model, token),
+                { Stop: true } => await client.StopAsync(action.SessionId, key, action.Version!.Value, token),
+                _ => await client.FollowUpAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
+                    action.Model, action.Attempt, token)
+            };
+
+            return () =>
+            {
+                retry = null;
+                Accept(detail);
+            };
+        }, token, refreshOnConflict: true);
+    }
+
+    private void Accept(CodeSession detail)
+    {
+        var current = Sessions.FirstOrDefault(item => item.Id == detail.Id);
+        if (current?.Version > detail.Version || (Detail?.Id == detail.Id && Detail.Version > detail.Version))
+        {
+            Notice = "The session has changed. Refresh to see the latest review.";
+            return;
+        }
+
+        if (Detail == null || Detail.Id != detail.Id || Detail.Version != detail.Version) WorkspaceNotice = null;
+        Detail = detail;
+        Sessions = Sessions.Where(item => item.Id != detail.Id)
+            .Append(detail with { Message = null, Review = null, Comments = null })
+            .OrderByDescending(item => item.UpdatedAt)
+            .ToArray();
+    }
+
+    private void Guard(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (owner != Scope)
+            throw new OperationCanceledException(token);
+    }
+
+    private async Task<bool> ExecuteAsync(Func<Task<Action>> operation, CancellationToken token, bool refreshOnConflict = false)
+    {
+        if (Busy || owner == null) return false;
+        int ticket = visit;
+        Busy = true;
+        Notice = null;
+        OnPropertyChanged(string.Empty);
+        try
+        {
+            Guard(token);
+            var apply = await operation();
+            Guard(token);
+            if (ticket != visit) return false;
+            apply();
+            return Notice == null;
+        }
+        catch (Exception error) when (error is HttpRequestException or GaiaApiException or JsonException
+            or OperationCanceledException or ArgumentException)
+        {
+            if (ticket != visit || token.IsCancellationRequested) return false;
+            if (owner != Scope || error is GaiaApiException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
+                or HttpStatusCode.NotFound } or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
+                Unavailable();
+            else if (refreshOnConflict && error is GaiaApiException { StatusCode: HttpStatusCode.Conflict })
+            {
+                retry = null;
+                Busy = false;
+                if (await RefreshAsync(token) && ticket == visit)
+                    Notice = "The session changed. Review the latest state before trying again.";
+            }
+            else
+                Notice = "Couldn't confirm the session state. Refresh or try again.";
+            return false;
+        }
+        finally
+        {
+            if (ticket == visit)
+            {
+                Busy = false;
+                OnPropertyChanged(string.Empty);
+            }
+        }
+    }
+
+    private void Unavailable()
+    {
+        Close();
+        Notice = "Code sessions aren't available for this account.";
+        OnPropertyChanged(string.Empty);
+    }
+}

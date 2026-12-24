@@ -124,6 +124,7 @@
                     <muxc:NavigationViewItem Content="Speech" Tag="Speech" Icon="Microphone" />
                     <muxc:NavigationViewItem Content="Computers" Tag="Computers" Icon="Manage"/>
                     <muxc:NavigationViewItem Content="Agent Teams" Tag="AgentTeams" Icon="People" />
+                    <muxc:NavigationViewItem x:Name="CodeItem" Content="Code (preview)" Tag="Code" Visibility="Collapsed"><muxc:NavigationViewItem.Icon><FontIcon Glyph="&#xE943;"/></muxc:NavigationViewItem.Icon></muxc:NavigationViewItem>
                     <muxc:NavigationViewItem Content="Projects" Tag="Projects" Icon="Folder" />
                     <muxc:NavigationViewItem Content="Insights" Tag="Insights" Icon="Bullets" ToolTipService.ToolTip="Insights and briefing" />
                     <muxc:NavigationViewItem Content="Watchers" Tag="Watchers" Icon="View" ToolTipService.ToolTip="Watchers and check history" />
