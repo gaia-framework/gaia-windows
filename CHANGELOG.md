@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Gaia.Sdk preserves the optional routine identity on Code sessions so clients can distinguish automated reviews from destinations for a manual handoff. Existing session constructors are unchanged.
+- Paired Code clients can save or forget two check requests. The SDK exposes the saved task versions, review revisions and request IDs for explicit recovery.
+
 - Choose a model for the next Code turn on compatible servers. Preserve drafts across refresh and queue a follow-up during an active run.
 - Review each checked revision separately for commit, push and GitHub draft approval. Local worktrees report when the last review is stale or unavailable.
 

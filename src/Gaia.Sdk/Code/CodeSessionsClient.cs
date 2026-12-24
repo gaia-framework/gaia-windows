@@ -10,6 +10,9 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     string? Model = null, string[]? Models = null, bool Archive = false,
     bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LinkedChecks { get; init; }
+
     [JsonIgnore]
     public string[] ModelChoices => (Models ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
         .Distinct(StringComparer.Ordinal).ToArray();
@@ -72,6 +75,8 @@ public sealed record CodeTarget(string Id, string Name, string Branch, string Ho
 
 public sealed record CodeTurn(string Prompt, string Summary, string? Model = null);
 
+public sealed record CodeRoutineReference(string Id, string Name, string Kind, string Revision);
+
 public sealed record CodeSessionList(CodeSession[] Sessions, string? Next = null);
 
 public sealed record CodeSession(string Id, string Title, string Repository, string Branch, string Host,
@@ -81,6 +86,10 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
     string? InterruptedBase = null)
 {
+    /// <summary>Identifies an automated run that must not receive a manual handoff.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeRoutineReference? Routine { get; init; }
+
     internal static string FormatState(string state) => state switch
     {
         "review" => "Ready for review",
@@ -305,6 +314,30 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     {
         var result = await SendScopedAsync<CodeProjects>(HttpMethod.Get, "/code/projects", null, token);
         return CodeProjects.Validate(result);
+    }
+
+    public Task<CodeProjects> LinkChecksAsync(long version, string first, string second,
+        CancellationToken token = default)
+    {
+        if (first == second || !ValidId(first) || !ValidId(second))
+            throw new ArgumentException("Select two different tasks.");
+        return SaveLinkedChecksAsync(version, [first, second], token);
+    }
+
+    public Task<CodeProjects> UnlinkChecksAsync(long version, CancellationToken token = default)
+        => SaveLinkedChecksAsync(version, null, token);
+
+    private async Task<CodeProjects> SaveLinkedChecksAsync(long version, string[]? sessionIds, CancellationToken token)
+    {
+        if (!Paired) throw new InvalidOperationException("Linked checks require a paired Code client.");
+        ArgumentOutOfRangeException.ThrowIfNegative(version);
+        object request = sessionIds == null ? new { action = "unlinkChecks", version } :
+            new { action = "linkChecks", sessionIds, version };
+        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, "/code/projects", request, token));
+        if (result.Version <= version || (sessionIds == null ? result.LinkedChecks != null :
+            result.LinkedChecks?.Select(item => item.SessionId).SequenceEqual(sessionIds) != true))
+            throw new JsonException("The saved check pair did not match the request.");
+        return result;
     }
 
     internal Task<T> ReadWorkspaceAsync<T>(HttpMethod method, string path, object? body, CancellationToken token)

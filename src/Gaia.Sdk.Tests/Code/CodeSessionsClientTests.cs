@@ -31,6 +31,62 @@ public sealed class CodeSessionsClientTests
     }
 
     [Fact]
+    public async Task LinkedChecksUseProjectVersionAndServerIssuedIdsOnlyWhenPaired()
+    {
+        var first = new CodeLinkedCheck("a", 7, "r7", Guid.NewGuid());
+        var second = new CodeLinkedCheck("b", 9, "r9", Guid.NewGuid());
+        var saved = new CodeProjects([], [], 3) { LinkedChecks = [first, second] };
+        using var peer = new Peer(HttpStatusCode.OK, JsonSerializer.Serialize(saved, GaiaJson.Options));
+        peer.More.Enqueue(JsonSerializer.Serialize(new CodeProjects([], [], 4), GaiaJson.Options));
+        using var http = new HttpClient(peer);
+        var assistant = new CodeSessionsClient(http, peer, peer, peer);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => assistant.LinkChecksAsync(2, "a", "b"));
+        var paired = new CodeSessionsClient(http, peer, peer, peer) { Paired = true };
+        await Assert.ThrowsAsync<ArgumentException>(() => paired.LinkChecksAsync(2, "a", "a"));
+        Assert.Empty(peer.Requests);
+        var result = await paired.LinkChecksAsync(2, "a", "b");
+        Assert.Equal(saved.LinkedChecks, result.LinkedChecks);
+        Assert.Null((await paired.UnlinkChecksAsync(result.Version)).LinkedChecks);
+        Assert.All(peer.Requests, request => Assert.Equal("/api/v1/code/projects", request.Path));
+        using var link = JsonDocument.Parse(peer.Requests[0].Body);
+        Assert.Equal("linkChecks", link.RootElement.GetProperty("action").GetString());
+        Assert.Equal(2, link.RootElement.GetProperty("version").GetInt64());
+        Assert.Equal(["a", "b"], link.RootElement.GetProperty("sessionIds").Deserialize<string[]>()!);
+        Assert.Equal(3, link.RootElement.EnumerateObject().Count());
+        using var unlink = JsonDocument.Parse(peer.Requests[1].Body);
+        Assert.Equal("unlinkChecks", unlink.RootElement.GetProperty("action").GetString());
+        Assert.Equal(3, unlink.RootElement.GetProperty("version").GetInt64());
+        Assert.Equal(2, unlink.RootElement.EnumerateObject().Count());
+    }
+
+    [Fact]
+    public void InvalidSavedCheckPairsAreRejected()
+    {
+        var a = new CodeLinkedCheck("a", 1, "r", Guid.NewGuid());
+        var b = new CodeLinkedCheck("b", 2, "s", Guid.NewGuid());
+        var org = new CodeProjects([], [], 1);
+        CodeLinkedCheck[][] invalid = [[], [a], [a, a], [a, b with { RequestId = a.RequestId }],
+            [a, b with { RequestId = Guid.Empty }], [a, b with { Revision = "" }], [a, b with { Version = 0 }]];
+        foreach (var pair in invalid)
+            Assert.Throws<JsonException>(() => CodeProjects.Validate(org with { LinkedChecks = pair }));
+    }
+
+    [Fact]
+    public async Task PreservesOptionalRoutineIdentityWithoutChangingOrdinarySessions()
+    {
+        var body = Review.Replace("\"version\":2", """
+            "version":2,"routine":{"id":"daily","name":"Daily","kind":"checks","revision":"r1"}
+            """, StringComparison.Ordinal);
+        using var peer = new Peer(HttpStatusCode.OK, body);
+        using var http = new HttpClient(peer);
+        var client = new CodeSessionsClient(http, peer, peer, peer);
+        var session = await client.GetAsync("abc");
+
+        Assert.Equal(new CodeRoutineReference("daily", "Daily", "checks", "r1"), session.Routine);
+        Assert.Null(JsonSerializer.Deserialize<CodeSession>(Review, GaiaJson.Options)!.Routine);
+    }
+
+    [Fact]
     public async Task SendsTypedOperationsAndRetainsIdempotencyOnRetry()
     {
         using var peer = new Peer(HttpStatusCode.Accepted, Review);

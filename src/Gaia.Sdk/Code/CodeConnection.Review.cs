@@ -7,10 +7,21 @@ public sealed record CodeProject(string Id, string Name, bool Pinned);
 
 public sealed record CodeAssignment(string SessionId, bool Pinned, string? ProjectId, long? ArchivedVersion = null);
 
+public sealed record CodeLinkedCheck(string SessionId, long Version, string Revision, Guid RequestId);
+
 public sealed record CodeProjects(CodeProject[] Projects, CodeAssignment[] Items, long Version)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeLinkedCheck[]? LinkedChecks { get; init; }
+
     internal static CodeProjects Validate(CodeProjects result)
     {
+        if (result.LinkedChecks is { } pair && (pair.Length != 2 ||
+            pair.Any(item => item == null || string.IsNullOrWhiteSpace(item.SessionId) ||
+                item.Version <= 0 || string.IsNullOrWhiteSpace(item.Revision) || item.RequestId == Guid.Empty) ||
+            pair[0].SessionId == pair[1].SessionId || pair[0].RequestId == pair[1].RequestId))
+            throw new JsonException("Invalid linked checks.");
+
         if (result.Projects == null || result.Items == null || result.Version < 0 ||
             result.Projects.Any(item => item == null || string.IsNullOrWhiteSpace(item.Id)) ||
             result.Projects.DistinctBy(item => item.Id).Count() != result.Projects.Length ||
