@@ -28,6 +28,15 @@ public sealed record CodeRoutineRun(string Id, string State, DateTimeOffset Upda
 public sealed record CodeRoutine(string Id, string Name, string TargetId, string? Model, string Kind, string Prompt,
     string Revision, CodeSchedule? Schedule = null, CodeRoutineRun[]? RecentRuns = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequiresPassing { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PrerequisiteMet { get; init; }
+
+    [JsonIgnore]
+    public bool CanRunNow => RequiresPassing == null || PrerequisiteMet == true;
+
     internal bool Valid => !string.IsNullOrWhiteSpace(Id) && !string.IsNullOrWhiteSpace(Name)
         && !string.IsNullOrWhiteSpace(TargetId) && !string.IsNullOrWhiteSpace(Revision)
         && Prompt != null && (Kind == "checks" || Kind is "review" or "maintenance" &&
@@ -47,7 +56,9 @@ public sealed record CodeRoutine(string Id, string Name, string TargetId, string
             "maintenance" => $"Maintenance · {Model}",
             _ => $"Review · {Model}"
         };
-        return $"{target.Caption}\n{model}\n\n{Prompt}" +
+        var dependency = RequiresPassing == null ? "" :
+            $"\nPrerequisite · {RequiresPassing} · {(CanRunNow ? "Passed" : "Waiting for passing checks")}";
+        return $"{target.Caption}\n{model}{dependency}\n\n{Prompt}" +
             (Schedule == null ? "" : $"\n\n{Schedule.Summary}");
     }
 }
@@ -71,6 +82,7 @@ public sealed partial class CodeSessionsClient
 
     public Task<CodeSession> RunRoutineAsync(CodeRoutine routine, Guid requestId, CancellationToken token = default)
     {
+        if (!routine.CanRunNow) throw new InvalidOperationException("Wait for the prerequisite checks to pass.");
         if (!routine.Valid || requestId == Guid.Empty) throw new ArgumentException("Expected an approved routine and request ID.");
         return ReadSessionAsync(HttpMethod.Post, "/code/routines",
             new { routine.Id, routine.Revision, requestId }, null, token);

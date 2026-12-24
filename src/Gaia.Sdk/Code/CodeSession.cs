@@ -1,0 +1,101 @@
+using System.Text.Json.Serialization;
+
+namespace Gaia.Sdk.Code;
+
+public sealed record CodeDebugEvidence(string Label, string Revision, string Jpeg);
+
+public sealed record CodeTurn(string Prompt, string Summary, string? Model = null);
+
+public sealed record CodeRoutineReference(string Id, string Name, string Kind, string Revision);
+
+public sealed record CodeSessionList(CodeSession[] Sessions, string? Next = null);
+
+public sealed record CodeSession(string Id, string Title, string Repository, string Branch, string Host,
+    string Model, string State, long Version, DateTimeOffset UpdatedAt, string? Message = null, CodeReview? Review = null,
+    string? TargetId = null, string? Destination = null, CodeComment[]? Comments = null, string? CommitSha = null,
+    CodeTurn[]? History = null, string? Attempt = null, string? QueuedPrompt = null, string? QueuedModel = null,
+    string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
+    string? InterruptedBase = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeDebugEvidence[]? DebugEvidence { get; init; }
+
+    /// <summary>Identifies an automated run that must not receive a manual handoff.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeRoutineReference? Routine { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Checkpoints { get; init; }
+
+    [JsonIgnore]
+    public string[] SavedRevisions => new[] { Review?.Base }.Concat(Checkpoints ?? [])
+        .Append(CommitSha).Append(Review?.Revision).OfType<string>()
+        .Where(r => !string.IsNullOrWhiteSpace(r) && r.Length <= 64 && !r.Any(char.IsControl))
+        .Distinct(StringComparer.Ordinal).ToArray();
+
+    internal static string FormatState(string state) => state switch
+    {
+        "review" => "Ready for review",
+        "running" => "Running",
+        "queued" => "Queued",
+        "stopped" => "Stopped",
+        "stopping" => "Stopping",
+        "failed" => "Failed",
+        "blocked" => "Blocked",
+        _ => "Unknown status"
+    };
+
+    [JsonIgnore]
+    public string StateLabel => FormatState(State);
+
+    public string? RecoveryRevision(string action)
+    {
+        if (State != "blocked" || Version <= 0) return null;
+        var value = action switch
+        {
+            "snapshot" when Review == null => InterruptedBase,
+            "recover" => Review?.Revision,
+            _ => null
+        };
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    [JsonIgnore]
+    public bool InProgress => State is "queued" or "running" or "stopping";
+
+    [JsonIgnore]
+    public bool CanStop => State is "queued" or "running";
+
+    [JsonIgnore]
+    public bool CanContinue => State is "review" or "failed" or "stopped";
+
+    [JsonIgnore]
+    public bool CanQueue => State == "running" && !string.IsNullOrWhiteSpace(Attempt) && QueuedPrompt == null;
+
+    [JsonIgnore]
+    public bool ReadyToPublish => Review is { Truncated: false, Checks.Length: > 0 }
+        && Review.Checks.All(item => item?.Status == "passed");
+
+    [JsonIgnore]
+    public bool HasPushTarget => !string.IsNullOrWhiteSpace(Destination) && !string.IsNullOrWhiteSpace(CommitSha)
+        && CommitRevision == Review?.Revision;
+
+    [JsonIgnore]
+    public bool CanDraft => Github == true && HasPushTarget && Pushed == CommitSha && PullRequest == null;
+
+    [JsonIgnore]
+    public string PublicationSummary => $"{Repository} · {Host}\nBranch  {Branch}\nReview  {Review?.Revision}\n" +
+        $"{Review?.Checks?.Length ?? 0} checks passed\n\n" +
+        string.Join("\n", (Review?.Files ?? []).OfType<CodeChange>().Select(item => $"{item.Status}  {item.Path}"));
+}
+
+public sealed record CodeReview(string Revision, string? Diff, bool Truncated, CodeCheck[]? Checks,
+    CodeChange[]? Files = null, string? Base = null);
+
+public sealed record CodeChange(string Path, string Status, string? Previous = null);
+
+public sealed record CodeComment(string Body, string Revision, string? Path = null, int? Line = null);
+
+public sealed record CodePairing(string Code, DateTimeOffset ExpiresAt);
+
+public sealed record CodeCheck(string Name, string Status, string? Output);

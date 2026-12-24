@@ -1,0 +1,102 @@
+using System.Text.Json.Serialization;
+
+namespace Gaia.Sdk.Code;
+
+public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate, bool CanReview, CodeTarget[]? Targets,
+    string[]? Actions = null, bool Interactive = false, bool CanPair = false,
+    bool Projects = false, bool ReviewScopes = false, bool SideChat = false,
+    string? Model = null, string[]? Models = null, bool Archive = false,
+    bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LinkedChecks { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Ranges { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MergePreview { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Rebase { get; init; }
+
+    public bool CanRebase(CodeSession? session)
+        => Rebase && CanReview && CanUseTerminal(session) &&
+            session is { Version: > 0, Pushed: null, PullRequest: null, Review: { Revision.Length: > 0 } review } &&
+            session.Branch == $"gaia/{session.Id}" && !string.IsNullOrWhiteSpace(session.CommitSha) &&
+            session.CommitRevision == review.Revision;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeExtension[]? Extensions { get; init; }
+
+    public CodeExtension[] AvailableExtensions(CodeSession? session)
+        => !CanReview || !CanUseTerminal(session) || session?.Review == null ? [] :
+            (Extensions ?? []).Where(e => e?.TargetId == session.TargetId && e is { Valid: true })
+                .DistinctBy(e => e.Id).ToArray();
+
+    [JsonIgnore]
+    public string[] ModelChoices => (Models ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
+        .Distinct(StringComparer.Ordinal).ToArray();
+
+    public string? SelectModel(string? previous)
+    {
+        var choices = ModelChoices;
+        if (choices.Length <= 1) return null;
+        return previous != null && choices.Contains(previous, StringComparer.Ordinal) ? previous :
+            choices.FirstOrDefault(item => item == Model);
+    }
+
+    [JsonIgnore]
+    public bool Available => Enabled && Version == 1 && (CanCreate || CanReview);
+
+    [JsonIgnore]
+    public bool CanRunRoutines => Available && Routines && CanCreate && Targets?.Length > 0;
+
+    public bool CanInspectCi(CodeSession? session)
+        => Available && CanReview && Ci && session?.Github == true && !string.IsNullOrWhiteSpace(session.Pushed);
+
+    public bool CanChooseModel(CodeSession? session)
+        => Available && CanCreate && ModelChoices.Length > 1 &&
+           (session == null || TurnModels && (session.CanContinue || session.CanQueue));
+
+    public bool CanEdit(CodeSession? session)
+        => Available && Interactive && session is { State: "review" } &&
+           (session.TargetId == null || Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true);
+
+    public bool CanStageHunks(CodeSession? session) =>
+        ReviewScopes && CanEdit(session) && session?.TargetId != null &&
+        Allows(session, "stageHunk") && Allows(session, "unstageHunk");
+
+    public bool CanUseLocalDebugger(CodeSession? session)
+        => CanEdit(session) && session?.TargetId is { } id &&
+           Targets?.Any(target => target.Id == id && target.Local && target.Shell) == true;
+
+    public bool CanUseTerminal(CodeSession? session)
+        => CanEdit(session) && session?.TargetId is { } id &&
+           Targets?.Any(target => target.Id == id && !target.Local) == true;
+
+    public bool Allows(CodeSession? session, string action)
+        => action is "snapshot" or "recover"
+            ? Available && CanReview && Interactive && session is { Version: > 0 } &&
+              session.RecoveryRevision(action) != null && Actions?.Contains(action, StringComparer.Ordinal) == true &&
+              Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true
+            : Available && CanReview && session is { State: "review", Version: > 0 } &&
+           !string.IsNullOrWhiteSpace(session.Review?.Revision) && Actions?.Contains(action, StringComparer.Ordinal) == true &&
+           (action switch
+           {
+               "commit" => session.ReadyToPublish && session.CommitRevision != session.Review.Revision,
+               "push" => session.ReadyToPublish && session.HasPushTarget && session.Pushed != session.CommitSha,
+               "draft" => session.ReadyToPublish && session.CanDraft,
+               _ => true
+           });
+}
+
+public sealed record CodeTarget(string Id, string Name, string Branch, string Host, bool Shell = false,
+    bool Interactive = false, bool Local = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AgentDebug { get; init; }
+
+    [JsonIgnore]
+    public string Caption => $"{Name} · {Host} · {Branch}";
+}

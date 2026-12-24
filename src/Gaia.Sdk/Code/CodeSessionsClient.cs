@@ -1,161 +1,7 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Gaia.Sdk.Core;
 
 namespace Gaia.Sdk.Code;
-
-public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate, bool CanReview, CodeTarget[]? Targets,
-    string[]? Actions = null, bool Interactive = false, bool CanPair = false,
-    bool Projects = false, bool ReviewScopes = false, bool SideChat = false,
-    string? Model = null, string[]? Models = null, bool Archive = false,
-    bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
-{
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool LinkedChecks { get; init; }
-
-    [JsonIgnore]
-    public string[] ModelChoices => (Models ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
-        .Distinct(StringComparer.Ordinal).ToArray();
-
-    public string? SelectModel(string? previous)
-    {
-        var choices = ModelChoices;
-        if (choices.Length <= 1) return null;
-        return previous != null && choices.Contains(previous, StringComparer.Ordinal) ? previous :
-            choices.FirstOrDefault(item => item == Model);
-    }
-
-    [JsonIgnore]
-    public bool Available => Enabled && Version == 1 && (CanCreate || CanReview);
-
-    [JsonIgnore]
-    public bool CanRunRoutines => Available && Routines && CanCreate && Targets?.Length > 0;
-
-    public bool CanInspectCi(CodeSession? session)
-        => Available && CanReview && Ci && session?.Github == true && !string.IsNullOrWhiteSpace(session.Pushed);
-
-    public bool CanChooseModel(CodeSession? session)
-        => Available && CanCreate && ModelChoices.Length > 1 &&
-           (session == null || TurnModels && (session.CanContinue || session.CanQueue));
-
-    public bool CanEdit(CodeSession? session)
-        => Available && Interactive && session is { State: "review" } &&
-           (session.TargetId == null || Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true);
-
-    public bool CanStageHunks(CodeSession? session) =>
-        ReviewScopes && CanEdit(session) && session?.TargetId != null &&
-        Allows(session, "stageHunk") && Allows(session, "unstageHunk");
-
-    public bool CanUseTerminal(CodeSession? session)
-        => CanEdit(session) && session?.TargetId is { } id &&
-           Targets?.Any(target => target.Id == id && !target.Local) == true;
-
-    public bool Allows(CodeSession? session, string action)
-        => action is "snapshot" or "recover"
-            ? Available && CanReview && Interactive && session is { Version: > 0 } &&
-              session.RecoveryRevision(action) != null && Actions?.Contains(action, StringComparer.Ordinal) == true &&
-              Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true
-            : Available && CanReview && session is { State: "review", Version: > 0 } &&
-           !string.IsNullOrWhiteSpace(session.Review?.Revision) && Actions?.Contains(action, StringComparer.Ordinal) == true &&
-           (action switch
-           {
-               "commit" => session.ReadyToPublish && session.CommitRevision != session.Review.Revision,
-               "push" => session.ReadyToPublish && session.HasPushTarget && session.Pushed != session.CommitSha,
-               "draft" => session.ReadyToPublish && session.CanDraft,
-               _ => true
-           });
-}
-
-public sealed record CodeTarget(string Id, string Name, string Branch, string Host, bool Shell = false,
-    bool Interactive = false, bool Local = false)
-{
-    [JsonIgnore]
-    public string Caption => $"{Name} · {Host} · {Branch}";
-}
-
-public sealed record CodeTurn(string Prompt, string Summary, string? Model = null);
-
-public sealed record CodeRoutineReference(string Id, string Name, string Kind, string Revision);
-
-public sealed record CodeSessionList(CodeSession[] Sessions, string? Next = null);
-
-public sealed record CodeSession(string Id, string Title, string Repository, string Branch, string Host,
-    string Model, string State, long Version, DateTimeOffset UpdatedAt, string? Message = null, CodeReview? Review = null,
-    string? TargetId = null, string? Destination = null, CodeComment[]? Comments = null, string? CommitSha = null,
-    CodeTurn[]? History = null, string? Attempt = null, string? QueuedPrompt = null, string? QueuedModel = null,
-    string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
-    string? InterruptedBase = null)
-{
-    /// <summary>Identifies an automated run that must not receive a manual handoff.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CodeRoutineReference? Routine { get; init; }
-
-    internal static string FormatState(string state) => state switch
-    {
-        "review" => "Ready for review",
-        "running" => "Running",
-        "queued" => "Queued",
-        "stopped" => "Stopped",
-        "stopping" => "Stopping",
-        "failed" => "Failed",
-        "blocked" => "Blocked",
-        _ => "Unknown status"
-    };
-
-    [JsonIgnore]
-    public string StateLabel => FormatState(State);
-
-    public string? RecoveryRevision(string action)
-    {
-        if (State != "blocked" || Version <= 0) return null;
-        var value = action switch
-        {
-            "snapshot" when Review == null => InterruptedBase,
-            "recover" => Review?.Revision,
-            _ => null
-        };
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
-    [JsonIgnore]
-    public bool InProgress => State is "queued" or "running" or "stopping";
-
-    [JsonIgnore]
-    public bool CanStop => State is "queued" or "running";
-
-    [JsonIgnore]
-    public bool CanContinue => State is "review" or "failed" or "stopped";
-
-    [JsonIgnore]
-    public bool CanQueue => State == "running" && !string.IsNullOrWhiteSpace(Attempt) && QueuedPrompt == null;
-
-    [JsonIgnore]
-    public bool ReadyToPublish => Review is { Truncated: false, Checks.Length: > 0 }
-        && Review.Checks.All(item => item?.Status == "passed");
-
-    [JsonIgnore]
-    public bool HasPushTarget => !string.IsNullOrWhiteSpace(Destination) && !string.IsNullOrWhiteSpace(CommitSha)
-        && CommitRevision == Review?.Revision;
-
-    [JsonIgnore]
-    public bool CanDraft => Github == true && HasPushTarget && Pushed == CommitSha && PullRequest == null;
-
-    [JsonIgnore]
-    public string PublicationSummary => $"{Repository} · {Host}\nBranch  {Branch}\nReview  {Review?.Revision}\n" +
-        $"{Review?.Checks?.Length ?? 0} checks passed\n\n" +
-        string.Join("\n", (Review?.Files ?? []).OfType<CodeChange>().Select(item => $"{item.Status}  {item.Path}"));
-}
-
-public sealed record CodeReview(string Revision, string? Diff, bool Truncated, CodeCheck[]? Checks,
-    CodeChange[]? Files = null, string? Base = null);
-
-public sealed record CodeChange(string Path, string Status, string? Previous = null);
-
-public sealed record CodeComment(string Body, string Revision, string? Path = null, int? Line = null);
-
-public sealed record CodePairing(string Code, DateTimeOffset ExpiresAt);
-
-public sealed record CodeCheck(string Name, string Status, string? Output);
 
 /// <summary>Code pilot v1. Reuse the caller-generated request ID when retrying the same mutation.</summary>
 public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointProvider endpoint, IGaiaTokenProvider tokens,
@@ -215,12 +61,31 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public Task<CodeSession> CreateWithModelAsync(Guid requestId, string targetId, string prompt, string? model,
         CancellationToken cancellationToken = default)
+        => CreateTurnAsync(requestId, targetId, prompt, model, false, cancellationToken);
+
+    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
+        bool allowDebug, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        object body = model == null ? new { requestId, targetId, prompt } : new { requestId, targetId, prompt, model };
+        var body = CreateTurnBody(requestId, targetId, prompt, model, allowDebug);
         return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
+    }
+
+    internal static Dictionary<string, object> CreateTurnBody(Guid requestId, string targetId, string prompt,
+        string? model, bool allowDebug)
+    {
+        var body = new Dictionary<string, object>
+        {
+            ["requestId"] = requestId,
+            ["targetId"] = targetId,
+            ["prompt"] = prompt
+        };
+
+        if (model != null) body["model"] = model;
+        if (allowDebug) body["allowDebug"] = true;
+        return body;
     }
 
     public Task<CodeSession> ContinueAsync(string id, Guid requestId, long version, string prompt,
@@ -229,14 +94,23 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public Task<CodeSession> FollowUpAsync(string id, Guid requestId, long version, string prompt,
         string? model, string? attempt, CancellationToken cancellationToken = default)
+        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, false, cancellationToken);
+
+    public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
+        string? model, string? attempt, bool allowDebug, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
         if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
         if (attempt != null) ArgumentException.ThrowIfNullOrWhiteSpace(attempt);
+        if (attempt != null && allowDebug)
+            throw new ArgumentException("Queueing debugger access is not allowed.", nameof(allowDebug));
+
         var body = new Dictionary<string, object> { ["requestId"] = requestId, ["version"] = version, ["prompt"] = prompt };
         if (model != null) body["model"] = model;
         if (attempt != null) body["attempt"] = attempt;
+        if (allowDebug) body["allowDebug"] = true;
+
         return ReadSessionAsync(HttpMethod.Post, Path(id) + (attempt == null ? "/turns" : "/queue"), body, id, cancellationToken);
     }
 

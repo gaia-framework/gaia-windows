@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace Gaia.Sdk.Tests.Code;
 
-public sealed class CodeSessionsClientTests
+public sealed partial class CodeSessionsClientTests
 {
     private const string Review = """
         {"id":"abc","title":"Fix time","repository":"Calendar","branch":"develop","host":"Local Docker",
@@ -362,7 +362,11 @@ public sealed class CodeSessionsClientTests
         var caps = new CodeCapabilities(true, 1, true, true, [], ["draft"]);
         var synced = detail with
         {
-            Github = true, Pushed = "sha", CommitSha = "sha", Destination = "example", CommitRevision = "r2",
+            Github = true,
+            Pushed = "sha",
+            CommitSha = "sha",
+            Destination = "example",
+            CommitRevision = "r2",
             Review = detail.Review! with { Truncated = false }
         };
         Assert.False(caps.Allows(synced with { Github = false }, "draft"));

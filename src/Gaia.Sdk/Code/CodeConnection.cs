@@ -155,6 +155,6 @@ public sealed partial class CodeConnection : IDisposable
 
     public void Dispose() => http.Dispose();
 
-    private static bool Relative(string path) => !string.IsNullOrWhiteSpace(path) && !path.Contains('\\') &&
+    internal static bool Relative(string path) => !string.IsNullOrWhiteSpace(path) && !path.Contains('\\') &&
         !path.Contains(':') && path.Split('/').All(part => part is not ("" or "." or ".."));
 }

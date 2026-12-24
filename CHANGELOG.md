@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The Code SDK discovers adapter profiles on paired shells. New actions include frame and thread selection, variable expansion, conditional breakpoints, watches and isolated browser captures. Older shells retain the Python and Node.js launch options.
+
+- Windows clients can request isolated debugging on a specific task turn and display revision-tagged browser evidence. Queued turns cannot request debugger access. Local debugger sessions do not grant shell input.
+- Gaia.Sdk exposes structured debugger snapshots and explicit debugger actions on the existing paired shell lease. Existing shell callers keep their current constructor and line input methods.
+- Paired clients can preview managed rebases, submit cumulative conflict choices and apply a ready preview against the reviewed commit and source tip.
+
+- Gaia.Sdk adds paired comparisons between saved revisions, versioned merge previews and approved workspace extensions. Code routines show prerequisite checks and wait for a passing result before starting a run.
+
 - Gaia.Sdk preserves the optional routine identity on Code sessions so clients can distinguish automated reviews from destinations for a manual handoff. Existing session constructors are unchanged.
 - Paired Code clients can save or forget two check requests. The SDK exposes the saved task versions, review revisions and request IDs for explicit recovery.
 

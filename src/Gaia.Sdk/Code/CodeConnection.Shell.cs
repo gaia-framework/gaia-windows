@@ -1,8 +1,26 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Gaia.Sdk.Code;
 
-public sealed record CodeShell(string Id, string Revision, long Sequence, string Output);
+public sealed record CodeShell(string Id, string Revision, long Sequence, string Output)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Dap { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DebugOnly { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeDebugSnapshot? Debug { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeDebugAdapter[]? Adapters { get; init; }
+
+    /// <summary>An explicit empty list disables debugging even when a legacy flag is set.</summary>
+    [JsonIgnore]
+    public CodeDebugAdapter[] AvailableAdapters => Dap ? Adapters ?? CodeDebugAdapter.Legacy : [];
+}
 
 public sealed partial class CodeConnection
 {
@@ -23,6 +41,7 @@ public sealed partial class CodeConnection
     public Task<CodeShell> SendLineAsync(string sessionId, CodeShell shell, string line, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(shell);
+        RequireCommandAccess(shell);
         ArgumentNullException.ThrowIfNull(line);
         if (line.Any(char.IsControl))
             throw new ArgumentException("Send one line without control characters.", nameof(line));
@@ -33,7 +52,27 @@ public sealed partial class CodeConnection
     public Task<CodeShell> InterruptShellAsync(string sessionId, CodeShell shell, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(shell);
+        RequireCommandAccess(shell);
         return ShellAsync(sessionId, new { op = "interrupt", shell.Id, shell.Sequence }, shell, token);
+    }
+
+    private static void RequireCommandAccess(CodeShell shell)
+    {
+        if (shell.DebugOnly)
+            throw new InvalidOperationException("This workspace only allows debugger commands.");
+    }
+
+    public async Task<CodeShell> DebugAsync(string sessionId, CodeShell shell, CodeDebugRequest command,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(shell);
+        ArgumentNullException.ThrowIfNull(command);
+
+        var result = await ShellAsync(sessionId, command.ForShell(shell), shell, token);
+        if (result.Sequence <= shell.Sequence)
+            throw new JsonException("The debugger did not acknowledge this command.");
+
+        return result;
     }
 
     public async Task CloseShellAsync(string sessionId, CodeShell shell, CancellationToken token = default)
@@ -49,9 +88,10 @@ public sealed partial class CodeConnection
     {
         var result = await Sessions.ReadWorkspaceAsync<CodeShell>(HttpMethod.Post, CodeSessionsClient.Path(id) + "/shell",
             payload, token);
-        if (result.Sequence < 0 || result.Output == null || string.IsNullOrWhiteSpace(result.Id) ||
+        if (result.Adapters?.Any(item => item is not { Valid: true }) == true ||
+            result.Debug is { Valid: false } || result.Sequence < 0 || result.Output == null || string.IsNullOrWhiteSpace(result.Id) ||
             string.IsNullOrWhiteSpace(result.Revision) || (previous != null && (result.Id != previous.Id ||
-            result.Revision != previous.Revision || result.Sequence < previous.Sequence)))
+            result.DebugOnly != previous.DebugOnly || result.Revision != previous.Revision || result.Sequence < previous.Sequence)))
             throw new JsonException("Invalid shell snapshot.");
 
         return result;
