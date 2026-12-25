@@ -8,6 +8,9 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     string? Model = null, string[]? Models = null, bool Archive = false,
     bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DraftScope { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LinkedChecks { get; init; }
 

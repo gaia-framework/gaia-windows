@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Windows Code SDK exposes the server's optional draft scope so editors can isolate recovery data by account. Existing servers can omit it.
+
 - The Code SDK rejects duplicate commits and stale pushes before sending a request. Paired clients can only push to local destinations. GitHub publication remains an Assistant action.
 
 - Windows SDK debugger launches can specify a source file for initial breakpoints separately from the entry point.
