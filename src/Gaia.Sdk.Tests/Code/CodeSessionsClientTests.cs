@@ -307,6 +307,14 @@ public sealed partial class CodeSessionsClientTests
         };
         var hosted = current with { Github = true };
         var caps = new CodeCapabilities(true, 1, true, true, [], ["commit", "push", "draft"]);
+        var unchanged = current with
+        {
+            Review = current.Review with { Files = [] },
+            CommitSha = null,
+            CommitRevision = null
+        };
+        Assert.False(caps.Allows(unchanged, "commit"));
+        Assert.True(caps.Allows(unchanged with { CommitSha = "abc123", CommitRevision = "prior" }, "commit"));
         Assert.False(caps.Allows(current, "commit"));
         Assert.True(caps.Allows(hosted, "push"));
         Assert.False(caps.Allows(current with { CommitRevision = "stale" }, "push"));
@@ -314,6 +322,8 @@ public sealed partial class CodeSessionsClientTests
 
         foreach (var client in new[] { assistant, paired })
         {
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                client.ActAsync(Guid.NewGuid(), unchanged, "commit", "No changes"));
             await Assert.ThrowsAsync<ArgumentException>(() =>
                 client.ActAsync(Guid.NewGuid(), current, "commit", "Duplicate"));
             await Assert.ThrowsAsync<ArgumentException>(() =>

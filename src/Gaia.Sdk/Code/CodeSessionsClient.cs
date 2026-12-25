@@ -212,6 +212,40 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         return result;
     }
 
+    public async Task<CodeProjects> SaveCheckBatchAsync(long version, IReadOnlyList<CodeSession> sessions,
+        CancellationToken token = default)
+    {
+        if (!Paired) throw new InvalidOperationException("Check groups require a paired Code client.");
+        ArgumentOutOfRangeException.ThrowIfNegative(version);
+        ArgumentNullException.ThrowIfNull(sessions);
+        var rows = sessions.ToArray();
+        if (rows.Length is < 2 or > 8 || rows.Any(row => row is not
+                { State: "review", Version: > 0, QueuedPrompt: null, Review: not null } ||
+                !ValidId(row.Id) || string.IsNullOrWhiteSpace(row.Review.Revision)) ||
+            rows.DistinctBy(row => row.Id).Count() != rows.Length)
+            throw new ArgumentException("Select two to eight different current reviews.", nameof(sessions));
+
+        var reviews = rows.Select(row => new { sessionId = row.Id, row.Version, row.Review!.Revision }).ToArray();
+        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, "/code/projects",
+            new { action = "saveCheckBatch", version, reviews }, token));
+        if (result.Version <= version || result.CheckBatch is not { } saved || saved.Length != rows.Length ||
+            !saved.Zip(rows).All(pair => pair.First.SessionId == pair.Second.Id &&
+                pair.First.Version == pair.Second.Version && pair.First.Revision == pair.Second.Review!.Revision))
+            throw new JsonException("The saved check group did not match the approved reviews.");
+        return result;
+    }
+
+    public async Task<CodeProjects> ForgetCheckBatchAsync(long version, CancellationToken token = default)
+    {
+        if (!Paired) throw new InvalidOperationException("Check groups require a paired Code client.");
+        ArgumentOutOfRangeException.ThrowIfNegative(version);
+        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, "/code/projects",
+            new { action = "forgetCheckBatch", version }, token));
+        if (result.Version <= version || result.CheckBatch != null)
+            throw new JsonException("The check group was not cleared.");
+        return result;
+    }
+
     internal Task<T> ReadWorkspaceAsync<T>(HttpMethod method, string path, object? body, CancellationToken token)
         => SendScopedAsync<T>(method, path, body, token);
 

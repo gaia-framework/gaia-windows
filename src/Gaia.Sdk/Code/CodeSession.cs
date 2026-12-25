@@ -86,7 +86,10 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     internal bool CanPublish(string action, bool paired) =>
         ReadyToPublish && !string.IsNullOrWhiteSpace(Review?.Revision) && (action switch
         {
-            "commit" => CommitRevision != Review.Revision,
+            // Files are relative to the branch base. An empty diff after a commit can be
+            // a valid revert, but a fresh, unchanged checkout has nothing to commit.
+            "commit" => CommitRevision != Review.Revision &&
+                (!string.IsNullOrWhiteSpace(CommitSha) || Review.Files is not { Length: 0 }),
             "push" => (!paired || Github != true) && HasPushTarget && Pushed != CommitSha,
             "draft" => !paired && CanDraft,
             _ => false

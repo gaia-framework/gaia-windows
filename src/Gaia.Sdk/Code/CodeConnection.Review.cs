@@ -14,13 +14,22 @@ public sealed record CodeProjects(CodeProject[] Projects, CodeAssignment[] Items
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeLinkedCheck[]? LinkedChecks { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeLinkedCheck[]? CheckBatch { get; init; }
+
+    private static bool InvalidReceipts(CodeLinkedCheck[] entries) =>
+        entries.Any(item => item == null || string.IsNullOrWhiteSpace(item.SessionId) ||
+            item.Version <= 0 || string.IsNullOrWhiteSpace(item.Revision) || item.RequestId == Guid.Empty) ||
+        entries.DistinctBy(item => item.SessionId).Count() != entries.Length ||
+        entries.DistinctBy(item => item.RequestId).Count() != entries.Length;
+
     internal static CodeProjects Validate(CodeProjects result)
     {
-        if (result.LinkedChecks is { } pair && (pair.Length != 2 ||
-            pair.Any(item => item == null || string.IsNullOrWhiteSpace(item.SessionId) ||
-                item.Version <= 0 || string.IsNullOrWhiteSpace(item.Revision) || item.RequestId == Guid.Empty) ||
-            pair[0].SessionId == pair[1].SessionId || pair[0].RequestId == pair[1].RequestId))
+        if (result.LinkedChecks is { } pair && (pair.Length != 2 || InvalidReceipts(pair)))
             throw new JsonException("Invalid linked checks.");
+
+        if (result.CheckBatch is { } group && (group.Length is < 2 or > 8 || InvalidReceipts(group)))
+            throw new JsonException("Invalid saved check group.");
 
         if (result.Projects == null || result.Items == null || result.Version < 0 ||
             result.Projects.Any(item => item == null || string.IsNullOrWhiteSpace(item.Id)) ||
