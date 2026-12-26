@@ -211,14 +211,15 @@ public sealed class CodePageViewModelTests
     [Fact]
     public async Task StopConflictRefreshesWithoutReplayingTheAction()
     {
-        using var peer = new Peer(Running, HttpStatusCode.Conflict, Done);
+        using var peer = new Peer(Running with { Attempt = "original" }, HttpStatusCode.Conflict, Done);
         using var http = new HttpClient(peer);
         var vm = peer.ViewModel(http);
         Assert.True(await vm.RefreshAsync(default));
         Assert.True(await vm.OpenAsync("one", default));
         Assert.False(await vm.StopAsync(default));
         Assert.Equal(Done, vm.Detail);
-        Assert.Single(peer.Writes);
+        using var request = JsonDocument.Parse(Assert.Single(peer.Writes));
+        Assert.Equal("original", request.RootElement.GetProperty("attempt").GetString());
         Assert.Contains("changed", vm.Notice, StringComparison.Ordinal);
     }
 

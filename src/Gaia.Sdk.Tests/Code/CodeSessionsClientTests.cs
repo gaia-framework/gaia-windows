@@ -107,6 +107,29 @@ public sealed partial class CodeSessionsClientTests
         using var stop = JsonDocument.Parse(peer.Requests[3].Body);
         Assert.Equal(3, stop.RootElement.GetProperty("version").GetInt32());
         Assert.False(stop.RootElement.TryGetProperty("prompt", out _));
+        Assert.False(stop.RootElement.TryGetProperty("attempt", out _));
+    }
+
+    [Fact]
+    public async Task StopSuppliesTheObservedAttemptWithoutDiscardingTheVersion()
+    {
+        using var peer = new Peer(HttpStatusCode.Accepted,
+            """{"id":"abc","version":12,"state":"stopping","attempt":"run-one"}""");
+        using var http = new HttpClient(peer);
+        var client = new CodeSessionsClient(http, peer, peer, peer);
+        var key = Guid.NewGuid();
+
+        var receipt = await client.StopAttemptAsync("abc", key, 10, "run-one");
+
+        Assert.Equal("stopping", receipt.State);
+        Assert.Equal("run-one", receipt.Attempt);
+        await Assert.ThrowsAsync<ArgumentException>(() => client.StopAttemptAsync("abc", key, 10, " "));
+        var request = Assert.Single(peer.Requests);
+        Assert.Equal("/api/v1/code/sessions/abc/stop", request.Path);
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.Equal("run-one", body.RootElement.GetProperty("attempt").GetString());
+        Assert.Equal(10, body.RootElement.GetProperty("version").GetInt64());
+        Assert.Equal(key, body.RootElement.GetProperty("requestId").GetGuid());
     }
 
     [Fact]

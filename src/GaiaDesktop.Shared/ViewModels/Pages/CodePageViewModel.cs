@@ -315,7 +315,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public Task<bool> StopAsync(CancellationToken token)
         => CanStop && Detail != null
-            ? SubmitAsync(new(Detail.Id, Detail.Version, null, null, true), token)
+            ? SubmitAsync(new(Detail.Id, Detail.Version, null, null, true, Attempt: Detail.Attempt), token)
             : Task.FromResult(false);
 
     public bool Allows(string action) => !Busy && owner == Scope && Access?.Allows(Detail, action) == true
@@ -358,7 +358,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
                 { SessionId: null } => await client.CreateTurnAsync(key, action.TargetId!, action.Prompt!,
                     action.Model, action.Reasoning, false, token),
-                { Stop: true } => await client.StopAsync(action.SessionId, key, action.Version!.Value, token),
+                { Stop: true } => await client.StopAttemptAsync(action.SessionId, key, action.Version!.Value, action.Attempt, token),
                 _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
                     action.Model, action.Attempt, action.Reasoning, false, token)
             };

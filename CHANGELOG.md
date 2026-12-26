@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop requests can carry the active Code attempt ID alongside the version. Windows Assistant Code preview includes that ID when available.
+
 - Code sessions now expose absolute history positions. New methods read older or newer turns and paged call transcripts without changing existing speech methods.
 
 - Paired Code applications can fetch supported voices, request read-aloud audio for a saved turn, exchange call audio and retrieve transcripts and saved clips. Earlier Code interfaces are unchanged.

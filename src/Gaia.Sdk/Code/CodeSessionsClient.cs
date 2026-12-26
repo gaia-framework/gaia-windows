@@ -137,9 +137,19 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     }
 
     public Task<CodeSession> StopAsync(string id, Guid requestId, long version, CancellationToken cancellationToken = default)
+        => StopAttemptAsync(id, requestId, version, null, cancellationToken);
+
+    /// <summary>Target the observed run even if progress events advance the session version.</summary>
+    public Task<CodeSession> StopAttemptAsync(string id, Guid requestId, long version, string? attempt,
+        CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
-        return ReadSessionAsync(HttpMethod.Post, Path(id) + "/stop", new { requestId, version }, id, cancellationToken);
+        if (attempt != null)
+            ArgumentException.ThrowIfNullOrWhiteSpace(attempt);
+
+        // Earlier servers may omit the attempt. Retain their exact-version contract.
+        object body = attempt == null ? new { requestId, version } : new { requestId, version, attempt };
+        return ReadSessionAsync(HttpMethod.Post, Path(id) + "/stop", body, id, cancellationToken);
     }
 
     public Task<CodePairing> IssuePairingAsync(CancellationToken cancellationToken = default)
