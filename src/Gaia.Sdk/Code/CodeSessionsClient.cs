@@ -69,16 +69,20 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
         CodeReasoning reasoning, bool allowDebug, CancellationToken cancellationToken = default)
+        => CreateTurnAsync(requestId, targetId, prompt, model, reasoning, allowDebug, null, cancellationToken);
+
+    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
+        CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug);
+        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions);
         return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
     }
 
     internal static Dictionary<string, object?> CreateTurnBody(Guid requestId, string targetId, string prompt,
-        string? model, CodeReasoning reasoning, bool allowDebug)
+        string? model, CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions)
     {
         var body = new Dictionary<string, object?>
         {
@@ -89,7 +93,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
         if (model != null) body["model"] = model;
         reasoning.Apply(body, model);
-        if (allowDebug) body["allowDebug"] = true;
+        CodePermissions.Apply(body, allowDebug, permissions);
         return body;
     }
 
@@ -108,6 +112,11 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
         string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
         CancellationToken cancellationToken = default)
+        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, reasoning, allowDebug, null, cancellationToken);
+
+    public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
+        string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
+        CodePermissions? permissions, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -115,12 +124,14 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         if (attempt != null) ArgumentException.ThrowIfNullOrWhiteSpace(attempt);
         if (attempt != null && allowDebug)
             throw new ArgumentException("Queueing debugger access is not allowed.", nameof(allowDebug));
+        if (attempt != null && permissions != null)
+            throw new ArgumentException("Queued turns use stored session permissions.", nameof(permissions));
 
         var body = new Dictionary<string, object?> { ["requestId"] = requestId, ["version"] = version, ["prompt"] = prompt };
         reasoning.Apply(body, model);
         if (model != null) body["model"] = model;
         if (attempt != null) body["attempt"] = attempt;
-        if (allowDebug) body["allowDebug"] = true;
+        CodePermissions.Apply(body, allowDebug, permissions);
 
         return ReadSessionAsync(HttpMethod.Post, Path(id) + (attempt == null ? "/turns" : "/queue"), body, id, cancellationToken);
     }

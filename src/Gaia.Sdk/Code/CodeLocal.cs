@@ -43,13 +43,18 @@ public sealed partial class CodeConnection
     public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
         string? model, string expectedBase, CodeReasoning reasoning, bool allowDebug,
         CancellationToken cancellationToken = default)
+        => CreateLocalTurnAsync(requestId, targetId, prompt, model, expectedBase, reasoning, allowDebug, null, cancellationToken);
+
+    public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
+        string? model, string expectedBase, CodeReasoning reasoning, bool allowDebug,
+        CodePermissions? permissions, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
         if (!ValidBase(expectedBase)) throw new ArgumentException("Expected a full Git commit ID.", nameof(expectedBase));
 
-        var body = CodeSessionsClient.CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug);
+        var body = CodeSessionsClient.CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions);
         body["expectedBase"] = expectedBase;
         return Sessions.ReadSessionAsync(HttpMethod.Post, "/code/sessions", body, null, cancellationToken);
     }

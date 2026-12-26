@@ -185,6 +185,42 @@ public sealed partial class CodePage : Page, IDisposable
                 (model.Detail != null || Target.SelectedItem is CodeTarget);
     }
 
+    private string? displaySession;
+
+    private void DisplayHistory(string? sessionId, CodeTurn[] turns)
+    {
+        if (displaySession != sessionId)
+        {
+            HistoryPanel.IsExpanded = false;
+            History.ItemsSource = null;
+            LastReasoning.Content = null;
+            displaySession = sessionId;
+        }
+
+        HistoryPanel.Visibility = turns.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (turns.Length < 2)
+            History.ItemsSource = null;
+        else if (History.ItemsSource is not CodeTurnSummary[] previous || previous.Length != turns.Length - 1 ||
+            !previous.Zip(turns).All(pair => pair.First.Matches(pair.Second)))
+            History.ItemsSource = turns.SkipLast(1).Select(turn => new CodeTurnSummary(turn)).ToArray();
+
+        var latest = turns.LastOrDefault();
+        if (latest == null)
+            LastReasoning.Content = null;
+        else if (LastReasoning.Content is not CodeTurnSummary active || !active.Matches(latest))
+        {
+            var next = new CodeTurnSummary(latest);
+            if (LastReasoning.Content is CodeTurnSummary { Expanded: true } prior &&
+                prior.Turn.Activity?.Id == latest.Activity?.Id)
+                next.ToggleCommand.Execute(null);
+
+            LastReasoning.Content = next;
+        }
+
+        LastReasoning.Visibility = LastReasoning.Content is CodeTurnSummary { HasSummaries: true }
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void Render(object? sender, PropertyChangedEventArgs args)
     {
         rendering = true;
@@ -214,8 +250,7 @@ public sealed partial class CodePage : Page, IDisposable
             $"{detail.Host}  ·  {CodeEffortOption.Describe(detail.Model, detail.ReasoningEffort)}  ·  {detail.Branch}";
         Status.Text = detail?.StateLabel ?? "";
         var turns = (detail?.History ?? []).OfType<CodeTurn>().ToArray();
-        HistoryPanel.Visibility = turns.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        History.ItemsSource = turns.SkipLast(1).Select(turn => new CodeTurnSummary(turn)).ToArray();
+        DisplayHistory(detail?.Id, turns);
         LastQuestion.Text = turns.LastOrDefault()?.Prompt ?? detail?.Title ?? "";
         LastSummary.Text = turns.LastOrDefault()?.Summary ?? "";
         LastSummary.Visibility = LastSummary.Text.Length > 0 && LastSummary.Text != detail?.Message ? Visibility.Visible : Visibility.Collapsed;

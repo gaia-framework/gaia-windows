@@ -3,6 +3,31 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:vm="using:GaiaDesktop.Shared.ViewModels.Pages"
       Loaded="PageLoaded" Unloaded="PageUnloaded">
+    <Page.Resources>
+        <DataTemplate x:Key="ReasoningDisclosure" x:DataType="vm:CodeTurnSummary">
+            <StackPanel Visibility="{x:Bind HasSummaries}">
+                <Button Style="{StaticResource SubtleButtonStyle}" Padding="6,4" Command="{x:Bind ToggleCommand}"
+                        AutomationProperties.Name="{x:Bind DisclosureLabel, Mode=OneWay}"
+                        AutomationProperties.ItemStatus="{x:Bind DisclosureStatus, Mode=OneWay}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{x:Bind DisclosureLabel, Mode=OneWay}" TextWrapping="Wrap"/>
+                        <FontIcon Grid.Column="1" Glyph="{x:Bind DisclosureChevron, Mode=OneWay}" FontSize="12"
+                                  AutomationProperties.AccessibilityView="Raw"/>
+                    </Grid>
+                </Button>
+                <ItemsControl ItemsSource="{x:Bind VisibleSummaries, Mode=OneWay}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderThickness="2,0,0,0" Margin="8,4,0,6" Padding="12,0,0,0"
+                                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+    </Page.Resources>
     <Grid Padding="24,16" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <TextBlock Text="Code preview" TextWrapping="Wrap" Style="{StaticResource PageTitleStyle}" AutomationProperties.HeadingLevel="Level1"/>
@@ -51,6 +76,8 @@
                                     <StackPanel Spacing="6" Margin="0,0,8,16">
                                         <TextBlock Text="{x:Bind ModelDescription}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <TextBlock Text="{x:Bind Turn.Prompt}" TextWrapping="Wrap" FontWeight="SemiBold" IsTextSelectionEnabled="True"/>
+                                        <ContentPresenter Content="{Binding}" Visibility="{x:Bind HasSummaries}"
+                                                          ContentTemplate="{StaticResource ReasoningDisclosure}"/>
                                         <TextBlock Text="{x:Bind Turn.Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                                     </StackPanel>
                                 </DataTemplate>
@@ -60,6 +87,7 @@
                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="10" Padding="12,10" Margin="0,6,0,4">
                         <TextBlock x:Name="LastQuestion" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                     </Border>
+                    <ContentPresenter x:Name="LastReasoning" Visibility="Collapsed" ContentTemplate="{StaticResource ReasoningDisclosure}"/>
                     <TextBlock x:Name="LastSummary" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                     <TextBlock x:Name="Queued" TextWrapping="Wrap" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.LiveSetting="Polite"/>
                     <Button x:Name="InspectRetained" Visibility="Collapsed" Content="Inspect retained changes" Click="InspectRetainedClick"/>

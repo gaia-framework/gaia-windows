@@ -76,6 +76,9 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     public CodeToolApproval? Approval { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodePermissions? Permissions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeCompaction? Compaction { get; init; }
 
     /// <summary>Identifies an automated run that must not receive a manual handoff.</summary>

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Code preview shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.
+
+- Paired Code clients can review session debugger and tool grants, send them with manual turns and revoke both without submitting a prompt. Existing overloads and queued turns remain compatible.
+
 - Code clients can inspect pending tool requests and approve or reject one request at a time. The SDK never replays a decision after an authentication challenge.
 
 - Windows Assistant’s Code preview now offers supported reasoning levels next to the model for new sessions, follow-ups and queued messages.

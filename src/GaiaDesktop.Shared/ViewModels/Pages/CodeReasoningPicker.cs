@@ -21,11 +21,6 @@ public sealed record CodeEffortOption(string? Level)
     }
 }
 
-public sealed record CodeTurnSummary(CodeTurn Turn)
-{
-    public string ModelDescription => CodeEffortOption.Describe(Turn.Model, Turn.ReasoningEffort);
-}
-
 /// <summary>Unsent choices belong to one draft and one exact model, even during polling.</summary>
 public sealed class CodeReasoningPicker
 {

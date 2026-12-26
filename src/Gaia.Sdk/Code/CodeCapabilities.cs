@@ -17,6 +17,9 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ToolApprovals { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SessionPermissions { get; init; }
+
     /// <summary>Efforts advertised for the exact approved model, in server order.</summary>
     public string[] EffortsFor(string? model)
     {
@@ -126,6 +129,9 @@ public sealed record CodeTarget(string Id, string Name, string Branch, string Ho
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AgentDebug { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AutoApproveTools { get; init; }
 
     [JsonIgnore]
     public string Caption => $"{Name} · {Host} · {Branch}";

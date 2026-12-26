@@ -71,6 +71,36 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public void ShowsOnlyPublicReasoningAndTracksDisclosureAndTurnIdentity()
+    {
+        var time = DateTimeOffset.UtcNow;
+        var turn = new CodeTurn("Fix dates", "Complete")
+        {
+            Activity = new("run1", time, "completed",
+            [
+                new("internal", "Never display", time),
+                new("reasoning", "First", time),
+                new("reasoning", " ", time),
+                new("tool", "Checked", time),
+                new("reasoning", "Second", time)
+            ])
+        };
+        var row = new CodeTurnSummary(turn);
+        Assert.Equal("Show reasoning (2)", row.DisclosureLabel);
+        Assert.Equal("\uE76C", row.DisclosureChevron);
+        Assert.Null(row.VisibleSummaries);
+        row.ToggleCommand.Execute(null);
+        Assert.Equal("Hide reasoning (2)", row.DisclosureLabel);
+        Assert.Equal("\uE70D", row.DisclosureChevron);
+        Assert.Equal(["First", "Second"], Assert.IsType<string[]>(row.VisibleSummaries));
+        Assert.True(row.Matches(turn with { Activity = turn.Activity with { Entries = [.. turn.Activity.Entries] } }));
+        Assert.False(row.Matches(turn with { Activity = turn.Activity with { Id = "run2" } }));
+        row.ToggleCommand.Execute(null);
+        Assert.Null(row.VisibleSummaries);
+        Assert.False(new CodeTurnSummary(turn with { Activity = null }).HasSummaries);
+    }
+
+    [Fact]
     public void EffortLabelsUseTheHistoricalModelAndLevel()
     {
         var turn = new CodeTurn("Fix dates", "Done", "alternate") { ReasoningEffort = "xhigh" };

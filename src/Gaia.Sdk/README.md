@@ -6,6 +6,8 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Code sessions (preview)
 
+On paired connections advertising `SessionPermissions`, show the eligible `CodeTarget.AutoApproveTools` and offer session debugging only when `AgentDebug` is available. Send `CodePermissions` with explicit manual turns to retain or change a grant. A one-turn debugger request uses `allowDebug` only for that scope. Queued turns inherit the stored settings. Never copy grants into handoffs. Use `RevokePermissionsAsync` with the displayed session to disable both grants immediately. Refresh after conflicts.
+
 On servers advertising `ToolApprovals`, display the pending `CodeSession.Approval` and all of its tools before offering a decision. Pass that exact session to `DecideToolApprovalAsync`. It submits one request and disables automatic replay on authentication challenges. After a conflict or an ambiguous response, read the session again and ask the user to review any outstanding request before submitting another decision. A question response grants no tool permissions.
 
 Resolve `Gaia.Sdk.Code.CodeSessionsClient` through `AddGaiaSdk`. Discover capabilities on the current signed-in endpoint before presenting the feature. A missing, disabled or incompatible API yields no capability. Only open readable sessions on a server advertising `CanReview`. Offer new work when `CanCreate` is set and a target is available.
