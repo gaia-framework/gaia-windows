@@ -23,6 +23,12 @@ public sealed record CodeDebugSnapshot(
     int? Line = null,
     string? Reason = null)
 {
+    public bool? BrowserInput { get; init; }
+
+    public int? ViewportWidth { get; init; }
+
+    public int? ViewportHeight { get; init; }
+
     public CodeDebugPoint[]? Points { get; init; }
 
     public CodeDebugThread[]? Threads { get; init; }
@@ -50,6 +56,8 @@ public sealed record CodeDebugSnapshot(
         State is "starting" or "running" or "paused" or "ended" or "error" &&
         !string.IsNullOrWhiteSpace(Runtime) &&
         Screenshot is not { Length: > 2_000_000 } &&
+        (ViewportWidth == null && ViewportHeight == null ||
+            CodeDebugRequest.ValidViewport(ViewportWidth, ViewportHeight)) &&
         Points?.Any(p => p is not { Line: > 0, Path: not null }) != true &&
         Threads?.Any(t => t is not { Name: not null }) != true &&
         Expanded?.Any(v => v is not { Value: not null, Name: not null }) != true &&
@@ -121,6 +129,24 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
 
         const string op = "debug";
         var adapter = shell.AvailableAdapters.FirstOrDefault(a => a.Id == (Runtime ?? shell.Debug?.Runtime));
+        if (Action == "browserInput")
+            return ForBrowser(shell, adapter);
+
+        if (Operation != null || Key != null || Text != null || DeltaX != null || DeltaY != null)
+            throw new ArgumentException("Unexpected browser input.");
+
+        if (Width != null || Height != null)
+        {
+            if (Action != "start" || Runtime != "browser" || adapter?.Offers("browserViewport") != true ||
+                Path == null || !adapter.Supports(Path) || !ValidLines(Lines) || !ValidViewport(Width, Height) ||
+                Mode != "run" || !adapter.Modes.Contains(Mode) || Conditions != null || BreakpointPath != null ||
+                X != null || Y != null || ThreadId != null || FrameId != null || Reference != null ||
+                Enabled != null || Expression != null)
+                throw new ArgumentException("Invalid browser launch viewport.");
+
+            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Width, Height };
+        }
+
         if (Action == "start" && Runtime != null && adapter != null && Path != null && adapter.Supports(Path) && ValidLines(Lines))
         {
             if (BreakpointPath != null)
@@ -190,7 +216,7 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
                 => new { op, shell.Id, shell.Sequence, Action, Enabled },
             "capture" when adapter?.Offers("browser") == true
                 => new { op, shell.Id, shell.Sequence, Action },
-            "click" when adapter?.Offers("browser") == true && X is >= 0 and < 1280 && Y is >= 0 and < 720
+            "click" when adapter?.Offers("browser") == true && InsideViewport(shell.Debug)
                 => new { op, shell.Id, shell.Sequence, Action, X, Y },
             _ => throw new ArgumentException("Invalid or unsupported debugger action.")
         };

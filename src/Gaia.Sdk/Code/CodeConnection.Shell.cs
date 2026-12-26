@@ -5,6 +5,9 @@ namespace Gaia.Sdk.Code;
 
 public sealed record CodeShell(string Id, string Revision, long Sequence, string Output)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? IdleTimeoutSeconds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Dap { get; init; }
 
@@ -30,6 +33,16 @@ public sealed partial class CodeConnection
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
         return ShellAsync(sessionId, new { op = "open", version }, null, token);
+    }
+
+    /// <summary>
+    /// Request a debugger-only copy. Existing terminals and older servers can return a full
+    /// shell instead. Inspect <see cref="CodeShell.DebugOnly"/> before offering commands.
+    /// </summary>
+    public Task<CodeShell> OpenDebugShellAsync(string sessionId, long version, CancellationToken token = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
+        return ShellAsync(sessionId, new { op = "open", version, debugOnly = true }, null, token);
     }
 
     public Task<CodeShell> ReadShellAsync(string sessionId, CodeShell shell, CancellationToken token = default)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Code SDK exposes optional pending questions and compaction status. Clients can answer or skip a question and rename a session on supported servers. Existing session constructors remain compatible.
+
+- The Code SDK supports debugger-only copies, renewable session idle intervals, browser viewport resizing, navigation, typing and scrolling. Existing capture and click operations remain available on older servers.
+
 - The Windows Code SDK exposes the server's optional draft scope so editors can isolate recovery data by account. Existing servers can omit it.
 
 - The Code SDK rejects duplicate commits and stale pushes before sending a request. Paired clients can only push to local destinations. GitHub publication remains an Assistant action.

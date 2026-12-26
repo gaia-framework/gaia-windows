@@ -4,7 +4,17 @@ namespace Gaia.Sdk.Code;
 
 public sealed record CodeDebugEvidence(string Label, string Revision, string Jpeg);
 
-public sealed record CodeTurn(string Prompt, string Summary, string? Model = null);
+public sealed record CodeClarification(string Question, string? Answer = null);
+
+public sealed record CodeTurn(string Prompt, string Summary, string? Model = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeClarification[]? Clarifications { get; init; }
+}
+
+public sealed record CodePendingQuestion(string Id, string Text, string[] Options);
+
+public sealed record CodeCompaction(string State, DateTimeOffset At);
 
 public sealed record CodeRoutineReference(string Id, string Name, string Kind, string Revision);
 
@@ -19,6 +29,12 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeDebugEvidence[]? DebugEvidence { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodePendingQuestion? Question { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeCompaction? Compaction { get; init; }
 
     /// <summary>Identifies an automated run that must not receive a manual handoff.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
