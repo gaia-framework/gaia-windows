@@ -4,6 +4,16 @@ namespace Gaia.Sdk.Code;
 
 public sealed partial class CodeSessionsClient
 {
+    /// <summary>Fetch a displayed tool entry's captured patch or output on demand.</summary>
+    public Task<CodeRunDetail> GetActivityDetailAsync(string sessionId, CodeRunEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        if (entry is not { Kind: "tool", HasDetail: true } || !Guid.TryParseExact(entry.Id, "D", out var id))
+            throw new ArgumentException("Choose a tool with captured details.", nameof(entry));
+
+        return SendScopedAsync<CodeRunDetail>(HttpMethod.Get, $"{Path(sessionId)}/activity/{id:D}", null, cancellationToken);
+    }
+
     /// <summary>Respond to a specific outstanding question. A finished session may start a follow-up.</summary>
     public Task<CodeSession> AnswerQuestionAsync(CodeSession session, string answer,
         CancellationToken cancellationToken = default)

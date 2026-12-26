@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Code clients can inspect pending tool requests and approve or reject one request at a time. The SDK never replays a decision after an authentication challenge.
+
+- Windows Assistant’s Code preview now offers supported reasoning levels next to the model for new sessions, follow-ups and queued messages.
+
+- Code clients can query per-model reasoning levels and set, clear or inherit an override on new tasks and follow-ups, including queued turns. Previous SDK method signatures remain available.
+
+- Code clients can renew an active pairing on servers that offer renewal. Older pairings keep their fixed expiry.
+
+- Code turns can include public updates, tool status, usage totals and the last request's context usage. Callers can fetch captured tool details on demand. Older servers can omit these fields.
+
 - The Code SDK exposes optional pending questions and compaction status. Clients can answer or skip a question and rename a session on supported servers. Existing session constructors remain compatible.
 
 - The Code SDK supports debugger-only copies, renewable session idle intervals, browser viewport resizing, navigation, typing and scrolling. Existing capture and click operations remain available on older servers.

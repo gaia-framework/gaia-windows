@@ -1,6 +1,7 @@
 <Page x:Class="GaiaDesktop.WinUI.Views.Pages.CodePage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:vm="using:GaiaDesktop.Shared.ViewModels.Pages"
       Loaded="PageLoaded" Unloaded="PageUnloaded">
     <Grid Padding="24,16" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -46,11 +47,11 @@
                     <Expander x:Name="HistoryPanel" Visibility="Collapsed" Header="Previous turns" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <ItemsControl x:Name="History">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
+                                <DataTemplate x:DataType="vm:CodeTurnSummary">
                                     <StackPanel Spacing="6" Margin="0,0,8,16">
-                                        <TextBlock Text="{Binding Model}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                        <TextBlock Text="{Binding Prompt}" TextWrapping="Wrap" FontWeight="SemiBold" IsTextSelectionEnabled="True"/>
-                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                        <TextBlock Text="{x:Bind ModelDescription}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{x:Bind Turn.Prompt}" TextWrapping="Wrap" FontWeight="SemiBold" IsTextSelectionEnabled="True"/>
+                                        <TextBlock Text="{x:Bind Turn.Summary}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -71,9 +72,18 @@
                     <TextBlock x:Name="TargetDetail" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <TextBox x:Name="Prompt" Header="Task" AcceptsReturn="True" MinHeight="90" MaxHeight="160" TextWrapping="Wrap" TextChanged="PromptChanged"
                              PlaceholderText="Describe what to change or verify…"/>
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <ComboBox x:Name="ModelPicker" AutomationProperties.Name="Model for next message" HorizontalAlignment="Left" PlaceholderText="Current model" Visibility="Collapsed" SelectionChanged="TargetSelected"/>
-                        <Button x:Name="Send" Grid.Column="1" Content="Start session" Click="SendClick" Style="{StaticResource AccentButtonStyle}"/>
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" SizeChanged="ComposerSizeChanged">
+                        <Grid x:Name="MessageOptions" ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
+                            <ComboBox x:Name="ModelPicker" Header="Model" AutomationProperties.Name="Model for next message"
+                                      Margin="0,0,10,0" HorizontalAlignment="Stretch" PlaceholderText="Current model"
+                                      Visibility="Collapsed" SelectionChanged="ModelSelected"/>
+                            <ComboBox x:Name="EffortPicker" Grid.Column="1" Header="Reasoning" MinWidth="130"
+                                      AutomationProperties.Name="Reasoning effort for next message"
+                                      ToolTipService.ToolTip="Choose how much reasoning to use. Auto uses the model default."
+                                      DisplayMemberPath="Label" Visibility="Collapsed" SelectionChanged="EffortSelected"/>
+                        </Grid>
+                        <Button x:Name="Send" Grid.Column="1" Content="Start session" VerticalAlignment="Bottom"
+                                HorizontalAlignment="Right" Click="SendClick" Style="{StaticResource AccentButtonStyle}"/>
                     </Grid>
                 </StackPanel>
                 <StackPanel x:Name="Review" Visibility="Collapsed" Spacing="10">

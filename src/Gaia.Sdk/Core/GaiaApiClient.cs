@@ -33,18 +33,18 @@ public abstract class GaiaApiClient
 
     // Keep the original endpoint and owner across 401 retries and continuation pages.
     private protected async Task<T> SendScopedAsync<T>(HttpMethod method, string path, object? body, CancellationToken token,
-        (string Endpoint, long? Generation)? scope = null)
+        (string Endpoint, long? Generation)? scope = null, bool allowRefresh = true)
     {
-        var json = await SendScopedAsync(method, path, body, token, scope);
+        var json = await SendScopedAsync(method, path, body, token, scope, allowRefresh);
         return JsonSerializer.Deserialize<T>(json, GaiaJson.Options) ?? throw new JsonException("Missing scoped response.");
     }
 
     private protected async Task<string> SendScopedAsync(HttpMethod method, string path, object? body, CancellationToken token,
-        (string Endpoint, long? Generation)? scope = null)
+        (string Endpoint, long? Generation)? scope = null, bool allowRefresh = true)
     {
         var expected = scope ?? CurrentScope;
         var destination = BuildUri(path);
-        using var response = await SendAsync(bearer =>
+        using var response = await SendOperationAsync(bearer =>
         {
             var request = CreateJsonRequest(method, path, body, bearer);
             if (request.RequestUri == destination && expected == CurrentScope)
@@ -52,7 +52,7 @@ public abstract class GaiaApiClient
 
             request.Dispose();
             throw new OperationCanceledException("The GAIA session changed.", token);
-        }, token);
+        }, HttpCompletionOption.ResponseContentRead, true, null, token, allowRefresh);
         var json = await response.Content.ReadAsStringAsync(token);
         if (expected != CurrentScope)
             throw new OperationCanceledException("The GAIA session changed.", token);
@@ -155,12 +155,12 @@ public abstract class GaiaApiClient
 
     private protected async Task<HttpResponseMessage> SendOperationAsync(
         Func<string?, HttpRequestMessage> requestFactory, HttpCompletionOption completionOption,
-        bool useBearer, int? redirectStatus, CancellationToken cancellationToken)
+        bool useBearer, int? redirectStatus, CancellationToken cancellationToken, bool allowRefresh = true)
     {
         var token = useBearer ? _tokenProvider?.GetAccessToken() : null;
         var response = await _httpClient.SendAsync(requestFactory(token), completionOption, cancellationToken);
 
-        if (useBearer && response.StatusCode == HttpStatusCode.Unauthorized && _refreshHandler != null)
+        if (allowRefresh && useBearer && response.StatusCode == HttpStatusCode.Unauthorized && _refreshHandler != null)
         {
             response.Dispose();
             var refreshed = await _refreshHandler.RefreshTokenAsync(cancellationToken);

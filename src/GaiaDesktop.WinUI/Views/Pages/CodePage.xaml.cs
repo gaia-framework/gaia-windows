@@ -22,6 +22,7 @@ public sealed partial class CodePage : Page, IDisposable
     private CancellationTokenSource? lifetime;
     private long? generation;
     private readonly CodeModelChoice modelChoice = new();
+    private bool updatingEffort;
     private bool polling;
     private bool rendering;
 
@@ -112,7 +113,8 @@ public sealed partial class CodePage : Page, IDisposable
     private async void SendClick(object sender, RoutedEventArgs args)
     {
         var selection = model.Access?.CanChooseModel(model.Detail) == true ? ModelPicker.SelectedItem as string : null;
-        if (lifetime != null && await model.SendAsync((Target.SelectedItem as CodeTarget)?.Id, Prompt.Text, selection, lifetime.Token))
+        if (lifetime != null && await model.SendAsync((Target.SelectedItem as CodeTarget)?.Id,
+            Prompt.Text, selection, model.Reasoning.Selection, lifetime.Token))
             Prompt.Text = string.Empty;
     }
 
@@ -127,12 +129,50 @@ public sealed partial class CodePage : Page, IDisposable
         UpdateSend();
     }
 
+    private void ComposerSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        bool compact = args.NewSize.Width < 510;
+        Grid.SetRow(Send, compact ? 1 : 0);
+        Grid.SetColumn(Send, compact ? 0 : 1);
+        Send.Margin = compact ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
+        MessageOptions.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+    }
+
+    private void ModelSelected(object sender, SelectionChangedEventArgs args)
+    {
+        if (rendering) return;
+
+        UpdateReasoning();
+        UpdateTargetDetails();
+    }
+
+    private void UpdateReasoning()
+    {
+        model.RefreshReasoning(ModelPicker.SelectedItem as string);
+        updatingEffort = true;
+        Grid.SetColumn(EffortPicker, ModelPicker.Visibility == Visibility.Visible ? 1 : 0);
+        EffortPicker.IsEnabled = !model.Busy;
+        EffortPicker.Visibility = model.Reasoning.Selection != null ? Visibility.Visible : Visibility.Collapsed;
+        if (EffortPicker.ItemsSource != model.Reasoning.Options)
+            EffortPicker.ItemsSource = model.Reasoning.Options;
+
+        EffortPicker.SelectedItem = model.Reasoning.Selection;
+        updatingEffort = false;
+    }
+
+    private void EffortSelected(object sender, SelectionChangedEventArgs args)
+    {
+        if (!updatingEffort && EffortPicker.SelectedItem is CodeEffortOption selection)
+            model.Reasoning.Select(selection);
+    }
+
     private void UpdateTargetDetails()
     {
         if (TargetDetail == null || ModelPicker == null) return;
-        var selected = ModelPicker.SelectedItem as string ?? model.Access?.Model ?? "Server default";
+        var selected = model.Access?.Model ?? model.Access?.ModelChoices.FirstOrDefault() ?? "Server default";
+        var fixedModel = ModelPicker.Visibility == Visibility.Visible ? "" : $"    Model · {selected}";
         TargetDetail.Text = Target.SelectedItem is CodeTarget item
-            ? $"Branch · {item.Branch}    Host · {item.Host}    Model · {selected}"
+            ? $"Branch · {item.Branch}    Host · {item.Host}{fixedModel}"
             : "Choose a repository for this task.";
     }
 
@@ -170,15 +210,18 @@ public sealed partial class CodePage : Page, IDisposable
         Details.Visibility = creating ? Visibility.Collapsed : Visibility.Visible;
         TitleText.Text = detail?.Repository ?? string.Empty;
         ToolTipService.SetToolTip(TitleText, TitleText.Text);
-        Location.Text = creating ? string.Empty : $"{detail!.Host}  ·  {detail.Model}  ·  {detail.Branch}";
+        Location.Text = detail == null ? "" :
+            $"{detail.Host}  ·  {CodeEffortOption.Describe(detail.Model, detail.ReasoningEffort)}  ·  {detail.Branch}";
         Status.Text = detail?.StateLabel ?? "";
         var turns = (detail?.History ?? []).OfType<CodeTurn>().ToArray();
         HistoryPanel.Visibility = turns.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-        History.ItemsSource = turns.SkipLast(1).ToArray();
+        History.ItemsSource = turns.SkipLast(1).Select(turn => new CodeTurnSummary(turn)).ToArray();
         LastQuestion.Text = turns.LastOrDefault()?.Prompt ?? detail?.Title ?? "";
         LastSummary.Text = turns.LastOrDefault()?.Summary ?? "";
         LastSummary.Visibility = LastSummary.Text.Length > 0 && LastSummary.Text != detail?.Message ? Visibility.Visible : Visibility.Collapsed;
-        Queued.Text = detail?.QueuedPrompt != null ? $"Queued · {detail.QueuedModel ?? detail.Model}\n{detail.QueuedPrompt}" : "";
+        Queued.Text = detail?.QueuedPrompt != null
+            ? $"Queued · {CodeEffortOption.Describe(detail.QueuedModel ?? detail.Model, detail.QueuedReasoningEffort)}\n{detail.QueuedPrompt}"
+            : "";
         Queued.Visibility = Queued.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Message.Text = detail?.Message ?? string.Empty;
         Stop.Visibility = model.CanWrite && detail?.CanStop == true ? Visibility.Visible : Visibility.Collapsed;
@@ -193,6 +236,7 @@ public sealed partial class CodePage : Page, IDisposable
         ToolTipService.SetToolTip(ModelPicker, creating ? "Model" : "Model for the next turn");
         if (ModelPicker.ItemsSource is not string[] prior || !prior.SequenceEqual(models)) ModelPicker.ItemsSource = models;
         ModelPicker.SelectedItem = chosen;
+        UpdateReasoning();
         Prompt.Header = creating ? "Task" : "Follow-up";
         Send.Content = creating ? "Start session" : detail!.CanQueue ? "Queue follow-up" : "Send follow-up";
         Target.Visibility = TargetDetail.Visibility = creating ? Visibility.Visible : Visibility.Collapsed;

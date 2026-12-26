@@ -11,6 +11,23 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DraftScope { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? ReasoningEfforts { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ToolApprovals { get; init; }
+
+    /// <summary>Efforts advertised for the exact approved model, in server order.</summary>
+    public string[] EffortsFor(string? model)
+    {
+        if (!Available || !CanCreate || string.IsNullOrWhiteSpace(model) ||
+            model != Model && !ModelChoices.Contains(model, StringComparer.Ordinal) ||
+            ReasoningEfforts?.TryGetValue(model, out var choices) != true || choices == null)
+            return [];
+
+        return choices.Where(CodeReasoning.IsLevel).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LinkedChecks { get; init; }
 

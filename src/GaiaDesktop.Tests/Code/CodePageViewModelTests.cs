@@ -71,6 +71,114 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public void EffortLabelsUseTheHistoricalModelAndLevel()
+    {
+        var turn = new CodeTurn("Fix dates", "Done", "alternate") { ReasoningEffort = "xhigh" };
+        Assert.Equal("alternate  ·  Extra high reasoning", new CodeTurnSummary(turn).ModelDescription);
+        Assert.Equal("Reasoning off", CodeEffortOption.Describe(null, "none"));
+        Assert.Equal("default", CodeEffortOption.Describe("default", null));
+    }
+
+    [Fact]
+    public async Task NewSessionFiltersEffortsByModelAndSeparatesRetries()
+    {
+        using var peer = new Peer(new HttpRequestException(), new HttpRequestException(), Running)
+        {
+            Efforts = new() { ["default"] = ["low", "high"], ["alternate"] = ["xhigh"] }
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        vm.RefreshReasoning("alternate");
+        Assert.Equal(["Auto", "Extra high"], vm.Reasoning.Options.Select(item => item.Label));
+        vm.Reasoning.Select(new("xhigh"));
+        vm.RefreshReasoning("default");
+        Assert.Null(vm.Reasoning.Selection!.Level);
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", "default", new("xhigh"), default));
+        Assert.Empty(peer.Writes);
+
+        vm.RefreshReasoning("alternate");
+        Assert.Equal("xhigh", vm.Reasoning.Selection!.Level);
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", "alternate", vm.Reasoning.Selection, default));
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", "alternate", vm.Reasoning.Selection, default));
+        Assert.Equal(peer.Writes[0], peer.Writes[1]);
+        vm.Reasoning.Select(new(null));
+        Assert.True(await vm.SendAsync("calendar", "Fix dates", "alternate", vm.Reasoning.Selection, default));
+        using var first = JsonDocument.Parse(peer.Writes[0]);
+        using var final = JsonDocument.Parse(peer.Writes[2]);
+        Assert.Equal("xhigh", first.RootElement.GetProperty("reasoningEffort").GetString());
+        Assert.False(final.RootElement.TryGetProperty("reasoningEffort", out _));
+        Assert.NotEqual(first.RootElement.GetProperty("requestId").GetGuid(), final.RootElement.GetProperty("requestId").GetGuid());
+    }
+
+    [Fact]
+    public async Task FixedModelCanSetReasoningWithoutSendingModelAndHidesItOnLegacyServers()
+    {
+        using var peer = new Peer(Running)
+        {
+            Models = null,
+            Efforts = new() { ["default"] = ["none", "low"] }
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.False(vm.Access!.CanChooseModel(null));
+        vm.RefreshReasoning(null);
+        Assert.Equal(["Auto", "Off", "Low"], vm.Reasoning.Options.Select(item => item.Label));
+        vm.Reasoning.Select(new("low"));
+        var prior = vm.Reasoning.Selection;
+        peer.Efforts = null;
+        Assert.True(await vm.RefreshAsync(default));
+        vm.RefreshReasoning(null);
+        Assert.Empty(vm.Reasoning.Options);
+        Assert.Null(vm.Reasoning.Selection);
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", null, prior, default));
+
+        peer.Efforts = new() { ["default"] = ["none"] };
+        Assert.True(await vm.RefreshAsync(default));
+        vm.RefreshReasoning(null);
+        Assert.Null(vm.Reasoning.Selection!.Level);
+        vm.Reasoning.Select(new("none"));
+        Assert.True(await vm.SendAsync("calendar", "Fix dates", null, vm.Reasoning.Selection, default));
+        using var request = JsonDocument.Parse(Assert.Single(peer.Writes));
+        Assert.False(request.RootElement.TryGetProperty("model", out _));
+        Assert.Equal("none", request.RootElement.GetProperty("reasoningEffort").GetString());
+    }
+
+    [Fact]
+    public async Task ClearingEffortAndQueueingAnotherModelKeepTheirOwnChoices()
+    {
+        var current = Done with { Model = "default", ReasoningEffort = "high" };
+        var active = Running with { Model = "default", Attempt = "active", Version = 5 };
+        var queued = active with { QueuedPrompt = "Review", QueuedReasoningEffort = "xhigh", Version = 7 };
+        using var peer = new Peer(current, active, active with { Version = 6 }, queued)
+        {
+            TurnModels = true,
+            Efforts = new() { ["default"] = ["low", "high"], ["alternate"] = ["xhigh"] }
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        vm.RefreshReasoning("default");
+        Assert.Equal("high", vm.Reasoning.Selection!.Level);
+        vm.Reasoning.Select(new(null));
+        Assert.True(await vm.SendAsync(null, "Update", "default", vm.Reasoning.Selection, default));
+        vm.RefreshReasoning("alternate");
+        vm.Reasoning.Select(new("xhigh"));
+        await vm.PollAsync(default);
+        vm.RefreshReasoning("alternate");
+        Assert.Equal("xhigh", vm.Reasoning.Selection!.Level);
+        Assert.True(await vm.SendAsync(null, "Review", "alternate", vm.Reasoning.Selection, default));
+        using var first = JsonDocument.Parse(peer.Writes[0]);
+        using var next = JsonDocument.Parse(peer.Writes[1]);
+        Assert.Equal(JsonValueKind.Null, first.RootElement.GetProperty("reasoningEffort").ValueKind);
+        Assert.Equal("active", next.RootElement.GetProperty("attempt").GetString());
+        Assert.Equal("xhigh", next.RootElement.GetProperty("reasoningEffort").GetString());
+        Assert.Equal("xhigh", vm.Detail?.QueuedReasoningEffort);
+    }
+
+    [Fact]
     public async Task StopConflictRefreshesWithoutReplayingTheAction()
     {
         using var peer = new Peer(Running, HttpStatusCode.Conflict, Done);
@@ -323,6 +431,10 @@ public sealed class CodePageViewModelTests
 
         public bool TurnModels { get; init; }
 
+        public string[]? Models { get; init; } = ["alternate", "default"];
+
+        public Dictionary<string, string[]>? Efforts { get; set; }
+
         public List<string> Writes { get; } = [];
 
         public string ApiBaseUrl { get; set; } = "https://test.invalid";
@@ -344,7 +456,8 @@ public sealed class CodePageViewModelTests
                 "/code/capabilities" => new CodeCapabilities(true, 1, true, true,
                     [new CodeTarget("calendar", "Calendar", "develop", "Local", Local: Local)],
                     Local ? ["rerun", "commit"] : ["rerun"], CanPair: true, WorktreeStatus: Local,
-                    Model: "default", Models: ["alternate", "default"], TurnModels: TurnModels, Routines: Routines, Ci: Routines),
+                    Model: "default", Models: Models, TurnModels: TurnModels, Routines: Routines, Ci: Routines)
+                    { ReasoningEfforts = Efforts },
                 "/code/sessions" when request.Method == HttpMethod.Get => new CodeSessionList([Running]),
                 _ => replies.Dequeue()
             };

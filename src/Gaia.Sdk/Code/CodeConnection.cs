@@ -16,30 +16,53 @@ public sealed record CodeCommandResult(string Output, int ExitCode, CodeSession 
 /// <summary>One memory-only GAIA Code pairing. Never supply an Assistant access token here.</summary>
 public sealed partial class CodeConnection : IDisposable
 {
-    private sealed record Exchange(string Token, DateTimeOffset ExpiresAt);
+    private sealed record Exchange(string Token, DateTimeOffset ExpiresAt, bool Renewable = false);
+    private sealed record Renewal(DateTimeOffset ExpiresAt, bool Renewable);
 
     private sealed class Identity(string endpoint, Exchange ticket) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
+        private volatile Renewal access = new(ticket.ExpiresAt, ticket.Renewable);
+
         public string ApiBaseUrl => endpoint;
 
-        public string? GetAccessToken() => ticket.ExpiresAt > DateTimeOffset.UtcNow ? ticket.Token : null;
+        public Renewal Access => access;
+
+        public void Update(Renewal next) => access = next;
+
+        public string? GetAccessToken() => access.ExpiresAt > DateTimeOffset.UtcNow ? ticket.Token : null;
 
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     }
 
     private readonly HttpClient http;
+    private readonly Identity identity;
 
     private CodeConnection(HttpClient http, string endpoint, Exchange ticket)
     {
         this.http = http;
-        var identity = new Identity(endpoint, ticket);
+        identity = new Identity(endpoint, ticket);
         Sessions = new CodeSessionsClient(http, identity, identity, identity) { Paired = true };
-        ExpiresAt = ticket.ExpiresAt;
     }
 
     public CodeSessionsClient Sessions { get; }
 
-    public DateTimeOffset ExpiresAt { get; }
+    public DateTimeOffset ExpiresAt => identity.Access.ExpiresAt;
+
+    public bool Renewable => identity.Access.Renewable;
+
+    /// <summary>Extend the active pairing only when offered by the server. Does not replay any workspace action.</summary>
+    public async Task RenewAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Renewable || ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new InvalidOperationException("This pairing cannot be renewed.");
+
+        var next = await Sessions.ReadWorkspaceAsync<Renewal>(HttpMethod.Post, "/code/renew", new { }, cancellationToken)
+            .ConfigureAwait(false);
+        if (next.ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new JsonException("Invalid pairing renewal.");
+
+        identity.Update(next);
+    }
 
     public static async Task<CodeConnection> PairAsync(Uri endpoint, string code, CancellationToken cancellationToken = default)
     {

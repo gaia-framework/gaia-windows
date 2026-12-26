@@ -6,10 +6,43 @@ public sealed record CodeDebugEvidence(string Label, string Revision, string Jpe
 
 public sealed record CodeClarification(string Question, string? Answer = null);
 
+/// <summary>A display-safe update supplied by the server for a single turn.</summary>
+public sealed record CodeRunEntry(string Kind, string Text, DateTimeOffset At)
+{
+    public string? Id { get; init; }
+    public string? Operation { get; init; }
+    public string? State { get; init; }
+    public string? Path { get; init; }
+    public string? Command { get; init; }
+    public long? Additions { get; init; }
+    public long? Deletions { get; init; }
+    public bool? HasDetail { get; init; }
+}
+
+/// <summary>Last model request only. Usable tokens exclude the reserved output allowance.</summary>
+public sealed record CodeRunContext(long InputTokens, long WindowTokens, long ReservedOutputTokens,
+    long UsableTokens, string Accuracy, DateTimeOffset At);
+
+/// <summary>Read-only captured activity, separate from the workspace's review and current files.</summary>
+public sealed record CodeRunDetail(bool Truncated, string? Patch = null, string? Output = null);
+
+/// <summary>Server timings, public updates and optional observed usage for a single run.</summary>
+public sealed record CodeRunActivity(string Id, DateTimeOffset StartedAt, string Status, CodeRunEntry[] Entries,
+    DateTimeOffset? FinishedAt = null, long? Omitted = null, long? InputTokens = null, long? OutputTokens = null)
+{
+    public CodeRunContext? Context { get; init; }
+}
+
 public sealed record CodeTurn(string Prompt, string Summary, string? Model = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeClarification[]? Clarifications { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeRunActivity? Activity { get; init; }
 }
 
 public sealed record CodePendingQuestion(string Id, string Text, string[] Options);
@@ -28,10 +61,19 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     string? InterruptedBase = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QueuedReasoningEffort { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeDebugEvidence[]? DebugEvidence { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodePendingQuestion? Question { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeToolApproval? Approval { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeCompaction? Compaction { get; init; }

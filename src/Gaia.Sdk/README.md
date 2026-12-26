@@ -6,6 +6,8 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Code sessions (preview)
 
+On servers advertising `ToolApprovals`, display the pending `CodeSession.Approval` and all of its tools before offering a decision. Pass that exact session to `DecideToolApprovalAsync`. It submits one request and disables automatic replay on authentication challenges. After a conflict or an ambiguous response, read the session again and ask the user to review any outstanding request before submitting another decision. A question response grants no tool permissions.
+
 Resolve `Gaia.Sdk.Code.CodeSessionsClient` through `AddGaiaSdk`. Discover capabilities on the current signed-in endpoint before presenting the feature. A missing, disabled or incompatible API yields no capability. Only open readable sessions on a server advertising `CanReview`. Offer new work when `CanCreate` is set and a target is available.
 
 Use `ListAsync` for summaries and `GetAsync` for an individual session. Keep the newest version and clear private content on account changes. Reuse the same caller-generated request ID for a retry of an identical mutation. A conflict requires a new read and an explicit decision by the user. The methods do not expose local filesystem or terminal access.
@@ -13,6 +15,12 @@ Use `ListAsync` for summaries and `GetAsync` for an individual session. Keep the
 When the server advertises `Questions`, a running task can expose an optional `CodeSession.Question`. Preserve the reply draft only while both the session ID and the question ID match. Call `AnswerQuestionAsync` with that session snapshot and up to 4,000 characters, or `SkipQuestionAsync` to dismiss it. An answer after the task finishes can start a follow-up. Skipping does not. Read the session again after an uncertain response and never resubmit automatically. `CodeSession.Compaction` contains the latest reported state and time when available.
 
 Session detail history can include `CodeTurn.Clarifications`. Each entry holds the question and user answer. A missing answer indicates that the user skipped the question.
+
+For a model-specific reasoning selector, read `CodeCapabilities.EffortsFor(model)`. Hide the selector when the list is empty. Pass `CodeReasoning.Select(access, model, level)` to the reasoning overloads of `CreateTurnAsync`, `CreateLocalTurnAsync` or `SubmitTurnAsync`. Use `CodeReasoning.Automatic` to clear an override explicitly. The original overloads omit the setting and let the server inherit a same-model override. The session, queued message and historical turns report their own optional efforts.
+
+`CodeTurn.Activity` is optional. Its entries describe public progress, tools, context compaction and explicit reasoning summaries. Use server timestamps for duration and the model from the same turn. Missing usage fields indicate unknown counts. Run totals are separate from `Activity.Context`, the last request's measured or estimated input against its usable window after output reservation. For tools with `HasDetail`, call `GetActivityDetailAsync` on expansion to read the captured patch or output. Respect `Truncated` and discard details when access changes.
+
+When `CodeConnection.Renewable` is true, an active client can call `RenewAsync` before expiry. Read the new `ExpiresAt` and `Renewable` values after a successful request. The server controls the lifetime of the same in-memory pairing. Reconnect after expiry or revocation.
 
 When `RenameSessions` is enabled, `RenameSessionAsync` submits a single-line name of up to 120 characters together with the previous title. If another client renamed the session first, refresh and let the user decide whether to rename it again. Refresh project assignments after renaming an archived session to read its new archived version.
 

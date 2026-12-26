@@ -546,6 +546,8 @@ public sealed partial class CodeSessionsClientTests
 
         public bool SwitchAccount { get; init; }
 
+        public string? RefreshResult { get; init; }
+
         public Queue<string> More { get; init; } = new();
 
         public long AuthorizationGeneration { get; private set; }
@@ -556,7 +558,7 @@ public sealed partial class CodeSessionsClientTests
 
         public string? GetAccessToken() => "fixture";
 
-        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult(RefreshResult);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

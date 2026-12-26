@@ -12,7 +12,8 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     IGaiaTokenProvider tokens) : ObservableObject
 {
     private sealed record Mutation(string? SessionId, long? Version, string? TargetId, string? Prompt, bool Stop,
-        string? Action = null, string? Revision = null, string? Path = null, int? Line = null, string? Model = null, string? Attempt = null);
+        string? Action = null, string? Revision = null, string? Path = null, int? Line = null,
+        string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default);
 
     private (Mutation Action, Guid Key)? retry;
     private readonly record struct RoutineDecision(string Id, string Revision, string? Cancel, int? Interval, int? Limit);
@@ -151,6 +152,10 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public bool CanSend => CanCompose && !Busy;
 
+    public CodeReasoningPicker Reasoning { get; } = new();
+
+    public void RefreshReasoning(string? model) => Reasoning.Refresh(CanCompose ? Access : null, Detail, model);
+
     public bool CanStop => CanWrite && !Busy && Detail?.CanStop == true;
 
     private (string, long?) Scope => (endpoint.ApiBaseUrl, (tokens as IGaiaAuthorizationNotifications)?.AuthorizationGeneration);
@@ -160,6 +165,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         visit++;
         owner = null;
         Access = null;
+        Reasoning.Refresh(null, null, null);
         Projects = null;
         Routines = [];
         pendingRoutine = null;
@@ -279,14 +285,32 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         => SendAsync(targetId, prompt, null, token);
 
     public Task<bool> SendAsync(string? targetId, string prompt, string? model, CancellationToken token)
+        => SendAsync(targetId, prompt, model, null, token);
+
+    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CodeEffortOption? effort, CancellationToken token)
     {
         if (model != null && (Access?.CanChooseModel(Detail) != true || Access.SelectModel(model) != model)) return Task.FromResult(false);
-        if (!CanSend || string.IsNullOrWhiteSpace(prompt) ||
-            (Detail == null && Access?.Targets?.Any(target => target.Id == targetId) != true))
+        if (!CanSend || Access == null || string.IsNullOrWhiteSpace(prompt) ||
+            (Detail == null && Access.Targets?.Any(target => target.Id == targetId) != true))
             return Task.FromResult(false);
 
+        CodeReasoning reasoning = default;
+        var effective = CodeReasoningPicker.EffectiveModel(Access, Detail, model);
+        if (effort?.Level is { } level)
+        {
+            if (effective == null || !Access.EffortsFor(effective).Contains(level, StringComparer.Ordinal))
+                return Task.FromResult(false);
+
+            reasoning = CodeReasoning.Select(Access, effective, level);
+        }
+        else if (effort != null && Detail?.ReasoningEffort != null && Detail.Model == effective &&
+                 Access.ReasoningEfforts != null)
+        {
+            reasoning = CodeReasoning.Automatic;
+        }
+
         return SubmitAsync(new(Detail?.Id, Detail?.Version, Detail == null ? targetId : null, prompt.Trim(), false,
-            Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null), token);
+            Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null, Reasoning: reasoning), token);
     }
 
     public Task<bool> StopAsync(CancellationToken token)
@@ -332,10 +356,11 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             var detail = action switch
             {
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
-                { SessionId: null } => await client.CreateWithModelAsync(key, action.TargetId!, action.Prompt!, action.Model, token),
+                { SessionId: null } => await client.CreateTurnAsync(key, action.TargetId!, action.Prompt!,
+                    action.Model, action.Reasoning, false, token),
                 { Stop: true } => await client.StopAsync(action.SessionId, key, action.Version!.Value, token),
-                _ => await client.FollowUpAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
-                    action.Model, action.Attempt, token)
+                _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
+                    action.Model, action.Attempt, action.Reasoning, false, token)
             };
 
             return () =>
