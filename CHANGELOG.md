@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code sessions now expose absolute history positions. New methods read older or newer turns and paged call transcripts without changing existing speech methods.
+
 - Paired Code applications can fetch supported voices, request read-aloud audio for a saved turn, exchange call audio and retrieve transcripts and saved clips. Earlier Code interfaces are unchanged.
 
 - The Code preview shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.

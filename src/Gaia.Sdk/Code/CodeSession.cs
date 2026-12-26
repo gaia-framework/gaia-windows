@@ -60,6 +60,13 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
     string? InterruptedBase = null)
 {
+    /// <summary>Zero-based position of the first included turn. Absent on older servers.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HistoryStart { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? HistoryTotal { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReasoningEffort { get; init; }
 

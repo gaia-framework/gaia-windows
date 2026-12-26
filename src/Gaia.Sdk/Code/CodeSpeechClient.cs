@@ -22,6 +22,8 @@ public sealed record CodeVoiceExchange(bool Ready, bool Closed, CodeVoiceEvent[]
 public sealed record CodeVoiceTask(string TargetId, string Model, CodeReasoning Reasoning = default,
     CodePermissions? Permissions = null, string? ProjectId = null, string? ExpectedBase = null);
 
+public sealed record CodeVoicePage(CodeVoiceMessage[] Messages, string? Before = null);
+
 public sealed record CodeVoiceMessage(string Id, string Speaker, string Text, DateTimeOffset At, bool Clip = false,
     string? CallId = null, string? Kind = null);
 
@@ -31,8 +33,6 @@ public sealed class CodeSpeechClient
     private sealed record Call(string Id);
 
     private sealed record Result(bool Closed);
-
-    private sealed record History(CodeVoiceMessage[] Messages);
 
     private readonly CodeSessionsClient api;
 
@@ -135,15 +135,31 @@ public sealed class CodeSpeechClient
 
     public async Task<CodeVoiceMessage[]> GetHistoryAsync(string sessionId, CancellationToken token = default)
     {
+        var history = await ReadHistoryAsync(sessionId, "", token);
+        return history.Messages;
+    }
+
+    public Task<CodeVoicePage> GetHistoryPageAsync(string sessionId, string? before = null,
+        CancellationToken token = default)
+    {
+        var query = "&limit=80";
+        if (!string.IsNullOrEmpty(before))
+            query += "&before=" + Uri.EscapeDataString(before);
+
+        return ReadHistoryAsync(sessionId, query, token);
+    }
+
+    private async Task<CodeVoicePage> ReadHistoryAsync(string sessionId, string query, CancellationToken token)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        var history = await api.ReadWorkspaceAsync<History>(HttpMethod.Get,
-            "/code/voice/history?sessionId=" + Uri.EscapeDataString(sessionId), null, token);
+        var history = await api.ReadWorkspaceAsync<CodeVoicePage>(HttpMethod.Get,
+            "/code/voice/history?sessionId=" + Uri.EscapeDataString(sessionId) + query, null, token);
         if (history.Messages == null || history.Messages.Any(message =>
             message == null || string.IsNullOrWhiteSpace(message.Id) || message.Speaker is not ("user" or "assistant") ||
             message.At == default || message.Text == null))
             throw new JsonException("Unexpected voice transcript.");
 
-        return history.Messages;
+        return history;
     }
 
     public Task<CodeSpeechAudio> ReplayAsync(string sessionId, string id, CancellationToken token = default)
