@@ -42,9 +42,12 @@ public sealed partial class CodeConnection : IDisposable
         this.http = http;
         identity = new Identity(endpoint, ticket);
         Sessions = new CodeSessionsClient(http, identity, identity, identity) { Paired = true };
+        Speech = new CodeSpeechClient(Sessions);
     }
 
     public CodeSessionsClient Sessions { get; }
+
+    public CodeSpeechClient Speech { get; }
 
     public DateTimeOffset ExpiresAt => identity.Access.ExpiresAt;
 

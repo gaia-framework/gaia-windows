@@ -6,6 +6,12 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Code sessions (preview)
 
+Use `CodeConnection.Speech` on a paired connection. `GetCatalogAsync` discovers the account name and separate read-aloud and call voices. Older servers may lack this route. `ReadAsync` uses a zero-based saved turn index and audio part number. `GetHistoryAsync` returns saved messages, and `ReplayAsync` fetches an existing assistant clip.
+
+Live transcripts and saved messages can carry a shared `CallId` for grouping and a `Kind` of `status` or `speech`. Older entries can lack both fields. Use the original message ID for clip replay and the ID from the start response for the live exchange. A transcript group ID has no control authority.
+
+`StartTaskCallAsync` explicitly enables coding delegation. Supply an existing session ID or a `CodeVoiceTask` containing the selected repository, coding model and optional session permissions, effort, project and confirmed local base. Separate the coding model from the voice model. Inform users how the call uses their permissions and stores transcripts and assistant audio before recording. Send one `ExchangeAsync` at a time. Start the sequence at zero, advance only on success and keep any transport retry byte-identical. Wait for readiness before streaming PCM16, mono at 24 kHz. Keep the assigned session ID for post-call navigation and immediately release microphone access on exit. End the call with `StopAsync`.
+
 On paired connections advertising `SessionPermissions`, show the eligible `CodeTarget.AutoApproveTools` and offer session debugging only when `AgentDebug` is available. Send `CodePermissions` with explicit manual turns to retain or change a grant. A one-turn debugger request uses `allowDebug` only for that scope. Queued turns inherit the stored settings. Never copy grants into handoffs. Use `RevokePermissionsAsync` with the displayed session to disable both grants immediately. Refresh after conflicts.
 
 On servers advertising `ToolApprovals`, display the pending `CodeSession.Approval` and all of its tools before offering a decision. Pass that exact session to `DecideToolApprovalAsync`. It submits one request and disables automatic replay on authentication challenges. After a conflict or an ambiguous response, read the session again and ask the user to review any outstanding request before submitting another decision. A question response grants no tool permissions.

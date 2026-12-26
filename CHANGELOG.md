@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Paired Code applications can fetch supported voices, request read-aloud audio for a saved turn, exchange call audio and retrieve transcripts and saved clips. Earlier Code interfaces are unchanged.
+
 - The Code preview shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.
 
 - Paired Code clients can review session debugger and tool grants, send them with manual turns and revoke both without submitting a prompt. Existing overloads and queued turns remain compatible.
