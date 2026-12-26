@@ -13,6 +13,73 @@ public sealed partial class CodeSessionsClientTests
         "compaction":{"state":"compacting","at":"2026-12-23T12:00:01Z"}}
         """;
 
+    private static readonly string Group = Question.Replace("\"options\":[\"Local\",\"UTC\"]", """
+        "options":[],"items":[
+            {"id":"a","text":"Which display?","options":["Local","UTC"],"draft":"UTC"},
+            {"id":"b","text":"Which day?","options":[],"skipped":true},
+            {"id":"c","text":"What about daylight saving?","options":[]}
+        ]
+        """);
+
+    [Theory]
+    [InlineData("running")]
+    [InlineData("review")]
+    public async Task GroupSendsAllAnswersAndExplicitSkipsInOneRequest(string state)
+    {
+        using var peer = new Peer(HttpStatusCode.OK, Group.Replace("running", state)) { More = new([Review]) };
+        using var http = new HttpClient(peer);
+        var api = new CodeSessionsClient(http, peer, peer, peer);
+        var session = await api.GetAsync("abc");
+        var items = session.Question!.Items!;
+        Assert.Equal("UTC", items[0].Draft);
+        Assert.True(items[1].Skipped);
+        Assert.Null(items[2].Draft);
+        var result = await api.AnswerQuestionsAsync(session, [new("a", " UTC "), new("b", Skip: true), new("c", "Use local rules")]);
+
+        Assert.Null(result.Question);
+        Assert.Equal(2, peer.Requests.Count);
+        Assert.Equal("/api/v1/code/sessions/abc/answer", peer.Requests[1].Path);
+        using var payload = JsonDocument.Parse(peer.Requests[1].Body);
+        var body = payload.RootElement;
+        Assert.Equal("q-2", body.GetProperty("questionId").GetString());
+        Assert.Equal(2, body.EnumerateObject().Count());
+        var answers = body.GetProperty("answers");
+        Assert.Equal(3, answers.GetArrayLength());
+        Assert.Equal("a", answers[0].GetProperty("id").GetString());
+        Assert.Equal("UTC", answers[0].GetProperty("answer").GetString());
+        Assert.False(answers[0].TryGetProperty("skip", out _));
+        Assert.Equal("b", answers[1].GetProperty("id").GetString());
+        Assert.True(answers[1].GetProperty("skip").GetBoolean());
+        Assert.False(answers[1].TryGetProperty("answer", out _));
+        Assert.Equal("Use local rules", answers[2].GetProperty("answer").GetString());
+    }
+
+    [Fact]
+    public async Task RejectIncompleteOrMismatchedGroupsAndNeverRetryAnUnconfirmedSubmission()
+    {
+        using var peer = new Peer(HttpStatusCode.OK, Group);
+        using var http = new HttpClient(peer);
+        var api = new CodeSessionsClient(http, peer, peer, peer);
+        var session = await api.GetAsync("abc");
+        await Assert.ThrowsAsync<ArgumentException>(() => api.SkipQuestionAsync(session));
+        await Assert.ThrowsAsync<ArgumentException>(() => api.AnswerQuestionAsync(session, "All"));
+        await Assert.ThrowsAsync<ArgumentException>(() => api.AnswerQuestionsAsync(session, [new("a", "1")]));
+        foreach (var reply in new CodeQuestionReply[]
+        {
+            new("a", "1"), new("c", ""), new("c", "   "), new("c"), new("c", "1", true),
+            new("c", new string('x', 4001))
+        })
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                api.AnswerQuestionsAsync(session, [new("a", "1"), new("b", "2"), reply]));
+        }
+
+        Assert.Single(peer.Requests);
+        await Assert.ThrowsAsync<JsonException>(() =>
+            api.AnswerQuestionsAsync(session, [new("a", "1"), new("b", "2"), new("c", "3")]));
+        Assert.Equal(2, peer.Requests.Count);
+    }
+
     [Theory]
     [InlineData(false, "running")]
     [InlineData(true, "review")]
@@ -78,11 +145,12 @@ public sealed partial class CodeSessionsClientTests
 
     [Theory]
     [InlineData("{}", false)]
-    [InlineData("""{"questions":true,"renameSessions":true}""", true)]
+    [InlineData("""{"questions":true,"groupedQuestions":true,"renameSessions":true}""", true)]
     public void SessionFeaturesRequireExplicitAdvertisement(string json, bool enabled)
     {
         var caps = JsonSerializer.Deserialize<CodeCapabilities>(json, JsonSerializerOptions.Web)!;
         Assert.Equal(enabled, caps.Questions);
+        Assert.Equal(enabled, caps.GroupedQuestions);
         Assert.Equal(enabled, caps.RenameSessions);
     }
 

@@ -45,7 +45,18 @@ public sealed record CodeTurn(string Prompt, string Summary, string? Model = nul
     public CodeRunActivity? Activity { get; init; }
 }
 
-public sealed record CodePendingQuestion(string Id, string Text, string[] Options);
+public sealed record CodePendingQuestion(string Id, string Text, string[] Options)
+{
+    /// <summary>All prompts in a single request. When present, send their answers together.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeQuestionItem[]? Items { get; init; }
+}
+
+/// <summary>Draft and Skipped reflect the latest choice supplied during a voice call, if any.</summary>
+public sealed record CodeQuestionItem(string Id, string Text, string[] Options, string? Draft = null, bool Skipped = false);
+
+/// <summary>Provide either a nonempty answer or an explicit skip for the identified item.</summary>
+public sealed record CodeQuestionReply(string Id, string? Answer = null, bool Skip = false);
 
 public sealed record CodeCompaction(string State, DateTimeOffset At);
 

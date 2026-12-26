@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The SDK supports Code question groups, including per-question voice drafts and a single submission for all answers and skips. Existing single-question calls retain their request format.
+
 - Stop requests can carry the active Code attempt ID alongside the version. Windows Assistant Code preview includes that ID when available.
 
 - Code sessions now expose absolute history positions. New methods read older or newer turns and paged call transcripts without changing existing speech methods.

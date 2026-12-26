@@ -28,17 +28,59 @@ public sealed partial class CodeSessionsClient
     public Task<CodeSession> SkipQuestionAsync(CodeSession session, CancellationToken cancellationToken = default)
         => RespondAsync(session, null, cancellationToken);
 
-    private async Task<CodeSession> RespondAsync(CodeSession session, string? answer, CancellationToken token)
+    /// <summary>Submit all replies, including explicit skips, in the order shown by this group.</summary>
+    public Task<CodeSession> AnswerQuestionsAsync(CodeSession session, IReadOnlyList<CodeQuestionReply> replies,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(replies);
+        var question = OpenQuestion(session);
+        if (question.Items is not { Length: >= 2 and <= 5 } items || items.Length != replies.Count)
+            throw new ArgumentException("Answer or skip every question in the group.", nameof(replies));
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var answers = new object[items.Length];
+        for (int index = 0; index < items.Length; index++)
+        {
+            var reply = replies[index];
+            if (reply == null || string.IsNullOrWhiteSpace(reply.Id) || reply.Id != items[index]?.Id || !seen.Add(reply.Id))
+                throw new ArgumentException("Match each reply to its question in order.", nameof(replies));
+
+            if (reply.Skip ? reply.Answer != null : string.IsNullOrWhiteSpace(reply.Answer) || reply.Answer.Length > 4000)
+                throw new ArgumentException("Enter up to 4,000 characters or skip the question.", nameof(replies));
+
+            answers[index] = reply.Skip
+                ? new { id = reply.Id, skip = true }
+                : new { id = reply.Id, answer = reply.Answer!.Trim() };
+        }
+
+        return SendAnswerAsync(session, question.Id, new { questionId = question.Id, answers }, cancellationToken);
+    }
+
+    private static CodePendingQuestion OpenQuestion(CodeSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (session is not { State: "running" or "review", Question: { } question } ||
             string.IsNullOrWhiteSpace(question.Id))
             throw new ArgumentException("Choose an open question.", nameof(session));
 
+        return question;
+    }
+
+    private Task<CodeSession> RespondAsync(CodeSession session, string? answer, CancellationToken token)
+    {
+        var question = OpenQuestion(session);
+        if (question.Items != null)
+            throw new ArgumentException("Submit all answers together for a question group.", nameof(session));
+
         object body = answer == null ? new { questionId = question.Id, skip = true } :
             new { questionId = question.Id, answer };
+        return SendAnswerAsync(session, question.Id, body, token);
+    }
+
+    private async Task<CodeSession> SendAnswerAsync(CodeSession session, string questionId, object body, CancellationToken token)
+    {
         var updated = await ReadSessionAsync(HttpMethod.Post, Path(session.Id) + "/answer", body, session.Id, token);
-        if (updated.Version <= session.Version || updated.Question?.Id == question.Id)
+        if (updated.Version <= session.Version || updated.Question?.Id == questionId)
             throw new JsonException("The question could not be confirmed. Refresh the session.");
 
         return updated;
