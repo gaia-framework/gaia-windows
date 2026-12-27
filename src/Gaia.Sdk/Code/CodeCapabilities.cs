@@ -9,6 +9,26 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? DelegationModes { get; init; }
+
+    public bool SupportsDelegation(string? mode) => Available && CanCreate && mode is "standard" or "team"
+        && DelegationModes?.Contains(mode, StringComparer.Ordinal) == true;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? MediaInputs { get; init; }
+
+    /// <summary>Only the media types explicitly enabled for this exact coding model.</summary>
+    public string[] MediaFor(string? model)
+    {
+        if (!Available || !CanCreate || string.IsNullOrWhiteSpace(model) ||
+            model != Model && !ModelChoices.Contains(model, StringComparer.Ordinal) ||
+            MediaInputs?.TryGetValue(model, out var choices) != true || choices == null)
+            return [];
+
+        return choices.Where(kind => kind is "image" or "audio" or "video").Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DraftScope { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

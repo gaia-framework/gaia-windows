@@ -31,10 +31,20 @@ public sealed record CodeRunActivity(string Id, DateTimeOffset StartedAt, string
     DateTimeOffset? FinishedAt = null, long? Omitted = null, long? InputTokens = null, long? OutputTokens = null)
 {
     public CodeRunContext? Context { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeRunAgent[]? Agents { get; init; }
 }
+
+/// <summary>A specialist's public assignment, progress and independent context for the owning run.</summary>
+public sealed record CodeRunAgent(string Id, string Name, string Task, string Model, string Status,
+    DateTimeOffset UpdatedAt, string? Summary = null, string? Team = null, CodeRunContext? Context = null);
 
 public sealed record CodeTurn(string Prompt, string Summary, string? Model = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeAttachment[]? Attachments { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeSteeringNote[]? Steering { get; init; }
 
@@ -74,6 +84,12 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
     string? InterruptedBase = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeAttachment[]? QueuedAttachments { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Delegation { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Steerable { get; init; }
 

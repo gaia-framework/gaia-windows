@@ -73,16 +73,22 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
         CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, CancellationToken cancellationToken)
+        => CreateTurnAsync(requestId, targetId, prompt, model, reasoning, allowDebug, permissions, [], null, cancellationToken);
+
+    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
+        CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds,
+        string? delegation, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions);
+        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions, delegation);
+        ApplyAttachments(body, attachmentIds);
         return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
     }
 
     internal static Dictionary<string, object?> CreateTurnBody(Guid requestId, string targetId, string prompt,
-        string? model, CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions)
+        string? model, CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, string? delegation)
     {
         var body = new Dictionary<string, object?>
         {
@@ -91,10 +97,20 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
             ["prompt"] = prompt
         };
 
+        ApplyDelegation(body, delegation);
         if (model != null) body["model"] = model;
         reasoning.Apply(body, model);
         CodePermissions.Apply(body, allowDebug, permissions);
         return body;
+    }
+
+    internal static void ApplyDelegation(Dictionary<string, object?> body, string? delegation)
+    {
+        if (delegation == null) return;
+        if (delegation is not ("standard" or "team"))
+            throw new ArgumentException("Expected a supported delegation mode.", nameof(delegation));
+
+        body["delegation"] = delegation;
     }
 
     public Task<CodeSession> ContinueAsync(string id, Guid requestId, long version, string prompt,
@@ -117,6 +133,11 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
         string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
         CodePermissions? permissions, CancellationToken cancellationToken)
+        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, reasoning, allowDebug, permissions, [], cancellationToken);
+
+    public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
+        string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
+        CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
@@ -132,6 +153,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         if (model != null) body["model"] = model;
         if (attempt != null) body["attempt"] = attempt;
         CodePermissions.Apply(body, allowDebug, permissions);
+        ApplyAttachments(body, attachmentIds);
 
         return ReadSessionAsync(HttpMethod.Post, Path(id) + (attempt == null ? "/turns" : "/queue"), body, id, cancellationToken);
     }

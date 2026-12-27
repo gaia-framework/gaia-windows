@@ -95,7 +95,10 @@ public sealed partial class CodeSessionsClientTests
             ReasoningEfforts = new() { ["coder"] = ["high"] }
         };
         var reason = CodeReasoning.Select(access, "coder", "high");
-        var task = new CodeVoiceTask("local", "coder", reason, new(false, true), "team", new string('f', 40));
+        var task = new CodeVoiceTask("local", "coder", reason, new(false, true), "team", new string('f', 40))
+        {
+            Delegation = "standard"
+        };
         var call = await api.StartTaskCallAsync(task, new("qa", "live", "oak"));
         var body = JsonSerializer.Deserialize<JsonElement>(peer.Requests.Single().Body);
         Assert.True(body.GetProperty("delegate").GetBoolean());
@@ -105,6 +108,7 @@ public sealed partial class CodeSessionsClientTests
         Assert.Equal("coder", payload.GetProperty("model").GetString());
         Assert.Equal("high", payload.GetProperty("reasoningEffort").GetString());
         Assert.Equal("team", payload.GetProperty("projectId").GetString());
+        Assert.Equal("standard", payload.GetProperty("delegation").GetString());
         Assert.Equal(task.ExpectedBase, payload.GetProperty("expectedBase").GetString());
         Assert.True(payload.GetProperty("permissions").GetProperty("autoApprove").GetBoolean());
         Assert.False(payload.GetProperty("permissions").GetProperty("debug").GetBoolean());

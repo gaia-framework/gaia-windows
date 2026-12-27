@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code clients can select a server-supported delegation mode when starting a task and inspect each specialist's assignment, status, report and separate context snapshot.
+
+- Code clients can upload images, audio and video, include attachment IDs in new, local and queued turns, and read saved attachments from session history. Existing text-only overloads retain their original request format.
+
 - Code clients can steer a running task at its next model request and read the delivery status for each instruction. Queued follow-ups and permissions are unchanged.
 
 - The SDK supports Code question groups, including per-question voice drafts and a single submission for all answers and skips. Existing single-question calls retain their request format.

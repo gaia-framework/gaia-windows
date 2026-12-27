@@ -20,7 +20,10 @@ public sealed record CodeVoiceEvent(string Type, byte[]? Pcm = null, string? Id 
 public sealed record CodeVoiceExchange(bool Ready, bool Closed, CodeVoiceEvent[] Events, string? SessionId = null);
 
 public sealed record CodeVoiceTask(string TargetId, string Model, CodeReasoning Reasoning = default,
-    CodePermissions? Permissions = null, string? ProjectId = null, string? ExpectedBase = null);
+    CodePermissions? Permissions = null, string? ProjectId = null, string? ExpectedBase = null)
+{
+    public string? Delegation { get; init; }
+}
 
 public sealed record CodeVoicePage(CodeVoiceMessage[] Messages, string? Before = null);
 
@@ -77,6 +80,7 @@ public sealed class CodeSpeechClient
         ArgumentException.ThrowIfNullOrWhiteSpace(task.Model);
         Validate(choice);
         var newTask = new Dictionary<string, object?> { ["targetId"] = task.TargetId, ["model"] = task.Model };
+        CodeSessionsClient.ApplyDelegation(newTask, task.Delegation);
         if (task.Reasoning.Level != null)
             task.Reasoning.Apply(newTask, task.Model);
         CodePermissions.Apply(newTask, false, task.Permissions);
