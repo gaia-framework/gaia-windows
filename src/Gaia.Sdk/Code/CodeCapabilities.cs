@@ -11,6 +11,15 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? DelegationModes { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AgentEdits { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LocalAgentEdits { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SharedAgentEdits { get; init; }
+
     public bool SupportsDelegation(string? mode) => Available && CanCreate && mode is "standard" or "team"
         && DelegationModes?.Contains(mode, StringComparer.Ordinal) == true;
 

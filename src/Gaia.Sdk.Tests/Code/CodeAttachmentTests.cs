@@ -6,6 +6,17 @@ namespace Gaia.Sdk.Tests.Code;
 
 public sealed partial class CodeSessionsClientTests
 {
+    [Theory]
+    [InlineData("audio/ogg")]
+    [InlineData("audio/webm")]
+    public void SharedAudioFormatsRemainVisibleInRestoredConversations(string type)
+    {
+        var file = new CodeAttachment(Guid.NewGuid(), "recording", type, 1024);
+        Assert.True(file.Valid);
+        Assert.Equal("audio", file.Kind);
+        Assert.False((file with { Size = 32 * 1024 * 1024 + 1 }).Valid);
+    }
+
     [Fact]
     public async Task StreamsBoundedMediaChunksAndChecksTheirReceipts()
     {

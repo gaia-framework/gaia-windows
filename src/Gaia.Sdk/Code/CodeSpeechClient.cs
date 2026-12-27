@@ -23,6 +23,7 @@ public sealed record CodeVoiceTask(string TargetId, string Model, CodeReasoning 
     CodePermissions? Permissions = null, string? ProjectId = null, string? ExpectedBase = null)
 {
     public string? Delegation { get; init; }
+    public string? AgentWorkspace { get; init; }
 }
 
 public sealed record CodeVoicePage(CodeVoiceMessage[] Messages, string? Before = null);
@@ -80,7 +81,7 @@ public sealed class CodeSpeechClient
         ArgumentException.ThrowIfNullOrWhiteSpace(task.Model);
         Validate(choice);
         var newTask = new Dictionary<string, object?> { ["targetId"] = task.TargetId, ["model"] = task.Model };
-        CodeSessionsClient.ApplyDelegation(newTask, task.Delegation);
+        CodeSessionsClient.ApplyDelegation(newTask, task.Delegation, task.AgentWorkspace);
         if (task.Reasoning.Level != null)
             task.Reasoning.Apply(newTask, task.Model);
         CodePermissions.Apply(newTask, false, task.Permissions);

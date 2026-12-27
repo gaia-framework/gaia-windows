@@ -38,7 +38,17 @@ public sealed record CodeRunActivity(string Id, DateTimeOffset StartedAt, string
 
 /// <summary>A specialist's public assignment, progress and independent context for the owning run.</summary>
 public sealed record CodeRunAgent(string Id, string Name, string Task, string Model, string Status,
-    DateTimeOffset UpdatedAt, string? Summary = null, string? Team = null, CodeRunContext? Context = null);
+    DateTimeOffset UpdatedAt, string? Summary = null, string? Team = null, CodeRunContext? Context = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Workspace { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeAgentChange[]? Changes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Integration { get; init; }
+}
 
 public sealed record CodeTurn(string Prompt, string Summary, string? Model = null)
 {
@@ -89,6 +99,12 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Delegation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AgentEdits { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentWorkspace { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Steerable { get; init; }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code clients can choose shared task files, separate Git worktrees or advice only for delegated work. Open a specialist to page through public messages and inspect file changes.
+
 - Code clients can select a server-supported delegation mode when starting a task and inspect each specialist's assignment, status, report and separate context snapshot.
 
 - Code clients can upload images, audio and video, include attachment IDs in new, local and queued turns, and read saved attachments from session history. Existing text-only overloads retain their original request format.

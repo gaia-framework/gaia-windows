@@ -12,7 +12,7 @@ public sealed record CodeAttachment(Guid Id, string Name, string MimeType, int S
     public string? Kind => MimeType switch
     {
         "image/jpeg" or "image/png" or "image/webp" => "image",
-        "audio/mpeg" or "audio/wav" or "audio/mp4" => "audio",
+        "audio/mpeg" or "audio/wav" or "audio/mp4" or "audio/ogg" or "audio/webm" => "audio",
         "video/mp4" => "video",
         _ => null
     };

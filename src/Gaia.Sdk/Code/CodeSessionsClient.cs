@@ -78,17 +78,25 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
         CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds,
         string? delegation, CancellationToken cancellationToken)
+        => CreateTurnAsync(requestId, targetId, prompt, model, reasoning, allowDebug, permissions, attachmentIds,
+            delegation, null, cancellationToken);
+
+    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
+        CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds,
+        string? delegation, string? agentWorkspace, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions, delegation);
+        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions,
+            delegation, agentWorkspace);
         ApplyAttachments(body, attachmentIds);
         return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
     }
 
     internal static Dictionary<string, object?> CreateTurnBody(Guid requestId, string targetId, string prompt,
-        string? model, CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, string? delegation)
+        string? model, CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, string? delegation,
+        string? agentWorkspace = null)
     {
         var body = new Dictionary<string, object?>
         {
@@ -97,20 +105,27 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
             ["prompt"] = prompt
         };
 
-        ApplyDelegation(body, delegation);
+        ApplyDelegation(body, delegation, agentWorkspace);
         if (model != null) body["model"] = model;
         reasoning.Apply(body, model);
         CodePermissions.Apply(body, allowDebug, permissions);
         return body;
     }
 
-    internal static void ApplyDelegation(Dictionary<string, object?> body, string? delegation)
+    internal static void ApplyDelegation(Dictionary<string, object?> body, string? delegation, string? agentWorkspace)
     {
-        if (delegation == null) return;
+        if (delegation == null && agentWorkspace == null) return;
         if (delegation is not ("standard" or "team"))
             throw new ArgumentException("Expected a supported delegation mode.", nameof(delegation));
 
         body["delegation"] = delegation;
+        if (agentWorkspace == null) return;
+
+        if (agentWorkspace is not ("shared" or "isolated"))
+            throw new ArgumentException("Expected a supported agent workspace.", nameof(agentWorkspace));
+
+        body["agentEdits"] = true;
+        body["agentWorkspace"] = agentWorkspace;
     }
 
     public Task<CodeSession> ContinueAsync(string id, Guid requestId, long version, string prompt,
