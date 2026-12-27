@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code clients can steer a running task at its next model request and read the delivery status for each instruction. Queued follow-ups and permissions are unchanged.
+
 - The SDK supports Code question groups, including per-question voice drafts and a single submission for all answers and skips. Existing single-question calls retain their request format.
 
 - Stop requests can carry the active Code attempt ID alongside the version. Windows Assistant Code preview includes that ID when available.

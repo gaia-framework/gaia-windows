@@ -44,6 +44,15 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     public bool GroupedQuestions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Steering { get; init; }
+
+    /// <summary>Steering changes only a running attempt. The follow-up queue is independent.</summary>
+    public bool CanSteer(CodeSession? session)
+        => Available && CanCreate && Steering && session is
+            { State: "running", Steerable: true, Approval: null, Routine: null, Version: > 0 } &&
+            !string.IsNullOrWhiteSpace(session.Attempt);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RenameSessions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

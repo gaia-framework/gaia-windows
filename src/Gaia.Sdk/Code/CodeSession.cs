@@ -36,6 +36,9 @@ public sealed record CodeRunActivity(string Id, DateTimeOffset StartedAt, string
 public sealed record CodeTurn(string Prompt, string Summary, string? Model = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeSteeringNote[]? Steering { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReasoningEffort { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -71,6 +74,12 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
     string? InterruptedBase = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Steerable { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeSteeringNote[]? Steering { get; init; }
+
     /// <summary>Zero-based position of the first included turn. Absent on older servers.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? HistoryStart { get; init; }
