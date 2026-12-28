@@ -533,6 +533,9 @@ public sealed partial class CodeSessionsClientTests
         Assert.True(CodeSchedule.InBounds(10080, 30));
         Assert.False(CodeSchedule.InBounds(60.5, 2));
         Assert.False(CodeSchedule.InBounds(60, double.NaN));
+        Assert.False(CodeSchedule.InBounds(60, 1.5));
+        Assert.False(CodeSchedule.InBounds(double.PositiveInfinity, 1));
+        Assert.True(CodeSchedule.InBounds(60, 1));
         await Assert.ThrowsAsync<ArgumentException>(() => client.ScheduleAsync(task, Guid.NewGuid(), minutes, limit));
         Assert.Empty(peer.Requests);
     }

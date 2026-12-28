@@ -4,6 +4,8 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
+namespace GaiaDesktop.CodeHostProbe;
+
 // Standalone Windows acceptance harness only. No persistent service, installation or third-party clients.
 internal static class Program
 {

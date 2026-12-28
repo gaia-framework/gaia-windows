@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
@@ -20,24 +21,41 @@ public sealed partial class CodePage
 
     private async void InspectTray(object sender, RoutedEventArgs args)
     {
-        var activation = lifetime;
-        if (activation == null || challenge != null) return;
+        if (lifetime == null || challenge != null) return;
+
+        var token = lifetime.Token;
+        try
+        {
+            await InspectTrayAsync(token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Navigation or an account change ended this page's visit.
+        }
+    }
+
+    private async Task InspectTrayAsync(CancellationToken token)
+    {
         var pid = new TextBox { Header = "Tray process ID", MaxLength = 10 };
         var content = new StackPanel { Spacing = 10 };
         content.Children.Add(Description($"From the GAIA Local Agent Preview tray menu, allow status checks for process {Environment.ProcessId}. Enter the tray’s process ID below. This only checks the connection."));
         content.Children.Add(pid);
-        if (!await ShowDecisionAsync("Local Agent", content, "Check") || activation != lifetime) return;
+        if (!await ShowDecisionAsync("Local Agent", content, "Check") || token.IsCancellationRequested) return;
+
         var state = int.TryParse(pid.Text, out var id)
-            ? await WindowsAgentStatus.ReadAsync(id) : WindowsAgentState.Unavailable;
-        if (activation != lifetime) return;
+            ? await WindowsAgentStatus.ReadAsync(id, token) : WindowsAgentState.Unavailable;
+        if (token.IsCancellationRequested) return;
+
         bool canCheck = state is not (WindowsAgentState.Denied or WindowsAgentState.Unavailable)
-            && await WindowsAgentStatus.CanCheckUpdatesAsync(id);
-        if (activation != lifetime) return;
+            && await WindowsAgentStatus.CanCheckUpdatesAsync(id, token);
+        if (token.IsCancellationRequested) return;
+
         var summary = Description($"Device status · {WindowsAgentStatus.Describe(state)}");
         if (!await ShowDecisionAsync("Local Agent", summary, canCheck ? "Check for updates" : null) ||
-            !canCheck || activation != lifetime) return;
-        var result = await WindowsAgentStatus.RequestUpdateCheckAsync(id);
-        if (activation == lifetime)
+            !canCheck || token.IsCancellationRequested) return;
+
+        var result = await WindowsAgentStatus.RequestUpdateCheckAsync(id, token);
+        if (!token.IsCancellationRequested)
             await ShowDecisionAsync("Local Agent updates", Description(WindowsAgentStatus.UpdateCheckResult(result)), null);
     }
 

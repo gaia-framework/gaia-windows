@@ -9,8 +9,8 @@ public sealed record CodeSchedule(string Id, DateTimeOffset NextAt, int Remainin
     public string Summary => $"Next {NextAt.LocalDateTime:g} · Every {IntervalMinutes:N0} min · {Remaining} remaining";
 
     public static bool InBounds(double intervalMinutes, double limit)
-        => intervalMinutes is >= 60 and <= 10080 && intervalMinutes == Math.Truncate(intervalMinutes)
-            && limit is >= 1 and <= 30 && limit == Math.Truncate(limit);
+        => intervalMinutes is >= 60 and <= 10080 && double.IsInteger(intervalMinutes)
+            && limit is >= 1 and <= 30 && double.IsInteger(limit);
 }
 
 public sealed record CodeRoutineRun(string Id, string State, DateTimeOffset UpdatedAt, string SavedChecks)
