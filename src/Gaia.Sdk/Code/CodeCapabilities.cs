@@ -20,6 +20,13 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SharedAgentEdits { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool BrowserSessions { get; init; }
+
+    public bool OffersBrowser(CodeSession? session) =>
+        Available && BrowserSessions && session is { Routine: null, TargetId: { Length: > 0 } id } &&
+        Targets?.Any(target => target.Id == id && target.Interactive) == true;
+
     public bool SupportsDelegation(string? mode) => Available && CanCreate && mode is "standard" or "team"
         && DelegationModes?.Contains(mode, StringComparer.Ordinal) == true;
 

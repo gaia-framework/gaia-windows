@@ -98,6 +98,9 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     public CodeAttachment[]? QueuedAttachments { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeBrowserActivity? BrowserActivity { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Delegation { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

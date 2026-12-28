@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Paired Code clients can discover interactive browser targets, view the current frame and hand control between the user and the task lead. Existing clients can ignore the optional capability and activity fields.
+
 - Code clients can choose shared task files, separate Git worktrees or advice only for delegated work. Open a specialist to page through public messages and inspect file changes.
 
 - Code clients can select a server-supported delegation mode when starting a task and inspect each specialist's assignment, status, report and separate context snapshot.
