@@ -1,6 +1,6 @@
 using Gaia.Sdk.Code;
 
-namespace GaiaDesktop.Shared.ViewModels.Pages;
+namespace GaiaDesktop.Shared.ViewModels.Code;
 
 public sealed record CodeEffortOption(string? Level)
 {

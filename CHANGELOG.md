@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Code preview frees inactive task history when you switch sessions. The SDK reports empty intermediate turn pages and repeated voice history cursors instead of requesting the same page again.
 - Paired Code clients can discover interactive browser targets, view the current frame and hand control between the user and the task lead. Existing clients can ignore the optional capability and activity fields.
 
 - Code clients can choose shared task files, separate Git worktrees or advice only for delegated work. Open a specialist to page through public messages and inspect file changes.

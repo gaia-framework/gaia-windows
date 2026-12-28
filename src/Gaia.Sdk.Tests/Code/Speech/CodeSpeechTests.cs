@@ -60,6 +60,20 @@ public sealed partial class CodeSessionsClientTests
         Assert.Equal("reply", Body(7).GetProperty("id").GetString());
     }
 
+    [Theory]
+    [InlineData("cursor")]
+    [InlineData("   ")]
+    public async Task RejectsANonAdvancingVoiceHistoryCursor(string cursor)
+    {
+        var page = JsonSerializer.Serialize(new { messages = Array.Empty<object>(), before = cursor });
+        using var peer = new Peer(HttpStatusCode.OK, page);
+        using var http = new HttpClient(peer);
+        var api = new CodeSpeechClient(new CodeSessionsClient(http, peer, peer, peer));
+
+        await Assert.ThrowsAsync<JsonException>(() => api.GetHistoryPageAsync("code", "cursor"));
+        Assert.Single(peer.Requests);
+    }
+
     [Fact]
     public async Task HistoryAndLiveEventsShareOptionalCallGroupingAndStatusMetadata()
     {

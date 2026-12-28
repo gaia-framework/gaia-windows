@@ -1,6 +1,6 @@
 using Gaia.Sdk.Code;
 using Gaia.Sdk.Core;
-using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Code;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;

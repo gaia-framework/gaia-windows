@@ -1,7 +1,7 @@
 <Page x:Class="GaiaDesktop.WinUI.Views.Pages.CodePage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:vm="using:GaiaDesktop.Shared.ViewModels.Pages"
+      xmlns:vm="using:GaiaDesktop.Shared.ViewModels.Code"
       Loaded="PageLoaded" Unloaded="PageUnloaded">
     <Page.Resources>
         <DataTemplate x:Key="ReasoningDisclosure" x:DataType="vm:CodeTurnSummary">

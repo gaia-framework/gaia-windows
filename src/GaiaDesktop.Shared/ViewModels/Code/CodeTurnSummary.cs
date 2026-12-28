@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Gaia.Sdk.Code;
 
-namespace GaiaDesktop.Shared.ViewModels.Pages;
+namespace GaiaDesktop.Shared.ViewModels.Code;
 
 /// <summary>Only the public summaries sent by the Code API may appear in the preview.</summary>
 public sealed partial class CodeTurnSummary(CodeTurn turn) : ObservableObject

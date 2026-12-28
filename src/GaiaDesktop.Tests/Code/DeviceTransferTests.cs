@@ -1,5 +1,4 @@
 using GaiaDesktop.Shared.Services.ConnectedDevices;
-using GaiaDesktop.Shared.ViewModels.Pages;
 
 namespace GaiaDesktop.Tests.Code;
 

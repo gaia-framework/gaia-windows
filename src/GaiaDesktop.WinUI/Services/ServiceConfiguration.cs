@@ -26,6 +26,7 @@ using GaiaDesktop.Shared.Factories.ViewModels;
 using GaiaDesktop.Shared.Builders;
 using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.ViewModels.Dialogs;
+using GaiaDesktop.Shared.ViewModels.Code;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.Shared.Mappers.ViewModels;
 using GaiaDesktop.Shared.Mappers.Interfaces;

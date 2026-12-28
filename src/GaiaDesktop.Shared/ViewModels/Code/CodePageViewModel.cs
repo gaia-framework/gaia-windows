@@ -4,7 +4,7 @@ using Gaia.Sdk.Core;
 using System.Net;
 using System.Text.Json;
 
-namespace GaiaDesktop.Shared.ViewModels.Pages;
+namespace GaiaDesktop.Shared.ViewModels.Code;
 
 public sealed record CodeSessionChoice(CodeSession Session, string Label);
 
@@ -87,6 +87,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         }, token);
         return success && selected == Detail ? evidence : null;
     }
+
     private (string Endpoint, long? Generation)? owner;
     private int visit;
 
@@ -219,7 +220,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
                 }
 
                 Projects = projects;
-                Sessions = sessions;
+                Sessions = sessions.Select(ListEntry).ToArray();
                 if (detail == null && Detail != null)
                 {
                     Detail = null;
@@ -371,6 +372,21 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         }, token, refreshOnConflict: true);
     }
 
+    // The session picker only needs identity and status. Keep large payloads on the active task.
+    private static CodeSession ListEntry(CodeSession session) => session with
+    {
+        Message = null,
+        Review = null,
+        Comments = null,
+        History = null,
+        DebugEvidence = null,
+        Steering = null,
+        Approval = null,
+        Question = null,
+        Checkpoints = null,
+        QueuedAttachments = null
+    };
+
     private void Accept(CodeSession detail)
     {
         var current = Sessions.FirstOrDefault(item => item.Id == detail.Id);
@@ -383,7 +399,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         if (Detail == null || Detail.Id != detail.Id || Detail.Version != detail.Version) WorkspaceNotice = null;
         Detail = detail;
         Sessions = Sessions.Where(item => item.Id != detail.Id)
-            .Append(detail with { Message = null, Review = null, Comments = null })
+            .Append(ListEntry(detail))
             .OrderByDescending(item => item.UpdatedAt)
             .ToArray();
     }

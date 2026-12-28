@@ -144,14 +144,20 @@ public sealed class CodeSpeechClient
         return history.Messages;
     }
 
-    public Task<CodeVoicePage> GetHistoryPageAsync(string sessionId, string? before = null,
+    public async Task<CodeVoicePage> GetHistoryPageAsync(string sessionId, string? before = null,
         CancellationToken token = default)
     {
-        var query = "&limit=80";
+        const int pageSize = 80;
+        var query = FormattableString.Invariant($"&limit={pageSize}");
         if (!string.IsNullOrEmpty(before))
             query += "&before=" + Uri.EscapeDataString(before);
 
-        return ReadHistoryAsync(sessionId, query, token);
+        var page = await ReadHistoryAsync(sessionId, query, token);
+        if (page.Messages.Length > pageSize ||
+            page.Before != null && (string.IsNullOrWhiteSpace(page.Before) || page.Before == before))
+            throw new JsonException("Unexpected voice history page or cursor.");
+
+        return page;
     }
 
     private async Task<CodeVoicePage> ReadHistoryAsync(string sessionId, string query, CancellationToken token)

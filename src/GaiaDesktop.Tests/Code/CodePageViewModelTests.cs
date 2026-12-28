@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Gaia.Sdk.Code;
 using Gaia.Sdk.Core;
-using GaiaDesktop.Shared.ViewModels.Pages;
+using GaiaDesktop.Shared.ViewModels.Code;
 
 namespace GaiaDesktop.Tests.Code;
 
@@ -31,6 +31,23 @@ public sealed class CodePageViewModelTests
         Assert.True(await vm.OpenAsync("one", default));
         Assert.False(vm.CanSend);
         Assert.False(vm.CanStop);
+    }
+
+    [Fact]
+    public async Task SwitchingTasksDoesNotKeepConversationDetailsInTheSessionList()
+    {
+        var task = Done with { History = [new CodeTurn("Fix dates", "Done")], Message = "Done" };
+        using var peer = new Peer(task);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.Equal("Fix dates", Assert.Single(vm.Detail!.History!).Prompt);
+
+        vm.NewSession();
+        Assert.Null(vm.Detail);
+        Assert.Equal(Done, Assert.Single(vm.Sessions));
     }
 
     [Fact]

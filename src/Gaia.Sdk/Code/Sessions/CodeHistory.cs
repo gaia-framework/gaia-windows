@@ -22,6 +22,7 @@ public sealed partial class CodeSessionsClient
         if (result.HistoryStart < 0 || result.HistoryTotal < result.HistoryStart ||
             result.History == null || result.History.Length > result.HistoryTotal - result.HistoryStart ||
             result.History.Any(turn => turn == null) ||
+            result.History.Length == 0 && (before.HasValue || result.HistoryStart < result.HistoryTotal) ||
             before.HasValue && result.HistoryStart + result.History.Length != before ||
             start.HasValue && result.HistoryStart != start)
             throw new JsonException("The conversation page does not match the requested position.");

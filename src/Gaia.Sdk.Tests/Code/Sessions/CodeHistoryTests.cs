@@ -33,6 +33,20 @@ public sealed partial class CodeSessionsClientTests
     }
 
     [Fact]
+    public async Task RejectsEmptyPagesWithinHistoryButAllowsTheEndPosition()
+    {
+        const string empty = """{"historyStart":1,"historyTotal":9,"history":[]}""";
+        const string end = """{"historyStart":9,"historyTotal":9,"history":[]}""";
+        using var peer = new Peer(HttpStatusCode.OK, empty) { More = new([empty, end]) };
+        using var http = new HttpClient(peer);
+        var api = new CodeSessionsClient(http, peer, peer, peer);
+
+        await Assert.ThrowsAsync<JsonException>(() => api.GetHistoryPageAsync("code", before: 1));
+        await Assert.ThrowsAsync<JsonException>(() => api.GetHistoryPageAsync("code", start: 1));
+        Assert.Empty((await api.GetHistoryPageAsync("code", start: 9)).History);
+    }
+
+    [Fact]
     public async Task RefusesAmbiguousRequestsAndUnrelatedPages()
     {
         using var peer = new Peer(HttpStatusCode.OK, """{"historyStart":1,"historyTotal":9,"history":[]}""");

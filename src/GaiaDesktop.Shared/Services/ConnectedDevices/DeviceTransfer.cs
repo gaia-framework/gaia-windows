@@ -1,8 +1,7 @@
 using System;
 using System.Threading.Tasks;
-using GaiaDesktop.Shared.Services.ConnectedDevices;
 
-namespace GaiaDesktop.Shared.ViewModels.Pages;
+namespace GaiaDesktop.Shared.Services.ConnectedDevices;
 
 internal static class DeviceTransfer
 {
