@@ -58,6 +58,130 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public async Task RefreshKeepsTheRequestedStepUntilItIsClosedWithoutReplayingPlanning()
+    {
+        using var api = new Fixture { ContinuityEnabled = true, Planning = true, ReviewEnabled = true };
+        var vm = api.ViewModel();
+        var scope = new InsightScope("project");
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        var panel = vm.Continuity!;
+        await vm.RecommendAsync(panel, 20, null, Fixture.GoalId, default);
+        var original = panel.Planning!.Next!;
+
+        for (var refresh = 0; refresh < 3; refresh++)
+        {
+            await vm.LoadAsync(InsightTab.Continuity, scope, default);
+            Assert.NotSame(panel, vm.Continuity);
+            panel = vm.Continuity!;
+            var next = Assert.IsType<InsightNextCard>(panel.Planning!.Next);
+            Assert.Equal(original.Summary, next.Summary);
+            Assert.Equal(original.Focus, next.Focus);
+            Assert.Equal(original.Limitations, next.Limitations);
+        }
+
+        panel.Planning!.Clear();
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        Assert.False(vm.Continuity!.Planning!.HasResult);
+        Assert.Equal(1, api.PlanningReads);
+        Assert.Empty(api.ContinuityWrites);
+    }
+
+    [Fact]
+    public async Task RefreshRebindsAComparisonToTheCurrentGoalAndScopeChangesClearIt()
+    {
+        using var api = new Fixture { ContinuityEnabled = true, Planning = true, ReviewEnabled = true };
+        var vm = api.ViewModel();
+        var scope = new InsightScope("project");
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        var panel = vm.Continuity!;
+        var goal = Assert.Single(panel.Goals);
+        var change = new InsightScenario.Target(vm.Now.AddDays(1));
+        await vm.CompareAsync(panel, goal, change, default);
+        var original = panel.Planning!.Comparison!;
+
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        var current = vm.Continuity!;
+        var comparison = Assert.IsType<InsightComparisonCard>(current.Planning!.Comparison);
+        Assert.Equal(original.AsOf, comparison.AsOf);
+        Assert.Equal(original.Assumption, comparison.Assumption);
+        Assert.Same(Assert.Single(current.Goals), comparison.Goal);
+        Assert.NotSame(goal, comparison.Goal);
+        await vm.CompareAsync(current, goal, change, default);
+        Assert.Equal(1, api.PlanningReads);
+        await vm.CompareAsync(current, comparison.Goal, change, default);
+        Assert.Equal(2, api.PlanningReads);
+
+        await vm.LoadAsync(InsightTab.Continuity, new(), default);
+        Assert.False(vm.Continuity!.Planning!.HasResult);
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        Assert.False(vm.Continuity!.Planning!.HasResult);
+        Assert.Equal(2, api.PlanningReads);
+        Assert.Empty(api.ContinuityWrites);
+    }
+
+    [Fact]
+    public async Task RefreshDiscardsThePreviewWhenPlanningInputsOrPermissionsChange()
+    {
+        var evidence = new InsightSituationLink("fc53daca-1920-4ed3-b838-2f39b3fcc506", "Review", "", "verified")
+            { ItemRevision = 3 };
+        var situation = new InsightSituation(Fixture.GoalId, "Ship", "", DateTimeOffset.UnixEpoch, [evidence], []);
+
+        async Task VerifyAsync(Action<Fixture> change)
+        {
+            using var api = new Fixture
+            {
+                ContinuityEnabled = true,
+                Planning = true,
+                ReviewEnabled = true,
+                WorkSchedule = [new(1, "09:00", "17:00")],
+                Situations = [situation]
+            };
+            var vm = api.ViewModel();
+            var scope = new InsightScope("project");
+            await vm.LoadAsync(InsightTab.Continuity, scope, default);
+            await vm.RecommendAsync(vm.Continuity!, 20, null, null, default);
+            await vm.LoadAsync(InsightTab.Continuity, scope, default);
+            Assert.True(vm.Continuity!.Planning!.HasNext);
+
+            change(api);
+            await vm.LoadAsync(InsightTab.Continuity, scope, default);
+            Assert.False(vm.Continuity!.Planning?.HasResult ?? false);
+            Assert.Equal(1, api.PlanningReads);
+            Assert.Empty(api.ContinuityWrites);
+        }
+
+        await VerifyAsync(api => api.ContinuityRevision++);
+        await VerifyAsync(api => api.PreferencesRevision++);
+        await VerifyAsync(api => api.GoalTitle = "Renamed");
+        await VerifyAsync(api => api.ContinuityZone = "America/New_York");
+        await VerifyAsync(api => api.WorkSchedule = [new(1, "09:00", "12:00")]);
+        await VerifyAsync(api => api.Situations = [situation with { Links = [evidence with { ItemRevision = 4 }] }]);
+        await VerifyAsync(api => api.Situations = [situation with { Links = [evidence with { Title = "Updated" }] }]);
+        await VerifyAsync(api => api.Situations = []);
+        await VerifyAsync(api => api.Planning = false);
+    }
+
+    [Fact]
+    public async Task AWithdrawalClearsAnOpenPreviewEvenWhenTheSameSnapshotReturns()
+    {
+        using var api = new Fixture { ContinuityEnabled = true, Planning = true, ReviewEnabled = true };
+        var vm = api.ViewModel();
+        var scope = new InsightScope("project");
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        var panel = vm.Continuity!;
+        await vm.RecommendAsync(panel, 20, null, Fixture.GoalId, default);
+        Assert.True(panel.Planning!.HasResult);
+
+        vm.ClearPrivateContent();
+        Assert.Null(vm.Continuity);
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        Assert.Equal(panel.Revision, vm.Continuity!.Revision);
+        Assert.False(vm.Continuity.Planning!.HasResult);
+        Assert.Equal(1, api.PlanningReads);
+        Assert.Empty(api.ContinuityWrites);
+    }
+
+    [Fact]
     public async Task RecommendationsHighlightTheStepAndExpireWhenMilestonesChangeAtTheSameRevision()
     {
         using var api = new Fixture { ContinuityEnabled = true, Planning = true, ReviewEnabled = true };

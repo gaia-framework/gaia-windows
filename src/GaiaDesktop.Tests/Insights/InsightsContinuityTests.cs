@@ -12,7 +12,11 @@ public sealed partial class InsightsTests
     {
         public bool? ContinuityEnabled { get; init; }
 
-        public bool? Planning { get; init; }
+        public bool? Planning { get; set; }
+
+        public int ContinuityRevision { get; set; } = 7;
+
+        public string GoalTitle { get; set; } = "Ship";
 
         public bool AllStepsDone { get; set; }
 
@@ -28,13 +32,13 @@ public sealed partial class InsightsTests
 
         public InsightSuggestion[] Suggestions { get; init; } = [new("suggestion", "Group meetings")];
 
-        public InsightSituation[]? Situations { get; init; }
+        public InsightSituation[]? Situations { get; set; }
 
         public int? InvestigationLimit { get; init; }
 
         public bool? SpokenBriefings { get; set; }
 
-        public InsightWorkday[]? WorkSchedule { get; init; }
+        public InsightWorkday[]? WorkSchedule { get; set; }
 
         public string? ContinuityZone { get; set; }
 
@@ -50,8 +54,8 @@ public sealed partial class InsightsTests
             else
                 ContinuityReads++;
 
-            var view = new InsightContinuity(7 + ContinuityWrites.Count, false, true, false, false,
-                [new(Planning == true ? GoalId : "goal", Conflict ? "Other device" : "Ship", "active",
+            var view = new InsightContinuity(ContinuityRevision + ContinuityWrites.Count, false, true, false, false,
+                [new(Planning == true ? GoalId : "goal", Conflict ? "Other device" : GoalTitle, "active",
                     [new("Write notes", AllStepsDone, ""), new("pr owner/repo#23", true, "Merged")], ["item"])],
                 [new("signal", "meeting", "Less often", Clock.GetUtcNow().AddDays(1))],
                 [new("Upcoming", "Tomorrow", ["item"], false), new("Urgent", "Today", ["urgent"], true)],

@@ -11,12 +11,14 @@ public sealed partial class InsightsViewModel
     [ObservableProperty]
     public partial InsightContinuityPanel? Continuity { get; private set; }
 
-    private void SetContinuity(InsightContinuity data)
+    private void SetContinuity(InsightContinuity data, InsightContinuityPanel? previous = null)
     {
         var project = Projects.First(filter => filter.Id == Scope.ProjectId);
         var assistant = Assistants.First(filter => filter.Id == Scope.AssistantId);
         var voiceAvailable = status is { VoiceEnabled: not false, NotificationCeiling: not 0 };
-        Continuity = new(data, preferences!, $"{project.Label} · {assistant.Label}", voiceAvailable);
+        var panel = new InsightContinuityPanel(data, preferences!, $"{project.Label} · {assistant.Label}", voiceAvailable);
+        panel.RestorePreview(previous);
+        Continuity = panel;
         if (Selected != null && !Continuity.Contains(Selected.Data.Id))
             CloseDetail();
     }
