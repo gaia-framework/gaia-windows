@@ -91,6 +91,11 @@ internal sealed partial class IdentityPageSmoke
             if (!path.EndsWith("/messages/page", StringComparison.Ordinal))
                 return Json(Array.Empty<object>());
 
+            return MessagePage(path, query);
+        }
+
+        private HttpResponseMessage MessagePage(string path, System.Collections.Specialized.NameValueCollection query)
+        {
             Pages++;
             var archive = path.Contains("/release/", StringComparison.Ordinal);
             if (archive)
@@ -108,6 +113,11 @@ internal sealed partial class IdentityPageSmoke
                 end = 100000;
             else
                 end = int.Parse(query["before"]!, CultureInfo.InvariantCulture);
+            return PageResponse(archive, end, limit);
+        }
+
+        private static HttpResponseMessage PageResponse(bool archive, int end, int limit)
+        {
             var messages = Enumerable.Range(end - limit + 1, limit).Select(sequence => new
             {
                 id = $"m{sequence}", sequence, role = sequence % 2 == 0 ? "assistant" : "user",

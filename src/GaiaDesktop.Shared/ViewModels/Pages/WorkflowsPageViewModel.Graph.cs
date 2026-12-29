@@ -259,8 +259,11 @@ public sealed partial class WorkflowsPageViewModel
             else if (!JsonNode.DeepEquals(a, b)) result.Add("Edited " + id + ": " + string.Join(", ", a.Select(p => p.Key).Union(b.Select(p => p.Key)).Where(key => !JsonNode.DeepEquals(a[key], b[key]))));
         }
 
-        foreach (var key in older.Select(p => p.Key).Union(newer.Select(p => p.Key)).Where(key => key != NodesKey))
-            if (!JsonNode.DeepEquals(older[key], newer[key])) result.Add("Changed " + key);
+        var changedKeys = older.Select(p => p.Key).Union(newer.Select(p => p.Key))
+            .Where(key => key != NodesKey && !JsonNode.DeepEquals(older[key], newer[key]));
+        foreach (var key in changedKeys)
+            result.Add("Changed " + key);
+
         return result.Count == 0 ? "The definitions match." : string.Join(Environment.NewLine, result);
     }
 

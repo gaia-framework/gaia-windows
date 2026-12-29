@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4rPM9ElD7PVv4AQ9luxHbWZGLgwbpy/9PSILzQwl21A='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qf15RBuY27T3qbrp+slaj9lq9RQzl0qZXthQ9mJKjTM='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Edit layers</title>
 <style>
 :root {
@@ -447,19 +447,22 @@ function exportScene(scene, edits) {
     return new XMLSerializer().serializeToString(root);
 }
 
+function referencedText(leaf, elements) {
+    const targetId = leaf.getAttribute('href')?.slice(1);
+    const ref = targetId ? elements.find(element => element.id === targetId) : undefined;
+    if (ref?.localName === 'text') return ref;
+    const texts = ref?.querySelectorAll('text');
+    if (texts?.length === 1 && !ref.querySelector('image,path,rect,polygon')) return texts[0];
+}
+
 function pickedObject(root, leaf, elements, indices, visibleInstance) {
     if (leaf.localName === 'text') {
         const text = leaf.querySelector('tspan') ?? leaf;
         return indices.get(text);
     }
     if (!visibleInstance && leaf.localName === 'use') {
-        const targetId = leaf.getAttribute('href')?.slice(1);
-        const ref = targetId ? elements.find(element => element.id === targetId) : undefined;
-        const texts = ref?.querySelectorAll('text');
-        if (ref?.localName === 'text' || texts?.length === 1 && !ref?.querySelector('image,path,rect,polygon')) {
-            const text = ref?.localName === 'text' ? ref : texts[0];
-            return indices.get(text.querySelector('tspan') ?? text);
-        }
+        const text = referencedText(leaf, elements);
+        if (text) return indices.get(text.querySelector('tspan') ?? text);
     }
     // Select the object (for example the whole pendant), not just one of its painted parts.
     let object = leaf;
@@ -744,7 +747,8 @@ function restoreEdits(layers, draft) {
     const clean = {};
     if (typeof edit.text === 'string') clean.text = edit.text.slice(0,4000);
     if (typeof edit.color === 'string' && /^#[0-9a-f]{6}$/i.test(edit.color)) clean.color = edit.color;
-    for (const axis of ['x','y']) if (Number.isFinite(edit[axis])) clean[axis] = edit[axis];
+    if (Number.isFinite(edit.x)) clean.x = edit.x;
+    if (Number.isFinite(edit.y)) clean.y = edit.y;
     if (Number.isInteger(edit.link) && edit.link >= 0) clean.link = edit.link;
     restored[index] = clean;
   }

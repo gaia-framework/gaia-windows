@@ -59,7 +59,6 @@ internal sealed partial class IdentityPageSmoke
 
     private sealed class ContextServer : HttpMessageHandler
     {
-        private const string ReleaseChatTitle = "Framework release";
         private const string ReviewTitle = "Review SDK changes";
 
         public int Reads { get; private set; }

@@ -66,12 +66,11 @@ public sealed class ToolInvocationReconciler
         // A completion must not promote an earlier partial display payload into a live surface.
         if (Interactive.AnswerDocument.Completed(original))
         {
-            if (wasCompleted && update.Status == null)
-                original.DisplayResult = original.DisplayResult;
-            else if (update.Status == CompletedStatus)
+            if (update.Status == CompletedStatus)
                 original.DisplayResult = update.DisplayResult;
-            else
+            else if (!wasCompleted || update.Status != null)
                 original.DisplayResult = null;
+
             original.PendingApproval = update.PendingApproval;
         }
         else

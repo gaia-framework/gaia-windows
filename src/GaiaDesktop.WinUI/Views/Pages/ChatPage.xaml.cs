@@ -270,9 +270,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private async void ChatImageDeliveryFailed(object sender, ExceptionRoutedEventArgs e)
         {
-            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: ImageType } item })
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: ImageType } item } element)
             {
-                await RetryMediaDeliveryAsync((FrameworkElement)sender, item);
+                await RetryMediaDeliveryAsync(element, item);
             }
         }
 

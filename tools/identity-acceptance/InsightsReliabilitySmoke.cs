@@ -83,6 +83,7 @@ internal sealed partial class IdentityPageSmoke
         Require(saved.Reliability is { AutoReminders: false, LearnOutcomes: false } && saved.Enabled &&
             !saved.Voice && !saved.Push && !saved.Toast && saved.DailyLimit >= 1 && !saved.Personalize,
             "Use a disposable enabled test owner with no delivery or learning grants.");
+        ArgumentNullException.ThrowIfNull(saved.Reliability);
         var candidate = vm.Rows.First(row => row.CanProtect);
         await Shot(page, "inbox.png");
         Invoke((Button)page.FindName("SettingsButton"));
@@ -97,7 +98,7 @@ internal sealed partial class IdentityPageSmoke
         tabs.SelectedItem = "Priorities and interests";
         ((TextBox)editor.FindName("PriorityList")).Text = "Release blockers\r\nDeadlines";
         ToggleChoice((CheckBox)editor.FindName("Planning"));
-        if (!(saved.Reliability!.PredictiveAlerts ?? true))
+        if (saved.Reliability.PredictiveAlerts is false)
         {
             var predict = (CheckBox)editor.FindName("PredictiveAlerts");
             await Until(() => predict.IsEnabled && predict.ActualHeight > 0);

@@ -3247,10 +3247,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             var assistantMessage = EnsureActiveRunAssistantMessage();
 
-            foreach (var item in assistantMessage.Content.Where(item => item.Type == ToolInvocationType))
+            foreach (var item in assistantMessage.Content.Where(item => item.Type == ToolInvocationType && !reconciled.Contains(item)))
             {
-                if (!reconciled.Contains(item))
-                    reconciled.Insert(Math.Min(assistantMessage.Content.IndexOf(item), reconciled.Count), item);
+                reconciled.Insert(Math.Min(assistantMessage.Content.IndexOf(item), reconciled.Count), item);
             }
 
             assistantMessage.IsStreamingText = false;
