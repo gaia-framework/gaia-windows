@@ -155,7 +155,9 @@ internal sealed partial class IdentityPageSmoke
 
     private static async Task RefreshPlanningAsync(InsightsPage page, InsightsViewModel vm, InsightContinuityView pane)
     {
-        var original = vm.Continuity!.Planning!;
+        var original = vm.Continuity?.Planning ?? throw new InvalidOperationException("Planning is unavailable.");
+        var heading = original.Next?.Title ?? original.Comparison?.Title ??
+            throw new InvalidOperationException("No preview to refresh.");
         var title = (TextBlock)pane.FindName(original.HasNext ? "NextTitle" : "ComparisonTitle");
         for (var refresh = 0; refresh < 3; refresh++)
         {
@@ -165,7 +167,7 @@ internal sealed partial class IdentityPageSmoke
             var current = vm.Continuity?.Planning;
             Require(current?.HasNext == original.HasNext && current.HasComparison == original.HasComparison,
                 "Refresh lost the unsaved planning preview.");
-            await Until(() => title.ActualHeight > 0 && title.Text == (original.Next?.Title ?? original.Comparison!.Title));
+            await Until(() => title.ActualHeight > 0 && title.Text == heading);
         }
 
         Trace($"Refreshed {title.Name} three times with its original preview visible.");
@@ -176,10 +178,10 @@ internal sealed partial class IdentityPageSmoke
         var project = (ComboBox)page.FindName("Project");
         project.SelectedIndex = 1;
         await Until(() => !vm.Busy && vm.Scope.ProjectId == "release");
-        Require(vm.Continuity?.Planning?.HasResult == false, "Personal preview survived a project change.");
+        Require(vm.Continuity?.Planning is { HasResult: false }, "Personal preview survived a project change.");
         project.SelectedIndex = 0;
         await Until(() => !vm.Busy && vm.Scope.ProjectId == null);
-        Require(vm.Continuity?.Planning?.HasResult == false, "Returning to Personal restored a stale preview.");
+        Require(vm.Continuity?.Planning is { HasResult: false }, "Returning to Personal restored a stale preview.");
         Trace("Changing projects cleared the preview even with matching goals and revision.");
     }
 
@@ -265,7 +267,7 @@ internal sealed partial class IdentityPageSmoke
 
         bool CanExplore(Button button) => button.Content as string == "Explore a change" && button.IsLoaded &&
             button.IsEnabled && button.DataContext is InsightGoalCard { CanCompare: true } goal &&
-            vm.Continuity!.Goals.Any(current => ReferenceEquals(current, goal));
+            vm.Continuity is { } panel && panel.Goals.Any(current => ReferenceEquals(current, goal));
 
         await Until(() => Desc<Button>(pane).Any(CanExplore));
         var explore = Desc<Button>(pane).First(CanExplore);
