@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Net;
@@ -81,7 +83,7 @@ internal sealed partial class IdentityPageSmoke
 
         public int Answers { get; private set; }
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Require(request.RequestUri!.IsLoopback, "Only synthetic traffic is allowed.");
             var path = request.RequestUri.Segments[^1];
@@ -90,7 +92,7 @@ internal sealed partial class IdentityPageSmoke
                 "preferences" => new InsightPreferences { Enabled = true, Voice = true, QuietStart = "00:00", QuietEnd = "00:00" },
                 "status" => new InsightStatus(true, false, true, null, true, true, DateTimeOffset.UtcNow)
                     { ContinuityEnabled = true, VoiceEnabled = true },
-                "voice" => await VoiceAsync(request, token),
+                "voice" => await VoiceAsync(request, cancellationToken),
                 _ => throw new InvalidOperationException("Unexpected synthetic request.")
             };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
@@ -119,15 +121,24 @@ internal sealed partial class IdentityPageSmoke
 
         public Task StartRecordingAsync() => Task.CompletedTask;
 
-        public void StopRecording() { }
+        public void StopRecording()
+        {
+            // This test uses no physical microphone.
+        }
 
-        public void ClearPlayer() { }
+        public void ClearPlayer()
+        {
+            // The fake player holds no audio buffers.
+        }
 
         public Task PlayAudioFromBase64(string base64Data) => Task.CompletedTask;
 
         public Task WaitForPlaybackCompletionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public void Dispose() { }
+        public void Dispose()
+        {
+            // The fake session owns no device resources.
+        }
     }
 
     private sealed class SyntheticCall : ILiveVoiceSession

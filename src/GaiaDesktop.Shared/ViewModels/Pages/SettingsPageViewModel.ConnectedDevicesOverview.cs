@@ -60,9 +60,12 @@ public sealed class ConnectedDeviceFleetOverviewViewModel
         var enabledCount = rules.Count(rule => rule.Enabled);
         var errorCount = rules.Count(rule => rule.HasLastError);
         RulesSummary = $"{enabledCount} enabled, {rules.Count - enabledCount} paused";
-        RuleHealthSummary = errorCount == 0
-            ? "No rule errors reported"
-            : $"{errorCount} {(errorCount == 1 ? "rule has" : "rules have")} a reported error";
+        RuleHealthSummary = errorCount switch
+        {
+            0 => "No rule errors reported",
+            1 => "1 rule has a reported error",
+            _ => $"{errorCount} rules have a reported error"
+        };
 
         RecentEvents = devices.Where(device => !device.IsRevoked)
             .SelectMany(device => deviceEvents.TryGetValue(device.Id, out var events)
@@ -80,9 +83,17 @@ public sealed class ConnectedDeviceFleetOverviewViewModel
             .Take(3)
             .Select(command => new ConnectedDeviceCommandHistoryItemViewModel(command))
             .ToArray();
-        CommandSnapshotStatus = commandsUnavailable
-            ? commands is null ? "Command history unavailable" : "Refresh failed. Showing the previous command snapshot."
-            : commands is null ? "Command history not loaded" : string.Empty;
+        if (commandsUnavailable)
+        {
+            if (commands is null)
+                CommandSnapshotStatus = "Command history unavailable";
+            else
+                CommandSnapshotStatus = "Refresh failed. Showing the previous command snapshot.";
+        }
+        else if (commands is null)
+            CommandSnapshotStatus = "Command history not loaded";
+        else
+            CommandSnapshotStatus = string.Empty;
     }
 
     public string DeviceSummary { get; }

@@ -41,12 +41,14 @@ public sealed class VideoRenderService : IDisposable
         }
         catch (Exception ex) when (!cancellation.IsCancellationRequested)
         {
-            detail = ex is GaiaApiException { Uncertain: true } || ex is HttpRequestException or OperationCanceledException
-                ? "Video status is uncertain. Check your library before submitting again."
-                : ex is GaiaApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized, Code: "video_provider_rejected" }
-                    ? "The video provider rejected its configured credential. Choose another provider or contact your administrator."
-                    : ex is GaiaApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized }
-                        ? "Your session expired. Sign in again to create a video." : ex.Message;
+            if (ex is GaiaApiException { Uncertain: true } || ex is HttpRequestException or OperationCanceledException)
+                detail = "Video status is uncertain. Check your library before submitting again.";
+            else if (ex is GaiaApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized, Code: "video_provider_rejected" })
+                detail = "The video provider rejected its configured credential. Choose another provider or contact your administrator.";
+            else if (ex is GaiaApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized })
+                detail = "Your session expired. Sign in again to create a video.";
+            else
+                detail = ex.Message;
             throw new InvalidOperationException(detail, ex);
         }
         finally

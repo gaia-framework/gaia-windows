@@ -76,9 +76,12 @@ public sealed partial class ScheduledTaskEditor : ContentDialog
         KindHelp.Text = KindInput.SelectedIndex == 1
             ? "GAIA carries out instructions later. AI usage and normal approvals apply."
             : "Deliver your message at the scheduled time. No AI generation.";
-        DestinationHelp.Text = !DestinationInput.IsEnabled ? "Existing tasks keep their destination and delivery channels."
-            : DestinationInput.SelectedIndex == 0 ? "GAIA creates a separate conversation when this task first runs."
-            : "Choose the conversation where the task should deliver its results.";
+        if (!DestinationInput.IsEnabled)
+            DestinationHelp.Text = "Existing tasks keep their destination and delivery channels.";
+        else if (DestinationInput.SelectedIndex == 0)
+            DestinationHelp.Text = "GAIA creates a separate conversation when this task first runs.";
+        else
+            DestinationHelp.Text = "Choose the conversation where the task should deliver its results.";
     }
 
     private async void Save_Click(ContentDialog sender, ContentDialogButtonClickEventArgs args)

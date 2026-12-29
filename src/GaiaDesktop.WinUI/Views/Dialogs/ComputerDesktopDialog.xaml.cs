@@ -272,7 +272,10 @@ public sealed partial class ComputerDesktopDialog : ContentDialog, IDisposable
         {
             transfer.Cancel();
             try { await sending; }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                // Closing the desktop ends the socket relay.
+            }
         }
         Reply(new { id, type = "socketClosed", code = (int?)socket.CloseStatus ?? 1006 });
     }

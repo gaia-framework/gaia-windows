@@ -21,7 +21,10 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class WorkflowsPage
 {
-    private static readonly string[] ResourceKinds = ["device", "account"];
+    private const string DeviceKind = "device";
+    private const string InstallationIdKey = "installationId";
+
+    private static readonly string[] ResourceKinds = [DeviceKind, "account"];
     private static readonly WorkflowChoice[] AccountSources =
     [
         new("github-installation", "GitHub installation"),
@@ -33,9 +36,9 @@ public sealed partial class WorkflowsPage
 
     private static bool HasCatalogPicker(string? kind, string key) => (kind, key) switch
     {
-        ("device", "deviceId" or "action") or ("device_event", "id" or "event") => true,
+        (DeviceKind, "deviceId" or "action") or ("device_event", "id" or "event") => true,
         ("watcher", "id") or ("agent", "assistantId" or "model") => true,
-        ("github_webhook", "installationId" or "repositoryId" or "repository") => true,
+        ("github_webhook", InstallationIdKey or "repositoryId" or "repository") => true,
         _ => false
     };
 
@@ -68,7 +71,7 @@ public sealed partial class WorkflowsPage
             provider.Visibility = kind.SelectedItem as string == "account" ? Visibility.Visible : Visibility.Collapsed;
             resource.Text = "";
         };
-        var choose = new WorkflowChoicePicker("Choose connected resource", () => kind.SelectedItem as string == "device"
+        var choose = new WorkflowChoicePicker("Choose connected resource", () => kind.SelectedItem as string == DeviceKind
             ? TrustedDevices(token) : DiscoverAccounts(((WorkflowChoice)provider.SelectedItem).Id, token), id => resource.Text = id);
         kind.SelectionChanged += (_, _) => choose.InvalidateChoices();
         provider.SelectionChanged += (_, _) =>
@@ -123,10 +126,10 @@ public sealed partial class WorkflowsPage
     private void AddDiscovery(StackPanel panel, JsonObject source, Dictionary<string, TextBox> fields, CancellationToken token)
     {
         var kind = source["kind"]?.ToString();
-        if (kind is "device" or "device_event")
+        if (kind is DeviceKind or "device_event")
         {
-            var key = kind == "device" ? "deviceId" : "id";
-            var descriptor = kind == "device" ? "action" : "event";
+            var key = kind == DeviceKind ? "deviceId" : "id";
+            var descriptor = kind == DeviceKind ? "action" : "event";
             void PickDevice(string value)
             {
                 if (fields[key].Text == value) return;
@@ -135,10 +138,10 @@ public sealed partial class WorkflowsPage
             }
 
             panel.Children.Add(new WorkflowChoicePicker("Choose trusted device", () => TrustedDevices(token, kind == "device_event"), PickDevice));
-            if (kind == "device")
+            if (kind == DeviceKind)
             {
                 var slots = WorkflowDraftEditor.Parse(model.ResourceBindings);
-                WorkflowChoicePicker.AddSlots(panel, slots, "device", PickDevice);
+                WorkflowChoicePicker.AddSlots(panel, slots, DeviceKind, PickDevice);
             }
 
             var descriptorPicker = new WorkflowChoicePicker("Choose advertised " + descriptor, async () =>
@@ -182,11 +185,11 @@ public sealed partial class WorkflowsPage
         if (kind == "github_webhook")
         {
             panel.Children.Add(new WorkflowChoicePicker("Choose GitHub installation",
-                () => DiscoverAccounts("github-installation", token), value => fields["installationId"].Text = value));
+                () => DiscoverAccounts("github-installation", token), value => fields[InstallationIdKey].Text = value));
             var names = new Dictionary<string, string>();
             var repositoriesPicker = new WorkflowChoicePicker("Choose repository", async () =>
             {
-                var installation = fields["installationId"].Text;
+                var installation = fields[InstallationIdKey].Text;
                 if (installation.Length == 0) throw new InvalidOperationException("Choose a GitHub installation first.");
                 var repositories = await Services.GetRequiredService<IIntegrationsClient>().GetGithubAppRepositoriesAsync(installation, token);
                 names = repositories.ToDictionary(repo => repo.Id, repo => repo.FullName);
@@ -196,7 +199,7 @@ public sealed partial class WorkflowsPage
                 fields["repositoryId"].Text = id;
                 fields["repository"].Text = names[id];
             });
-            fields["installationId"].TextChanged += (_, _) =>
+            fields[InstallationIdKey].TextChanged += (_, _) =>
             {
                 repositoriesPicker.InvalidateChoices();
                 fields["repositoryId"].Text = "";

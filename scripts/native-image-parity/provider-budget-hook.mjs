@@ -23,7 +23,7 @@ globalThis.fetch = async (input, init) => {
     let payload;
     if (typeof raw === 'string') { try { payload = JSON.parse(raw); } catch {} }
     const multipart = raw instanceof FormData ? raw : undefined;
-    const model = payload?.model ?? multipart?.get('model') ?? url.pathname.match(/models\/([^/:]+)/)?.[1] ?? 'discovery';
+    const model = payload?.model ?? multipart?.get('model') ?? /models\/([^/:]+)/.exec(url.pathname)?.[1] ?? 'discovery';
     const imageCall = method === 'POST' && (/\/images\/(generations|edits)$/.test(url.pathname) || /-image/.test(model));
     const images = imageCall ? Number(payload?.n ?? multipart?.get('n') ?? 1) : 0;
     const names = (payload?.tools ?? []).flatMap(tool => tool.functionDeclarations?.map(value => value.name) ?? [tool.name ?? tool.function?.name]).filter(Boolean);

@@ -90,6 +90,7 @@ public sealed class BoundedVoiceCaptureDelivery : IDisposable
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
+            // Stopping capture ends the queue consumer.
         }
         catch (Exception error)
         {

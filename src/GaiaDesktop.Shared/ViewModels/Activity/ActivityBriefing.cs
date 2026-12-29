@@ -72,12 +72,20 @@ public sealed class ActivityBriefing(ActivityDestination destination, ActivityCo
         _ => $"{state.Total} updates"
     };
 
-    public string Partial => CanMark ? "" :
-        $"Briefing incomplete. Couldn’t check {string.Join(", ", state.Partial.Select(SourceName))}. " +
-        (state.Partial.Contains("insight")
-            ? "Review Connected sources in Insights settings. Learned memory requires Memory learning to be on. "
-            : "") +
-        "Refresh before marking reviewed.";
+    public string Partial
+    {
+        get
+        {
+            if (CanMark)
+                return "";
+
+            return $"Briefing incomplete. Couldn’t check {string.Join(", ", state.Partial.Select(SourceName))}. " +
+                (state.Partial.Contains("insight")
+                    ? "Review Connected sources in Insights settings. Learned memory requires Memory learning to be on. "
+                    : "") +
+                "Refresh before marking reviewed.";
+        }
+    }
 
     private static string SourceName(string source) => source == "insight" ? "Insights" : source;
 
@@ -107,9 +115,19 @@ public sealed class ActivityBriefing(ActivityDestination destination, ActivityCo
 
     public string LessonsTitle => $"Outcomes ({state.Lessons.Count})  ·  Suggestions ({state.Suggestions.Count})";
 
-    public string LearningNote => !state.Learning ? "Turn on learning in Alerts & learning to get suggestions from future outcomes here."
-        : state.Lessons.Count == 0 && state.Suggestions.Count == 0 ? "New outcomes will appear here."
-        : "Review what GAIA learned. Forget individual outcomes or turn off learning to clear them all.";
+    public string LearningNote
+    {
+        get
+        {
+            if (!state.Learning)
+                return "Turn on learning in Alerts & learning to get suggestions from future outcomes here.";
+
+            if (state.Lessons.Count == 0 && state.Suggestions.Count == 0)
+                return "New outcomes will appear here.";
+
+            return "Review what GAIA learned. Forget individual outcomes or turn off learning to clear them all.";
+        }
+    }
 
     public bool HasPlan => state.Plan != null;
 
@@ -133,8 +151,19 @@ public sealed record ObjectiveRow(ActivityObjective Goal, bool Enabled)
 {
     public string? LinkedGoal { get; init; }
 
-    public string Link => Goal.InsightGoalId == null ? "" : LinkedGoal == null
-        ? "Linked Insights goal · review its availability" : $"Insights goal · {LinkedGoal}";
+    public string Link
+    {
+        get
+        {
+            if (Goal.InsightGoalId == null)
+                return "";
+
+            if (LinkedGoal == null)
+                return "Linked Insights goal · review its availability";
+
+            return $"Insights goal · {LinkedGoal}";
+        }
+    }
 
     public string Progress => $"{ActivityRow.Label(Goal.Status)}  ·  {Goal.Completed} of {Goal.Milestones.Count} " +
         (Goal.Milestones.Count == 1 ? "milestone" : "milestones") +
@@ -246,9 +275,21 @@ public sealed record RoutineRevisionRow(ActivityRoutineVersion Entry)
     public IReadOnlyList<ActivityRoutineParameter> Defaults { get; } =
         (Entry.Parameters ?? []).Where(field => !string.IsNullOrWhiteSpace(field.Value)).ToList();
 
-    public string DefaultsLabel => Defaults.Count == 0
-        ? Entry.Parameters == null ? "Defaults unavailable for this version" : "No saved defaults"
-        : $"Saved defaults ({Defaults.Count})";
+    public string DefaultsLabel
+    {
+        get
+        {
+            if (Defaults.Count == 0)
+            {
+                if (Entry.Parameters == null)
+                    return "Defaults unavailable for this version";
+
+                return "No saved defaults";
+            }
+
+            return $"Saved defaults ({Defaults.Count})";
+        }
+    }
 }
 
 /// <summary>Retain unsent edits while the same plan remains current in the same destination.</summary>

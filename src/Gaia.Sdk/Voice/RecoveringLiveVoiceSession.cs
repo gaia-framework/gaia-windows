@@ -228,6 +228,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         }
         catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
         {
+            // Disposal cancels the final control wait.
         }
         catch (Exception error)
         {

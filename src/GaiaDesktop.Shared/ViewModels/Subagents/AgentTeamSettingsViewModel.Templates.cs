@@ -79,7 +79,10 @@ public sealed partial class AgentTeamSettingsViewModel
             projectsLoaded = true;
             OnPropertyChanged(nameof(SavedTeams));
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A superseded project list must not replace the current choices.
+        }
         catch (Exception)
         {
             if (!token.IsCancellationRequested) Notice = "Couldn’t load projects. Existing project selections will be preserved.";

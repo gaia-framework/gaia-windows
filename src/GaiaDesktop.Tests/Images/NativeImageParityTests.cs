@@ -12,6 +12,25 @@ namespace GaiaDesktop.Tests;
 
 public sealed class NativeImageParityTests
 {
+    [Theory]
+    [InlineData("script")]
+    [InlineData("style")]
+    public void LayerEditorAllowsItsBundledContentUnderThePinnedPolicy(string tag)
+    {
+        var page = File.ReadAllText(LayerEditorPath()).ReplaceLineEndings("\n");
+        var opening = $"<{tag}>";
+        var start = page.IndexOf(opening, StringComparison.Ordinal);
+        var end = page.IndexOf($"</{tag}>", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start + opening.Length);
+
+        var content = System.Text.Encoding.UTF8.GetBytes(page[(start + opening.Length)..end]);
+        var hash = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(content));
+        Assert.Contains($"{tag}-src 'sha256-{hash}'", page, StringComparison.Ordinal);
+    }
+
+    private static string LayerEditorPath([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", "..", "GaiaDesktop.WinUI", "Assets", "LayerEditor", "gaia-layer-editor.html"));
+
     [Fact]
     public void PaintAndEraseAreBoundedOnTheSourceGrid()
     {

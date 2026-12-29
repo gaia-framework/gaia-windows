@@ -38,8 +38,13 @@ public sealed partial class WatcherDetailsDialog : ContentDialog
         var edit = rule ? WatcherAction.DeviceRules : WatcherAction.Edit;
         var editLabel = rule ? "Open device rule" : "Edit watcher";
         var toggleLabel = watcher.Status == "active" ? "Pause" : "Resume";
-        var primary = completed && !rule ? WatcherAction.WatchAgain :
-            watcher.Status is "paused" or "needs_attention" ? WatcherAction.Toggle : edit;
+        WatcherAction primary;
+        if (completed && !rule)
+            primary = WatcherAction.WatchAgain;
+        else if (watcher.Status is "paused" or "needs_attention")
+            primary = WatcherAction.Toggle;
+        else
+            primary = edit;
         PrimaryButtonText = primary switch {
             WatcherAction.WatchAgain => "Watch again",
             WatcherAction.Toggle => toggleLabel,

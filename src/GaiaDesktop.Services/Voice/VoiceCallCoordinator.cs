@@ -12,14 +12,14 @@ public sealed class VoiceCallCoordinator(InsightVoiceOffer? insightOffer = null)
             insightOffer?.Begin(conversationId, sessionId, audio, token);
     }
 
-    public void CancelInsightOffer() => insightOffer?.Stop();
-
     public void StartInsightOffer(string conversationId, string sessionId, Shared.Services.Audio.IAudioSessionService audio,
         Action<InsightBriefingRequest?> display, CancellationToken token)
     {
         if (IsActive)
             insightOffer?.Begin(conversationId, sessionId, audio, token, display);
     }
+
+    public void CancelInsightOffer() => insightOffer?.Stop();
 
     private readonly object gate = new();
     private object? replayOwner;
@@ -144,6 +144,7 @@ public sealed class VoiceCallCoordinator(InsightVoiceOffer? insightOffer = null)
         }
         catch (TimeoutException)
         {
+            // Clip updates are optional. Resume polling after the bounded wait.
         }
         finally
         {

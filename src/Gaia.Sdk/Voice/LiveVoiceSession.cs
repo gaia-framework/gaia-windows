@@ -28,6 +28,11 @@ internal sealed class VoiceSendException(string reason, long queuedBytes, double
 /// <summary>GAIA Live v1. One bounded sender owns the socket; capture and UI never run on its receive loop.</summary>
 internal sealed class LiveVoiceSession : ILiveVoiceSession
 {
+    private const string EpochKey = "epoch";
+    private const string GenerationKey = "generation";
+    private const string ReadyEvent = "voice.session.ready";
+    private const string SessionIdKey = "sessionId";
+
     private sealed record Write(
         byte[] Bytes,
         bool Audio,
@@ -538,13 +543,13 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
                 var type = root.GetProperty("type").GetString();
 
-                if (_closing && type is "voice.session.ready" or "voice.session.media" or "voice.session.media.state" or "voice.audio.delta")
+                if (_closing && type is ReadyEvent or "voice.session.media" or "voice.session.media.state" or "voice.audio.delta")
                     continue;
 
-                if (SessionId == null && type is not ("voice.session.ready" or "voice.session.media" or "voice.error"))
+                if (SessionId == null && type is not (ReadyEvent or "voice.session.media" or "voice.error"))
                     continue;
 
-                if (SessionId != null && (root.GetProperty("sessionId").GetString() != SessionId || root.GetProperty("epoch").GetInt32() != _epoch || root.GetProperty("generation").GetInt32() != _generation))
+                if (SessionId != null && (root.GetProperty(SessionIdKey).GetString() != SessionId || root.GetProperty(EpochKey).GetInt32() != _epoch || root.GetProperty(GenerationKey).GetInt32() != _generation))
                     continue;
 
                 if (root.TryGetProperty("sequence", out var receivedSequence) && receivedSequence.GetInt64() <= _eventSequence)
@@ -561,7 +566,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                     _mediaGeneration = grant.MediaGeneration;
                 }
 
-                if (type == "voice.session.ready")
+                if (type == ReadyEvent)
                 {
                     if (_closing || _established)
                         continue;
@@ -571,7 +576,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                     _established = true;
                 }
 
-                if (SessionId != null && (root.GetProperty("sessionId").GetString() != SessionId || root.GetProperty("epoch").GetInt32() != _epoch || root.GetProperty("generation").GetInt32() != _generation))
+                if (SessionId != null && (root.GetProperty(SessionIdKey).GetString() != SessionId || root.GetProperty(EpochKey).GetInt32() != _epoch || root.GetProperty(GenerationKey).GetInt32() != _generation))
                     continue;
 
                 if (root.TryGetProperty("sequence", out var sequence))
@@ -582,7 +587,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                     _eventSequence = sequence.GetInt64();
                 }
 
-                if (_closing && type is "voice.audio.delta" or "voice.session.ready")
+                if (_closing && type is "voice.audio.delta" or ReadyEvent)
                     continue;
 
                 if (SessionId != null && root.TryGetProperty("commandId", out var commandId) && commandId.ValueKind == JsonValueKind.String && _pending.TryGetValue(commandId.GetString()!, out var pending))
@@ -615,16 +620,16 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
 
     private void SetIdentity(JsonElement root)
     {
-        SessionId = root.GetProperty("sessionId").GetString();
-        _epoch = root.GetProperty("epoch").GetInt32();
-        _generation = root.GetProperty("generation").GetInt32();
+        SessionId = root.GetProperty(SessionIdKey).GetString();
+        _epoch = root.GetProperty(EpochKey).GetInt32();
+        _generation = root.GetProperty(GenerationKey).GetInt32();
     }
 
     private VoiceMediaGrantDto ValidateMediaGrant(JsonElement root)
     {
         var grant = root.GetProperty("payload").GetProperty("grant").Deserialize<VoiceMediaGrantDto>(GaiaJson.Options);
 
-        if (!_configured || !_rtcSupported || grant == null || grant.Transport != "webrtc" || grant.MediaGeneration < 1 || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty("sessionId").GetString()) || (_recoverSessionId != null && root.GetProperty("sessionId").GetString() != _recoverSessionId) || root.GetProperty("epoch").GetInt32() < 1 || root.GetProperty("generation").GetInt32() < 1 || !Uri.TryCreate(grant.Url, UriKind.Absolute, out var url) || url.Scheme is not ("ws" or "wss") || !string.IsNullOrEmpty(url.UserInfo) || !string.IsNullOrEmpty(url.Fragment) || new[]
+        if (!_configured || !_rtcSupported || grant == null || grant.Transport != "webrtc" || grant.MediaGeneration < 1 || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty(SessionIdKey).GetString()) || (_recoverSessionId != null && root.GetProperty(SessionIdKey).GetString() != _recoverSessionId) || root.GetProperty(EpochKey).GetInt32() < 1 || root.GetProperty(GenerationKey).GetInt32() < 1 || !Uri.TryCreate(grant.Url, UriKind.Absolute, out var url) || url.Scheme is not ("ws" or "wss") || !string.IsNullOrEmpty(url.UserInfo) || !string.IsNullOrEmpty(url.Fragment) || new[]
         {
             grant.Token,
             grant.Room,
@@ -644,7 +649,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         var model = payload.GetProperty("model");
         var audio = model.GetProperty("audio");
 
-        if (!_configured || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty("sessionId").GetString()) || (_recoverSessionId != null && root.GetProperty("sessionId").GetString() != _recoverSessionId) || root.GetProperty("epoch").GetInt32() < 1 || root.GetProperty("generation").GetInt32() < 1 || model.GetProperty("id").GetString() != _modelId || model.GetProperty("runtime").GetString() != "live" || model.GetProperty("protocolVersion").GetInt32() != 1 || model.GetProperty("websocketRoute").GetString() != "/live" || audio.GetProperty("encoding").GetString() != "pcm16le" || audio.GetProperty("sampleRate").GetInt32() != 24000 || audio.GetProperty("channels").GetInt32() != 1 || (_voice != null && payload.GetProperty("voice").GetString() != _voice))
+        if (!_configured || root.GetProperty("conversationId").GetString() != _conversationId || string.IsNullOrWhiteSpace(root.GetProperty(SessionIdKey).GetString()) || (_recoverSessionId != null && root.GetProperty(SessionIdKey).GetString() != _recoverSessionId) || root.GetProperty(EpochKey).GetInt32() < 1 || root.GetProperty(GenerationKey).GetInt32() < 1 || model.GetProperty("id").GetString() != _modelId || model.GetProperty("runtime").GetString() != "live" || model.GetProperty("protocolVersion").GetInt32() != 1 || model.GetProperty("websocketRoute").GetString() != "/live" || audio.GetProperty("encoding").GetString() != "pcm16le" || audio.GetProperty("sampleRate").GetInt32() != 24000 || audio.GetProperty("channels").GetInt32() != 1 || (_voice != null && payload.GetProperty("voice").GetString() != _voice))
             throw new InvalidDataException("The effective voice session configuration is incompatible.");
 
         if (model.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Object)
@@ -682,6 +687,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         }
         catch (OperationCanceledException)
         {
+            // A close acknowledgement is optional once the shutdown deadline expires.
         }
         finally
         {

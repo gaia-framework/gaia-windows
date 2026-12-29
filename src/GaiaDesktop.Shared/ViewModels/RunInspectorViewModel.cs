@@ -118,7 +118,10 @@ public sealed partial class RunInspectorViewModel(IRunsClient runs, RunExperienc
 
         if (_history.Contains(id))
         {
-            while (_history.Pop() != id) { }
+            while (_history.Pop() != id)
+            {
+                // Discard intervening entries so Back returns to the parent run.
+            }
         }
         else
         {

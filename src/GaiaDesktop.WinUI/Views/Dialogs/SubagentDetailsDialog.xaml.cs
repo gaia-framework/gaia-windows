@@ -231,7 +231,10 @@ public sealed partial class SubagentDetailsDialog : ContentDialog, INotifyProper
             while (await timer.WaitForNextTickAsync(lifetime.Token))
                 await refreshOverview(lifetime.Token);
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            // Closing the details dialog cancels the overview request.
+        }
     }
 
     private void ViewportChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateViewportLayout();
@@ -278,7 +281,10 @@ public sealed partial class SubagentDetailsDialog : ContentDialog, INotifyProper
         if (artifactData == null || sender is not Button { Tag: string mediaId } button || string.IsNullOrWhiteSpace(mediaId)) return;
         button.IsEnabled = false;
         try { await artifactData.DownloadArtifactAsync(mediaId, lifetime.Token); ArtifactNotice.Text = ""; }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            // Closing the details dialog stops the download.
+        }
         catch (Exception exception) { if (!lifetime.IsCancellationRequested) ArtifactNotice.Text = exception.Message; }
         finally { button.IsEnabled = true; }
         ArtifactNotice.Visibility = string.IsNullOrEmpty(ArtifactNotice.Text) ? Visibility.Collapsed : Visibility.Visible;

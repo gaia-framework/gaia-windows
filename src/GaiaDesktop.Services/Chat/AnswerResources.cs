@@ -16,16 +16,18 @@ public sealed class AnswerResources(HttpClient http, IGaiaEndpointProvider endpo
     IGaiaAuthRefreshHandler refresh, IScheduledTasksService tasks, IMediaClient media, IConnectedDevicesClient devices)
     : GaiaApiClient(http, endpoint, tokens, refresh)
 {
+    private const string ImageKind = "image";
+
     private readonly AnswerRequestScope scope = new(endpoint, tokens);
 
     public static bool Playable(MediaDto item, bool imageOnly)
     {
-        if (item.Status != "ready" || item.Type is not ("image" or "video" or "audio") ||
-            imageOnly && item.Type != "image" || !item.MimeType.StartsWith(item.Type + "/", StringComparison.OrdinalIgnoreCase) ||
+        if (item.Status != "ready" || item.Type is not (ImageKind or "video" or "audio") ||
+            imageOnly && item.Type != ImageKind || !item.MimeType.StartsWith(item.Type + "/", StringComparison.OrdinalIgnoreCase) ||
             !Uri.TryCreate(item.SignedUrl, UriKind.Absolute, out var url) || url.UserInfo.Length > 0 ||
             !(url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)) return false;
 
-        return item.Type != "image" || item.MimeType.ToUpperInvariant() is
+        return item.Type != ImageKind || item.MimeType.ToUpperInvariant() is
             "IMAGE/PNG" or "IMAGE/JPEG" or "IMAGE/JPG" or "IMAGE/WEBP" or "IMAGE/GIF" or "IMAGE/AVIF";
     }
 
@@ -43,15 +45,20 @@ public sealed class AnswerResources(HttpClient http, IGaiaEndpointProvider endpo
             case "devices":
                 var fleet = await devices.ListDevicesAsync(cancellationToken);
                 return new([.. fleet.Select(d => new AnswerResource(d.Label ?? d.DeviceName ?? d.DeviceKind ?? "Connected device", $"{d.Status} · {d.Platform}"))]);
-            case "image":
+            case ImageKind:
             case "media":
-                var page = await media.ListMediaAsync(new() { Type = kind == "image" ? "image" : null, Limit = 25, Cursor = cursor }, cancellationToken);
-                return new([.. page.Items.Where(i => Playable(i, kind == "image")).Select(i =>
+                var page = await media.ListMediaAsync(new() { Type = kind == ImageKind ? ImageKind : null, Limit = 25, Cursor = cursor }, cancellationToken);
+                return new([.. page.Items.Where(i => Playable(i, kind == ImageKind)).Select(i =>
                     new AnswerResource(i.FileName, i.Type, Source: new(i.SignedUrl)))], page.NextCursor);
             case "workflows":
                 var flow = await GetJsonAsync<Workflows>("/workflows?limit=25" + query, cancellationToken);
                 return new([.. flow.WorkflowsList.Select(f => new AnswerResource(f.Name,
-                    f.Status == "archived" ? "Archived" : f.PublishedVersion.HasValue ? "Published" : "Draft"))], flow.NextCursor);
+                    f.Status switch
+                    {
+                        "archived" => "Archived",
+                        _ when f.PublishedVersion.HasValue => "Published",
+                        _ => "Draft"
+                    }))], flow.NextCursor);
             case "approvals":
                 var activity = await GetJsonAsync<Activity>("/me/activity?section=now" + query, cancellationToken);
                 return new([.. activity.Items.Where(a => a.Source == "run" && a.Status == "waiting_for_approval" &&

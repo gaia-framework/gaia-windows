@@ -180,8 +180,12 @@ public sealed class InsightContinuityPanel
                 _ => false
             }).Select(suggestion => new InsightSuggestionCard(suggestion)).ToList() : [];
         Reflections = data.Reflections.Where(text => !string.IsNullOrWhiteSpace(text)).ToList();
-        CatchUpNote = Groups.Count > 0 || HasSituations ? "" : data.SmartCatchUp
-            ? "No related updates to group right now." : "Turn on Smart catch up to see related updates together.";
+        if (Groups.Count > 0 || HasSituations)
+            CatchUpNote = "";
+        else if (data.SmartCatchUp)
+            CatchUpNote = "No related updates to group right now.";
+        else
+            CatchUpNote = "Turn on Smart catch up to see related updates together.";
 
         var canReview = saved.ReflectOnFeedback == true && saved.Personalize &&
             saved.Sources.Contains("identity") && saved.Sources.Contains("learned");
@@ -264,8 +268,19 @@ public sealed class InsightContinuityPanel
 
     public bool CanCreate => Goals.Count < 12;
 
-    public string GoalNote => Goals.Count == 0 ? "Add a goal with milestones to follow progress in this view."
-        : CanCreate ? "" : "This view has 12 goals. Delete one before adding another.";
+    public string GoalNote
+    {
+        get
+        {
+            if (Goals.Count == 0)
+                return "Add a goal with milestones to follow progress in this view.";
+
+            if (CanCreate)
+                return "";
+
+            return "This view has 12 goals. Delete one before adding another.";
+        }
+    }
 
     public bool HasSignals => Signals.Count > 0;
 

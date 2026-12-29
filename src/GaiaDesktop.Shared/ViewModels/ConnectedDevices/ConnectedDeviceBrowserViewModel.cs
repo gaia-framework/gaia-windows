@@ -5,15 +5,17 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices;
 
 public sealed class ConnectedDeviceBrowserViewModel : ObservableObject
 {
+    private const string AnyStatusLabel = "Any status";
+
     private IReadOnlyList<ConnectedDeviceViewModel> _devices = [];
     private string _search = string.Empty;
-    private string _status = "Any status";
+    private string _status = AnyStatusLabel;
     private string _sort = "Status and activity";
     private bool _attentionOnly;
 
     public ConnectedDeviceBrowserViewModel()
     {
-        ClearFiltersCommand = new RelayCommand(() => { Search = string.Empty; Status = "Any status"; AttentionOnly = false; });
+        ClearFiltersCommand = new RelayCommand(() => { Search = string.Empty; Status = AnyStatusLabel; AttentionOnly = false; });
         ToggleDetailsCommand = new RelayCommand(() =>
         {
             var expand = !VisibleDevices.All(device => device.DetailsExpanded);
@@ -25,11 +27,11 @@ public sealed class ConnectedDeviceBrowserViewModel : ObservableObject
     public string Status { get => _status; set { if (SetProperty(ref _status, value)) Refresh(); } }
     public string Sort { get => _sort; set { if (SetProperty(ref _sort, value)) Refresh(); } }
     public bool AttentionOnly { get => _attentionOnly; set { if (SetProperty(ref _attentionOnly, value)) Refresh(); } }
-    public IReadOnlyList<string> Statuses { get; } = ["Any status", "Online", "Offline"];
+    public IReadOnlyList<string> Statuses { get; } = [AnyStatusLabel, "Online", "Offline"];
     public IReadOnlyList<string> Sorts { get; } = ["Status and activity", "Name (A–Z)", "Last seen (newest first)", "Needs attention first"];
     public IRelayCommand ClearFiltersCommand { get; }
     public IRelayCommand ToggleDetailsCommand { get; }
-    public bool HasFilters => !string.IsNullOrWhiteSpace(Search) || Status != "Any status" || AttentionOnly;
+    public bool HasFilters => !string.IsNullOrWhiteSpace(Search) || Status != AnyStatusLabel || AttentionOnly;
     public bool HasNoResults => VisibleDevices.Count == 0;
     public string ResultsText => $"{VisibleDevices.Count} {(VisibleDevices.Count == 1 ? "device" : "devices")} shown";
     public string EmptyTitle => HasFilters ? "No devices match these filters" : "No connected devices";
@@ -42,7 +44,7 @@ public sealed class ConnectedDeviceBrowserViewModel : ObservableObject
         {
             var devices = _devices.Where(device =>
                 (string.IsNullOrWhiteSpace(Search) || device.SearchText.Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)) &&
-                (Status == "Any status" || string.Equals(device.Status, Status, StringComparison.OrdinalIgnoreCase)) &&
+                (Status == AnyStatusLabel || string.Equals(device.Status, Status, StringComparison.OrdinalIgnoreCase)) &&
                 (!AttentionOnly || device.DegradedComponentCount > 0));
             return (Sort switch
             {

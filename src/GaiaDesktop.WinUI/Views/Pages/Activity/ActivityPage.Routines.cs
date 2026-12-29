@@ -12,6 +12,8 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class ActivityPage
 {
+    private const string CancelLabel = "Cancel";
+
     private static ComboBox? ObjectiveLink(StackPanel panel, ActivityBriefing reviewed)
     {
         if (!reviewed.CanConfigure || reviewed.State.LinkableGoals is not { Count: > 0 } choices)
@@ -67,7 +69,7 @@ public sealed partial class ActivityPage
         panel.Children.Add(routines);
         panel.Children.Add(Note("Routine suggestions also need outcome learning in Alerts & learning."));
 
-        if (await ShowAsync("Planning options", panel, "Save", "Cancel") && limit.SelectedIndex >= 0)
+        if (await ShowAsync("Planning options", panel, "Save", CancelLabel) && limit.SelectedIndex >= 0)
         {
             var change = ActivityChange.Planning(plans.IsOn, revisions.IsOn && limit.SelectedIndex > 0,
                 routines.IsOn, limit.SelectedIndex);
@@ -182,7 +184,7 @@ public sealed partial class ActivityPage
         panel.Children.Add(Note("Check each value before creating a draft. If any value is blank, you’ll get a manual checklist. Saved defaults stay unchanged."));
         var fields = ParameterFields(panel, routine);
         AddAdvice(panel, reviewed, next => reviewed = next, routine: routine);
-        if (await ShowAsync("Use routine", panel, "Create draft", "Cancel", () => ValidateFields(fields)))
+        if (await ShowAsync("Use routine", panel, "Create draft", CancelLabel, () => ValidateFields(fields)))
             await CreateDraftAsync(reviewed, ActivityChange.UseRoutine(routine.Id, ReadFields(fields)));
     }
 
@@ -209,7 +211,7 @@ public sealed partial class ActivityPage
         var fields = ParameterFields(panel, routine);
         AddAdvice(panel, reviewed, next => reviewed = next, routine: routine);
         panel.Children.Add(Note("Changes create a new version and clear any draft based on this routine. Existing assignments keep their settings."));
-        if (!await ShowAsync("Edit routine", panel, "Save version", "Cancel",
+        if (!await ShowAsync("Edit routine", panel, "Save version", CancelLabel,
             () => Valid(nameError, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : "") && ValidateFields(fields)))
             return;
 
@@ -280,7 +282,7 @@ public sealed partial class ActivityPage
         }
 
         panel.Children.Add(versions);
-        if (await ShowAsync("Routine versions", panel, "Restore", "Cancel") && Choice() is int restore)
+        if (await ShowAsync("Routine versions", panel, "Restore", CancelLabel) && Choice() is int restore)
             await ChangeAsync(reviewed, ActivityChange.RestoreRoutine(row.Routine.Id, current, restore));
     }
 }

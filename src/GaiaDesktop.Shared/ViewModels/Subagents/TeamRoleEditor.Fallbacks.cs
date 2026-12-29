@@ -63,8 +63,8 @@ public sealed partial class TeamRoleEditor
             .Select(model => model.Id).ToHashSet(StringComparer.Ordinal);
         availableModelIds = eligible;
         var current = FallbackChoices.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var id in eligible.Order(StringComparer.OrdinalIgnoreCase))
-            if (!current.Contains(id)) FallbackChoices.Add(new(id, id));
+        foreach (var id in eligible.Order(StringComparer.OrdinalIgnoreCase).Where(id => !current.Contains(id)))
+            FallbackChoices.Add(new(id, id));
 
         OnPropertyChanged(nameof(FallbackNotice));
     }

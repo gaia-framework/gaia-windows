@@ -134,12 +134,10 @@ public sealed class ConversationRunMetadata : IDisposable
                         lock (_gate)
                         {
                             token.ThrowIfCancellationRequested();
-                            foreach (var run in history.Where(run => run.ConversationId == _conversationId && !string.IsNullOrEmpty(run.Id)))
+                            foreach (var run in history.Where(run => run.ConversationId == _conversationId
+                                && !string.IsNullOrEmpty(run.Id) && !_pending.Contains(run.Id)))
                             {
-                                if (!_pending.Contains(run.Id))
-                                {
-                                    _runs[run.Id] = run;
-                                }
+                                _runs[run.Id] = run;
                             }
 
                             _hydrated = true;

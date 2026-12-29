@@ -131,6 +131,7 @@ public sealed class VoiceInputViewModel(IVoiceSessionDataService? data, IImageFi
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            // Cancelling attachment selection leaves existing images intact.
         }
         catch (Exception exception)
         {
@@ -177,6 +178,7 @@ public sealed class VoiceInputViewModel(IVoiceSessionDataService? data, IImageFi
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            // The caller cancelled the pending clipboard upload.
         }
         catch (Exception exception)
         {

@@ -62,7 +62,7 @@ public sealed partial class LiveCallViewModel
 
         // Recovery snapshots and typed messages never enter this path.
         if (!payload.TryGetProperty("entry", out var entry) || entry.ValueKind != JsonValueKind.Object ||
-            RequestText(entry, "sessionId") is { } session && session != SessionId)
+            RequestText(entry, "sessionId") is { } entrySession && entrySession != SessionId)
             return true;
 
         return !pending.Observe(RequestText(entry, "speaker") ?? "", RequestText(entry, "id") ?? "",

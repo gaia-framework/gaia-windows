@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
 {
     public sealed partial class ConnectedDeviceViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
+        private const string MissingValueLabel = "Not reported";
+
         private readonly ConnectedDevice _device;
         private readonly List<ConnectedDeviceEventViewModel> _recentEvents;
 
@@ -24,7 +26,19 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
         public string Status => _device.Status;
         public string RuntimeName => GetRuntimeName(_device.ClientKind);
         public string StatusText => CultureInfo.InvariantCulture.TextInfo.ToTitleCase((_device.Status ?? "offline").Replace("_", " "));
-        public int StatusSortRank => IsOnline ? 0 : IsRevoked ? 2 : 1;
+        public int StatusSortRank
+        {
+            get
+            {
+                if (IsOnline)
+                    return 0;
+
+                if (IsRevoked)
+                    return 2;
+
+                return 1;
+            }
+        }
         public bool IsOnline => string.Equals(_device.Status, "online", StringComparison.OrdinalIgnoreCase);
         public bool IsRevoked => string.Equals(_device.Status, "revoked", StringComparison.OrdinalIgnoreCase);
         public string PlatformText => FirstNonEmpty(_device.Platform, "Unknown platform");
@@ -45,7 +59,7 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
             PhysicalLinkText,
         }.Where(value => !string.IsNullOrWhiteSpace(value)));
 
-        public string WorkingDirectory => FirstNonEmpty(ActiveConnection?.WorkingDirectory, _device.DefaultWorkingDirectory, "Not reported");
+        public string WorkingDirectory => FirstNonEmpty(ActiveConnection?.WorkingDirectory, _device.DefaultWorkingDirectory, MissingValueLabel);
         public string ShortWorkingDirectory => CompactPath(WorkingDirectory, 48);
         public string AllowedRoots => FormatRoots(ActiveConnection?.AllowedRoots ?? _device.DefaultAllowedRoots);
         public string PrimaryRootSummary => FormatPrimaryRoot(ActiveConnection?.AllowedRoots ?? _device.DefaultAllowedRoots);
@@ -64,20 +78,53 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
         public bool HasHealth => _device.Health != null;
         public string HealthHeartbeat => FormatDate(_device.Health?.LastHeartbeatAt ?? _device.Health?.LastSeenAt);
         public string HealthLastEvent => FormatDate(_device.Health?.LastEventAt);
-        public string HealthConnections => _device.Health == null ? "Not reported" : $"{_device.Health.ActiveConnectionCount} active, {_device.Health.RecentReconnectCount} reconnects in 24h";
+        public string HealthConnections => _device.Health == null ? MissingValueLabel : $"{_device.Health.ActiveConnectionCount} active, {_device.Health.RecentReconnectCount} reconnects in 24h";
         public string HealthLastIssue => _device.Health?.LastIssue == null ? "None" : $"{_device.Health.LastIssue.EventType} ({_device.Health.LastIssue.Severity})";
         public bool HasHealthLastIssue => _device.Health?.LastIssue != null;
         public int DegradedComponentCount => IsRevoked ? 0 : Components.Count(component => component.Status is "Degraded" or "Offline");
         public string ArtifactHealthText => _device.Health == null ? "Artifact staging not reported" : $"Pending artifacts: {_device.Health.ArtifactPendingCount}; staged bytes: {_device.Health.ArtifactPendingBytes:N0}; oldest: {FormatAge(_device.Health.ArtifactOldestPendingAgeMs)}";
-        public string EventDeliveryHealthText => _device.LatestConnection?.Metadata?.EventDeliveryHealth is not { } health ? "Event delivery not reported" : $"Event delivery: {(health.Overflowed ? "Overflowed" : "Healthy")}; pending {health.PendingCount}; queued bytes {health.PendingBytes:N0}; oldest {FormatAge(health.OldestPendingAgeMs)}";
+        public string EventDeliveryHealthText
+        {
+            get
+            {
+                if (_device.LatestConnection?.Metadata?.EventDeliveryHealth is not { } health)
+                    return "Event delivery not reported";
+
+                return $"Event delivery: {(health.Overflowed ? "Overflowed" : "Healthy")}; pending {health.PendingCount}; queued bytes {health.PendingBytes:N0}; oldest {FormatAge(health.OldestPendingAgeMs)}";
+            }
+        }
         public string LinuxRuntimeText => _device.LatestConnection?.Metadata?.Runtime is not { } runtime ? string.Empty : $"{runtime.Name} / {runtime.Instance} / {runtime.Profile} / {runtime.ExecutionIdentity} / {runtime.EffectiveUserClass} / {runtime.DisplayBackend}";
-        public string MqttProviderText => _device.MqttProvider == "azure_event_grid" ? "Azure Event Grid MQTT" : _device.Transport == "mqtt" ? "MQTT 5" : string.Empty;
+        public string MqttProviderText
+        {
+            get
+            {
+                if (_device.MqttProvider == "azure_event_grid")
+                    return "Azure Event Grid MQTT";
+
+                if (_device.Transport == "mqtt")
+                    return "MQTT 5";
+
+                return string.Empty;
+            }
+        }
         public string CreatedAt => FormatDate(_device.CreatedAt);
         public string ExpiresAt => FormatDate(_device.LatestConnection?.ExpiresAt);
         private static string FormatAge(long? milliseconds) => milliseconds.HasValue ? $"{Math.Max(0, milliseconds.Value) / 1000:N0}s" : "None";
         public string LastSeen => FormatDate(_device.LastSeenAt ?? _device.LatestConnection?.LastHeartbeatAt);
         public DateTimeOffset LastSeenSortValue => _device.LastSeenAt ?? _device.LatestConnection?.LastHeartbeatAt ?? _device.LatestConnection?.ConnectedAt ?? DateTimeOffset.MinValue;
-        public DateTimeOffset ActivitySortValue => LastSeenSortValue != DateTimeOffset.MinValue ? LastSeenSortValue : _device.UpdatedAt != default ? _device.UpdatedAt : _device.CreatedAt;
+        public DateTimeOffset ActivitySortValue
+        {
+            get
+            {
+                if (LastSeenSortValue != DateTimeOffset.MinValue)
+                    return LastSeenSortValue;
+
+                if (_device.UpdatedAt != default)
+                    return _device.UpdatedAt;
+
+                return _device.CreatedAt;
+            }
+        }
         public bool NeedsAttention => !IsRevoked && (!IsOnline || DegradedComponentCount > 0);
         public string ConnectedAt => FormatDate(_device.LatestConnection?.ConnectedAt);
         public string DisconnectedAt => FormatDate(_device.LatestConnection?.DisconnectedAt);
@@ -95,14 +142,14 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
 
         private static string FirstNonEmpty(params string?[] values)
         {
-            return values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "Not reported";
+            return values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? MissingValueLabel;
         }
 
         private static string FormatRoots(List<string>? roots)
         {
             if (roots == null || roots.Count == 0)
             {
-                return "Not reported";
+                return MissingValueLabel;
             }
 
             return string.Join(Environment.NewLine, roots);
@@ -297,7 +344,7 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
         {
             if (roots == null || roots.Count == 0)
             {
-                return "Not reported";
+                return MissingValueLabel;
             }
 
             var suffix = roots.Count > 1 ? $" +{roots.Count - 1}" : string.Empty;
@@ -306,7 +353,7 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
 
         private static string CompactPath(string path, int maxLength)
         {
-            if (string.IsNullOrWhiteSpace(path) || path == "Not reported" || path.Length <= maxLength)
+            if (string.IsNullOrWhiteSpace(path) || path == MissingValueLabel || path.Length <= maxLength)
             {
                 return path;
             }
@@ -317,7 +364,7 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
 
         private static string FormatDate(DateTimeOffset? value)
         {
-            return value?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "Not reported";
+            return value?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? MissingValueLabel;
         }
     }
 
@@ -375,9 +422,45 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
         public bool IsActuator { get; }
         public bool IsAvailable { get; }
         public string StatusText { get; }
-        public string BackgroundColor => !IsAvailable ? "#2B2F36" : IsActuator ? "#1F4F4A" : "#3A3E46";
-        public string BorderColor => !IsAvailable ? "#4B5563" : IsActuator ? "#2DD4BF" : "#59616E";
-        public string TextColor => !IsAvailable ? "#94A3B8" : IsActuator ? "#99F6E4" : "#D6DEE8";
+        public string BackgroundColor
+        {
+            get
+            {
+                if (!IsAvailable)
+                    return "#2B2F36";
+
+                if (IsActuator)
+                    return "#1F4F4A";
+
+                return "#3A3E46";
+            }
+        }
+        public string BorderColor
+        {
+            get
+            {
+                if (!IsAvailable)
+                    return "#4B5563";
+
+                if (IsActuator)
+                    return "#2DD4BF";
+
+                return "#59616E";
+            }
+        }
+        public string TextColor
+        {
+            get
+            {
+                if (!IsAvailable)
+                    return "#94A3B8";
+
+                if (IsActuator)
+                    return "#99F6E4";
+
+                return "#D6DEE8";
+            }
+        }
     }
 
     public sealed class ConnectedDeviceComponentViewModel
@@ -555,9 +638,21 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
         public string Id => _command.Id;
         public string? DeviceId => _command.DeviceId;
         public bool IsFailed => _command.Status is "error" or "failed" or "timeout" or "expired" or "blocked" or "canceled";
-        public string DeviceText => string.IsNullOrWhiteSpace(_command.DeviceLabel)
-            ? string.IsNullOrWhiteSpace(_command.DeviceId) ? "Unknown device" : _command.DeviceId!
-            : _command.DeviceLabel!;
+        public string DeviceText
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(_command.DeviceLabel))
+                {
+                    if (string.IsNullOrWhiteSpace(_command.DeviceId))
+                        return "Unknown device";
+
+                    return _command.DeviceId;
+                }
+
+                return _command.DeviceLabel;
+            }
+        }
         public string Action => string.IsNullOrWhiteSpace(_command.Action) ? "Unknown action" : _command.Action;
         public string Status => CultureInfo.InvariantCulture.TextInfo.ToTitleCase((_command.Status ?? "unknown").Replace("_", " "));
         public string Kind => _command.Kind == "embedded_command" ? "Embedded job" : "Action audit";
@@ -625,7 +720,7 @@ namespace GaiaDesktop.Shared.ViewModels.ConnectedDevices
         public string DeviceText => string.IsNullOrWhiteSpace(_rule.DeviceId)
             ? "Any device"
             : _devices.FirstOrDefault(device => string.Equals(device.Id, _rule.DeviceId, StringComparison.OrdinalIgnoreCase))?.Label
-                ?? _rule.DeviceId!;
+                ?? _rule.DeviceId;
         public IReadOnlyList<ConnectedDeviceRuleEffectBadgeViewModel> EffectBadges => _rule.Effects
             .Where(effect => effect.Enabled)
             .Select(effect => new ConnectedDeviceRuleEffectBadgeViewModel(effect.Type, effect.DelaySeconds))

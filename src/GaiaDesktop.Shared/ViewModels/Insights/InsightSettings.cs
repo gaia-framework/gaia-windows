@@ -154,10 +154,17 @@ public sealed partial class InsightSettings : ObservableObject
 
     public IReadOnlyList<InsightOption> Destinations { get; }
 
-    public string ScopeNote => Destinations.Count > 0
-        ? "Each project or assistant has its own private view. Switch views with the inbox filters." +
-            (HasReliability ? " Project alerts need separate permission under Important alerts." : " These updates don’t trigger personal alerts.")
-        : "No projects or assistants are available to add. Personal sources stay in your private inbox.";
+    public string ScopeNote
+    {
+        get
+        {
+            if (Destinations.Count > 0)
+                return "Each project or assistant has its own private view. Switch views with the inbox filters." +
+                    (HasReliability ? " Project alerts need separate permission under Important alerts." : " These updates don’t trigger personal alerts.");
+
+            return "No projects or assistants are available to add. Personal sources stay in your private inbox.";
+        }
+    }
 
     public IReadOnlyList<InsightOption> Categories { get; }
 
@@ -365,7 +372,10 @@ public sealed partial class InsightSettings : ObservableObject
             Push = CanChangePush && Push,
             Reliability = Reliability?.ToRequest()
         };
-        return HasFocus ? request with { FocusUntil = Enabled ? ResolveFocus() : null } : request;
+        if (HasFocus)
+            return request with { FocusUntil = Enabled ? ResolveFocus() : null };
+
+        return request;
     }
 
     private static string[] Selected(IEnumerable<InsightOption> options) =>

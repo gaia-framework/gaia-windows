@@ -127,17 +127,8 @@ internal static class MarkdownWidthCalculator
         while (!source.IsEmpty && width < maxWidth)
         {
             token.ThrowIfCancellationRequested();
-            // A wide completed word in a long open streaming line can establish
-            // the cap without copying and shaping the entire growing suffix.
-            if (double.IsFinite(maxWidth) && source.Length > 1024)
-            {
-                var prefix = source.Span[..1024];
-                if (prefix.IndexOfAny('\r', '\n') < 0 && prefix.LastIndexOfAny(' ', '\t') is > 0 and var boundary &&
-                    text.Measure(source[..boundary], face) >= maxWidth)
-                {
-                    return maxWidth;
-                }
-            }
+            if (PrefixReachesLimit(source, text, face, maxWidth))
+                return maxWidth;
 
             int end = source.Span.IndexOfAny('\r', '\n');
             if (end < 0)
@@ -150,5 +141,15 @@ internal static class MarkdownWidthCalculator
             source = source[(end + newlineLength)..];
         }
         return Math.Min(width, maxWidth);
+    }
+
+    private static bool PrefixReachesLimit(ReadOnlyMemory<char> source, MarkdownTextWidth text, MarkdownTextWidth.Typeface face, double maxWidth)
+    {
+        // A complete word can establish the cap before shaping the growing streaming suffix.
+        if (!double.IsFinite(maxWidth) || source.Length <= 1024) return false;
+
+        var prefix = source.Span[..1024];
+        return prefix.IndexOfAny('\r', '\n') < 0 && prefix.LastIndexOfAny(' ', '\t') is > 0 and var boundary
+            && text.Measure(source[..boundary], face) >= maxWidth;
     }
 }

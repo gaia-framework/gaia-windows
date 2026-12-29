@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -133,8 +135,8 @@ internal sealed partial class IdentityPageSmoke
         InsightsClient client)
     {
         var saved = await client.GetPreferencesAsync();
-        Require(!saved.Personalize && saved.Reliability?.LearnOutcomes == false &&
-            !saved.Push && !saved.Toast && !saved.Voice && vm.Continuity?.HasSignals == false,
+        Require(!saved.Personalize && !(saved.Reliability?.LearnOutcomes ?? true) &&
+            !saved.Push && !saved.Toast && !saved.Voice && !(vm.Continuity?.HasSignals ?? true),
             "Use a disposable owner with feedback learning and delivery off.");
         var rows = (await client.ListAsync()).Items.Where(item => item.Kind == "commitment" && item.State == "active"
             && item.Evidence is [{ Source: "memory" }, ..]).Take(4).ToList();

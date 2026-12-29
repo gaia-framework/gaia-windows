@@ -42,9 +42,19 @@ public sealed partial class InsightTimeZoneEditor : ObservableObject
         }
     }
 
-    public string DeviceNote => device == null
-        ? "Windows couldn’t match this device’s time zone. Choose a named zone or UTC."
-        : Zone != null && !Zone.HasSameRules(device) ? $"This device uses {device.Id}." : "";
+    public string DeviceNote
+    {
+        get
+        {
+            if (device == null)
+                return "Windows couldn’t match this device’s time zone. Choose a named zone or UTC.";
+
+            if (Zone != null && !Zone.HasSameRules(device))
+                return $"This device uses {device.Id}.";
+
+            return "";
+        }
+    }
 
     public bool HasDevice => device != null;
 

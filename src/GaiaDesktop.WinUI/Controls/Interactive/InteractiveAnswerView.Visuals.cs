@@ -96,7 +96,7 @@ public sealed partial class InteractiveAnswerView
                     if (values[i] <= 0) continue;
                     var sweep = 2 * Math.PI * values[i] / total;
                     var sector = new Polygon { Fill = color };
-                    Point Arc(double a, double radius) => new(90 + radius * Math.Cos(a), 90 + radius * Math.Sin(a));
+                    static Point Arc(double a, double radius) => new(90 + radius * Math.Cos(a), 90 + radius * Math.Sin(a));
                     int steps = Math.Max(2, (int)Math.Ceiling(70 * sweep));
                     for (int p = 0; p <= steps; p++) sector.Points.Add(Arc(angle + p * sweep / steps, selected == i ? 90 : 84));
                     for (int p = steps; p >= 0; p--) sector.Points.Add(Arc(angle + p * sweep / steps, 50));
@@ -162,8 +162,13 @@ public sealed partial class InteractiveAnswerView
                 var item = n.Items[index];
                 heading.Text = Join($"{index + 1}. {item.Label}", node.Kind == "timeline" ? item.Value : "");
                 if (details.Children.Count > 1) details.Children.RemoveAt(1);
-                var target = n.Kind != "diagram" ? -1 : item.Value.Trim().Length == 0 ? index + 1 :
-                    Array.FindIndex(n.Items, i => i.Label == item.Value.Trim());
+                int target;
+                if (n.Kind != "diagram")
+                    target = -1;
+                else if (item.Value.Trim().Length == 0)
+                    target = index + 1;
+                else
+                    target = Array.FindIndex(n.Items, i => i.Label == item.Value.Trim());
                 bool linked = target >= 0 && target < n.Items.Length;
                 body.Text = Join(item.Detail, !linked && n.Kind == "diagram" ? item.Value : "");
                 if (linked)
@@ -198,7 +203,13 @@ public sealed partial class InteractiveAnswerView
         {
             var custom = (current.Value.Length == 0 && current.Label.Contains('|') ? current.Label : current.Value).Split('|');
             bool extended = custom.Length is > 3 and <= 8 && current.Items.All(i => i.Detail.Split('|').Length == custom.Length - 2);
-            int width = extended ? custom.Length : custom.Length >= 3 || current.Items.Any(i => i.Detail.Length > 0) ? 3 : 2;
+            int width;
+            if (extended)
+                width = custom.Length;
+            else if (custom.Length >= 3 || current.Items.Any(i => i.Detail.Length > 0))
+                width = 3;
+            else
+                width = 2;
             string[] defaults = ["Item", "Value", "Details"];
             var rows = current.Items.Select(i => extended ? new[] { i.Label, i.Value }.Concat(i.Detail.Split('|')).ToArray()
                 : [i.Label, i.Value, i.Detail]).Where(row => row.Any(cell =>
@@ -243,9 +254,11 @@ public sealed partial class InteractiveAnswerView
             {
                 var label = labels[c] = c < custom.Length && custom[c].Trim().Length > 0 ? custom[c].Trim() : defaults[Math.Min(c, 2)];
                 var header = (Button)grid.Children[c];
-                header.Content = Text(label + (sort != c ? "" : descending ? " ↓" : " ↑"));
+                var sortArrow = descending ? " ↓" : " ↑";
+                header.Content = Text(label + (sort != c ? "" : sortArrow));
                 var action = sort == c && !descending ? "Sort descending" : "Sort ascending";
-                AutomationProperties.SetName(header, Join(label, sort != c ? "" : descending ? "Sorted descending" : "Sorted ascending"));
+                var sortDirection = descending ? "Sorted descending" : "Sorted ascending";
+                AutomationProperties.SetName(header, Join(label, sort != c ? "" : sortDirection));
                 AutomationProperties.SetHelpText(header, action);
                 ToolTipService.SetToolTip(header, action);
             }

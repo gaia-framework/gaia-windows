@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -14,6 +16,8 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string ParisZone = "Europe/Paris";
+
     private static async Task VerifyHorizonAsync(Window window, Frame frame, InsightsPage page,
         InsightsViewModel vm, InsightsClient client)
     {
@@ -52,7 +56,7 @@ internal sealed partial class IdentityPageSmoke
             scroll.ChangeView(null, scroll.ScrollableHeight * 0.63, null, true);
             await Shot(OpenDialog(frame)!, "estimated-work.png");
             Invoke(Desc<Button>(OpenDialog(frame)).First(button => button.Content as string == "Save goal"));
-            await Until(() => !vm.Busy && OpenDialog(frame) == null && vm.Continuity?.Goals.Any(g => g.Data.Title == title) == true);
+            await Until(() => !vm.Busy && OpenDialog(frame) == null && (vm.Continuity?.Goals.Any(g => g.Data.Title == title) ?? false));
             var snapshot = await client.GetContinuityAsync();
             var goal = snapshot.Goals.Single(g => g.Title == title);
             id = goal.Id;
@@ -93,7 +97,7 @@ internal sealed partial class IdentityPageSmoke
 
             var choice = (ComboBox)pane.FindName("BriefingChoice");
             var save = (Button)pane.FindName("SaveBriefing");
-            if (vm.Continuity.Briefings?.CanEnable == true)
+            if (vm.Continuity.Briefings?.CanEnable ?? false)
             {
                 previous = vm.Continuity;
                 choice.SelectedIndex = choice.SelectedIndex == 2 ? 1 : 2;
@@ -103,7 +107,7 @@ internal sealed partial class IdentityPageSmoke
                 Invoke(save);
                 await Until(() => !vm.Busy && vm.Continuity != previous);
                 var updated = await client.GetContinuityAsync();
-                Require(updated.SpokenBriefings == true && updated.BriefingLength == (choice.SelectedIndex == 2 ? "detailed" : "brief"),
+                Require((updated.SpokenBriefings ?? false) && updated.BriefingLength == (choice.SelectedIndex == 2 ? "detailed" : "brief"),
                     "Spoken briefing settings were not saved.");
                 Trace("Verified a spoken briefing preference through WinUI and the SDK.");
             }
@@ -111,11 +115,11 @@ internal sealed partial class IdentityPageSmoke
             if (initial.TimeZone != null)
             {
                 Invoke((Button)page.FindName("SettingsButton"));
-                await Until(() => !vm.Busy && vm.Settings?.TimeZone == "Europe/Paris");
+                await Until(() => !vm.Busy && vm.Settings?.TimeZone == ParisZone);
                 ((ComboBox)page.FindName("CompactSettings")).SelectedItem = "Delivery and escalation";
                 var preferences = (InsightPreferencesView)page.FindName("PreferencesEditor");
-                await Until(() => Desc<AutoSuggestBox>(preferences).Any(box => box.Text == "Europe/Paris"));
-                var search = Desc<AutoSuggestBox>(preferences).First(box => box.Text == "Europe/Paris");
+                await Until(() => Desc<AutoSuggestBox>(preferences).Any(box => box.Text == ParisZone));
+                var search = Desc<AutoSuggestBox>(preferences).First(box => box.Text == ParisZone);
                 search.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.25 });
                 await Shot(surface, "delivery-zone-light.png");
                 Trace("Opened Delivery settings and verified the shared time zone.");
@@ -183,13 +187,13 @@ internal sealed partial class IdentityPageSmoke
         Invoke(Desc<Button>(prompt).First(button => button.Content as string == "Save hours"));
         await Until(() => OpenDialog(frame) == null && !vm.Busy && vm.Continuity != before);
         var saved = await client.GetContinuityAsync();
-        Require(saved.WorkSchedule?.Any(day => day == new InsightWorkday(7, "22:00", "08:15")) == true &&
+        Require((saved.WorkSchedule?.Any(day => day == new InsightWorkday(7, "22:00", "08:15")) ?? false) &&
             vm.Continuity!.PlanningZone?.Id == (editor.ZoneEditor?.Zone?.Id ?? before.PlanningZone?.Id),
             "Weekly schedule did not persist.");
         if (editor.ZoneEditor != null)
         {
             var prefs = await client.GetPreferencesAsync();
-            Require(prefs.TimeZone == saved.TimeZone && prefs.TimeZone == "Europe/Paris",
+            Require(prefs.TimeZone == saved.TimeZone && prefs.TimeZone == ParisZone,
                 "Continuity and saved delivery settings disagree on the time zone.");
             Trace("Verified one zone for the overnight schedule, goal forecasts and delivery settings.");
         }
@@ -210,8 +214,8 @@ internal sealed partial class IdentityPageSmoke
             await Until(() => editor.DeviceNote == "" && search.Text == editor.Zone?.Id);
         }
 
-        search.Text = "Europe/Paris";
-        await Until(() => editor.Zone?.Id == "Europe/Paris" && prompt.IsPrimaryButtonEnabled);
+        search.Text = ParisZone;
+        await Until(() => editor.Zone?.Id == ParisZone && prompt.IsPrimaryButtonEnabled);
         Trace("Rejected a raw offset, checked the device zone and selected Europe/Paris.");
     }
 

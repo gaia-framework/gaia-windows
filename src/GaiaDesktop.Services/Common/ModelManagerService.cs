@@ -12,7 +12,6 @@ namespace GaiaDesktop.Services.Common
     {
         private readonly IModelService _modelService;
 
-        private List<string> _dynamicModels;
         private Dictionary<string, ModelInfo> _modelCatalog;
         private readonly object _lock = new object();
 
@@ -22,18 +21,10 @@ namespace GaiaDesktop.Services.Common
         {
             _modelService = modelService;
 
-            _dynamicModels = new List<string>();
             _modelCatalog = new Dictionary<string, ModelInfo>(StringComparer.OrdinalIgnoreCase);
         }
 
-        public async Task RefreshDynamicModelsAsync()
-        {
-            var apiModels = await FetchModelsFromApi();
-            lock (_lock)
-            {
-                _dynamicModels = apiModels;
-            }
-        }
+        public Task RefreshDynamicModelsAsync() => FetchModelsFromApi();
 
         public async Task<List<string>> FetchModelsFromApi()
         {

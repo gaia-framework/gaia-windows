@@ -121,7 +121,7 @@ namespace GaiaDesktop.Shared.ViewModels
             OnPropertyChanged(nameof(Answers));
         }
 
-        private string _id = string.Empty;
+        private string _id;
         private string? _sourceRunId;
         private RunStatusViewModel? _runStatus;
 

@@ -133,6 +133,7 @@ public sealed partial class MarkdownRenderer
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
+            // The next layout pass owns the width measurement.
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

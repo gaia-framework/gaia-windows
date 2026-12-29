@@ -123,13 +123,22 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
     public bool HasSummaryError => !string.IsNullOrWhiteSpace(SummaryErrorMessage);
     public int Total { get => _total; private set { SetProperty(ref _total, value); OnPropertyChanged(nameof(CountLabel)); OnPropertyChanged(nameof(IsEmpty)); OnPropertyChanged(nameof(HasMemories)); } }
     public int AllTotal { get => _allTotal; private set { SetProperty(ref _allTotal, value); OnPropertyChanged(nameof(HasMemories)); OnPropertyChanged(nameof(SummaryLabel)); } }
-    public string SummaryLabel => IsSummaryBusy
-        ? "Loading memory count..."
-        : HasSummaryError
-            ? "Memory count unavailable"
-            : AllTotal == 0
-                ? "No saved memories"
-                : $"{AllTotal} saved {(AllTotal == 1 ? "memory" : "memories")}";
+    public string SummaryLabel
+    {
+        get
+        {
+            if (IsSummaryBusy)
+                return "Loading memory count...";
+
+            if (HasSummaryError)
+                return "Memory count unavailable";
+
+            if (AllTotal == 0)
+                return "No saved memories";
+
+            return $"{AllTotal} saved {(AllTotal == 1 ? "memory" : "memories")}";
+        }
+    }
     public string CountLabel
     {
         get
@@ -387,7 +396,10 @@ public sealed class MemorySettingsViewModel : CommunityToolkit.Mvvm.ComponentMod
             await Task.Delay(300, token);
             if (!token.IsCancellationRequested) await LoadAsync(false);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A newer search owns the result list.
+        }
     }
 
     private void ClearDisplayedPage()

@@ -80,7 +80,16 @@ public sealed partial class InsightsViewModel
         var groups = batch.Items
             .Where(item => InScope(item) && item.State == "active" && item.ExpiresAt > batch.AsOf)
             .DistinctBy(item => item.Id)
-            .GroupBy(item => item.Urgent ? 0 : item.Classification == "suggestion" ? 2 : 1)
+            .GroupBy(item =>
+            {
+                if (item.Urgent)
+                    return 0;
+
+                if (item.Classification == "suggestion")
+                    return 2;
+
+                return 1;
+            })
             .OrderBy(group => group.Key);
 
         foreach (var group in groups)

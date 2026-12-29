@@ -14,10 +14,12 @@ namespace GaiaDesktop.Shared.Services.Audio
         {
             add
             {
+                // Audio implementations without a failure channel do not retain listeners.
             }
 
             remove
             {
+                // The default accessor stores no handlers.
             }
         }
 

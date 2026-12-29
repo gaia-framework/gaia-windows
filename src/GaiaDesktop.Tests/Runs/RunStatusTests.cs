@@ -168,7 +168,7 @@ public sealed class RunStatusTests
     }
 
     [Fact]
-    public void NewPreferenceDefaultsOnForOldSettings() => Assert.Equal(true, UserSettings.Defaults[UserSettings.ShowRunStatusAndDuration]);
+    public void NewPreferenceDefaultsOnForOldSettings() => Assert.True(Assert.IsType<bool>(UserSettings.Defaults[UserSettings.ShowRunStatusAndDuration]));
 
     [Fact]
     public void LateCancellationAcknowledgmentCannotReopenATerminalRun()

@@ -21,6 +21,8 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class TasksPage : Page, IDisposable
 {
+    private const string DeleteAction = "delete";
+
     private readonly TasksPageViewModel _viewModel;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(15) };
     private CancellationTokenSource? _lifetime;
@@ -155,7 +157,7 @@ public sealed partial class TasksPage : Page, IDisposable
     private async void Pause_Click(object sender, RoutedEventArgs args) => await ActAsync("pause");
     private async void Resume_Click(object sender, RoutedEventArgs args) => await ActAsync("resume");
     private async void Cancel_Click(object sender, RoutedEventArgs args) => await ConfirmAsync("cancel");
-    private async void Delete_Click(object sender, RoutedEventArgs args) => await ConfirmAsync("delete");
+    private async void Delete_Click(object sender, RoutedEventArgs args) => await ConfirmAsync(DeleteAction);
 
     private async Task ActAsync(string action)
     {
@@ -167,10 +169,10 @@ public sealed partial class TasksPage : Page, IDisposable
     {
         if (_dialog is not null || _viewModel.Selected is not { } task || _lifetime is null) return;
         var token = _lifetime.Token;
-        _dialog = NewDialog(action == "delete" ? "Delete task?" : "Cancel task?",
-            action == "delete" ? "Remove this task and its history. Conversation messages remain. An execution already in progress may continue."
+        _dialog = NewDialog(action == DeleteAction ? "Delete task?" : "Cancel task?",
+            action == DeleteAction ? "Remove this task and its history. Conversation messages remain. An execution already in progress may continue."
                 : "Stop future occurrences. An execution already in progress may continue.");
-        _dialog.PrimaryButtonText = action == "delete" ? "Delete task" : "Cancel task";
+        _dialog.PrimaryButtonText = action == DeleteAction ? "Delete task" : "Cancel task";
         _dialog.CloseButtonText = "Keep task";
 
         try

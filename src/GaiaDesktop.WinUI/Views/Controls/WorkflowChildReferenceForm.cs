@@ -87,11 +87,17 @@ public sealed class WorkflowChildReferenceForm : StackPanel
             workflows.SelectedItem = choices.Find(row => row.Id == selectedId);
             selecting = false;
             more.Visibility = cursor is null ? Visibility.Collapsed : Visibility.Visible;
-            message.Text = page.Workflows.Count == 0 && cursor is not null
-                ? "No matches on these pages. Load more workflows or refine your search."
-                : choices.Count == 0 ? "No published workflows match in this project." : "";
+            if (page.Workflows.Count == 0 && cursor is not null)
+                message.Text = "No matches on these pages. Load more workflows or refine your search.";
+            else if (choices.Count == 0)
+                message.Text = "No published workflows match in this project.";
+            else
+                message.Text = "";
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            // A newer query owns the workflow suggestions.
+        }
         catch (Exception error)
         {
             if (request == catalogRequest) message.Text = error.Message;
@@ -129,7 +135,10 @@ public sealed class WorkflowChildReferenceForm : StackPanel
             versions.IsEnabled = numbers.Length > 0;
             message.Text = selectedVersion is { } pin && !numbers.Contains(pin) ? $"Saved version {pin} is unavailable." : "";
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            // A different workflow may already own the version picker.
+        }
         catch (Exception error)
         {
             if (request == versionRequest) message.Text = error.Message;

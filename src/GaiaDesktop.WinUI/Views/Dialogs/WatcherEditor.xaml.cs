@@ -24,7 +24,12 @@ public sealed partial class WatcherEditor : ContentDialog
         original = watchAgain ? null : item;
         seed = item;
         InitializeComponent();
-        Title = watchAgain ? "Watch again" : item is null ? "New watcher" : "Edit watcher";
+        if (watchAgain)
+            Title = "Watch again";
+        else if (item is null)
+            Title = "New watcher";
+        else
+            Title = "Edit watcher";
         if (watchAgain)
         {
             PrimaryButtonText = "Create watcher";
@@ -80,9 +85,9 @@ public sealed partial class WatcherEditor : ContentDialog
     {
         var behavior = (string)((ComboBoxItem)Behavior.SelectedItem).Tag;
         if (behavior != (original?.MatchBehavior ?? "condition")) patch["matchBehavior"] = behavior;
-        var first = Baseline.IsChecked == true ? "baseline" : "evaluate";
+        var first = Baseline.IsChecked ?? false ? "baseline" : "evaluate";
         if (first != (original?.FirstCheck ?? "evaluate") || patch.ContainsKey("matchBehavior")) patch["firstCheck"] = first;
-        var followUp = FollowUp.IsChecked == true;
+        var followUp = FollowUp.IsChecked ?? false;
         if (followUp != (original?.OnMatch == "run")) patch["onMatch"] = followUp ? "run" : "notify";
         if (original is null && !string.IsNullOrWhiteSpace(Conversation.Text)) patch["conversationId"] = Conversation.Text.Trim();
         if (!int.TryParse(Cooldown.Text, out var cooldown) || cooldown < 0) throw new FormatException("Enter a non-negative cooldown in seconds.");
@@ -169,7 +174,7 @@ public sealed partial class WatcherEditor : ContentDialog
             throw new FormatException("Enter a name to replace the current watcher name.");
         if (WatcherName.Text.Trim() is { Length: > 0 } name && original?.Name != name) patch["name"] = name;
         if (original?.Instruction != Instruction.Text.Trim()) patch["instruction"] = Instruction.Text.Trim();
-        var repeat = Ongoing.IsChecked == true ? "ongoing" : "once";
+        var repeat = Ongoing.IsChecked ?? false ? "ongoing" : "once";
         if (original?.Repeat != repeat) patch["repeat"] = repeat;
 
         if (!string.IsNullOrWhiteSpace(Calendar.Text))

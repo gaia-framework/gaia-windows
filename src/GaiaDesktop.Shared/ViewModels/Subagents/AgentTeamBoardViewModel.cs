@@ -198,8 +198,21 @@ public sealed partial class AgentTeamBoardViewModel(
 
     public int AcceptedCount => Tasks.Count(task => task.State == "accepted");
 
-    public string Summary => board == null ? CanPlan ? "Add a task to start a plan." : "No team plan was created." :
-        $"{TeamLabels.State(board.Status)}  ·  {AcceptedCount} of {Tasks.Count} accepted";
+    public string Summary
+    {
+        get
+        {
+            if (board == null)
+            {
+                if (CanPlan)
+                    return "Add a task to start a plan.";
+
+                return "No team plan was created.";
+            }
+
+            return $"{TeamLabels.State(board.Status)}  ·  {AcceptedCount} of {Tasks.Count} accepted";
+        }
+    }
 
     private string RoleNameFor(string key) => board?.Roles.FirstOrDefault(role => role.Key == key)?.Name ?? key;
 
@@ -218,8 +231,21 @@ public sealed partial class AgentTeamBoardViewModel(
     public string NotePolicy => SelectedTask?.AllowMessages == true
         ? "This task allows peer messages with other opted-in tasks." : "";
 
-    public string AssignmentHint => SelectedTask != null && board?.Roles.FirstOrDefault(role => role.Key == SelectedTask.Role) is { } role
-        ? role.SubagentId is { } id ? $"Reuse {WorkerName(id)} and its history." : $"Start a fresh worker for {role.Name}." : "";
+    public string AssignmentHint
+    {
+        get
+        {
+            if (SelectedTask != null && board?.Roles.FirstOrDefault(role => role.Key == SelectedTask.Role) is { } role)
+            {
+                if (role.SubagentId is { } id)
+                    return $"Reuse {WorkerName(id)} and its history.";
+
+                return $"Start a fresh worker for {role.Name}.";
+            }
+
+            return "";
+        }
+    }
 
     public sealed record TeamApproval(string Label, TeamAttempt Target);
 
@@ -232,8 +258,22 @@ public sealed partial class AgentTeamBoardViewModel(
 
     public bool NeedsApproval => Approvals.Count != 0;
 
-    public string EvidenceSummary => SelectedTask is not { } task ? "" : string.Join(Environment.NewLine,
-        task.Attempts.Reverse().Select(attempt => string.Join(Environment.NewLine, new[]
+    public string EvidenceSummary
+    {
+        get
+        {
+            if (SelectedTask is not { } task)
+                return "";
+
+            var attempts = task.Attempts.Reverse().Select(attempt => AttemptSummary(task, attempt));
+            var findings = (task.Findings ?? []).Select(FindingSummary);
+            return string.Join(Environment.NewLine, attempts.Concat(findings));
+        }
+    }
+
+    private string AttemptSummary(TeamTask task, TeamAttempt attempt)
+    {
+        var lines = new[]
         {
             $"Attempt {attempt.Attempt}  ·  {TeamLabels.State(attempt.Status)}  ·  {WorkerName(attempt.SubagentId)}",
             string.IsNullOrWhiteSpace(attempt.Model) ? null : $"Model · {attempt.Model}",
@@ -242,13 +282,25 @@ public sealed partial class AgentTeamBoardViewModel(
             attempt.Acceptance != null && attempt.Acceptance != task.Acceptance ? $"Original criteria · {attempt.Acceptance}" : null,
             attempt.Instructions != null && attempt.Instructions != task.Instructions ? $"Original instructions · {attempt.Instructions}" : null,
             OriginalRequirements(attempt),
-            attempt.Result, attempt.ResultTruncated == true ? "Preview only. Open this attempt for the full result." : null, attempt.Reason, attempt.Inputs.Count > 0
+            attempt.Result,
+            attempt.ResultTruncated == true ? "Preview only. Open this attempt for the full result." : null,
+            attempt.Reason,
+            attempt.Inputs.Count > 0
                 ? "Inputs — " + string.Join(", ", attempt.Inputs.Select(input => $"{input.TaskKey} / {input.FindingKey} (revision {input.Revision})"))
                 : null
-        }.Where(item => !string.IsNullOrWhiteSpace(item))))
-        .Concat((task.Findings ?? []).Select(finding => $"{finding.Key} — {finding.Text}" +
-            ArtifactLabel(finding) +
-            (finding.MediaIds is { Count: > 0 } media ? $" · {media.Count} media {(media.Count == 1 ? "item" : "items")} in the attempt" : ""))));
+        };
+        return string.Join(Environment.NewLine, lines.Where(item => !string.IsNullOrWhiteSpace(item)));
+    }
+
+    private static string FindingSummary(TeamFinding finding)
+    {
+        var summary = $"{finding.Key} — {finding.Text}" + ArtifactLabel(finding);
+        if (finding.MediaIds is not { Count: > 0 } mediaIds)
+            return summary;
+
+        var unit = mediaIds.Count == 1 ? "item" : "items";
+        return $"{summary} · {mediaIds.Count} media {unit} in the attempt";
+    }
 
     public string Roles => board == null ? "" : string.Join(Environment.NewLine, board.Roles.Select(role =>
     {
@@ -398,7 +450,10 @@ public sealed partial class AgentTeamBoardViewModel(
         {
             await ReadAsync(Parent.Id, source.Token);
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // Ending the watch cancels the pending poll.
+        }
         catch (Exception error)
         {
             if (!source.IsCancellationRequested) Notice = error.Message;
@@ -614,7 +669,10 @@ public sealed partial class AgentTeamBoardViewModel(
             try { await ReadAsync(id, token); }
             catch (Exception refreshError) { Notice = refreshError.Message; }
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            // Closing the board cancels the operation.
+        }
         catch (Exception error)
         {
             Notice = error.Message;

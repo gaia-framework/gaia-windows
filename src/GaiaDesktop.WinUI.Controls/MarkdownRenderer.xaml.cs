@@ -142,9 +142,7 @@ public sealed partial class MarkdownRenderer : UserControl
         var source = Text;
         if (source.Length == 0)
         {
-            ResetContentWidth();
-            Blocks.ItemsSource = null;
-            _preview.Clear();
+            ClearPreview();
         }
         else if (IsStreaming)
         {
@@ -156,9 +154,7 @@ public sealed partial class MarkdownRenderer : UserControl
             // finishes. Only the preview of this exact snapshot belongs on screen.
             if (!ReferenceEquals(Blocks.ItemsSource, _preview.Chunks) || source != _preview.Snapshot)
             {
-                ResetContentWidth();
-                Blocks.ItemsSource = null;
-                _preview.Clear();
+                ClearPreview();
             }
 
             if (_parse is null)
@@ -166,6 +162,13 @@ public sealed partial class MarkdownRenderer : UserControl
                 _ = FormatAsync(source);
             }
         }
+    }
+
+    private void ClearPreview()
+    {
+        ResetContentWidth();
+        Blocks.ItemsSource = null;
+        _preview.Clear();
     }
 
     private async Task FormatAsync(string source)
@@ -187,6 +190,7 @@ public sealed partial class MarkdownRenderer : UserControl
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
+            // A newer markdown update owns the rendered document.
         }
         catch (Exception ex)
         {

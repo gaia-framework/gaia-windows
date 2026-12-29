@@ -165,8 +165,8 @@ public sealed partial class DeskViewModel
     public Task FollowAsync() => RunAsync(async token =>
     {
         if (!Following || !CanSetFollowUp || Mailbox is not { Id: not null } account
-            || SelectedSent is not { Version: not null, FollowUpEmail: not null } message
-            || !SentMessages.Contains(message)
+            || SelectedSent is not { Version: not null, FollowUpEmail: not null } sentMessage
+            || !SentMessages.Contains(sentMessage)
             || !TimeZoneInfo.TryFindSystemTimeZoneById(FollowZone, out var zone))
             return;
 
@@ -191,8 +191,8 @@ public sealed partial class DeskViewModel
             return;
         }
 
-        var row = await insights.FollowMailAsync(new(account.Provider, account.Id, message.Id, message.Version,
-            message.FollowUpEmail, due, FollowZone), token);
+        var row = await insights.FollowMailAsync(new(account.Provider, account.Id, sentMessage.Id, sentMessage.Version,
+            sentMessage.FollowUpEmail, due, FollowZone), token);
         EnsureCurrent(token);
         FollowUps = [Row(row), .. FollowUps.Where(item => item.Record.Id != row.Id)];
         ClearSentMessages();

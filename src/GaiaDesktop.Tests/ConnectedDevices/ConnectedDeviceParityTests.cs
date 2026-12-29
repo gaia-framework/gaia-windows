@@ -178,7 +178,7 @@ public sealed class ConnectedDeviceParityTests
     {
         var form = new ConnectedDeviceRuleConditionForm();
         form.Load(new() { Operator = "payload_equals", Path = "motion", Value = JsonSerializer.SerializeToElement(false) });
-        Assert.Equal(false, form.Build()!.Value);
+        Assert.False(Assert.IsType<bool>(form.Build()!.Value));
         form.Load(new() { Operator = "number_greater_than", Path = "celsius", Value = 21.5 });
         Assert.Equal(21.5, form.Build()!.Value);
         var window = new ConnectedDeviceEventRuleCondition { Operator = "time_window", Start = "22:00", End = "05:00", Timezone = "America/New_York", AdditionalProperties = new() { ["future"] = JsonSerializer.SerializeToElement(true) } };

@@ -10,8 +10,12 @@ public sealed record WorkflowConnection(string Id, string From, string Outcome, 
 
 public static class WorkflowDraftEditor
 {
+    private const string ConditionKind = "condition";
+    private const string DecisionKind = "decision";
+    private const string OutputKey = "output";
+
     public static IReadOnlyList<string> KnownKinds { get; } =
-        ["agent", "tool", "device", "notification", "condition", "decision", "timer", "transform", "subworkflow", "parallel", "forEach", "output"];
+        ["agent", "tool", "device", "notification", ConditionKind, DecisionKind, "timer", "transform", "subworkflow", "parallel", "forEach", OutputKey];
 
     private static readonly JsonSerializerOptions DisplayOptions = new() { WriteIndented = true };
 
@@ -23,9 +27,9 @@ public static class WorkflowDraftEditor
     public static string? ExpressionFieldType(string? kind, string field) => (kind, field) switch
     {
         ("agent", "prompt") or ("notification", "title" or "body") => "string",
-        ("condition", "when") => "boolean",
+        (ConditionKind, "when") => "boolean",
         ("forEach", "items") => "array",
-        ("subworkflow", "input") or ("output" or "transform", "value") => "json",
+        ("subworkflow", "input") or (OutputKey or "transform", "value") => "json",
         _ => null
     };
 
@@ -52,14 +56,14 @@ public static class WorkflowDraftEditor
             "notification" => Parse("""{"title":{"literal":"Workflow update"},"body":{"literal":"Your workflow has reached this step."}}"""),
             "tool" => Parse("""{"function":{"kind":"registered","name":""},"arguments":{},"requireApproval":true}"""),
             "device" => Parse("""{"deviceId":"","action":"","arguments":{}}"""),
-            "condition" => Parse("""{"when":{"literal":true}}"""),
-            "decision" => Parse("""{"prompt":"Continue this workflow?"}"""),
+            ConditionKind => Parse("""{"when":{"literal":true}}"""),
+            DecisionKind => Parse("""{"prompt":"Continue this workflow?"}"""),
             "timer" => Parse("""{"delayMs":60000}"""),
             "subworkflow" => Parse("""{"workflowId":"","version":1,"input":{"from":"input"}}"""),
             "parallel" => Parse("""{"branches":[{"id":"first","workflowId":"","version":1,"input":{"from":"input"}}],"join":"all","maxConcurrency":1}"""),
             "forEach" => Parse("""{"items":{"from":"input"},"workflowId":"","version":1,"maxConcurrency":1}"""),
             "transform" => Parse("""{"value":{"from":"input"}}"""),
-            "output" => Parse("""{"value":{"from":"input"}}"""),
+            OutputKey => Parse("""{"value":{"from":"input"}}"""),
             _ => throw new ArgumentException("Select a supported step type."),
         };
         node["kind"] = kind;
@@ -88,10 +92,10 @@ public static class WorkflowDraftEditor
 
     public static string[] Outcomes(JsonObject step) => step["kind"]?.ToString() switch
     {
-        "condition" => ["true", "false"],
-        "decision" when step["timeoutMs"] is not null => ["approve", "reject", "timeout"],
-        "decision" => ["approve", "reject"],
-        "output" => [],
+        ConditionKind => ["true", "false"],
+        DecisionKind when step["timeoutMs"] is not null => ["approve", "reject", "timeout"],
+        DecisionKind => ["approve", "reject"],
+        OutputKey => [],
         _ => ["success"],
     };
 }

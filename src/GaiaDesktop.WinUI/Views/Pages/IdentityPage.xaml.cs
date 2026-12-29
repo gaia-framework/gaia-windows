@@ -63,7 +63,12 @@ public sealed partial class IdentityPage : Page, IDisposable
         SelectTag(EntryStatus, _visit.Status);
         FromDate.Date = _visit.From;
         ThroughDate.Date = _visit.Through;
-        Sections.SelectedItem = _visit.Section == "Changes" ? ChangesTab : _visit.Section == "Journal" ? JournalTab : OverviewTab;
+        if (_visit.Section == "Changes")
+            Sections.SelectedItem = ChangesTab;
+        else if (_visit.Section == "Journal")
+            Sections.SelectedItem = JournalTab;
+        else
+            Sections.SelectedItem = OverviewTab;
         while (ViewModel.Entries.Count < _visit.Rows && ViewModel.HasMore && !_token.IsCancellationRequested)
         {
             var count = ViewModel.Entries.Count;
@@ -124,7 +129,12 @@ public sealed partial class IdentityPage : Page, IDisposable
         _visit.Selected = _selected is null ? null : Snapshot(_selected.Entry);
 
         _visit.Draft = Editor.Visibility == Visibility.Visible ? Correction.Text : null;
-        _visit.Section = Sections.SelectedItem == ChangesTab ? "Changes" : Sections.SelectedItem == JournalTab ? "Journal" : "Overview";
+        if (Sections.SelectedItem == ChangesTab)
+            _visit.Section = "Changes";
+        else if (Sections.SelectedItem == JournalTab)
+            _visit.Section = "Journal";
+        else
+            _visit.Section = "Overview";
         _visit.ListOffset = Scroller.Visibility == Visibility.Visible ? Scroller.VerticalOffset : _listOffset;
         _visit.DetailOffset = DetailScroller.VerticalOffset;
         _confirmation?.Hide();

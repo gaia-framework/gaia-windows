@@ -103,7 +103,7 @@ public static class ChatMediaAttachment
                 return $"Choose MP4 files up to {DisplayBytes(maxVideoBytes)} each.";
 
             if (SupportsAudioUploads(limits) && file.AudioBytes > limits!.MaxAudioUploadBytes)
-                return $"Choose audio files up to {DisplayBytes(limits.MaxAudioUploadBytes!.Value)} each.";
+                return $"Choose audio files up to {DisplayBytes(limits.MaxAudioUploadBytes.Value)} each.";
 
             total += file.InlineBytes(limits);
             if (total > budget) return SizeMessage(budget);
@@ -125,6 +125,14 @@ public static class ChatMediaAttachment
         _ => null,
     };
 
-    public static string Kind(string path) =>
-        AudioMime(path) != null ? "audio" : path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ? "video" : "image";
+    public static string Kind(string path)
+    {
+        if (AudioMime(path) != null)
+            return "audio";
+
+        if (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            return "video";
+
+        return "image";
+    }
 }

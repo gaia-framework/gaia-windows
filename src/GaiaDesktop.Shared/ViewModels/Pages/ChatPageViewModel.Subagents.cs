@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public partial class ChatPageViewModel
 {
+    private const string AssistantRole = "assistant";
+
     private ISubagentsService? _subagentsService;
     private CancellationTokenSource? _subagentsLifetime;
     private string? _activeSubagentParentRunId;
@@ -47,7 +49,10 @@ public partial class ChatPageViewModel
                     ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(15);
             }
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // Stopping recovery cancels the pending delay or request.
+        }
         finally { source.Dispose(); }
     }
 
@@ -81,7 +86,10 @@ public partial class ChatPageViewModel
                 SynchronizeTimelineMessages();
             });
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // The newer conversation owns the worker list.
+        }
         catch (Exception error)
         {
             await _dispatcherService.RunOnUIThreadAsync(() =>
@@ -108,7 +116,7 @@ public partial class ChatPageViewModel
         {
             if (!_subagentActivities.TryGetValue(activity.ParentRun.Id, out var row))
             {
-                _subagentActivities[activity.ParentRun.Id] = row = new(activity.ParentRun.Id) { ConversationId = CurrentConversation.Id ?? "", Role = "assistant" };
+                _subagentActivities[activity.ParentRun.Id] = row = new(activity.ParentRun.Id) { ConversationId = CurrentConversation.Id ?? "", Role = AssistantRole };
                 SubagentTaskGroups.Add(row);
             }
             row.ResultMessageId = activity.ParentRun.ResultMessageId;
@@ -167,8 +175,8 @@ public partial class ChatPageViewModel
         var anchored = new Dictionary<ChatMessageViewModel, List<SubagentActivityMessageViewModel>>();
         foreach (var row in _subagentActivities.Values)
         {
-            var index = visible.FindLastIndex(message => message.Role == "assistant" && !string.IsNullOrEmpty(row.ResultMessageId) && message.Id == row.ResultMessageId);
-            if (index < 0) index = visible.FindLastIndex(message => message.Role == "assistant" && message.SourceRunId == row.ParentRunId);
+            var index = visible.FindLastIndex(message => message.Role == AssistantRole && !string.IsNullOrEmpty(row.ResultMessageId) && message.Id == row.ResultMessageId);
+            if (index < 0) index = visible.FindLastIndex(message => message.Role == AssistantRole && message.SourceRunId == row.ParentRunId);
             if (index < 0) index = FindLiveAcknowledgement(visible, row.TriggerMessageId);
             if (index >= 0)
             {
@@ -192,7 +200,7 @@ public partial class ChatPageViewModel
         {
             var message = visible[index];
             if (message.Role == "user") break;
-            if (message.Role == "assistant" && message.Voice?.Kind == "spoken" && message.Voice.SessionId == sessionId)
+            if (message.Role == AssistantRole && message.Voice?.Kind == "spoken" && message.Voice.SessionId == sessionId)
                 return index;
         }
         return -1;

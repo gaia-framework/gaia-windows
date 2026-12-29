@@ -64,7 +64,10 @@ public sealed class VoiceSubagentActivityViewModel(
                 Notify();
             });
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The caller cancelled the activity refresh.
+        }
         catch (Exception exception)
         {
             await dispatcher.RunOnUIThreadAsync(() => { if (!disposed && !token.IsCancellationRequested) Error = exception.Message; });

@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.ViewModels.Insights;
 /// <summary>Draft alert rules. Removing a prerequisite also removes its dependent permission.</summary>
 public sealed partial class InsightReliabilityEditor : ObservableObject
 {
+    private const string ProjectPrefix = "project:";
+
     private readonly InsightSettings settings;
     private readonly InsightReliability saved;
     private readonly List<(InsightOption Grant, InsightOption Choice)> choices = [];
@@ -36,8 +38,8 @@ public sealed partial class InsightReliabilityEditor : ObservableObject
             Track(category, category.Id, saved.CriticalCategories);
         foreach (var source in settings.Sources)
         {
-            if (source.Id.StartsWith("project:", StringComparison.Ordinal))
-                Track(source, source.Id["project:".Length..], saved.AlertProjects);
+            if (source.Id.StartsWith(ProjectPrefix, StringComparison.Ordinal))
+                Track(source, source.Id[ProjectPrefix.Length..], saved.AlertProjects);
             else if (!source.Id.StartsWith("assistant:", StringComparison.Ordinal))
                 Track(source, source.Id, saved.CriticalSources);
         }
@@ -70,9 +72,9 @@ public sealed partial class InsightReliabilityEditor : ObservableObject
     public IReadOnlyList<InsightOption> Categories => Active(option => settings.Categories.Contains(option));
 
     public IReadOnlyList<InsightOption> Sources => Active(option => settings.Sources.Contains(option) &&
-        !option.Id.StartsWith("project:", StringComparison.Ordinal));
+        !option.Id.StartsWith(ProjectPrefix, StringComparison.Ordinal));
 
-    public IReadOnlyList<InsightOption> Projects => Active(option => option.Id.StartsWith("project:", StringComparison.Ordinal));
+    public IReadOnlyList<InsightOption> Projects => Active(option => option.Id.StartsWith(ProjectPrefix, StringComparison.Ordinal));
 
     public bool HasCategories => Categories.Count > 0;
 
@@ -90,11 +92,19 @@ public sealed partial class InsightReliabilityEditor : ObservableObject
 
     public bool CanSetReminders => AutoReminders || (ActionsAvailable && ReminderSources);
 
-    public string ReminderNote => !ActionsAvailable
-        ? "The server has paused automatic reminders. You can still revoke an existing permission."
-        : ReminderSources
-            ? "For new Personal commitments with a confirmed time and an eligible chat. Existing tasks stay scheduled when you turn this off."
-            : "Select Commitments under General. Allow Learned memory and Tasks and Watchers under Connected sources.";
+    public string ReminderNote
+    {
+        get
+        {
+            if (!ActionsAvailable)
+                return "The server has paused automatic reminders. You can still revoke an existing permission.";
+
+            if (ReminderSources)
+                return "For new Personal commitments with a confirmed time and an eligible chat. Existing tasks stay scheduled when you turn this off.";
+
+            return "Select Commitments under General. Allow Learned memory and Tasks and Watchers under Connected sources.";
+        }
+    }
 
     public double LeadMinutes { get; set; }
 

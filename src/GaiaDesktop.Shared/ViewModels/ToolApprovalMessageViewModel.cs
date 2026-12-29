@@ -131,8 +131,19 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public override bool IsTimelineVisible => ShowApprovalForm || NeedsRecovery;
 
-        public string RecoveryNoticeText => _isRecovering ? "Recovering Run status..."
-            : IsPending ? "Approval status unavailable." : "Decision recorded. Run updates unavailable.";
+        public string RecoveryNoticeText
+        {
+            get
+            {
+                if (_isRecovering)
+                    return "Recovering Run status...";
+
+                if (IsPending)
+                    return "Approval status unavailable.";
+
+                return "Decision recorded. Run updates unavailable.";
+            }
+        }
 
         public bool NeedsRecovery
         {
@@ -147,9 +158,18 @@ namespace GaiaDesktop.Shared.ViewModels
         }
 
         public string Heading => IsPending ? "Tool approval required" : "Tool approval decision recorded";
-        public string DecisionSummary => IsPending ? ToolApprovalEnvelopePolicy.Error(Approval)
-            ?? (_mailPreviewChanged ? "The mail schedule preview changed. Reject this request and ask for a new review." : null)
-            ?? GatedToolCalls.FirstOrDefault(call => call.ApprovalError != null)?.ApprovalError ?? "Awaiting your decision" : DecisionStatusText ?? "Decision recorded";
+        public string DecisionSummary
+        {
+            get
+            {
+                if (IsPending)
+                    return ToolApprovalEnvelopePolicy.Error(Approval)
+                        ?? (_mailPreviewChanged ? "The mail schedule preview changed. Reject this request and ask for a new review." : null)
+                        ?? GatedToolCalls.FirstOrDefault(call => call.ApprovalError != null)?.ApprovalError ?? "Awaiting your decision";
+
+                return DecisionStatusText ?? "Decision recorded";
+            }
+        }
         public IAsyncRelayCommand RecoverCommand { get; private set; } = new AsyncRelayCommand(() => Task.CompletedTask);
 
         public string? DecisionInFlight
@@ -297,6 +317,9 @@ namespace GaiaDesktop.Shared.ViewModels
 
     public sealed class ToolApprovalCallViewModel
     {
+        private const string FailedStatus = "failed";
+        private const string SkippedStatus = "skipped";
+
         private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
         private Action<string>? _copyJsonHandler;
         private RelayCommand? _copyArgumentsCommand;
@@ -352,30 +375,37 @@ namespace GaiaDesktop.Shared.ViewModels
         public string StatusLabel => ExecutionStatus switch
         {
             "succeeded" => "Completed",
-            "failed" => "Failed",
-            "skipped" => "Skipped",
+            FailedStatus => "Failed",
+            SkippedStatus => "Skipped",
             _ => string.Empty,
         };
 
         public string StatusBackground => ExecutionStatus switch
         {
             "succeeded" => "#2439A562",
-            "failed" => "#24EF4444",
-            "skipped" => "#24F59E0B",
+            FailedStatus => "#24EF4444",
+            SkippedStatus => "#24F59E0B",
             _ => "#22FFFFFF",
         };
 
         public string StatusForeground => ExecutionStatus switch
         {
             "succeeded" => "#FF86EFAC",
-            "failed" => "#FFFCA5A5",
-            "skipped" => "#FFFCD34D",
+            FailedStatus => "#FFFCA5A5",
+            SkippedStatus => "#FFFCD34D",
             _ => "LightGray",
         };
 
-        public string ArgumentCountText => Arguments == null || Arguments.ArgumentCount == 0
-            ? string.Empty
-            : $"{Arguments.ArgumentCount} arg{(Arguments.ArgumentCount == 1 ? string.Empty : "s")}";
+        public string ArgumentCountText
+        {
+            get
+            {
+                if (Arguments == null || Arguments.ArgumentCount == 0)
+                    return string.Empty;
+
+                return $"{Arguments.ArgumentCount} arg{(Arguments.ArgumentCount == 1 ? string.Empty : "s")}";
+            }
+        }
 
         public ICommand CopyArgumentsCommand => _copyArgumentsCommand ??= new RelayCommand(() =>
         {
@@ -394,6 +424,7 @@ namespace GaiaDesktop.Shared.ViewModels
             var toolName = call.ToolName ?? string.Empty;
             var tracking = MailTrackingReview.Create(call, schedules);
 
+            int? argumentLimit = compactArguments ? 5 : null;
             return new ToolApprovalCallViewModel(
                 call.ProviderCallId,
                 toolName,
@@ -402,7 +433,7 @@ namespace GaiaDesktop.Shared.ViewModels
                 IntegrationApprovalPolicy.RequiresFullPreview(toolName) || !compactArguments,
                 IntegrationApprovalPolicy.RequiresFullPreview(toolName)
                     ? ToolApprovalArgumentsViewModel.FromExactValue(call.RequestedPayloadPreview, tracking)
-                    : BuildArguments(call.DisplayArguments, call.RequestedPayloadPreview, compactArguments ? 5 : null),
+                    : BuildArguments(call.DisplayArguments, call.RequestedPayloadPreview, argumentLimit),
                 null,
                 null)
             {
@@ -450,8 +481,8 @@ namespace GaiaDesktop.Shared.ViewModels
         {
             return status switch
             {
-                "failed" => "This tool call failed before approval. The assistant will receive the stored error after your decision.",
-                "skipped" => "This call was skipped and its terminal status is stored.",
+                FailedStatus => "This tool call failed before approval. The assistant will receive the stored error after your decision.",
+                SkippedStatus => "This call was skipped and its terminal status is stored.",
                 _ => "This tool call already completed. The assistant will use its stored result after your decision.",
             };
         }

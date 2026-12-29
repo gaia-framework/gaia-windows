@@ -1,8 +1,12 @@
+#nullable enable
+
 using System.Diagnostics;
 using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Chat;
+using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.Factories.ViewModels;
 using GaiaDesktop.Shared.ViewModels;
+using GaiaDesktop.Shared.ViewModels.Companion;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.WinUI.Common.Selectors;
 using GaiaDesktop.WinUI.Controls;
@@ -41,6 +45,8 @@ internal static class Program
 
 internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 {
+    private const string BlocksName = "Blocks";
+
     private static readonly string Report = Path.Combine(AppContext.BaseDirectory, "chat-width.txt");
     private readonly List<string> _failures = [];
     private Window _window = null!;
@@ -56,17 +62,19 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
             // in this fixture is local; the actual page templates and controls are used.
             ServiceHost = new HostBuilder().ConfigureServices((_, services) =>
             {
-                foreach (var parameter in typeof(ChatPageViewModel).GetConstructors().Single().GetParameters())
+                var contracts = new[] { typeof(ChatPageViewModel), typeof(CompanionViewModel) }
+                    .SelectMany(model => model.GetConstructors().Single().GetParameters())
+                    .Where(parameter => parameter.ParameterType.IsInterface && !parameter.HasDefaultValue)
+                    .Select(parameter => parameter.ParameterType)
+                    .Distinct();
+                foreach (var contract in contracts)
                 {
-                    if (parameter.ParameterType.IsInterface && !parameter.HasDefaultValue)
-                    {
-                        var contract = parameter.ParameterType;
-                        object service = contract.Name == "IChatMessageViewModelFactory"
-                            ? new ChatMessageViewModelFactory()
-                            : DispatchProxy.Create(contract, typeof(OfflineService));
-                        services.AddSingleton(contract, service);
-                    }
+                    object service = contract == typeof(IChatMessageViewModelFactory)
+                        ? new ChatMessageViewModelFactory()
+                        : DispatchProxy.Create(contract, typeof(OfflineService));
+                    services.AddSingleton(contract, service);
                 }
+                services.AddSingleton<CompanionViewModel>();
                 services.AddTransient<ChatPageViewModel>();
             }).Build();
             var page = new ChatPage();
@@ -122,7 +130,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 
         if (shortWidth > 200) _failures.Add($"{template} short answer expanded to {shortWidth}.");
         var scroll = Descendants<ScrollViewer>(_list).First();
-        var blocks = (ItemsRepeater)renderer.FindName("Blocks");
+        var blocks = (ItemsRepeater)renderer.FindName(BlocksName);
 
         foreach (var (rules, count) in new[] { ("---", 1), ("---\n\n***", 2) })
         {
@@ -157,7 +165,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 
         if (template == "BotMessageWithImageTemplate") saved.Content.Add(new MessageContentItem { Type = "image" });
         _list.Items.Add(saved);
-        await UntilAsync(() => Descendants<MarkdownRenderer>(_list).Any(r => ((ItemsRepeater)r.FindName("Blocks")).ItemsSourceView?.Count >= 350));
+        await UntilAsync(() => Descendants<MarkdownRenderer>(_list).Any(r => ((ItemsRepeater)r.FindName(BlocksName)).ItemsSourceView?.Count >= 350));
         renderer = Descendants<MarkdownRenderer>(_list).Single();
         bubble = FindAssistantCard(renderer);
 
@@ -189,7 +197,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 
         var item = saved.Content[0];
         item.Text = "# Four quick steps\n\n| Task | State |\n| --- | --- |\n| Verify | Done |\n\n- Build\n- Test\n\n```sh\npwd\n```";
-        await UntilAsync(() => ((ItemsRepeater)renderer.FindName("Blocks")).ItemsSourceView?.Count == 6);
+        await UntilAsync(() => ((ItemsRepeater)renderer.FindName(BlocksName)).ItemsSourceView?.Count == 6);
 
         double shortReference = await ReferenceCardWidthAsync(item.Text, bubble);
 
@@ -219,6 +227,32 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
             await Task.Delay(16);
         }
 
+        var widths = await MeasureScrollWidthsAsync(scenario, scroll, bubble);
+        var renderer = Descendants<MarkdownRenderer>(bubble).Single();
+        var blocks = (ItemsRepeater)renderer.FindName(BlocksName);
+        int realized = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(blocks))
+            .Count(i => VisualTreeHelper.GetChild(blocks, i) is UIElement row && blocks.GetElementIndex(row) >= 0);
+        Log($"{scenario} top/middle/end/top {string.Join("/", widths)} DIP, {realized}/{blocks.ItemsSourceView.Count} rows");
+
+        if (expectedWidth is { } nativeWidth)
+        {
+            Log($"{scenario} native content reference {nativeWidth:F1} DIP; difference {widths[0] - nativeWidth:F1} DIP");
+
+            if (widths.Any(w => Math.Abs(w - nativeWidth) > tolerance))
+                _failures.Add($"{scenario} did not fit its content (reference {nativeWidth:F1}, actual {widths[0]:F1}).");
+        }
+
+        if (widths.Max() - widths.Min() > 1 || (expectedWidth is null && Math.Abs(widths[0] - AvailableCardWidth(bubble)) > 4))
+            _failures.Add($"{scenario} did not hold the reading width.");
+
+        if (blocks.ItemsSourceView.Count > 50 && realized >= 0.5 * blocks.ItemsSourceView.Count)
+            _failures.Add($"{scenario} lost virtualization.");
+
+        return widths[0];
+    }
+
+    private async Task<List<double>> MeasureScrollWidthsAsync(string scenario, ScrollViewer scroll, Border bubble)
+    {
         var widths = new List<double>();
 
         foreach (double portion in new[] { 0d, 0.65, 1, 0 })
@@ -240,27 +274,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
             widths.Add(bubble.ActualWidth);
         }
 
-        var renderer = Descendants<MarkdownRenderer>(bubble).Single();
-        var blocks = (ItemsRepeater)renderer.FindName("Blocks");
-        int realized = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(blocks))
-            .Count(i => VisualTreeHelper.GetChild(blocks, i) is UIElement row && blocks.GetElementIndex(row) >= 0);
-        Log($"{scenario} top/middle/end/top {string.Join("/", widths)} DIP, {realized}/{blocks.ItemsSourceView.Count} rows");
-
-        if (expectedWidth is { } nativeWidth)
-        {
-            Log($"{scenario} native content reference {nativeWidth:F1} DIP; difference {widths[0] - nativeWidth:F1} DIP");
-
-            if (widths.Any(w => Math.Abs(w - nativeWidth) > tolerance))
-                _failures.Add($"{scenario} did not fit its content (reference {nativeWidth:F1}, actual {widths[0]:F1}).");
-        }
-
-        if (widths.Max() - widths.Min() > 1 || (expectedWidth is null && Math.Abs(widths[0] - AvailableCardWidth(bubble)) > 4))
-            _failures.Add($"{scenario} did not hold the reading width.");
-
-        if (blocks.ItemsSourceView.Count > 50 && realized >= 0.5 * blocks.ItemsSourceView.Count)
-            _failures.Add($"{scenario} lost virtualization.");
-
-        return widths[0];
+        return widths;
     }
 
     private static Border FindAssistantCard(MarkdownRenderer renderer)
