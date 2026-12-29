@@ -140,10 +140,13 @@ public sealed record InsightSuggestionCard(InsightSuggestion Data)
 /// <summary>Immutable view of one server revision. Commands must originate from this exact view.</summary>
 public sealed class InsightContinuityPanel
 {
+    private readonly int preferencesRevision;
+
     public InsightContinuityPanel(InsightContinuity data, InsightPreferences saved, string destination,
         bool voiceAvailable = true)
     {
         Revision = data.Revision;
+        preferencesRevision = saved.Revision;
         Destination = destination;
         if (data.SpokenBriefings.HasValue)
             Briefings = new(data, saved, voiceAvailable);
@@ -293,6 +296,36 @@ public sealed class InsightContinuityPanel
     public bool Contains(string id) => HasSituationItem(id) ||
         Groups.Any(group => group.Links.Any(link => link.Id == id)) ||
         Goals.Any(goal => goal.Links.Any(link => link.Id == id));
+
+    internal void RestorePreview(InsightContinuityPanel? previous)
+    {
+        if (Planning == null || previous?.Planning is not { HasResult: true } preview)
+            return;
+
+        // Milestones and authorized evidence can change without a new continuity revision.
+        // Keep the original as-of result, but bind its commands to the refreshed cards.
+        if (Revision != previous.Revision || preferencesRevision != previous.preferencesRevision ||
+            PlanningZone?.Id != previous.PlanningZone?.Id || !(WorkSchedule ?? []).SequenceEqual(previous.WorkSchedule ?? []))
+            return;
+
+        if (Goals.Count != previous.Goals.Count || !Goals.Zip(previous.Goals, SameGoal).All(same => same) ||
+            !Evidence().SequenceEqual(previous.Evidence()) || !GroupItems().SequenceEqual(previous.GroupItems()))
+            return;
+
+        Planning.Next = preview.Next?.ForPanel(this);
+        Planning.Comparison = preview.Comparison?.ForPanel(this);
+    }
+
+    private static bool SameGoal(InsightGoalCard current, InsightGoalCard previous) =>
+        current.Data.Id == previous.Data.Id && current.Data.Title == previous.Data.Title &&
+        current.Data.State == previous.Data.State && current.Data.TargetAt == previous.Data.TargetAt &&
+        current.Data.Steps.SequenceEqual(previous.Data.Steps) && current.Data.Matches.SequenceEqual(previous.Data.Matches) &&
+        current.TrackingNote == previous.TrackingNote;
+
+    private IEnumerable<(string, InsightSituationLink)> Evidence() =>
+        Situations.SelectMany(situation => situation.Data.Links.Select(link => (situation.Data.Id, link)));
+
+    private IEnumerable<string> GroupItems() => Groups.SelectMany(group => group.Data.ItemIds);
 
     private InsightGoalCard GoalCard(InsightGoal goal, InsightPreferences saved, bool background)
     {

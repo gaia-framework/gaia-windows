@@ -691,6 +691,8 @@ public sealed partial class InsightsTests
 
         public bool Enabled { get; init; } = true;
 
+        public int PreferencesRevision { get; set; }
+
         public bool Paused { get; init; }
 
         public bool? ReviewEnabled { get; init; }
@@ -864,6 +866,7 @@ public sealed partial class InsightsTests
                     new("project:ungranted", "Unapproved", "project", "")
                 } },
                 "preferences" => new InsightPreferences { Enabled = Enabled, Paused = Paused, Voice = true, Push = PushEnabled,
+                    Revision = PreferencesRevision,
                     Reliability = Policy,
                     Shadow = Shadow,
                     ClarifyDates = ClarifyDates,

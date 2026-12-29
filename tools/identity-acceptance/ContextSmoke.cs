@@ -113,8 +113,8 @@ internal sealed partial class IdentityPageSmoke
                 "/api/v1/me/insights/status" => new InsightStatus(true, false, true, null, true, true, now)
                     { ReviewEnabled = true, ContinuityEnabled = true },
                 "/api/v1/me/insights/preferences" => new InsightPreferences
-                    { Enabled = true, Personalize = true, Sources = [], Categories = ["commitment"], TimeZone = "America/New_York" },
-                "/api/v1/me/insights/sources" => new { sources = Array.Empty<InsightSource>() },
+                    { Enabled = true, Personalize = true, Sources = ["project:release"], Categories = ["commitment"], TimeZone = "America/New_York" },
+                "/api/v1/me/insights/sources" => new { sources = new InsightSource[] { new("project:release", "Release", "project", "") } },
                 "/api/v1/me/insights" => new InsightPage([], null),
                 "/api/v1/me/insights/continuity" => new InsightContinuity(4, true, true, false, false,
                     (InsightGoal[])[new(goal, ReleaseChatTitle, "active", (InsightMilestone[])[new(ReviewTitle, false, "") { Minutes = 12 }, new("pr demo/framework#2", false, "")], []),
@@ -151,6 +151,38 @@ internal sealed partial class IdentityPageSmoke
             };
             return new() { Content = JsonContent.Create(value) };
         }
+    }
+
+    private static async Task RefreshPlanningAsync(InsightsPage page, InsightsViewModel vm, InsightContinuityView pane)
+    {
+        var original = vm.Continuity?.Planning ?? throw new InvalidOperationException("Planning is unavailable.");
+        var heading = original.Next?.Title ?? original.Comparison?.Title ??
+            throw new InvalidOperationException("No preview to refresh.");
+        var title = (TextBlock)pane.FindName(original.HasNext ? "NextTitle" : "ComparisonTitle");
+        for (var refresh = 0; refresh < 3; refresh++)
+        {
+            var previous = vm.Continuity;
+            Invoke((Button)page.FindName("ReloadButton"));
+            await Until(() => !vm.Busy && vm.Continuity != previous);
+            var current = vm.Continuity?.Planning;
+            Require(current?.HasNext == original.HasNext && current.HasComparison == original.HasComparison,
+                "Refresh lost the unsaved planning preview.");
+            await Until(() => title.ActualHeight > 0 && title.Text == heading);
+        }
+
+        Trace($"Refreshed {title.Name} three times with its original preview visible.");
+    }
+
+    private static async Task ChangePlanningScopeAsync(InsightsPage page, InsightsViewModel vm)
+    {
+        var project = (ComboBox)page.FindName("Project");
+        project.SelectedIndex = 1;
+        await Until(() => !vm.Busy && vm.Scope.ProjectId == "release");
+        Require(vm.Continuity?.Planning is { HasResult: false }, "Personal preview survived a project change.");
+        project.SelectedIndex = 0;
+        await Until(() => !vm.Busy && vm.Scope.ProjectId == null);
+        Require(vm.Continuity?.Planning is { HasResult: false }, "Returning to Personal restored a stale preview.");
+        Trace("Changing projects cleared the preview even with matching goals and revision.");
     }
 
     private async Task VerifyContextAsync(INavigationService navigation, Access access, bool synthetic)
@@ -218,13 +250,10 @@ internal sealed partial class IdentityPageSmoke
             Require(vm.Continuity?.Planning?.Next is { Focus: "Framework release", Title: "Review SDK changes" },
                 "The step must be the heading, with its goal shown once.");
 
+        await RefreshPlanningAsync(page, vm, pane);
         await Shot(surface, "time-fit.png");
         Trace(synthetic ? "Requested 20 minutes and displayed a 12-minute action inside 19 minutes." :
             "Received and displayed a server decision for a 20-minute window.");
-        var explore = Desc<Button>(pane).First(button => button.Content as string == "Explore a change" &&
-            button.DataContext is InsightGoalCard { CanCompare: true } && button.IsEnabled);
-        Require(AutomationProperties.GetName(explore).Contains(((InsightGoalCard)explore.DataContext).Title, StringComparison.Ordinal),
-            "The Explore command needs an accessible goal name.");
         if (synthetic)
         {
             window.AppWindow.Resize(new(425, 910));
@@ -233,7 +262,17 @@ internal sealed partial class IdentityPageSmoke
             window.AppWindow.Resize(new(1280, 940));
             surface.RequestedTheme = ElementTheme.Dark;
             await Task.Delay(300);
+            await ChangePlanningScopeAsync(page, vm);
         }
+
+        bool CanExplore(Button button) => button.Content as string == "Explore a change" && button.IsLoaded &&
+            button.IsEnabled && button.DataContext is InsightGoalCard { CanCompare: true } goal &&
+            vm.Continuity is { } panel && panel.Goals.Any(current => ReferenceEquals(current, goal));
+
+        await Until(() => Desc<Button>(pane).Any(CanExplore));
+        var explore = Desc<Button>(pane).First(CanExplore);
+        Require(AutomationProperties.GetName(explore).Contains(((InsightGoalCard)explore.DataContext).Title, StringComparison.Ordinal),
+            "The Explore command needs an accessible goal name.");
         Invoke(explore);
         var comparison = await Prompt("Explore a change");
         Require(comparison.DefaultButton == ContentDialogButton.Primary, "The forecast preview needs a keyboard default.");
@@ -266,6 +305,8 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasComparison ?? false));
         Require(vm.Continuity!.Planning!.Comparison is { HasCurrent: true, HasProposed: true },
             "Both forecasts are expected for this fixture.");
+
+        await RefreshPlanningAsync(page, vm, pane);
         await Shot(surface, "forecast-wide.png");
         var right = (StackPanel)pane.FindName("Hypothetical");
         Require(Grid.GetColumn(right) == 1 && right.ActualWidth > 260, "Wide forecasts should be side by side.");
