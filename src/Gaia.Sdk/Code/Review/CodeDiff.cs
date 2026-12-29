@@ -39,7 +39,7 @@ public static partial class CodeDiff
 
             var file = new FilePatch(parts[index], index == 0, metadata);
             var selectable = file.CanSelect(review, index, parts.Length);
-            files.Add(file.Parse(selectable, parts.Length == 1));
+            files.Add(file.ReadFile(selectable, parts.Length == 1));
         }
 
         foreach (var file in metadata)
@@ -92,7 +92,7 @@ public static partial class CodeDiff
             line.StartsWith("rename ", StringComparison.Ordinal) ||
             line.StartsWith("Binary ", StringComparison.Ordinal);
 
-        public CodeDiffFile Parse(bool selectable, bool singleFile)
+        public CodeDiffFile ReadFile(bool selectable, bool singleFile)
         {
             for (int i = hasHeader ? 1 : 0; i < lines.Length; i++)
                 ReadLine(lines[i], selectable);

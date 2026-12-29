@@ -71,6 +71,8 @@ public sealed record CodeDebugSnapshot(
 /// <summary>One explicit, sequence-bound operation. Never serialize a terminal command as a debugger action.</summary>
 public sealed partial record CodeDebugRequest(string Action, string? Runtime = null, string? Path = null, int[]? Lines = null)
 {
+    private const string DebugOperation = "debug";
+
     public string? Mode { get; init; }
 
     public string? BreakpointPath { get; init; }
@@ -154,7 +156,6 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
 
     private object LaunchBrowser(CodeShell shell, CodeDebugAdapter? adapter)
     {
-        const string op = "debug";
         if (Action != "start" || Runtime != "browser" || adapter?.Offers("browserViewport") != true ||
             Path == null || !adapter.Supports(Path) || !ValidLines(Lines) || !ValidViewport(Width, Height) ||
             Mode != "run" || !adapter.Modes.Contains(Mode) || Conditions != null || BreakpointPath != null ||
@@ -162,12 +163,11 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
             Enabled != null || Expression != null)
             throw new ArgumentException("Invalid browser launch viewport.");
 
-        return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Width, Height };
+        return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Width, Height };
     }
 
     private object Launch(CodeShell shell, CodeDebugAdapter adapter)
     {
-        const string op = "debug";
         if (BreakpointPath != null && (shell.Adapters == null || Mode == null || !adapter.Modes.Contains(Mode) ||
             !ValidPath(BreakpointPath) || Lines!.Length == 0))
             throw new ArgumentException("Invalid initial breakpoint file.");
@@ -179,37 +179,36 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
                 throw new ArgumentException("Invalid debugger conditions.");
 
             if (BreakpointPath != null)
-                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions, BreakpointPath };
+                return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions, BreakpointPath };
 
-            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions };
+            return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions };
         }
 
         if (BreakpointPath != null)
-            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, BreakpointPath };
+            return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, BreakpointPath };
 
         if (Mode == null)
-            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines };
+            return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Runtime, Path, Lines };
 
         if (adapter.Modes.Contains(Mode))
-            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode };
+            return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode };
 
         throw new ArgumentException("Invalid debugger launch profile.");
     }
 
     private object UpdateBreakpoints(CodeShell shell, CodeDebugAdapter? adapter)
     {
-        const string op = "debug";
         if (Conditions == null && Path == null)
-            return new { op, shell.Id, shell.Sequence, Action, Lines };
+            return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Lines };
 
         if (Path != null && ValidPath(Path) && adapter != null)
         {
             if (Conditions == null)
-                return new { op, shell.Id, shell.Sequence, Action, Path, Lines };
+                return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Path, Lines };
 
             if (adapter.Offers("conditional") && Conditions.Length == Lines!.Length &&
                 Conditions.All(ValidCondition))
-                return new { op, shell.Id, shell.Sequence, Action, Path, Lines, Conditions };
+                return new { op = DebugOperation, shell.Id, shell.Sequence, Action, Path, Lines, Conditions };
         }
 
         throw new ArgumentException("Unexpected debugger breakpoint data.");
@@ -217,25 +216,24 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
 
     private object Control(CodeShell shell, CodeDebugAdapter? adapter)
     {
-        const string op = "debug";
         return Action switch
         {
             "next" or "stepIn" or "stepOut" or "continue" or "pause" or "stop" or "restart"
-                => new { op, shell.Id, shell.Sequence, Action },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action },
             "thread" when adapter?.Offers("threads") == true && ThreadId > 0
-                => new { op, shell.Id, shell.Sequence, Action, ThreadId },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action, ThreadId },
             "frame" when FrameId >= 0
-                => new { op, shell.Id, shell.Sequence, Action, FrameId },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action, FrameId },
             "expand" when adapter?.Offers("variables") == true && Reference > 0
-                => new { op, shell.Id, shell.Sequence, Action, Reference },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action, Reference },
             "watch" when adapter?.Offers("watches") == true && ValidWatch(Expression)
-                => new { op, shell.Id, shell.Sequence, Action, Expression },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action, Expression },
             "exceptions" when adapter?.Offers("exceptions") == true && Enabled != null
-                => new { op, shell.Id, shell.Sequence, Action, Enabled },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action, Enabled },
             "capture" when adapter?.Offers("browser") == true
-                => new { op, shell.Id, shell.Sequence, Action },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action },
             "click" when adapter?.Offers("browser") == true && InsideViewport(shell.Debug)
-                => new { op, shell.Id, shell.Sequence, Action, X, Y },
+                => new { op = DebugOperation, shell.Id, shell.Sequence, Action, X, Y },
             _ => throw new ArgumentException("Invalid or unsupported debugger action.")
         };
     }
