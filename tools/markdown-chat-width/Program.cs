@@ -3,8 +3,10 @@
 using System.Diagnostics;
 using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Chat;
+using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.Factories.ViewModels;
 using GaiaDesktop.Shared.ViewModels;
+using GaiaDesktop.Shared.ViewModels.Companion;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.WinUI.Common.Selectors;
 using GaiaDesktop.WinUI.Controls;
@@ -60,17 +62,19 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
             // in this fixture is local; the actual page templates and controls are used.
             ServiceHost = new HostBuilder().ConfigureServices((_, services) =>
             {
-                foreach (var parameter in typeof(ChatPageViewModel).GetConstructors().Single().GetParameters())
+                var contracts = new[] { typeof(ChatPageViewModel), typeof(CompanionViewModel) }
+                    .SelectMany(model => model.GetConstructors().Single().GetParameters())
+                    .Where(parameter => parameter.ParameterType.IsInterface && !parameter.HasDefaultValue)
+                    .Select(parameter => parameter.ParameterType)
+                    .Distinct();
+                foreach (var contract in contracts)
                 {
-                    if (parameter.ParameterType.IsInterface && !parameter.HasDefaultValue)
-                    {
-                        var contract = parameter.ParameterType;
-                        object service = contract.Name == "IChatMessageViewModelFactory"
-                            ? new ChatMessageViewModelFactory()
-                            : DispatchProxy.Create(contract, typeof(OfflineService));
-                        services.AddSingleton(contract, service);
-                    }
+                    object service = contract == typeof(IChatMessageViewModelFactory)
+                        ? new ChatMessageViewModelFactory()
+                        : DispatchProxy.Create(contract, typeof(OfflineService));
+                    services.AddSingleton(contract, service);
                 }
+                services.AddSingleton<CompanionViewModel>();
                 services.AddTransient<ChatPageViewModel>();
             }).Build();
             var page = new ChatPage();
@@ -223,27 +227,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
             await Task.Delay(16);
         }
 
-        var widths = new List<double>();
-
-        foreach (double portion in new[] { 0d, 0.65, 1, 0 })
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                scroll.ChangeView(null, portion * scroll.ScrollableHeight, null, true);
-                await Task.Delay(45);
-                _list.UpdateLayout();
-            }
-
-            double left = bubble.TransformToVisual(_list).TransformPoint(default).X;
-
-            if (left < -1 || left + bubble.ActualWidth > _list.ActualWidth + 1)
-                _failures.Add($"{scenario} extended outside the viewport at {portion}.");
-
-            if (portion > 0 && scroll.ScrollableHeight > scroll.ViewportHeight && scroll.VerticalOffset <= 1)
-                _failures.Add($"{scenario} did not leave the top of the document.");
-            widths.Add(bubble.ActualWidth);
-        }
-
+        var widths = await MeasureScrollWidthsAsync(scenario, scroll, bubble);
         var renderer = Descendants<MarkdownRenderer>(bubble).Single();
         var blocks = (ItemsRepeater)renderer.FindName(BlocksName);
         int realized = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(blocks))
@@ -265,6 +249,32 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
             _failures.Add($"{scenario} lost virtualization.");
 
         return widths[0];
+    }
+
+    private async Task<List<double>> MeasureScrollWidthsAsync(string scenario, ScrollViewer scroll, Border bubble)
+    {
+        var widths = new List<double>();
+
+        foreach (double portion in new[] { 0d, 0.65, 1, 0 })
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                scroll.ChangeView(null, portion * scroll.ScrollableHeight, null, true);
+                await Task.Delay(45);
+                _list.UpdateLayout();
+            }
+
+            double left = bubble.TransformToVisual(_list).TransformPoint(default).X;
+
+            if (left < -1 || left + bubble.ActualWidth > _list.ActualWidth + 1)
+                _failures.Add($"{scenario} extended outside the viewport at {portion}.");
+
+            if (portion > 0 && scroll.ScrollableHeight > scroll.ViewportHeight && scroll.VerticalOffset <= 1)
+                _failures.Add($"{scenario} did not leave the top of the document.");
+            widths.Add(bubble.ActualWidth);
+        }
+
+        return widths;
     }
 
     private static Border FindAssistantCard(MarkdownRenderer renderer)

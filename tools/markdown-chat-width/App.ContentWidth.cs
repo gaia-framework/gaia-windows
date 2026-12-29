@@ -118,8 +118,10 @@ internal sealed partial class AcceptanceApp
             int prefixLength = rowsBefore * narrow.Length;
             int widestChunk = 0;
 
-            var chunkLengths = ((IEnumerable<string>)blocks.ItemsSource).Select(chunk => chunk.Length);
-            foreach (var length in chunkLengths)
+            if (blocks.ItemsSource is not IEnumerable<string> streamChunks)
+                throw new InvalidOperationException("The Markdown preview is no longer streaming text chunks.");
+
+            foreach (var length in streamChunks.Select(chunk => chunk.Length))
             {
                 if (prefixLength < length) break;
                 prefixLength -= length;
@@ -140,6 +142,11 @@ internal sealed partial class AcceptanceApp
 
             if (label == "table")
             {
+                // The surrounding rows all have the same height. Scroll the outer
+                // list near the table before asking the virtualized row to move.
+                var tableOffset = scroll.ExtentHeight * rowsBefore / blocks.ItemsSourceView.Count;
+                scroll.ChangeView(null, tableOffset - scroll.ViewportHeight / 2, null, true);
+                await UntilAsync(() => blocks.TryGetElement(rowsBefore) is not null);
                 await CheckTableColumnsAsync(template, blocks, rowsBefore, secondColumn);
                 scroll.ChangeView(null, 0, null, true);
                 double originalWidth = _list.ActualWidth;
@@ -206,7 +213,7 @@ internal sealed partial class AcceptanceApp
     private async Task CheckTableColumnsAsync(string template, ItemsRepeater blocks, int index, double reference)
     {
         blocks.GetOrCreateElement(index).StartBringIntoView();
-        await UntilAsync(() => blocks.TryGetElement(index + 2) is not null);
+        await UntilAsync(() => blocks.TryGetElement(index + 2) is Border { ActualWidth: > 0 });
 
         var starts = new List<double>();
 
