@@ -19,7 +19,14 @@ public sealed partial class WorkflowsPage
 {
     private const string LabelKey = "label";
 
-    private async void EditGroup(object? sender, WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) => await Act(async token =>
+    private async void EditGroup(
+        object? sender,
+        WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) =>
+        await Act(token => EditGroupAsync(selection, token));
+
+    private async Task EditGroupAsync(
+        WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection,
+        CancellationToken token)
     {
         if (!model.CanEdit) return;
 
@@ -49,7 +56,7 @@ public sealed partial class WorkflowsPage
             ? WorkflowStepGroups.Save(definition, id, editor.Label, editor.MemberIds)
             : id is not null && WorkflowStepGroups.Remove(definition, id);
         if (changed) model.Draft = WorkflowDraftEditor.Show(definition);
-    });
+    }
 
     private void ExpandDesigner(object sender, RoutedEventArgs e)
     {
