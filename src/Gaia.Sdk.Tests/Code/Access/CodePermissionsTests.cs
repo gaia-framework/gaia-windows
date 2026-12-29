@@ -19,10 +19,10 @@ public sealed partial class CodeSessionsClientTests
         using var http = new HttpClient(peer);
         var api = new CodeSessionsClient(http, peer, peer, peer);
         var grants = new CodePermissions(true, true);
-        var session = await api.CreateTurnAsync(Guid.NewGuid(), "target", "Inspect", null, default, false, grants, default);
+        var session = await api.CreateTurnAsync(Guid.NewGuid(), "target", "Inspect", new CodeTurnOptions(Permissions: grants));
         Assert.Equal(grants, session.Permissions);
-        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Check", null, "attempt", default, false);
-        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Once", null, null, default, true, CodePermissions.Ask, default);
+        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Check", new CodeTurnOptions(), "attempt");
+        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Once", new CodeTurnOptions(AllowDebug: true, Permissions: CodePermissions.Ask));
         await api.RevokePermissionsAsync(session);
         var bodies = peer.Requests.Select(request => JsonSerializer.Deserialize<JsonElement>(request.Body)).ToArray();
         Assert.True(bodies[0].GetProperty("permissions").GetProperty("debug").GetBoolean());
@@ -36,9 +36,9 @@ public sealed partial class CodeSessionsClientTests
         Assert.False(bodies[3].GetProperty("permissions").GetProperty("debug").GetBoolean());
         Assert.False(bodies[3].GetProperty("permissions").GetProperty("autoApprove").GetBoolean());
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.CreateTurnAsync(Guid.NewGuid(), "target", "Inspect", null, default, true, grants, default));
+            api.CreateTurnAsync(Guid.NewGuid(), "target", "Inspect", new CodeTurnOptions(AllowDebug: true, Permissions: grants)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Check", null, "attempt", default, false, grants, default));
+            api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Check", new CodeTurnOptions(Permissions: grants), "attempt"));
         Assert.Equal(4, peer.Requests.Count);
     }
 }

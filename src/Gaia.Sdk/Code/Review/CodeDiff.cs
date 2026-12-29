@@ -35,77 +35,137 @@ public static partial class CodeDiff
         var files = new List<CodeDiffFile>();
         for (int index = 0; index < parts.Length; index++)
         {
-            var raw = parts[index];
-            if (string.IsNullOrEmpty(raw)) continue;
-            var lines = raw.Split('\n');
-            var header = index == 0 ? lines[0] : "diff --git " + lines[0];
-            var meta = metadata.FirstOrDefault(item => header.EndsWith(" b/" + item.Path, StringComparison.Ordinal));
-            var start = header.StartsWith("diff --git ", StringComparison.Ordinal) ? 1 : 0;
-            var parsed = new List<CodeDiffLine>();
-            var selectable = review is { Truncated: false, Base.Length: > 0, Revision.Length: > 0, Files: { } changes }
-                && parts.Length == changes.Length && changes[index] is { Status: "M", Previous: null } change
-                && start == 1 && !raw.Contains('\uFFFD') && !raw.Contains('\0')
-                && header == $"diff --git a/{change.Path} b/{change.Path}"
-                && lines.Contains("--- a/" + change.Path) && lines.Contains("+++ b/" + change.Path)
-                && !lines.Any(value => value.StartsWith("old mode ", StringComparison.Ordinal) ||
-                    value.StartsWith("new mode ", StringComparison.Ordinal) || value.StartsWith("rename ", StringComparison.Ordinal) ||
-                    value.StartsWith("Binary ", StringComparison.Ordinal));
-            long old = 0, next = 0;
-            bool hunk = false;
-            bool addedFile = false;
-            bool deletedFile = false;
-            for (int i = start; i < lines.Length; i++)
-            {
-                var line = lines[i];
-                if (line.StartsWith("@@", StringComparison.Ordinal))
-                {
-                    var hit = Hunk().Match(line);
-                    hunk = hit.Success
-                        && long.TryParse(hit.Groups["old"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out old)
-                        && long.TryParse(hit.Groups["new"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out next);
-                    if (hunk && meta == null)
-                    {
-                        addedFile |= old == 0 && next == 1 && hit.Groups["before"].Value == "0";
-                        deletedFile |= next == 0 && old == 1 && hit.Groups["after"].Value == "0";
-                    }
-                    parsed.Add(new(null, null, "", line) { HunkRange = hunk && selectable ? hit.Value : null });
-                    continue;
-                }
+            if (string.IsNullOrEmpty(parts[index])) continue;
 
-                if (line.Length == 0) continue;
-                if (!hunk)
-                {
-                    addedFile |= line == "--- /dev/null" || line.StartsWith("new file mode ", StringComparison.Ordinal);
-                    deletedFile |= line == "+++ /dev/null" || line.StartsWith("deleted file mode ", StringComparison.Ordinal);
-                    if (line.StartsWith("+++ b/", StringComparison.Ordinal))
-                        meta ??= metadata.FirstOrDefault(item => line[6..] == item.Path);
-                    if (!line.StartsWith("--- ", StringComparison.Ordinal) && !line.StartsWith("+++ ", StringComparison.Ordinal)
-                        && !line.StartsWith("index ", StringComparison.Ordinal))
-                        parsed.Add(new(null, null, "", line));
-                    continue;
-                }
-
-                string? left = line[0] is '-' or ' ' ? (old++).ToString(CultureInfo.InvariantCulture) : null;
-                string? right = line[0] is '+' or ' ' ? (next++).ToString(CultureInfo.InvariantCulture) : null;
-                parsed.Add(new(left, right, line[..1], line[1..]));
-            }
-
-            meta ??= metadata.Count == 1 && parts.Length == 1 ? metadata[0] : null;
-            if (meta != null) metadata.Remove(meta);
-            var label = meta?.Previous is { } previous ? $"{previous} → {meta.Path}" : meta?.Path ?? header;
-            addedFile |= meta?.Status is "A" or "added";
-            deletedFile |= meta?.Status is "D" or "deleted";
-            var gutters = addedFile && !deletedFile && !parsed.Any(line => line.Before != null) ? CodeGutters.After
-                : deletedFile && !addedFile && !parsed.Any(line => line.After != null) ? CodeGutters.Before
-                : CodeGutters.Both;
-            files.Add(new(meta?.Path ?? "", label, meta?.Status ?? "",
-                parsed.Count(line => line.Marker == "+"), parsed.Count(line => line.Marker == "-"), parsed.ToArray(), gutters));
+            var file = new FilePatch(parts[index], index == 0, metadata);
+            var selectable = file.CanSelect(review, index, parts.Length);
+            files.Add(file.Parse(selectable, parts.Length == 1));
         }
 
         foreach (var file in metadata)
             files.Add(new(file.Path, file.Path, file.Status, 0, 0, []));
 
         return [.. files];
+    }
+
+    private sealed class FilePatch
+    {
+        private readonly List<CodeChange> remaining;
+        private readonly List<CodeDiffLine> parsed = [];
+        private readonly string[] lines;
+        private readonly string header;
+        private readonly bool hasHeader;
+        private readonly bool hasInvalidText;
+        private CodeChange? metadata;
+        private bool added;
+        private bool deleted;
+        private bool inHunk;
+        private long before;
+        private long after;
+
+        public FilePatch(string raw, bool first, List<CodeChange> remaining)
+        {
+            this.remaining = remaining;
+            lines = raw.Split('\n');
+            header = first ? lines[0] : "diff --git " + lines[0];
+            hasHeader = header.StartsWith("diff --git ", StringComparison.Ordinal);
+            hasInvalidText = raw.Contains('\uFFFD') || raw.Contains('\0');
+            metadata = remaining.FirstOrDefault(item => header.EndsWith(" b/" + item.Path, StringComparison.Ordinal));
+        }
+
+        // Only expose hunk actions for unambiguous, complete in-place edits.
+        public bool CanSelect(CodeReview? review, int index, int count)
+        {
+            if (!hasHeader || hasInvalidText ||
+                review is not { Truncated: false, Base.Length: > 0, Revision.Length: > 0, Files: { } changes } ||
+                count != changes.Length || changes[index] is not { Status: "M", Previous: null } change)
+                return false;
+
+            return header == $"diff --git a/{change.Path} b/{change.Path}"
+                && lines.Contains("--- a/" + change.Path) && lines.Contains("+++ b/" + change.Path)
+                && !lines.Any(IsUnsupportedHeader);
+        }
+
+        private static bool IsUnsupportedHeader(string line) =>
+            line.StartsWith("old mode ", StringComparison.Ordinal) ||
+            line.StartsWith("new mode ", StringComparison.Ordinal) ||
+            line.StartsWith("rename ", StringComparison.Ordinal) ||
+            line.StartsWith("Binary ", StringComparison.Ordinal);
+
+        public CodeDiffFile Parse(bool selectable, bool singleFile)
+        {
+            for (int i = hasHeader ? 1 : 0; i < lines.Length; i++)
+                ReadLine(lines[i], selectable);
+
+            if (metadata == null && singleFile && remaining.Count == 1)
+                metadata = remaining[0];
+
+            if (metadata != null) remaining.Remove(metadata);
+
+            var label = metadata?.Previous is { } previous ? $"{previous} → {metadata.Path}" : metadata?.Path ?? header;
+            added |= metadata?.Status is "A" or "added";
+            deleted |= metadata?.Status is "D" or "deleted";
+
+            return new(metadata?.Path ?? "", label, metadata?.Status ?? "",
+                parsed.Count(line => line.Marker == "+"), parsed.Count(line => line.Marker == "-"), [.. parsed], Gutters());
+        }
+
+        private void ReadLine(string line, bool selectable)
+        {
+            if (line.Length == 0) return;
+
+            if (line.StartsWith("@@", StringComparison.Ordinal))
+            {
+                StartHunk(line, selectable);
+                return;
+            }
+
+            if (!inHunk)
+            {
+                ReadHeader(line);
+                return;
+            }
+
+            string? left = line[0] is '-' or ' ' ? (before++).ToString(CultureInfo.InvariantCulture) : null;
+            string? right = line[0] is '+' or ' ' ? (after++).ToString(CultureInfo.InvariantCulture) : null;
+            parsed.Add(new(left, right, line[..1], line[1..]));
+        }
+
+        private void StartHunk(string line, bool selectable)
+        {
+            var hit = Hunk().Match(line);
+            inHunk = hit.Success
+                && long.TryParse(hit.Groups["old"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out before)
+                && long.TryParse(hit.Groups["new"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out after);
+
+            if (inHunk && metadata == null)
+            {
+                added |= before == 0 && after == 1 && hit.Groups["before"].Value == "0";
+                deleted |= after == 0 && before == 1 && hit.Groups["after"].Value == "0";
+            }
+
+            parsed.Add(new(null, null, "", line) { HunkRange = inHunk && selectable ? hit.Value : null });
+        }
+
+        private void ReadHeader(string line)
+        {
+            added |= line == "--- /dev/null" || line.StartsWith("new file mode ", StringComparison.Ordinal);
+            deleted |= line == "+++ /dev/null" || line.StartsWith("deleted file mode ", StringComparison.Ordinal);
+            if (line.StartsWith("+++ b/", StringComparison.Ordinal))
+                metadata ??= remaining.FirstOrDefault(item => line[6..] == item.Path);
+
+            if (!line.StartsWith("--- ", StringComparison.Ordinal) && !line.StartsWith("+++ ", StringComparison.Ordinal)
+                && !line.StartsWith("index ", StringComparison.Ordinal))
+                parsed.Add(new(null, null, "", line));
+        }
+
+        private CodeGutters Gutters()
+        {
+            if (added && !deleted && !parsed.Any(line => line.Before != null)) return CodeGutters.After;
+            if (deleted && !added && !parsed.Any(line => line.After != null)) return CodeGutters.Before;
+
+            return CodeGutters.Both;
+        }
     }
 
     public static string Format(CodeReview? review, string empty)

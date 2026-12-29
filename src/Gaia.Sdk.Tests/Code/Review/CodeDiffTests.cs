@@ -5,6 +5,32 @@ namespace Gaia.Sdk.Tests.Code;
 public sealed class CodeDiffTests
 {
     [Fact]
+    public void RestartsNumberingAfterMalformedHunksAndPreservesMetadataOnlyFiles()
+    {
+        var review = new CodeReview("rev", """
+            diff --git a/doc b/doc
+            --- a/doc
+            +++ b/doc
+            @@ -3 +3 @@
+            -old
+            +new
+            @@ invalid @@
+            +unmapped
+            @@ -9 +12 @@
+             retained
+            """, false, [], [new("doc", "M"), new("empty", "A")]);
+        var files = CodeDiff.Parse(review);
+        var unmapped = Assert.Single(files[0].Lines, line => line.Text == "+unmapped");
+
+        Assert.Null(unmapped.Before);
+        Assert.Null(unmapped.After);
+        Assert.Equal("9", files[0].Lines[^1].Before);
+        Assert.Equal("12", files[0].Lines[^1].After);
+        Assert.Equal("empty", files[1].Path);
+        Assert.Empty(files[1].Lines);
+    }
+
+    [Fact]
     public void UsesOnlyAvailableFileSideAndKeepsBothColumnsForMixedPatches()
     {
         var review = new CodeReview("rev", """

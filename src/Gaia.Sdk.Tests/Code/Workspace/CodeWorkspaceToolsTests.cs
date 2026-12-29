@@ -72,10 +72,10 @@ public sealed partial class CodeSessionsClientTests
 
         var created = await client.CreateTurnAsync(Guid.NewGuid(), "guest", "Inspect", null, true);
         Assert.Equal("Before", Assert.Single(created.DebugEvidence!).Label);
-        await client.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Continue", "qa", null, true);
+        await client.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Continue", new CodeTurnOptions("qa", AllowDebug: true));
         await client.ContinueAsync("abc", Guid.NewGuid(), 2, "Review only");
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            client.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Queue", null, "attempt", true));
+            client.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Queue", new CodeTurnOptions(AllowDebug: true), "attempt"));
 
         Assert.Equal(3, peer.Requests.Count);
         using var start = JsonDocument.Parse(peer.Requests[0].Body);

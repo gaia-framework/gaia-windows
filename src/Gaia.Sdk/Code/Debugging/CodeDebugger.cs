@@ -127,7 +127,6 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
         if (!shell.Dap || string.IsNullOrWhiteSpace(shell.Id) || shell.Sequence < 0)
             throw new ArgumentException("Open a debugger-enabled shell first.", nameof(shell));
 
-        const string op = "debug";
         var adapter = shell.AvailableAdapters.FirstOrDefault(a => a.Id == (Runtime ?? shell.Debug?.Runtime));
         if (Action == "browserInput")
             return ForBrowser(shell, adapter);
@@ -136,70 +135,89 @@ public sealed partial record CodeDebugRequest(string Action, string? Runtime = n
             throw new ArgumentException("Unexpected browser input.");
 
         if (Width != null || Height != null)
-        {
-            if (Action != "start" || Runtime != "browser" || adapter?.Offers("browserViewport") != true ||
-                Path == null || !adapter.Supports(Path) || !ValidLines(Lines) || !ValidViewport(Width, Height) ||
-                Mode != "run" || !adapter.Modes.Contains(Mode) || Conditions != null || BreakpointPath != null ||
-                X != null || Y != null || ThreadId != null || FrameId != null || Reference != null ||
-                Enabled != null || Expression != null)
-                throw new ArgumentException("Invalid browser launch viewport.");
-
-            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Width, Height };
-        }
+            return LaunchBrowser(shell, adapter);
 
         if (Action == "start" && Runtime != null && adapter != null && Path != null && adapter.Supports(Path) && ValidLines(Lines))
-        {
-            if (BreakpointPath != null)
-            {
-                if (shell.Adapters == null || Mode == null || !adapter.Modes.Contains(Mode) ||
-                    !ValidPath(BreakpointPath) || Lines!.Length == 0)
-                    throw new ArgumentException("Invalid initial breakpoint file.");
-            }
-
-            if (Conditions != null)
-            {
-                if (Mode == null || !adapter.Modes.Contains(Mode) || !adapter.Offers("conditional") ||
-                    Conditions.Length != Lines!.Length || !Conditions.All(ValidCondition))
-                    throw new ArgumentException("Invalid debugger conditions.");
-
-                if (BreakpointPath != null)
-                    return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions, BreakpointPath };
-
-                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions };
-            }
-
-            if (BreakpointPath != null)
-                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, BreakpointPath };
-
-            if (Mode == null)
-                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines };
-
-            if (adapter.Modes.Contains(Mode))
-                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode };
-        }
+            return Launch(shell, adapter);
 
         if (Runtime != null || Mode != null || BreakpointPath != null)
             throw new ArgumentException("Invalid debugger launch profile.");
 
         if (Action == "breakpoints" && ValidLines(Lines))
-        {
-            if (Conditions == null && Path == null)
-                return new { op, shell.Id, shell.Sequence, Action, Lines };
-
-            if (Path != null && ValidPath(Path) && adapter != null)
-            {
-                if (Conditions == null)
-                    return new { op, shell.Id, shell.Sequence, Action, Path, Lines };
-
-                if (adapter.Offers("conditional") && Conditions.Length == Lines!.Length &&
-                    Conditions.All(ValidCondition))
-                    return new { op, shell.Id, shell.Sequence, Action, Path, Lines, Conditions };
-            }
-        }
+            return UpdateBreakpoints(shell, adapter);
 
         if (Path != null || Lines != null || Conditions != null)
             throw new ArgumentException("Unexpected debugger breakpoint data.");
 
+        return Control(shell, adapter);
+    }
+
+    private object LaunchBrowser(CodeShell shell, CodeDebugAdapter? adapter)
+    {
+        const string op = "debug";
+        if (Action != "start" || Runtime != "browser" || adapter?.Offers("browserViewport") != true ||
+            Path == null || !adapter.Supports(Path) || !ValidLines(Lines) || !ValidViewport(Width, Height) ||
+            Mode != "run" || !adapter.Modes.Contains(Mode) || Conditions != null || BreakpointPath != null ||
+            X != null || Y != null || ThreadId != null || FrameId != null || Reference != null ||
+            Enabled != null || Expression != null)
+            throw new ArgumentException("Invalid browser launch viewport.");
+
+        return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Width, Height };
+    }
+
+    private object Launch(CodeShell shell, CodeDebugAdapter adapter)
+    {
+        const string op = "debug";
+        if (BreakpointPath != null && (shell.Adapters == null || Mode == null || !adapter.Modes.Contains(Mode) ||
+            !ValidPath(BreakpointPath) || Lines!.Length == 0))
+            throw new ArgumentException("Invalid initial breakpoint file.");
+
+        if (Conditions != null)
+        {
+            if (Mode == null || !adapter.Modes.Contains(Mode) || !adapter.Offers("conditional") ||
+                Conditions.Length != Lines!.Length || !Conditions.All(ValidCondition))
+                throw new ArgumentException("Invalid debugger conditions.");
+
+            if (BreakpointPath != null)
+                return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions, BreakpointPath };
+
+            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, Conditions };
+        }
+
+        if (BreakpointPath != null)
+            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode, BreakpointPath };
+
+        if (Mode == null)
+            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines };
+
+        if (adapter.Modes.Contains(Mode))
+            return new { op, shell.Id, shell.Sequence, Action, Runtime, Path, Lines, Mode };
+
+        throw new ArgumentException("Invalid debugger launch profile.");
+    }
+
+    private object UpdateBreakpoints(CodeShell shell, CodeDebugAdapter? adapter)
+    {
+        const string op = "debug";
+        if (Conditions == null && Path == null)
+            return new { op, shell.Id, shell.Sequence, Action, Lines };
+
+        if (Path != null && ValidPath(Path) && adapter != null)
+        {
+            if (Conditions == null)
+                return new { op, shell.Id, shell.Sequence, Action, Path, Lines };
+
+            if (adapter.Offers("conditional") && Conditions.Length == Lines!.Length &&
+                Conditions.All(ValidCondition))
+                return new { op, shell.Id, shell.Sequence, Action, Path, Lines, Conditions };
+        }
+
+        throw new ArgumentException("Unexpected debugger breakpoint data.");
+    }
+
+    private object Control(CodeShell shell, CodeDebugAdapter? adapter)
+    {
+        const string op = "debug";
         return Action switch
         {
             "next" or "stepIn" or "stepOut" or "continue" or "pause" or "stop" or "restart"

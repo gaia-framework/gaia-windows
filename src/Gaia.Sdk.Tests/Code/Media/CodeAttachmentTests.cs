@@ -63,9 +63,9 @@ public sealed partial class CodeSessionsClientTests
         using var peer = new Peer(HttpStatusCode.OK, Review);
         using var http = new HttpClient(peer);
         var api = new CodeSessionsClient(http, peer, peer, peer);
-        await api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", "m", default, false, null, [id], null, default);
-        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "inspect", "m", null, default, false, null, [id], default);
-        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "inspect", "m", "attempt", default, false, null, [id], default);
+        await api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", new CodeTurnOptions("m") { AttachmentIds = [id] });
+        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "inspect", new CodeTurnOptions("m") { AttachmentIds = [id] });
+        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "inspect", new CodeTurnOptions("m") { AttachmentIds = [id] }, "attempt");
 
         Assert.Equal(["/api/v1/code/sessions", "/api/v1/code/sessions/abc/turns", "/api/v1/code/sessions/abc/queue"],
             peer.Requests.Select(request => request.Path));
@@ -79,7 +79,7 @@ public sealed partial class CodeSessionsClientTests
         await api.CreateAsync(Guid.NewGuid(), "demo", "text");
         Assert.DoesNotContain("attachmentIds", peer.Requests.Last().Body);
         await Assert.ThrowsAsync<ArgumentException>(() => api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect",
-            "m", default, false, null, [id, id], null, default));
+            new CodeTurnOptions("m") { AttachmentIds = [id, id] }));
     }
 
     [Fact]

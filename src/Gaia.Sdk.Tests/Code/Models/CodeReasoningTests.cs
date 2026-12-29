@@ -51,9 +51,9 @@ public sealed partial class CodeSessionsClientTests
         Assert.Equal("low", first.ReasoningEffort);
         Assert.Equal("low", first.History!.Single().ReasoningEffort);
         Assert.Equal("xhigh", first.QueuedReasoningEffort);
-        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Check", "qa", "attempt",
-            CodeReasoning.Select(caps, "qa", "xhigh"), false);
-        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 3, "Clear", "qa", null, CodeReasoning.Automatic, false);
+        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 2, "Check",
+            new CodeTurnOptions("qa", CodeReasoning.Select(caps, "qa", "xhigh")), "attempt");
+        await api.SubmitTurnAsync("abc", Guid.NewGuid(), 3, "Clear", new CodeTurnOptions("qa", CodeReasoning.Automatic));
         await api.ContinueAsync("abc", Guid.NewGuid(), 4, "Inherit");
         var bodies = peer.Requests.Skip(1).Select(request => JsonSerializer.Deserialize<JsonElement>(request.Body)).ToArray();
         Assert.Equal("low", bodies[0].GetProperty("reasoningEffort").GetString());

@@ -24,7 +24,7 @@ public sealed partial class CodeSessionsClientTests
         Assert.DoesNotContain("delegation", peer.Requests.Last().Body);
         foreach (var mode in new[] { "standard", "team" })
         {
-            await api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", "m", default, false, null, [], mode, default);
+            await api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", new CodeTurnOptions("m"), new CodeAgentOptions(mode));
             var body = JsonSerializer.Deserialize<JsonElement>(peer.Requests.Last().Body);
             Assert.Equal(mode, body.GetProperty("delegation").GetString());
             Assert.False(body.TryGetProperty("agentEdits", out _));
@@ -33,7 +33,7 @@ public sealed partial class CodeSessionsClientTests
         }
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", "m", default, false, null, [], "other", default));
+            api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", new CodeTurnOptions("m"), new CodeAgentOptions("other")));
         Assert.Equal(3, peer.Requests.Count);
     }
 
@@ -46,10 +46,10 @@ public sealed partial class CodeSessionsClientTests
         using var http = new HttpClient(peer);
         var api = new CodeSessionsClient(http, peer, peer, peer);
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", "m", default, false, null, [], null, workspace, default));
+            api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", new CodeTurnOptions("m"), new CodeAgentOptions(null, workspace)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", "m", default, false, null, [], "team", "unsafe", default));
-        await api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", "m", default, false, null, [], "team", workspace, default);
+            api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", new CodeTurnOptions("m"), new CodeAgentOptions("team", "unsafe")));
+        await api.CreateTurnAsync(Guid.NewGuid(), "demo", "inspect", new CodeTurnOptions("m"), new CodeAgentOptions("team", workspace));
         var payload = JsonSerializer.Deserialize<JsonElement>(Assert.Single(peer.Requests).Body);
         Assert.True(payload.GetProperty("agentEdits").GetBoolean());
         Assert.Equal(workspace, payload.GetProperty("agentWorkspace").GetString());

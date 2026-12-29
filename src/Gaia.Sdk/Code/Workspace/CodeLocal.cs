@@ -38,39 +38,17 @@ public sealed partial class CodeConnection
 
     public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
         string? model, string expectedBase, bool allowDebug, CancellationToken cancellationToken = default)
-        => CreateLocalTurnAsync(requestId, targetId, prompt, model, expectedBase, default, allowDebug, cancellationToken);
+        => CreateLocalTurnAsync(requestId, targetId, prompt, expectedBase,
+            new CodeTurnOptions(model, AllowDebug: allowDebug), cancellationToken: cancellationToken);
 
     public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
-        string? model, string expectedBase, CodeReasoning reasoning, bool allowDebug,
+        string expectedBase, CodeTurnOptions options, CodeAgentOptions? agents = null,
         CancellationToken cancellationToken = default)
-        => CreateLocalTurnAsync(requestId, targetId, prompt, model, expectedBase, reasoning, allowDebug, null, cancellationToken);
-
-    public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
-        string? model, string expectedBase, CodeReasoning reasoning, bool allowDebug,
-        CodePermissions? permissions, CancellationToken cancellationToken)
-        => CreateLocalTurnAsync(requestId, targetId, prompt, model, expectedBase, reasoning, allowDebug, permissions,
-            [], null, cancellationToken);
-
-    public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
-        string? model, string expectedBase, CodeReasoning reasoning, bool allowDebug,
-        CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds, string? delegation, CancellationToken cancellationToken)
-        => CreateLocalTurnAsync(requestId, targetId, prompt, model, expectedBase, reasoning, allowDebug, permissions,
-            attachmentIds, delegation, null, cancellationToken);
-
-    public Task<CodeSession> CreateLocalTurnAsync(Guid requestId, string targetId, string prompt,
-        string? model, string expectedBase, CodeReasoning reasoning, bool allowDebug,
-        CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds, string? delegation,
-        string? agentWorkspace, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
         if (!ValidBase(expectedBase)) throw new ArgumentException("Expected a full Git commit ID.", nameof(expectedBase));
 
-        var body = CodeSessionsClient.CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug,
-            permissions, delegation, agentWorkspace);
+        var body = CodeSessionsClient.CreateTurnBody(requestId, targetId, prompt, options, agents);
         body["expectedBase"] = expectedBase;
-        CodeSessionsClient.ApplyAttachments(body, attachmentIds);
         return Sessions.ReadSessionAsync(HttpMethod.Post, "/code/sessions", body, null, cancellationToken);
     }
 

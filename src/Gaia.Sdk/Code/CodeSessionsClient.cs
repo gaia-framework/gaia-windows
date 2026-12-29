@@ -70,35 +70,24 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
         CodeReasoning reasoning, bool allowDebug, CancellationToken cancellationToken = default)
-        => CreateTurnAsync(requestId, targetId, prompt, model, reasoning, allowDebug, null, cancellationToken);
+        => CreateTurnAsync(requestId, targetId, prompt, new CodeTurnOptions(model, reasoning, allowDebug),
+            cancellationToken: cancellationToken);
 
-    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
-        CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, CancellationToken cancellationToken)
-        => CreateTurnAsync(requestId, targetId, prompt, model, reasoning, allowDebug, permissions, [], null, cancellationToken);
-
-    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
-        CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds,
-        string? delegation, CancellationToken cancellationToken)
-        => CreateTurnAsync(requestId, targetId, prompt, model, reasoning, allowDebug, permissions, attachmentIds,
-            delegation, null, cancellationToken);
-
-    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt, string? model,
-        CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds,
-        string? delegation, string? agentWorkspace, CancellationToken cancellationToken)
+    public Task<CodeSession> CreateTurnAsync(Guid requestId, string targetId, string prompt,
+        CodeTurnOptions options, CodeAgentOptions? agents = null, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        var body = CreateTurnBody(requestId, targetId, prompt, model, reasoning, allowDebug, permissions,
-            delegation, agentWorkspace);
-        ApplyAttachments(body, attachmentIds);
+        var body = CreateTurnBody(requestId, targetId, prompt, options, agents);
         return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
     }
 
     internal static Dictionary<string, object?> CreateTurnBody(Guid requestId, string targetId, string prompt,
-        string? model, CodeReasoning reasoning, bool allowDebug, CodePermissions? permissions, string? delegation,
-        string? agentWorkspace = null)
+        CodeTurnOptions options, CodeAgentOptions? agents)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
+        if (options.Model != null) ArgumentException.ThrowIfNullOrWhiteSpace(options.Model);
+
         var body = new Dictionary<string, object?>
         {
             ["requestId"] = requestId,
@@ -106,11 +95,17 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
             ["prompt"] = prompt
         };
 
-        ApplyDelegation(body, delegation, agentWorkspace);
-        if (model != null) body["model"] = model;
-        reasoning.Apply(body, model);
-        CodePermissions.Apply(body, allowDebug, permissions);
+        ApplyDelegation(body, agents?.Delegation, agents?.Workspace);
+        ApplyTurnOptions(body, options);
         return body;
+    }
+
+    private static void ApplyTurnOptions(Dictionary<string, object?> body, CodeTurnOptions options)
+    {
+        if (options.Model != null) body["model"] = options.Model;
+        options.Reasoning.Apply(body, options.Model);
+        CodePermissions.Apply(body, options.AllowDebug, options.Permissions);
+        ApplyAttachments(body, options.AttachmentIds);
     }
 
     internal static void ApplyDelegation(Dictionary<string, object?> body, string? delegation, string? agentWorkspace)
@@ -135,41 +130,24 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public Task<CodeSession> FollowUpAsync(string id, Guid requestId, long version, string prompt,
         string? model, string? attempt, CancellationToken cancellationToken = default)
-        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, false, cancellationToken);
+        => SubmitTurnAsync(id, requestId, version, prompt, new CodeTurnOptions(model), attempt, cancellationToken);
 
     public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
-        string? model, string? attempt, bool allowDebug, CancellationToken cancellationToken = default)
-        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, default, allowDebug, cancellationToken);
-
-    public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
-        string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
-        CancellationToken cancellationToken = default)
-        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, reasoning, allowDebug, null, cancellationToken);
-
-    public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
-        string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
-        CodePermissions? permissions, CancellationToken cancellationToken)
-        => SubmitTurnAsync(id, requestId, version, prompt, model, attempt, reasoning, allowDebug, permissions, [], cancellationToken);
-
-    public Task<CodeSession> SubmitTurnAsync(string id, Guid requestId, long version, string prompt,
-        string? model, string? attempt, CodeReasoning reasoning, bool allowDebug,
-        CodePermissions? permissions, IReadOnlyList<Guid> attachmentIds, CancellationToken cancellationToken)
+        CodeTurnOptions options, string? attempt = null, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(version);
-        if (model != null) ArgumentException.ThrowIfNullOrWhiteSpace(model);
+        if (options.Model != null) ArgumentException.ThrowIfNullOrWhiteSpace(options.Model);
         if (attempt != null) ArgumentException.ThrowIfNullOrWhiteSpace(attempt);
-        if (attempt != null && allowDebug)
-            throw new ArgumentException("Queueing debugger access is not allowed.", nameof(allowDebug));
-        if (attempt != null && permissions != null)
-            throw new ArgumentException("Queued turns use stored session permissions.", nameof(permissions));
+        if (attempt != null && options.AllowDebug)
+            throw new ArgumentException("Queueing debugger access is not allowed.", nameof(options));
+        if (attempt != null && options.Permissions != null)
+            throw new ArgumentException("Queued turns use stored session permissions.", nameof(options));
 
         var body = new Dictionary<string, object?> { ["requestId"] = requestId, ["version"] = version, ["prompt"] = prompt };
-        reasoning.Apply(body, model);
-        if (model != null) body["model"] = model;
+        ApplyTurnOptions(body, options);
         if (attempt != null) body["attempt"] = attempt;
-        CodePermissions.Apply(body, allowDebug, permissions);
-        ApplyAttachments(body, attachmentIds);
 
         return ReadSessionAsync(HttpMethod.Post, Path(id) + (attempt == null ? "/turns" : "/queue"), body, id, cancellationToken);
     }
@@ -228,8 +206,10 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     /// <summary>Moves one complete hunk in an index comparison. The caller never supplies a patch.</summary>
     public Task<CodeSession> ChangeHunkAsync(Guid requestId, CodeCapabilities access, CodeSession session,
-        CodeReview comparison, string scope, string path, string range, CancellationToken token = default)
+        CodeHunkSelection selection, CancellationToken token = default)
     {
+        ArgumentNullException.ThrowIfNull(selection);
+        var (comparison, scope, path, range) = selection;
         if (!Paired || !access.CanStageHunks(session))
             throw new InvalidOperationException("Hunk staging requires a paired interactive session.");
         if (scope is not ("unstaged" or "staged") || requestId == Guid.Empty || string.IsNullOrWhiteSpace(path) ||

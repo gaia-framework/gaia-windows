@@ -391,7 +391,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
                     action.Model, action.Reasoning, false, token),
                 { Stop: true } => await client.StopAttemptAsync(action.SessionId, key, action.Version!.Value, action.Attempt, token),
                 _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
-                    action.Model, action.Attempt, action.Reasoning, false, token)
+                    new CodeTurnOptions(action.Model, action.Reasoning), action.Attempt, token)
             };
 
             return () =>

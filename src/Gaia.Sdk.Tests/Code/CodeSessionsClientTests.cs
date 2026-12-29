@@ -293,18 +293,18 @@ public sealed partial class CodeSessionsClientTests
         Assert.False((permissions with { ReviewScopes = false }).CanStageHunks(session));
         var unpaired = new CodeSessionsClient(http, peer, peer, peer);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            unpaired.ChangeHunkAsync(Guid.NewGuid(), permissions, session, comparison, scope, "file", chosen));
+            unpaired.ChangeHunkAsync(Guid.NewGuid(), permissions, session, new CodeHunkSelection(comparison, scope, "file", chosen)));
         foreach (var invalid in new[] {
             comparison with { Base = null }, comparison with { Truncated = true }, comparison with { Files = [new("file", "A")] },
             comparison with { Diff = patch + "\uFFFD" }, comparison with { Diff = patch.Replace("index", "old mode") },
             comparison with { Diff = patch + chosen + "\n" }
         })
             await Assert.ThrowsAsync<ArgumentException>(() =>
-                api.ChangeHunkAsync(Guid.NewGuid(), permissions, session, invalid, scope, "file", chosen));
+                api.ChangeHunkAsync(Guid.NewGuid(), permissions, session, new CodeHunkSelection(invalid, scope, "file", chosen)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            api.ChangeHunkAsync(Guid.NewGuid(), permissions, session, comparison, "branch", "file", chosen));
+            api.ChangeHunkAsync(Guid.NewGuid(), permissions, session, new CodeHunkSelection(comparison, "branch", "file", chosen)));
         Assert.Single(peer.Requests);
-        await api.ChangeHunkAsync(Guid.NewGuid(), permissions, session, comparison, scope, "file", chosen);
+        await api.ChangeHunkAsync(Guid.NewGuid(), permissions, session, new CodeHunkSelection(comparison, scope, "file", chosen));
         using var body = JsonDocument.Parse(peer.Requests[1].Body);
         Assert.Equal(action, body.RootElement.GetProperty("action").GetString());
         Assert.Equal("r2", body.RootElement.GetProperty("revision").GetString());
