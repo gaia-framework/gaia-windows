@@ -136,22 +136,6 @@ internal sealed class MarkdownTextWidth(MarkdownWidthFont font) : IDisposable
         return width;
     }
 
-    private static bool SameRuns(IReadOnlyList<MarkdownTextRun> left, IReadOnlyList<MarkdownTextRun> right)
-    {
-        if (left.Count != right.Count)
-        {
-            return false;
-        }
-        for (int i = 0; i < left.Count; i++)
-        {
-            if (left[i].Style != right[i].Style || left[i].Text != right[i].Text)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     internal double Measure(string text, Typeface face) => Measure(text.AsMemory(), face);
 
     internal double Measure(ReadOnlyMemory<char> text, Typeface face)
@@ -192,6 +176,22 @@ internal sealed class MarkdownTextWidth(MarkdownWidthFont font) : IDisposable
             _replacement++;
         }
         return width;
+    }
+
+    private static bool SameRuns(IReadOnlyList<MarkdownTextRun> left, IReadOnlyList<MarkdownTextRun> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+        for (int i = 0; i < left.Count; i++)
+        {
+            if (left[i].Style != right[i].Style || left[i].Text != right[i].Text)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private IDWriteTextLayout MakeLayout(string text, Typeface face)

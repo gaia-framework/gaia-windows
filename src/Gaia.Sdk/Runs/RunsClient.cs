@@ -19,11 +19,11 @@ public sealed partial class RunsClient : GaiaApiClient, IRunsClient
     public Task<IReadOnlyList<RunDto>> ListRunsAsync(string conversationId, int limit = 50, CancellationToken cancellationToken = default)
         => ListRunsAsync(conversationId, limit, activeOnly: false, cancellationToken);
 
-    public Task<IReadOnlyList<RunDto>> ListSubagentParentRunsAsync(string conversationId, int limit, CancellationToken cancellationToken = default)
-        => ListFilteredAsync(conversationId, limit, "&hasSubagents=true", cancellationToken);
-
     public Task<IReadOnlyList<RunDto>> ListRunsAsync(string conversationId, int limit, bool activeOnly, CancellationToken cancellationToken = default)
         => ListFilteredAsync(conversationId, limit, activeOnly ? "&activeOnly=true" : "", cancellationToken);
+
+    public Task<IReadOnlyList<RunDto>> ListSubagentParentRunsAsync(string conversationId, int limit, CancellationToken cancellationToken = default)
+        => ListFilteredAsync(conversationId, limit, "&hasSubagents=true", cancellationToken);
 
     private async Task<IReadOnlyList<RunDto>> ListFilteredAsync(string conversationId, int limit, string activeFilter, CancellationToken cancellationToken)
     {

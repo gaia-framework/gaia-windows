@@ -76,7 +76,11 @@ internal static class MarkdownCodeTokenizer
             return null;
         }
 
-        string alias = info.ToLowerInvariant();
+        return ResolveLanguageAlias(info.ToLowerInvariant());
+    }
+
+    private static string? ResolveLanguageAlias(string alias)
+    {
         return alias switch
         {
             "bash" or "sh" or "shell" or "shellscript" or "zsh" => "shellscript",

@@ -35,10 +35,13 @@ public sealed partial record GoogleDownloadLink(string Id, string Label, string 
         var links = new List<GoogleDownloadLink>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (Match match in MarkdownLinks().Matches(text))
+        var references = MarkdownLinks().Matches(text)
+            .Where(match => !IsEmbeddedInUrl(text, match.Index))
+            .Select(match => match.Groups);
+
+        foreach (var groups in references)
         {
-            if (!IsEmbeddedInUrl(text, match.Index))
-                AddReference(match.Groups["target"].Value, match.Groups["label"].Value, links, seen);
+            AddReference(groups["target"].Value, groups["label"].Value, links, seen);
         }
 
         foreach (var token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
@@ -85,9 +88,7 @@ public sealed partial record GoogleDownloadLink(string Id, string Label, string 
         if (name.Length == 0)
             return "google-download.bin";
 
-        var stem = name.Split('.')[0].ToUpperInvariant();
-
-        if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && stem[3] is >= '1' and <= '9')
+        if (IsReservedDeviceName(name))
             name = "download-" + name;
 
         if (name.Length > 120)
@@ -99,6 +100,16 @@ public sealed partial record GoogleDownloadLink(string Id, string Label, string 
         }
 
         return name;
+    }
+
+    private static bool IsReservedDeviceName(string name)
+    {
+        var stem = name.Split('.')[0].ToUpperInvariant();
+
+        return stem is "CON" or "PRN" or "AUX" or "NUL" ||
+            stem.Length == 4 &&
+            (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) &&
+            stem[3] is >= '1' and <= '9';
     }
 
     [GeneratedRegex(@"(?<!!)\[(?<label>[^\]\r\n]{1,160})\]\((?<target>[^()\s]+)\)", RegexOptions.CultureInvariant)]

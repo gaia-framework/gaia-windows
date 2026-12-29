@@ -175,14 +175,9 @@ public partial class App
 
     private static Color? ColorAt(TextBlock text, int offset)
     {
-        foreach (var highlighter in text.TextHighlighters)
-        {
-            if (highlighter.Ranges.Any(range => offset >= range.StartIndex && offset < range.StartIndex + range.Length))
-            {
-                return ((SolidColorBrush)highlighter.Foreground).Color;
-            }
-        }
+        var match = text.TextHighlighters.FirstOrDefault(highlighter =>
+            highlighter.Ranges.Any(range => offset >= range.StartIndex && offset < range.StartIndex + range.Length));
 
-        return null;
+        return match is null ? null : ((SolidColorBrush)match.Foreground).Color;
     }
 }

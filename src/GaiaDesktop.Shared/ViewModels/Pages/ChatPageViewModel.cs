@@ -802,15 +802,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public void InitializeChat(ConversationDto conversation)
-        {
-            CurrentConversation = ConversationViewModel.FromDto(conversation);
-            RestoreComposerDraft(conversation.Id);
-            _userSessionService.SetActiveConversation(CurrentConversation.Id);
-            OnPropertyChanged(nameof(IsAssistantChat));
-            NotifyModelInputChanged();
-        }
-
         public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
             => StartInstantChat(promptDto, isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
 
@@ -840,6 +831,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             NotifyModelInputChanged();
 
             return Task.CompletedTask;
+        }
+
+        public void InitializeChat(ConversationDto conversation)
+        {
+            CurrentConversation = ConversationViewModel.FromDto(conversation);
+            RestoreComposerDraft(conversation.Id);
+            _userSessionService.SetActiveConversation(CurrentConversation.Id);
+            OnPropertyChanged(nameof(IsAssistantChat));
+            NotifyModelInputChanged();
         }
 
         public void InitializeChat(Assistant assistant)

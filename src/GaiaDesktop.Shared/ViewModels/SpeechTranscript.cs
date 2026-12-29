@@ -30,13 +30,17 @@ public sealed class SpeechTranscript
         if ((!segment.Final || type == "transcription.final") && update.TryGetProperty("text", out var text))
             segment.Text = text.GetString() ?? "";
         if (type == "transcription.final")
-        {
-            if (update.TryGetProperty("speaker", out var speaker)) segment.Speaker = speaker.GetString();
-            if (update.TryGetProperty("startSeconds", out var start) && start.ValueKind == JsonValueKind.Number) segment.StartSeconds = start.GetDouble();
-            if (update.TryGetProperty("endSeconds", out var end) && end.ValueKind == JsonValueKind.Number) segment.EndSeconds = end.GetDouble();
-        }
+            ApplyFinalMetadata(segment, update);
+
         segment.Final |= type == "transcription.final";
         return Render();
+    }
+
+    private static void ApplyFinalMetadata(Segment segment, JsonElement update)
+    {
+        if (update.TryGetProperty("speaker", out var speaker)) segment.Speaker = speaker.GetString();
+        if (update.TryGetProperty("startSeconds", out var start) && start.ValueKind == JsonValueKind.Number) segment.StartSeconds = start.GetDouble();
+        if (update.TryGetProperty("endSeconds", out var end) && end.ValueKind == JsonValueKind.Number) segment.EndSeconds = end.GetDouble();
     }
 
     private string Render() => string.Join(Environment.NewLine, OrderedItems().Where(s => s.Text.Length > 0).Select(s => s.Text));

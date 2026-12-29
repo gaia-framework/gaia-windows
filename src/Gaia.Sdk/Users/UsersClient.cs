@@ -22,9 +22,6 @@ public sealed class UsersClient : GaiaApiClient, IUsersClient
     public Task<AccountEmailChangeStatusDto> GetAccountEmailChangeStatusAsync(CancellationToken cancellationToken = default) =>
         GetJsonAsync<AccountEmailChangeStatusDto>(EmailChangePath, cancellationToken);
 
-    public Task<AccountEmailChangeStatusDto> RequestAccountEmailChangeAsync(string newEmail, CancellationToken cancellationToken = default) =>
-        SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, EmailChangePath, new RequestAccountEmailChangeDto(newEmail), cancellationToken);
-
     public Task<AccountEmailChangeStatusDto> ResendAccountEmailChangeAsync(CancellationToken cancellationToken = default) =>
         SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, "/users/me/account-email-change/resend", new { }, cancellationToken);
 
@@ -46,6 +43,9 @@ public sealed class UsersClient : GaiaApiClient, IUsersClient
             return request;
         }, cancellationToken);
     }
+
+    public Task<AccountEmailChangeStatusDto> RequestAccountEmailChangeAsync(string newEmail, CancellationToken cancellationToken = default) =>
+        SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, EmailChangePath, new RequestAccountEmailChangeDto(newEmail), cancellationToken);
 
     public Task<AccountEmailChangeStatusDto> RequestAccountEmailChangeAsync(string newEmail, string passkeyVerificationToken, CancellationToken cancellationToken) =>
         SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, EmailChangePath, new { newEmail, passkeyVerificationToken }, cancellationToken);
