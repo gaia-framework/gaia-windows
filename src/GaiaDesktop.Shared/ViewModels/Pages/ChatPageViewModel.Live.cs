@@ -127,7 +127,7 @@ public partial class ChatPageViewModel
 
     public LiveCallViewModel LiveCall { get; private set; } = null!;
 
-    public VoiceConversationHistoryViewModel CallHistory { get; private set; } = null!;
+    public VoiceConversationHistoryViewModel CallHistory { get; private set; }
 
     public ObservableCollection<VoiceModelDto> VoiceModels { get; } = new();
 

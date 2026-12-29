@@ -62,9 +62,9 @@ public sealed record CalendarApprovalReview(string Text, string? Error)
             text.AppendLine("Scope: single appointment before this change.");
 
         if (preview is { ValueKind: JsonValueKind.Object } payload)
-            foreach (var field in payload.EnumerateObject())
-                if (field.Name is not ("accountEmail" or "providerAccountId" or "calendarName" or "calendarId" or "provider" or "operation"))
-                    Append(text, field.Name, field.Value);
+            foreach (var field in payload.EnumerateObject().Where(field =>
+                field.Name is not ("accountEmail" or "providerAccountId" or "calendarName" or "calendarId" or "provider" or "operation")))
+                Append(text, field.Name, field.Value);
 
         return new(text.ToString().TrimEnd(), error);
     }

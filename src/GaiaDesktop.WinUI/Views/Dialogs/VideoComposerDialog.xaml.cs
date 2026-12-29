@@ -183,25 +183,30 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             SelectionIssue.Visibility = Show(error != null);
             Choices.Children.Clear();
             foreach (var reference in _composer.References.ToArray()) AddRow(reference);
-            var previous = (Duration.SelectedItem as DurationChoice)?.Seconds;
-            var durations = _composer.Durations().ToList();
-            int selected;
-            if (previous.HasValue && durations.Contains(previous.Value))
-                selected = previous.Value;
-            else if (durations.Contains(-1))
-                selected = -1;
-            else
-                selected = _composer.DurationRange?.Default ?? durations.FirstOrDefault();
-            var choices = durations.Select(seconds => new DurationChoice(seconds)).ToList();
-            Duration.ItemsSource = choices;
-            Duration.SelectedItem = choices.Find(choice => choice.Seconds == selected);
-            Duration.Visibility = Show(caps?.DurationControl == true);
-            Duration.IsEnabled = !_composer.PreserveDuration;
+            RefreshDurations(caps);
             OutputSettings.Visibility = Show(caps is not null && (caps.DurationControl || caps.OutputAudio || caps.AspectRatios.Length > 0
                 || caps.Resolutions.Length > 0 || caps.RenderModes?.Length > 0));
         }
         finally { _setting = false; }
         UpdateGenerateState();
+    }
+
+    private void RefreshDurations(VideoCapabilities? caps)
+    {
+        var previous = (Duration.SelectedItem as DurationChoice)?.Seconds;
+        var durations = _composer.Durations().ToList();
+        int selected;
+        if (previous.HasValue && durations.Contains(previous.Value))
+            selected = previous.Value;
+        else if (durations.Contains(-1))
+            selected = -1;
+        else
+            selected = _composer.DurationRange?.Default ?? durations.FirstOrDefault();
+        var choices = durations.Select(seconds => new DurationChoice(seconds)).ToList();
+        Duration.ItemsSource = choices;
+        Duration.SelectedItem = choices.Find(choice => choice.Seconds == selected);
+        Duration.Visibility = Show(caps?.DurationControl == true);
+        Duration.IsEnabled = !_composer.PreserveDuration;
     }
 
     private sealed record DurationChoice(int Seconds)

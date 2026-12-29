@@ -299,8 +299,8 @@ public sealed partial class WorkflowDiagram
             if (detachedCards.Count < 48) detachedCards[id] = card;
             else outlines.Remove(id);
         }
-        foreach (var id in visible)
-            if (!cards.ContainsKey(id)) Realize(nodesById[id]);
+        foreach (var id in visible.Where(id => !cards.ContainsKey(id)))
+            Realize(nodesById[id]);
         UpdateOutlines();
     }
 

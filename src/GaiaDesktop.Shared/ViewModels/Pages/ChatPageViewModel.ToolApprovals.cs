@@ -466,9 +466,9 @@ public partial class ChatPageViewModel
     {
         var originals = new List<MessageContentItem>();
 
-        foreach (var message in Messages.Where(message => !message.IsUser))
+        foreach (var content in Messages.Where(message => !message.IsUser).Select(message => message.Content))
         {
-            foreach (var item in message.Content.Where(item => item.Type == ToolInvocationType).ToList())
+            foreach (var item in content.Where(item => item.Type == ToolInvocationType).ToList())
             {
                 var original = originals.FirstOrDefault(candidate => _toolInvocations.Matches(candidate, item, null));
 
@@ -477,7 +477,7 @@ public partial class ChatPageViewModel
                 else
                 {
                     _toolInvocations.Merge(original, item, null, null);
-                    message.Content.Remove(item);
+                    content.Remove(item);
                 }
             }
         }

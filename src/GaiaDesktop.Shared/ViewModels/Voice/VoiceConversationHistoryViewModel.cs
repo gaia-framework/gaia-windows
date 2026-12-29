@@ -85,9 +85,8 @@ public sealed class VoiceConversationHistoryViewModel(IVoiceSessionDataService? 
                 Selected = null;
             }
 
-            foreach (var item in page.Sessions)
-                if (!Sessions.Any(prior => prior.SessionId == item.SessionId))
-                    Sessions.Add(item);
+            foreach (var item in page.Sessions.Where(item => !Sessions.Any(prior => prior.SessionId == item.SessionId)))
+                Sessions.Add(item);
 
             nextCursor = page.NextCursor;
 

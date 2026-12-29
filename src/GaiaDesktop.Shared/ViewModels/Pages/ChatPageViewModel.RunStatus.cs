@@ -273,10 +273,9 @@ public partial class ChatPageViewModel
         var pendingIds = pending.Select(row => row.RunId).ToHashSet();
         foreach (var id in _pendingStatusMessages.Keys.Where(id => !pendingIds.Contains(id)).ToArray())
             _pendingStatusMessages.Remove(id);
-        foreach (var row in pending)
+        foreach (var row in pending.Where(row => !_pendingStatusMessages.ContainsKey(row.RunId)))
         {
-            if (!_pendingStatusMessages.ContainsKey(row.RunId))
-                _pendingStatusMessages.Add(row.RunId, new ChatMessageViewModel { Role = "run-status", RunStatus = row });
+            _pendingStatusMessages.Add(row.RunId, new ChatMessageViewModel { Role = "run-status", RunStatus = row });
         }
         UpdateVisibleTimeline();
 

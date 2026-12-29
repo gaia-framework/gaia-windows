@@ -537,8 +537,48 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var mail = provider == GoogleProvider ? "gmail" : "outlook";
             var files = provider == GoogleProvider ? "drive" : "onedrive";
             var providerName = provider == GoogleProvider ? GoogleLabel : "Microsoft";
+            var model = CreateProviderAccount(account, defaults, authorizationEnabled, provider, mail, files);
+            BindCapabilityChoices(model, capabilities, account, provider, providerName);
+
+            bool CanWritePermissions() => IsCurrentRow(model) && authorizationEnabled && !account.RevocationPending
+                && permissionStateVersion == Volatile.Read(ref _permissionStateVersion)
+                && !model.IsPermissionWritePending && !model.IsDisconnecting && !_permissionWrites.IsPending(provider, model.AccountId);
+
+            bool CanSetDefault() => CanWritePermissions() && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges);
+
+            model.SaveGoogleCapabilitiesCommand = GuardedCommand(() => UpdatePermissionsAsync(model, reconnect: false), CanWritePermissions);
+            model.ReconnectGoogleCommand = GuardedCommand(() => UpdatePermissionsAsync(model, reconnect: true), CanWritePermissions);
+            model.DefaultGmailCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, mail, model.AccountId),
+                () => model.CanDefaultGmail && CanSetDefault());
+            model.DefaultDriveCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, files, model.AccountId),
+                () => model.CanDefaultDrive && CanSetDefault());
+            var contactsAvailable = CanDefaultService(account, authorizationEnabled, "contacts");
+            model.DefaultContactsCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, "contacts", model.AccountId),
+                () => contactsAvailable && CanSetDefault());
+            model.GoogleStatus = model.GoogleStatus.Replace(GoogleLabel, providerName, StringComparison.Ordinal);
+            model.CalendarDefaultStatus = DefaultStatus("Calendar", defaults.GetValueOrDefault("calendar"), account.ProviderAccountId);
+            model.PreferredCalendarStatus = "Preferred calendar: " + (account.PreferredCalendarId ?? "Not selected");
+
+            BindCalendarCommands(model, account, provider, authorizationEnabled, CanSetDefault);
+            model.CancelCapabilityChangesCommand = new RelayCommand(() =>
+            {
+                foreach (var choice in model.GoogleCapabilities)
+                    choice.IsSelected = account.EnabledCapabilities.Contains(choice.Id);
+            });
+
+            return model;
+        }
+
+        private IntegrationAccountViewModel CreateProviderAccount(
+            GoogleIntegrationAccount account,
+            Dictionary<string, string> defaults,
+            bool authorizationEnabled,
+            string provider,
+            string mail,
+            string files)
+        {
             var missing = account.EnabledCapabilities.Except(account.GrantedCapabilities, StringComparer.Ordinal).ToArray();
-            var model = new IntegrationAccountViewModel
+            return new IntegrationAccountViewModel
             {
                 ProviderKey = provider,
                 AccountId = account.ProviderAccountId,
@@ -565,12 +605,24 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 },
                 GmailDefaultStatus = DefaultStatus(provider == GoogleProvider ? "Gmail" : "Outlook", defaults.GetValueOrDefault(mail), account.ProviderAccountId),
                 DriveDefaultStatus = DefaultStatus(provider == GoogleProvider ? "Drive" : "OneDrive", defaults.GetValueOrDefault(files), account.ProviderAccountId),
-                CanDefaultGmail = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith(mail + ".", StringComparison.Ordinal)),
-                CanDefaultDrive = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired
-                    && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith(files + ".", StringComparison.Ordinal)),
+                CanDefaultGmail = CanDefaultService(account, authorizationEnabled, mail),
+                CanDefaultDrive = CanDefaultService(account, authorizationEnabled, files),
                 ContactsDefaultStatus = DefaultStatus("Contacts", defaults.GetValueOrDefault("contacts"), account.ProviderAccountId),
             };
+        }
 
+        private static bool CanDefaultService(GoogleIntegrationAccount account, bool authorizationEnabled, string service) =>
+            authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired
+            && account.EnabledCapabilities.Intersect(account.GrantedCapabilities)
+                .Any(item => item.StartsWith(service + ".", StringComparison.Ordinal));
+
+        private static void BindCapabilityChoices(
+            IntegrationAccountViewModel model,
+            List<IntegrationCapability> capabilities,
+            GoogleIntegrationAccount account,
+            string provider,
+            string providerName)
+        {
             foreach (var capability in capabilities.Where(item => IsCapability(provider, item.Id)))
             {
                 var choice = new GoogleCapabilityViewModel(capability, account.EnabledCapabilities.Contains(capability.Id), account.GrantedCapabilities.Contains(capability.Id), providerName);
@@ -584,30 +636,18 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 };
                 model.GoogleCapabilities.Add(choice);
             }
+        }
 
-            bool CanWritePermissions() => IsCurrentRow(model) && authorizationEnabled && !account.RevocationPending
-                && permissionStateVersion == Volatile.Read(ref _permissionStateVersion)
-                && !model.IsPermissionWritePending && !model.IsDisconnecting && !_permissionWrites.IsPending(provider, model.AccountId);
+        private void BindCalendarCommands(
+            IntegrationAccountViewModel model,
+            GoogleIntegrationAccount account,
+            string provider,
+            bool authorizationEnabled,
+            Func<bool> canSetDefault)
+        {
+            var calendarAvailable = CanDefaultService(account, authorizationEnabled, "calendar");
 
-            bool CanSetDefault() => CanWritePermissions() && !model.GoogleCapabilities.Any(item => item.HasUnsavedChanges);
-
-            model.SaveGoogleCapabilitiesCommand = GuardedCommand(() => UpdatePermissionsAsync(model, reconnect: false), CanWritePermissions);
-            model.ReconnectGoogleCommand = GuardedCommand(() => UpdatePermissionsAsync(model, reconnect: true), CanWritePermissions);
-            model.DefaultGmailCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, mail, model.AccountId),
-                () => model.CanDefaultGmail && CanSetDefault());
-            model.DefaultDriveCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, files, model.AccountId),
-                () => model.CanDefaultDrive && CanSetDefault());
-            var contactsAvailable = authorizationEnabled && !account.ReconnectRequired && !account.RevocationPending
-                && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith("contacts.", StringComparison.Ordinal));
-            model.DefaultContactsCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, "contacts", model.AccountId),
-                () => contactsAvailable && CanSetDefault());
-            model.GoogleStatus = model.GoogleStatus.Replace(GoogleLabel, providerName, StringComparison.Ordinal);
-            model.CalendarDefaultStatus = DefaultStatus("Calendar", defaults.GetValueOrDefault("calendar"), account.ProviderAccountId);
-            model.PreferredCalendarStatus = "Preferred calendar: " + (account.PreferredCalendarId ?? "Not selected");
-
-            var calendarAvailable = authorizationEnabled && !account.ReconnectRequired && !account.RevocationPending && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(value => value.StartsWith("calendar.", StringComparison.Ordinal));
-
-            bool CanCalendar() => calendarAvailable && CanSetDefault();
+            bool CanCalendar() => calendarAvailable && canSetDefault();
             model.DefaultCalendarCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, "calendar", model.AccountId), CanCalendar);
             model.LoadCalendarsCommand = GuardedCommand(() => GoogleActionAsync(async () =>
             {
@@ -639,13 +679,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (args.PropertyName == nameof(model.SelectedCalendar))
                     model.SaveDefaultCalendarCommand.NotifyCanExecuteChanged();
             };
-            model.CancelCapabilityChangesCommand = new RelayCommand(() =>
-            {
-                foreach (var choice in model.GoogleCapabilities)
-                    choice.IsSelected = account.EnabledCapabilities.Contains(choice.Id);
-            });
-
-            return model;
         }
 
         private static void NotifyDefaultCommands(IntegrationAccountViewModel model)

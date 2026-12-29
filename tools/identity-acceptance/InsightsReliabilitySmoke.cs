@@ -98,7 +98,7 @@ internal sealed partial class IdentityPageSmoke
         tabs.SelectedItem = "Priorities and interests";
         ((TextBox)editor.FindName("PriorityList")).Text = "Release blockers\r\nDeadlines";
         ToggleChoice((CheckBox)editor.FindName("Planning"));
-        if (saved.Reliability.PredictiveAlerts is false)
+        if (!saved.Reliability.PredictiveAlerts.GetValueOrDefault(true))
         {
             var predict = (CheckBox)editor.FindName("PredictiveAlerts");
             await Until(() => predict.IsEnabled && predict.ActualHeight > 0);

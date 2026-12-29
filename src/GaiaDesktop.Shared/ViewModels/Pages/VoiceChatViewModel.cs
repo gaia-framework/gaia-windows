@@ -1091,11 +1091,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (_ending || !ReferenceEquals(owner, _realtimeSession))
                     return;
 
-                if (type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
+                if ((type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
                     or "conversation.entry.completed" or "conversation.message.persisted")
+                    && _realtimeTranscript.Apply(jsonData))
                 {
-                    if (_realtimeTranscript.Apply(jsonData))
-                        Transcript = _realtimeTranscript.Text;
+                    Transcript = _realtimeTranscript.Text;
                 }
 
                 switch (type)

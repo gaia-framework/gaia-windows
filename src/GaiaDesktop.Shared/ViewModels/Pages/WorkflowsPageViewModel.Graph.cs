@@ -281,10 +281,11 @@ public sealed partial class WorkflowsPageViewModel
         try
         {
             var local = WorkflowDraftEditor.Parse(ResourceBindings);
-            foreach (var key in savedBindings.Select(p => p.Key).Union(local.Select(p => p.Key)).Order())
+            var keys = savedBindings.Select(p => p.Key).Union(local.Select(p => p.Key)).Order();
+            foreach (var key in keys.Where(key => savedBindings.ContainsKey(key) != local.ContainsKey(key)
+                || !JsonNode.DeepEquals(savedBindings[key], local[key])))
             {
-                if (savedBindings.ContainsKey(key) != local.ContainsKey(key) || !JsonNode.DeepEquals(savedBindings[key], local[key]))
-                    changes.Add("Resource binding changed: " + key);
+                changes.Add("Resource binding changed: " + key);
             }
         }
         catch (Exception error) when (error is System.Text.Json.JsonException or FormatException)

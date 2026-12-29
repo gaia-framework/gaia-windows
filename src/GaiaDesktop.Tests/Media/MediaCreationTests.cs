@@ -54,6 +54,24 @@ public sealed partial class MediaCreationTests
     }
 
     [Fact]
+    public void StandaloneLastFrameRequiresExplicitModelSupport()
+    {
+        var composer = new VideoComposer { Mode = "frames" };
+        Assert.NotNull(composer.SelectionError());
+        composer.References.Add(new(new() { Id = "saved", Type = "image" }, "lastFrame"));
+        Assert.NotNull(composer.SelectionError());
+
+        composer.Model = new("fixture", "provider", "Frames", FrameCaps with { ReferenceLimits = null });
+        Assert.Equal("Choose a start frame.", composer.SelectionError());
+        composer.Model = composer.Model with
+        {
+            Capabilities = FrameCaps with { ReferenceLimits = FrameCaps.ReferenceLimits! with { StandaloneLastFrame = true } }
+        };
+        Assert.Null(composer.SelectionError());
+        Assert.Equal("adaptive", composer.Build("motion", null, null, null, 5, false).AspectRatio);
+    }
+
+    [Fact]
     public void RetainedReferencesAreValidatedAgainstNewModelAndMode()
     {
         var media = new MediaDto { Id = "saved", Type = "image" };

@@ -57,9 +57,9 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
     {
         if (data.ValueKind != JsonValueKind.Object) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var field in data.EnumerateObject())
+        foreach (var name in data.EnumerateObject().Select(field => field.Name))
         {
-            if (!names.Contains(field.Name) || !seen.Add(field.Name)) return false;
+            if (!names.Contains(name) || !seen.Add(name)) return false;
         }
 
         return seen.Count == names.Length;

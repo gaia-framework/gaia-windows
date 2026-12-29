@@ -118,10 +118,11 @@ internal sealed partial class AcceptanceApp
             int prefixLength = rowsBefore * narrow.Length;
             int widestChunk = 0;
 
-            foreach (string chunk in (IEnumerable<string>)blocks.ItemsSource)
+            var chunkLengths = ((IEnumerable<string>)blocks.ItemsSource).Select(chunk => chunk.Length);
+            foreach (var length in chunkLengths)
             {
-                if (prefixLength < chunk.Length) break;
-                prefixLength -= chunk.Length;
+                if (prefixLength < length) break;
+                prefixLength -= length;
                 widestChunk++;
             }
 

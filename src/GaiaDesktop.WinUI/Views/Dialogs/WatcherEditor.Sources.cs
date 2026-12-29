@@ -244,8 +244,9 @@ public sealed partial class WatcherEditor
         try
         {
             var values = ReadArguments(false);
-            foreach (var key in SelectedFunction?.Parameters.Required ?? [])
-                if (!values.ContainsKey(key)) values[key] = null;
+            var required = SelectedFunction?.Parameters.Required ?? [];
+            foreach (var key in required.Where(key => !values.ContainsKey(key)))
+                values[key] = null;
             Arguments.Text = values.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             Validation.Text = "";
         }

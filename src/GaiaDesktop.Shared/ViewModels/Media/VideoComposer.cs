@@ -65,16 +65,22 @@ public sealed class VideoComposer
         if (References.Count > 0 && (caps == null || Mode == ReferenceMode && !caps.ReferenceImages))
             return "Remove the saved media or choose a mode that accepts it.";
         if (caps != null && References.Count > caps.MaxReferences) return "Too many references for this model.";
-        if (Mode == FramesMode)
-        {
-            if (References.Count == 0 || References.Any(choice => !choice.Media.IsImage || choice.Role is not ("firstFrame" or "lastFrame"))
-                || References.DistinctBy(choice => choice.Role).Count() != References.Count)
-                return "Choose one image per frame role.";
-            if (SingleFrame && (References.Count != 1 || References[0].Role != "firstFrame")) return "Choose a single start frame.";
-            if (caps?.ReferenceLimits?.StandaloneLastFrame != true && References.All(choice => choice.Role != "firstFrame"))
-                return "Choose a start frame.";
-            return null;
-        }
+        return Mode == FramesMode ? FrameSelectionError(caps?.ReferenceLimits) : ReferenceSelectionError(caps);
+    }
+
+    private string? FrameSelectionError(VideoReferenceLimits? limits)
+    {
+        if (References.Count == 0 || References.Any(choice => !choice.Media.IsImage || choice.Role is not ("firstFrame" or "lastFrame"))
+            || References.DistinctBy(choice => choice.Role).Count() != References.Count)
+            return "Choose one image per frame role.";
+        if (SingleFrame && (References.Count != 1 || References[0].Role != "firstFrame")) return "Choose a single start frame.";
+        if (limits?.StandaloneLastFrame != true && References.All(choice => choice.Role != "firstFrame"))
+            return "Choose a start frame.";
+        return null;
+    }
+
+    private string? ReferenceSelectionError(VideoCapabilities? caps)
+    {
         if (References.Any(choice => choice.Role != ReferenceMode)) return "Change each frame to a reference, or remove it.";
         if (References.DistinctBy(choice => choice.Media.Id).Count() != References.Count) return "Remove the duplicate reference.";
         if (Mode is "edit" or ExtendMode && References.All(choice => !choice.Media.IsVideo)) return "Choose a saved video.";
@@ -86,6 +92,11 @@ public sealed class VideoComposer
             References.Count(choice => choice.Media.IsVideo) > limits.MaxVideos ||
             References.Count(choice => choice.Media.IsAudio) > limits.MaxAudio) return "The selected references exceed this model's limit.";
 
+        return ClipLimitError(limits);
+    }
+
+    private string? ClipLimitError(VideoReferenceLimits limits)
+    {
         var clips = References.Select(choice => choice.Media).Where(media => (media.IsVideo || media.IsAudio) && media.Duration > 0);
         if (limits.MaxClipSeconds > 0 && clips.GroupBy(media => media.Type).Any(group =>
             (limits.ClipLimitPerReference ? group.Max(media => media.Duration) : group.Sum(media => media.Duration)) > limits.MaxClipSeconds))
@@ -103,14 +114,7 @@ public sealed class VideoComposer
         if (SelectionError() is { } issue) throw new InvalidOperationException(issue);
         if (Caps?.DurationControl == true && (!duration.HasValue || !Durations().Contains(duration.Value)))
             throw new InvalidOperationException("Choose an available duration.");
-        string? aspectRatio = null;
-        if (!OmitRatio)
-        {
-            if (Adaptive)
-                aspectRatio = "adaptive";
-            else if (ratio != null && Caps?.AspectRatios.Contains(ratio) == true)
-                aspectRatio = ratio;
-        }
+        var aspectRatio = ResolveAspectRatio(ratio);
 
         return new(Model.Id, prompt.Trim())
         {
@@ -122,5 +126,12 @@ public sealed class VideoComposer
             AspectRatio = aspectRatio,
             References = References.Count == 0 ? null : References.Select(choice => new VideoReference(choice.Media.Id, choice.Role)).ToList(),
         };
+    }
+
+    private string? ResolveAspectRatio(string? ratio)
+    {
+        if (OmitRatio) return null;
+        if (Adaptive) return "adaptive";
+        return ratio != null && Caps?.AspectRatios.Contains(ratio) == true ? ratio : null;
     }
 }

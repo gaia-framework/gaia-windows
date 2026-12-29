@@ -11,7 +11,6 @@ using GaiaDesktop.Shared.Events;
 using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Events;
-using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.Services.Conversations;
 using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Models.Dialogs;
@@ -28,7 +27,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
     {
         private readonly IDialogService _dialogService;
         private readonly IInAppNotificationService _appNotificationService;
-        private readonly IChatPageNavigationService _chatNavigationService;
         private readonly IEventAggregator _eventAggregator;
         private readonly ILoggerService _loggerService;
         private readonly IConversationService _conversationService;
@@ -56,7 +54,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ChatsPageViewModel(
             IDialogService dialogService,
             IInAppNotificationService appNotificationService,
-            IChatPageNavigationService chatNavigationService,
             IEventAggregator eventAggregator,
             ILoggerService loggerService,
             IConversationService conversationService,
@@ -74,7 +71,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _chatAuthorization = tokens as IGaiaAuthorizationNotifications;
             _chatEndpoint = endpoint;
             _dialogService = dialogService;
-            _chatNavigationService = chatNavigationService;
             _eventAggregator = eventAggregator;
             _loggerService = loggerService;
             _conversationService = conversationService;
