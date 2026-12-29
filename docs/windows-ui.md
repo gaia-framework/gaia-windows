@@ -4,9 +4,9 @@ The desktop app uses WinUI controls, theme resources and the existing view model
 Keep layout decisions in XAML or presentation code; backend and provider contracts
 belong in the shared services and SDK.
 
-## Code preview
+## Code
 
-When the server grants access, open **Code preview** to find a task started on the web or in GAIA Code. Select the same task to review the latest patch and checks. A new edit clears previous check evidence. Run the checks again before approving a commit. Publishing requires its own confirmation.
+When the server grants access, open **Code** to find a task started on the web or in GAIA Code. Search by task, project, repository, host or branch. Pinned tasks appear first. In narrow windows, select **Tasks** to switch between the list and the task. Choose a task to review its latest patch and checks. A new edit clears previous check evidence. Run the checks again before approving a commit. Publishing requires its own confirmation.
 
 **Routines** shows the approved prompt, repository and model. Open a recent run to inspect it without starting a new one. Assistant can schedule up to 30 runs spaced 60 to 10,080 minutes apart. Canceling a schedule stops future runs only.
 

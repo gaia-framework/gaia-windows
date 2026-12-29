@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The Code preview frees inactive task history when you switch sessions and cancels tray status checks when you leave the page. The SDK reports empty intermediate turn pages and repeated voice history cursors instead of requesting the same page again.
+- The Code page now has searchable tasks, a compact view for narrow windows and clearer pairing instructions.
+- The Code page frees inactive task history when you switch sessions and cancels tray status checks when you leave the page. The SDK reports empty intermediate turn pages and repeated voice history cursors instead of requesting the same page again.
 - Paired Code clients can discover interactive browser targets, view the current frame and hand control between the user and the task lead. Existing clients can ignore the optional capability and activity fields.
 
 - Code clients can choose shared task files, separate Git worktrees or advice only for delegated work. Open a specialist to page through public messages and inspect file changes.
@@ -15,19 +16,19 @@
 
 - The SDK supports Code question groups, including per-question voice drafts and a single submission for all answers and skips. Existing single-question calls retain their request format.
 
-- Stop requests can carry the active Code attempt ID alongside the version. Windows Assistant Code preview includes that ID when available.
+- Stop requests can carry the active Code attempt ID alongside the version. Windows Assistant Code includes that ID when available.
 
 - Code sessions now expose absolute history positions. New methods read older or newer turns and paged call transcripts without changing existing speech methods.
 
 - Paired Code applications can fetch supported voices, request read-aloud audio for a saved turn, exchange call audio and retrieve transcripts and saved clips. Earlier Code interfaces are unchanged.
 
-- The Code preview shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.
+- The Code page shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.
 
 - Paired Code clients can review session debugger and tool grants, send them with manual turns and revoke both without submitting a prompt. Existing overloads and queued turns remain compatible.
 
 - Code clients can inspect pending tool requests and approve or reject one request at a time. The SDK never replays a decision after an authentication challenge.
 
-- Windows Assistant’s Code preview now offers supported reasoning levels next to the model for new sessions, follow-ups and queued messages.
+- Windows Assistant’s Code now offers supported reasoning levels next to the model for new sessions, follow-ups and queued messages.
 
 - Code clients can query per-model reasoning levels and set, clear or inherit an override on new tasks and follow-ups, including queued turns. Previous SDK method signatures remain available.
 
@@ -59,7 +60,7 @@
 - Choose a model for the next Code turn on compatible servers. Preserve drafts across refresh and queue a follow-up during an active run.
 - Review each checked revision separately for commit, push and GitHub draft approval. Local worktrees report when the last review is stale or unavailable.
 
-- Open **Code preview** on compatible servers to manage sessions, review changes, leave comments, rerun checks and approve individual Git actions. Pair the independent Windows workbench when permitted.
+- Open **Code** on compatible servers to manage sessions, review changes, leave comments, rerun checks and approve individual Git actions. Pair the independent Windows workbench when permitted.
 - Gaia.Sdk adds typed session, pairing, per-target permissions and numbered Git review operations. Existing Assistant credentials remain separate from Code-only connections.
 - Select an approved Local Agent repository by name, host and branch. Added or deleted files now have one line-number column, while mixed edits keep both.
 

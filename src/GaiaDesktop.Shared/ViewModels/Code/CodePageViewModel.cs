@@ -97,8 +97,9 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public CodeProjects? Projects { get; private set; }
 
-    public CodeSessionChoice[] Choices()
+    public CodeSessionChoice[] Choices(string? search = null)
     {
+        var query = search?.Trim();
         var labels = (Projects?.Projects ?? []).ToDictionary(project => project.Id, project => project.Name);
         var assignments = (Projects?.Items ?? []).ToDictionary(item => item.SessionId);
         return Sessions.OrderByDescending(item => assignments.GetValueOrDefault(item.Id)?.Pinned == true)
@@ -110,7 +111,12 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
                 var state = entry?.ArchivedVersion == item.Version ? "Archived" : item.StateLabel;
                 var label = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host} · {state}";
                 return new CodeSessionChoice(item, label);
-            }).ToArray();
+            })
+            .Where(choice => string.IsNullOrEmpty(query)
+                || choice.Session.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || choice.Session.Branch.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || choice.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
     }
 
     public CodeSession? Detail { get; private set; }

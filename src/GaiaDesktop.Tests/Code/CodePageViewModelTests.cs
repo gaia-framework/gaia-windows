@@ -34,6 +34,23 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public async Task SearchingTasksFiltersTitlesAndMetadataWithoutChangingTheActiveTask()
+    {
+        using var peer = new Peer(Done);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+
+        foreach (var search in new[] { "   ", "  fix DATES ", "CALENDAR", "devElop", "dock" })
+            Assert.Equal(Done, Assert.Single(vm.Choices(search)).Session);
+
+        Assert.Empty(vm.Choices("other host"));
+        Assert.Equal(Done, vm.Detail);
+        Assert.Equal(Done, Assert.Single(vm.Choices()).Session);
+    }
+
+    [Fact]
     public async Task SwitchingTasksDoesNotKeepConversationDetailsInTheSessionList()
     {
         var task = Done with { History = [new CodeTurn("Fix dates", "Done")], Message = "Done" };

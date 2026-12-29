@@ -10,7 +10,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-
 namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class CodePage : Page, IDisposable
@@ -59,6 +58,8 @@ public sealed partial class CodePage : Page, IDisposable
         lifetime?.Cancel();
         lifetime?.Dispose();
         lifetime = null;
+        showTasks = false;
+        Search.Text = string.Empty;
         model.Close();
         model.PropertyChanged -= Render;
         Prompt.Text = string.Empty;
@@ -80,25 +81,41 @@ public sealed partial class CodePage : Page, IDisposable
 
     private async void NewClick(object sender, RoutedEventArgs args)
     {
-        if (!string.IsNullOrWhiteSpace(Prompt.Text) &&
-            !await ShowDecisionAsync("Discard your draft?", Description("Starting a new session clears the current draft."), "Discard")) return;
-        model.NewSession();
-        Prompt.Text = string.Empty;
+        var visit = lifetime;
+        if (visit == null || model.Busy) return;
+        if (model.Detail != null && !string.IsNullOrWhiteSpace(Prompt.Text) &&
+            !await ShowDecisionAsync("Discard your draft?", Description("Starting a new task clears the current draft."), "Discard")) return;
+        if (visit != lifetime || model.Busy || !model.CanWrite) return;
+
+        if (model.Detail != null)
+        {
+            model.NewSession();
+            Prompt.Text = string.Empty;
+        }
+
+        ShowTask();
+
         Prompt.Focus(FocusState.Programmatic);
     }
 
-    private async void SessionSelected(object sender, SelectionChangedEventArgs args)
+    private async void SessionSelected(object sender, ItemClickEventArgs args)
     {
-        if (rendering || lifetime == null || SessionList.SelectedItem is not CodeSessionChoice item || model.Busy) return;
-        await OpenFromListAsync(item.Session.Id);
+        if (args.ClickedItem is CodeSessionChoice item && !model.Busy)
+            await OpenFromListAsync(item.Session.Id);
     }
 
     private async Task OpenFromListAsync(string id)
     {
         var visit = lifetime;
-        if (visit == null || id == model.Detail?.Id) return;
+        if (visit == null) return;
+        if (id == model.Detail?.Id)
+        {
+            ShowTask();
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(Prompt.Text) &&
-            !await ShowDecisionAsync("Discard your draft?", Description("Switching sessions clears the current draft."), "Discard"))
+            !await ShowDecisionAsync("Discard your draft?", Description("Switching tasks clears the current draft."), "Discard"))
         {
             Render(null, new PropertyChangedEventArgs(null));
             return;
@@ -106,6 +123,7 @@ public sealed partial class CodePage : Page, IDisposable
         if (visit == lifetime && await model.OpenAsync(id, visit.Token) && visit == lifetime)
         {
             Prompt.Text = string.Empty;
+            ShowTask();
             if (lifetime != null && model.LocalReview) await model.VerifyWorkspaceAsync(lifetime.Token);
         }
     }
@@ -136,6 +154,7 @@ public sealed partial class CodePage : Page, IDisposable
         Grid.SetColumn(Send, compact ? 0 : 1);
         Send.Margin = compact ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
         MessageOptions.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        ArrangeEffortPicker();
     }
 
     private void ModelSelected(object sender, SelectionChangedEventArgs args)
@@ -150,7 +169,7 @@ public sealed partial class CodePage : Page, IDisposable
     {
         model.RefreshReasoning(ModelPicker.SelectedItem as string);
         updatingEffort = true;
-        Grid.SetColumn(EffortPicker, ModelPicker.Visibility == Visibility.Visible ? 1 : 0);
+        ArrangeEffortPicker();
         EffortPicker.IsEnabled = !model.Busy;
         EffortPicker.Visibility = model.Reasoning.Selection != null ? Visibility.Visible : Visibility.Collapsed;
         if (EffortPicker.ItemsSource != model.Reasoning.Options)
@@ -170,10 +189,9 @@ public sealed partial class CodePage : Page, IDisposable
     {
         if (TargetDetail == null || ModelPicker == null) return;
         var selected = model.Access?.Model ?? model.Access?.ModelChoices.FirstOrDefault() ?? "Server default";
-        var fixedModel = ModelPicker.Visibility == Visibility.Visible ? "" : $"    Model · {selected}";
-        TargetDetail.Text = Target.SelectedItem is CodeTarget item
-            ? $"Branch · {item.Branch}    Host · {item.Host}{fixedModel}"
-            : "Choose a repository for this task.";
+        var fixedModel = ModelPicker.Visibility == Visibility.Visible ? "" : $"Model · {selected}";
+        TargetDetail.Text = Target.SelectedItem is CodeTarget ? fixedModel : "Choose a repository for this task.";
+        TargetDetail.Visibility = model.Detail == null && TargetDetail.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void PromptChanged(object sender, TextChangedEventArgs args) => UpdateSend();
@@ -191,6 +209,7 @@ public sealed partial class CodePage : Page, IDisposable
     {
         if (displaySession != sessionId)
         {
+            TaskBody.ChangeView(null, 0, null, true);
             HistoryPanel.IsExpanded = false;
             History.ItemsSource = null;
             LastReasoning.Content = null;
@@ -232,22 +251,18 @@ public sealed partial class CodePage : Page, IDisposable
         RoutinesButton.IsEnabled = model.CanLoadRoutines;
         HostedChecks.Visibility = model.Access?.CanInspectCi(detail) == true ? Visibility.Visible : Visibility.Collapsed;
         HostedChecks.IsEnabled = !model.Busy;
-        New.IsEnabled = !model.Busy;
-        New.Visibility = !creating && model.CanWrite && model.Access?.Targets?.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTaskNavigation();
+        UpdateStartPanel();
         Notice.Message = model.Notice ?? string.Empty;
         Notice.IsOpen = model.Notice != null;
         LocalWarning.Message = model.WorkspaceNotice ?? "";
         LocalWarning.IsOpen = model.WorkspaceNotice != null;
-        SessionList.IsEnabled = !model.Busy && model.Sessions.Length > 0;
-        var choices = model.Choices();
-        if (SessionList.ItemsSource is not CodeSessionChoice[] previousChoices || !previousChoices.SequenceEqual(choices))
-            SessionList.ItemsSource = choices;
-        SessionList.SelectedItem = SessionList.Items.OfType<CodeSessionChoice>().FirstOrDefault(item => item.Session.Id == detail?.Id);
+        UpdateTasks();
         Details.Visibility = creating ? Visibility.Collapsed : Visibility.Visible;
-        TitleText.Text = detail?.Repository ?? string.Empty;
+        TitleText.Text = detail?.Title ?? string.Empty;
         ToolTipService.SetToolTip(TitleText, TitleText.Text);
         Location.Text = detail == null ? "" :
-            $"{detail.Host}  ·  {CodeEffortOption.Describe(detail.Model, detail.ReasoningEffort)}  ·  {detail.Branch}";
+            $"{detail.Repository}  ·  {detail.Host}  ·  {CodeEffortOption.Describe(detail.Model, detail.ReasoningEffort)}  ·  {detail.Branch}";
         Status.Text = detail?.StateLabel ?? "";
         var turns = (detail?.History ?? []).OfType<CodeTurn>().ToArray();
         DisplayHistory(detail?.Id, turns);
@@ -259,6 +274,7 @@ public sealed partial class CodePage : Page, IDisposable
             : "";
         Queued.Visibility = Queued.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Message.Text = detail?.Message ?? string.Empty;
+        Message.Visibility = Message.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Stop.Visibility = model.CanWrite && detail?.CanStop == true ? Visibility.Visible : Visibility.Collapsed;
         Stop.IsEnabled = model.CanStop;
         Running.Visibility = detail?.InProgress == true ? Visibility.Visible : Visibility.Collapsed;
@@ -273,8 +289,8 @@ public sealed partial class CodePage : Page, IDisposable
         ModelPicker.SelectedItem = chosen;
         UpdateReasoning();
         Prompt.Header = creating ? "Task" : "Follow-up";
-        Send.Content = creating ? "Start session" : detail!.CanQueue ? "Queue follow-up" : "Send follow-up";
-        Target.Visibility = TargetDetail.Visibility = creating ? Visibility.Visible : Visibility.Collapsed;
+        Send.Content = creating ? "Start task" : detail!.CanQueue ? "Queue follow-up" : "Send follow-up";
+        Target.Visibility = creating ? Visibility.Visible : Visibility.Collapsed;
         var previous = (Target.SelectedItem as CodeTarget)?.Id;
         Target.ItemsSource = model.Access?.Targets;
         var selectedTarget = model.Access?.Targets?.FirstOrDefault(target => target.Id == previous);
@@ -306,7 +322,11 @@ public sealed partial class CodePage : Page, IDisposable
             .Select(change => $"{change.Status} · {change.Path}"));
         Discussion.ItemsSource = detail?.Comments;
         Checks.ItemsSource = review?.Checks;
-        Diff.Text = CodeDiff.Format(review, "No changes to show.");
+        ReviewActions.Visibility = ReviewActions.PrimaryCommands.OfType<AppBarButton>().Any(button => button.Visibility == Visibility.Visible)
+            ? Visibility.Visible : Visibility.Collapsed;
+        Diff.Text = CodeDiff.Format(review, "");
+        DiffPanel.Visibility = Diff.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Changes.Visibility = Changes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         rendering = false;
         if (model.ShouldPoll && lifetime != null)
         {

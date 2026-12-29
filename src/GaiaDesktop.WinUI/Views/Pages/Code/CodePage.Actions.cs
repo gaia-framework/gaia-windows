@@ -62,25 +62,29 @@ public sealed partial class CodePage
     private async void PairClick(object sender, RoutedEventArgs args)
     {
         if (challenge != null || lifetime == null) return;
-        var ticket = await model.PairAsync(lifetime.Token);
-        if (lifetime == null || ticket == null || !model.CanPair) return;
+        var visit = lifetime;
+        var ticket = await model.PairAsync(visit.Token);
+        if (lifetime != visit || ticket == null || !model.CanPair) return;
 
         var content = new StackPanel { Spacing = 10 };
-        content.Children.Add(Description("Only enter this one-time code in your own GAIA Code app. Keep it private."));
+        content.Children.Add(Description("Open GAIA Code on your device. Connect to this server and enter the one-time code."));
         if (model.PairingEndpoint is { } endpoint)
         {
+            content.Children.Add(new TextBlock { Text = "Server", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             var endpointLabel = Description(endpoint);
             endpointLabel.IsTextSelectionEnabled = true;
             content.Children.Add(endpointLabel);
         }
+        content.Children.Add(new TextBlock { Text = "Pairing code", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         content.Children.Add(new TextBlock
         {
             Text = ticket.Code,
-            FontSize = 24,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            FontSize = 26,
             IsTextSelectionEnabled = true,
             TextWrapping = TextWrapping.Wrap
         });
-        content.Children.Add(Description($"Expires at {ticket.ExpiresAt.ToLocalTime():T}."));
+        content.Children.Add(Description($"Expires at {ticket.ExpiresAt.ToLocalTime():T}. Keep this code private."));
         await ShowDecisionAsync("Pair GAIA Code", content, null);
     }
 
