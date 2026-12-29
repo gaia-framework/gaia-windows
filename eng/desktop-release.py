@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+RELEASE_BRANCH = r"(release|hotfix)/" + VERSION
 SDK_PROJECT = "src/Gaia.Sdk/Gaia.Sdk.csproj"
 WINUI_MANIFEST = "src/GaiaDesktop.WinUI/Package.appxmanifest"
 WINUI_VERSION = r"[0-9]+(?:\.[0-9]+){3}"
@@ -105,7 +106,7 @@ def check_sdk_tag(tag):
             raise ValueError(f"SDK {sdk} is already stable in this commit's history.")
         branches = git("for-each-ref", "--contains=HEAD", "--format=%(refname:strip=3)",
                        "refs/remotes/origin/release/", "refs/remotes/origin/hotfix/").splitlines()
-        if any(re.fullmatch(r"(release|hotfix)/" + VERSION, branch) for branch in branches):
+        if any(re.fullmatch(RELEASE_BRANCH, branch) for branch in branches):
             return tag[5:]
     # Allow retries after the reviewed release branch has merged and been deleted.
     remote_refs = git("for-each-ref", "--format=%(refname)", "refs/remotes/origin").splitlines()
@@ -122,12 +123,12 @@ def check_sdk_tag(tag):
 def plan(args):
     branch = args.branch
     stable = branch in ("main", "master")
-    if branch != "develop" and not stable and not re.fullmatch(r"(release|hotfix)/" + VERSION, branch):
+    if branch != "develop" and not stable and not re.fullmatch(RELEASE_BRANCH, branch):
         raise ValueError("Invalid GitFlow branch.")
     sha = commit("HEAD")
     if stable:
         parents = git("show", "-s", "--format=%P", sha).split()
-        if len(parents) != 2 or parents[1] != args.head or not re.fullmatch(r"(release|hotfix)/" + VERSION, args.source):
+        if len(parents) != 2 or parents[1] != args.head or not re.fullmatch(RELEASE_BRANCH, args.source):
             raise ValueError("Expected a merge commit with the reviewed release or hotfix head as second parent.")
     # Actions checks out the event SHA detached. Give GitVersion the real branch
     # name in this disposable checkout, independent of GitHub's synthetic PR ref.
