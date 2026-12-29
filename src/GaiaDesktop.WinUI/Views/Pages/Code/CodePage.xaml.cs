@@ -149,11 +149,11 @@ public sealed partial class CodePage : Page, IDisposable
 
     private void ComposerSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        bool compact = args.NewSize.Width < 510;
-        Grid.SetRow(Send, compact ? 1 : 0);
-        Grid.SetColumn(Send, compact ? 0 : 1);
-        Send.Margin = compact ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
-        MessageOptions.HorizontalAlignment = compact ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        bool stacked = args.NewSize.Width < 510;
+        Grid.SetRow(Send, stacked ? 1 : 0);
+        Grid.SetColumn(Send, stacked ? 0 : 1);
+        Send.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
+        MessageOptions.HorizontalAlignment = stacked ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         ArrangeEffortPicker();
     }
 
@@ -188,7 +188,7 @@ public sealed partial class CodePage : Page, IDisposable
     private void UpdateTargetDetails()
     {
         if (TargetDetail == null || ModelPicker == null) return;
-        var selected = model.Access?.Model ?? model.Access?.ModelChoices.FirstOrDefault() ?? "Server default";
+        var selected = model.Access?.Model ?? model.Access?.GetModelChoices().FirstOrDefault() ?? "Server default";
         var fixedModel = ModelPicker.Visibility == Visibility.Visible ? "" : $"Model · {selected}";
         TargetDetail.Text = Target.SelectedItem is CodeTarget ? fixedModel : "Choose a repository for this task.";
         TargetDetail.Visibility = model.Detail == null && TargetDetail.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -243,9 +243,30 @@ public sealed partial class CodePage : Page, IDisposable
     private void Render(object? sender, PropertyChangedEventArgs args)
     {
         rendering = true;
+        try
+        {
+            RenderNavigation();
+            RenderTask(model.Detail);
+            RenderComposer(model.Detail);
+            RenderReview(model.Detail);
+        }
+        finally
+        {
+            rendering = false;
+        }
+
+        if (model.ShouldPoll && lifetime != null)
+        {
+            timer.Interval = TimeSpan.FromSeconds(model.Detail?.InProgress == true ? 3 : 15);
+            timer.Start();
+        }
+        else
+            timer.Stop();
+    }
+
+    private void RenderNavigation()
+    {
         var detail = model.Detail;
-        var review = detail?.Review;
-        bool creating = detail == null;
         Refresh.IsEnabled = !model.Busy;
         RoutinesButton.Visibility = model.Access?.CanRunRoutines == true ? Visibility.Visible : Visibility.Collapsed;
         RoutinesButton.IsEnabled = model.CanLoadRoutines;
@@ -258,7 +279,11 @@ public sealed partial class CodePage : Page, IDisposable
         LocalWarning.Message = model.WorkspaceNotice ?? "";
         LocalWarning.IsOpen = model.WorkspaceNotice != null;
         UpdateTasks();
-        Details.Visibility = creating ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void RenderTask(CodeSession? detail)
+    {
+        Details.Visibility = detail == null ? Visibility.Collapsed : Visibility.Visible;
         TitleText.Text = detail?.Title ?? string.Empty;
         ToolTipService.SetToolTip(TitleText, TitleText.Text);
         Location.Text = detail == null ? "" :
@@ -278,18 +303,27 @@ public sealed partial class CodePage : Page, IDisposable
         Stop.Visibility = model.CanWrite && detail?.CanStop == true ? Visibility.Visible : Visibility.Collapsed;
         Stop.IsEnabled = model.CanStop;
         Running.Visibility = detail?.InProgress == true ? Visibility.Visible : Visibility.Collapsed;
+    }
 
+    private void RenderComposer(CodeSession? detail)
+    {
+        bool creating = detail == null;
         Composer.Visibility = model.CanCompose ? Visibility.Visible : Visibility.Collapsed;
         Prompt.IsEnabled = Target.IsEnabled = ModelPicker.IsEnabled = !model.Busy;
         var chosen = modelChoice.Resolve(model.Access, detail, ModelPicker.SelectedItem as string);
-        var models = model.Access?.ModelChoices ?? [];
+        var models = model.Access?.GetModelChoices() ?? [];
         ModelPicker.Visibility = model.Access?.CanChooseModel(detail) == true ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(ModelPicker, creating ? "Model" : "Model for the next turn");
         if (ModelPicker.ItemsSource is not string[] prior || !prior.SequenceEqual(models)) ModelPicker.ItemsSource = models;
         ModelPicker.SelectedItem = chosen;
         UpdateReasoning();
         Prompt.Header = creating ? "Task" : "Follow-up";
-        Send.Content = creating ? "Start task" : detail!.CanQueue ? "Queue follow-up" : "Send follow-up";
+        Send.Content = detail switch
+        {
+            null => "Start task",
+            { CanQueue: true } => "Queue follow-up",
+            _ => "Send follow-up"
+        };
         Target.Visibility = creating ? Visibility.Visible : Visibility.Collapsed;
         var previous = (Target.SelectedItem as CodeTarget)?.Id;
         Target.ItemsSource = model.Access?.Targets;
@@ -298,12 +332,36 @@ public sealed partial class CodePage : Page, IDisposable
             ? null : model.Access?.Targets?.FirstOrDefault());
         UpdateTargetDetails();
         UpdateSend();
+    }
 
+    private void RenderReview(CodeSession? detail)
+    {
+        var review = detail?.Review;
         Review.Visibility = review == null ? Visibility.Collapsed : Visibility.Visible;
-        ChangeHeading.Text = review == null ? "" : $"Review changes · {review.Files?.Length ?? 0}" +
-            (review.Truncated ? " · Partial" : "");
+        ChangeHeading.Text = review == null ? "" : $"Review changes · {review.Files?.Length ?? 0}";
+        if (review?.Truncated == true) ChangeHeading.Text += " · Partial";
         Revision.Text = review?.Revision is { Length: > 0 } revision ? revision[..Math.Min(12, revision.Length)] : "";
         ToolTipService.SetToolTip(Revision, review?.Revision ?? "");
+        RenderActions(detail);
+        PublicationStatus.Text = detail switch
+        {
+            { PullRequest: { } pullRequest } => pullRequest,
+            { Pushed: { } pushed } => "Pushed commit · " + pushed,
+            { CommitSha: { } sha } => "Committed · " + sha,
+            _ => ""
+        };
+        PublicationStatus.Visibility = PublicationStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Changes.Text = string.Join(Environment.NewLine, (review?.Files ?? []).OfType<CodeChange>()
+            .Select(change => $"{change.Status} · {change.Path}"));
+        Discussion.ItemsSource = detail?.Comments;
+        Checks.ItemsSource = review?.Checks;
+        Diff.Text = CodeDiff.Format(review, "");
+        DiffPanel.Visibility = Diff.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Changes.Visibility = Changes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderActions(CodeSession? detail)
+    {
         Pair.Visibility = model.Access?.CanPair == true ? Visibility.Visible : Visibility.Collapsed;
         Pair.IsEnabled = model.CanPair;
         InspectRetained.Visibility = model.Access?.Allows(detail, "snapshot") == true ? Visibility.Visible : Visibility.Collapsed;
@@ -315,25 +373,7 @@ public sealed partial class CodePage : Page, IDisposable
         SetAction(Commit, "commit");
         SetAction(Push, "push");
         SetAction(Draft, "draft");
-        PublicationStatus.Text = detail?.PullRequest ?? (detail?.Pushed != null ? "Pushed commit · " + detail.Pushed :
-            detail?.CommitSha != null ? "Committed · " + detail.CommitSha : "");
-        PublicationStatus.Visibility = PublicationStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Changes.Text = string.Join(Environment.NewLine, (review?.Files ?? []).OfType<CodeChange>()
-            .Select(change => $"{change.Status} · {change.Path}"));
-        Discussion.ItemsSource = detail?.Comments;
-        Checks.ItemsSource = review?.Checks;
         ReviewActions.Visibility = ReviewActions.PrimaryCommands.OfType<AppBarButton>().Any(button => button.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
-        Diff.Text = CodeDiff.Format(review, "");
-        DiffPanel.Visibility = Diff.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Changes.Visibility = Changes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        rendering = false;
-        if (model.ShouldPoll && lifetime != null)
-        {
-            timer.Interval = TimeSpan.FromSeconds(detail?.InProgress == true ? 3 : 15);
-            timer.Start();
-        }
-        else
-            timer.Stop();
     }
 }

@@ -151,8 +151,24 @@ public sealed partial class CodePage
         if (model.Detail is not { } session || !model.Allows(action)) return;
         if (model.LocalReview && (lifetime == null || !await model.VerifyWorkspaceAsync(lifetime.Token) ||
             model.Detail != session || !model.Allows(action))) return;
+        var visit = lifetime;
+        if (visit == null) return;
+
+        var (title, label) = action switch
+        {
+            "draft" => ("Open draft pull request?", "Open draft"),
+            "push" => ("Push commit", "Push"),
+            "commit" => ("Commit changes", "Commit"),
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        };
         bool push = action == "push";
-        bool draft = action == "draft";
+        var (content, message) = PublicationPrompt(session, push, action == "draft");
+        if (await ShowDecisionAsync(title, content, label, push) && visit == lifetime)
+            await model.ActAsync(session, action, push ? null : message.Text.Trim(), null, null, visit.Token);
+    }
+
+    private (StackPanel Content, TextBox Message) PublicationPrompt(CodeSession session, bool push, bool draft)
+    {
         var message = new TextBox { Header = draft ? "Pull request title" : "Commit message", MaxLength = draft ? 200 : 500 };
         var content = new StackPanel { Spacing = 8 };
         content.Children.Add(Description(session.PublicationSummary));
@@ -168,9 +184,7 @@ public sealed partial class CodePage
             };
         }
 
-        if (await ShowDecisionAsync(draft ? "Open draft pull request?" : push ? "Push commit" : "Commit changes", content, draft ? "Open draft" : push ? "Push" : "Commit", push)
-            && lifetime != null)
-            await model.ActAsync(session, action, push ? null : message.Text.Trim(), null, null, lifetime.Token);
+        return (content, message);
     }
 
     private async Task<bool> ShowDecisionAsync(string title, FrameworkElement content, string? label, bool enabled = true,

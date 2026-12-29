@@ -1,6 +1,7 @@
 using GaiaDesktop.Shared.ViewModels.Code;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using System;
 using System.Linq;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
@@ -22,7 +23,7 @@ public sealed partial class CodePage
         Grid.SetColumnSpan(TaskPane, compact ? 2 : 1);
         Grid.SetRow(TaskBody, compact ? 1 : 0);
         Grid.SetRowSpan(TaskBody, compact ? 1 : 2);
-        TaskPane.Width = compact ? double.NaN : 270;
+        TaskPane.Width = compact ? double.NaN : Math.Clamp(args.NewSize.Width * 0.28, 270, 320);
         TaskBody.Margin = compact ? new Thickness(0) : new Thickness(24, 0, 0, 0);
         UpdateTaskNavigation();
     }
@@ -34,6 +35,7 @@ public sealed partial class CodePage
         TaskBody.Visibility = listOnly ? Visibility.Collapsed : Visibility.Visible;
         TasksHeading.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         TaskPicker.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        TaskPickerIcon.Glyph = listOnly ? "\uE72B" : "\uE8FD";
         TaskPickerLabel.Text = listOnly ? "Back" : "Tasks";
         New.IsEnabled = !model.Busy;
         New.Visibility = model.Detail != null && model.CanWrite && model.Access?.Targets?.Length > 0
@@ -57,6 +59,20 @@ public sealed partial class CodePage
 
     private void SearchChanged(object sender, TextChangedEventArgs args) => UpdateTasks();
 
+    private void SearchKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
+    {
+        if (args.Key != Windows.System.VirtualKey.Escape) return;
+
+        if (Search.Text.Length > 0)
+            Search.Text = string.Empty;
+        else if (compact && showTasks)
+            ShowTask();
+        else
+            return;
+
+        args.Handled = true;
+    }
+
     private void UpdateTasks()
     {
         var choices = model.Choices(Search.Text);
@@ -77,17 +93,18 @@ public sealed partial class CodePage
         TaskLoading.IsActive = loading;
         StartPanel.Visibility = model.Detail == null && model.Access != null ? Visibility.Visible : Visibility.Collapsed;
         StartHeading.Text = model.CanCompose ? "New task" : "Review tasks";
-        StartDescription.Text = model.CanCompose
-            ? "Choose an approved repository and describe the change or check."
-            : model.Sessions.Length > 0
-                ? "Select a task to see its conversation, changes and checks."
-                : "No tasks or approved repositories are available for this account.";
+        StartDescription.Text = (model.CanCompose, model.Sessions.Length) switch
+        {
+            (true, _) => "Choose an approved repository and describe the change or check.",
+            (_, > 0) => "Select a task to see its conversation, changes and checks.",
+            _ => "No tasks or approved repositories are available for this account."
+        };
     }
 
     private void ArrangeEffortPicker()
     {
-        bool modelVisible = ModelPicker.Visibility == Visibility.Visible;
-        bool stacked = modelVisible && OptionsRow.ActualWidth < 320;
+        bool modelVisible = model.Access?.CanChooseModel(model.Detail) == true;
+        bool stacked = modelVisible && OptionsRow.ActualWidth < 280;
         Grid.SetRow(EffortPicker, stacked ? 1 : 0);
         Grid.SetColumn(EffortPicker, modelVisible && !stacked ? 1 : 0);
         EffortPicker.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(0);

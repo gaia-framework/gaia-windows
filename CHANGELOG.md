@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Code page now has searchable tasks, a compact view for narrow windows and clearer pairing instructions.
+- The Code page now has searchable tasks with visible status, a compact view for narrow windows and clearer pairing instructions. Press Escape in search to clear the filter or return to the task.
 - The Code page frees inactive task history when you switch sessions and cancels tray status checks when you leave the page. The SDK reports empty intermediate turn pages and repeated voice history cursors instead of requesting the same page again.
 - Paired Code clients can discover interactive browser targets, view the current frame and hand control between the user and the task lead. Existing clients can ignore the optional capability and activity fields.
 

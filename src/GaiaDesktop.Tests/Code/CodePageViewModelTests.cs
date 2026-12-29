@@ -42,12 +42,17 @@ public sealed class CodePageViewModelTests
         Assert.True(await vm.RefreshAsync(default));
         Assert.True(await vm.OpenAsync("one", default));
 
-        foreach (var search in new[] { "   ", "  fix DATES ", "CALENDAR", "devElop", "dock" })
+        foreach (var search in new[] { "   ", "  fix DATES ", "CALENDAR", "devElop", "dock", "review" })
             Assert.Equal(Done, Assert.Single(vm.Choices(search)).Session);
 
         Assert.Empty(vm.Choices("other host"));
         Assert.Equal(Done, vm.Detail);
-        Assert.Equal(Done, Assert.Single(vm.Choices()).Session);
+        var choice = Assert.Single(vm.Choices());
+        Assert.Equal(Done, choice.Session);
+        Assert.Equal("Calendar · Docker", choice.TaskLocation);
+        Assert.Equal(Done.StateLabel, choice.TaskStatus);
+        Assert.Contains(Done.Branch, choice.Description);
+        Assert.Contains(Done.Title, choice.Description);
     }
 
     [Fact]
@@ -329,6 +334,24 @@ public sealed class CodePageViewModelTests
         Assert.False(await vm.SendAsync(null, "work", "alternate", default));
         Assert.True(await vm.SendAsync(null, "work", null, default));
         Assert.DoesNotContain("model", Assert.Single(peer.Writes));
+    }
+
+    [Fact]
+    public async Task PollingLosesAccessWhenTheTransportRejectsTheSession()
+    {
+        var revoked = new HttpRequestException("Session revoked", null, HttpStatusCode.Unauthorized);
+        using var peer = new Peer(Running, revoked);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+
+        await vm.PollAsync(default);
+
+        Assert.Null(vm.Detail);
+        Assert.Empty(vm.Sessions);
+        Assert.False(vm.ShouldPoll);
+        Assert.Empty(peer.Writes);
     }
 
     [Fact]

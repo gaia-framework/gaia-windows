@@ -37,7 +37,7 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     public string[] MediaFor(string? model)
     {
         if (!Available || !CanCreate || string.IsNullOrWhiteSpace(model) ||
-            model != Model && !ModelChoices.Contains(model, StringComparer.Ordinal) ||
+            model != Model && !GetModelChoices().Contains(model, StringComparer.Ordinal) ||
             MediaInputs?.TryGetValue(model, out var choices) != true || choices == null)
             return [];
 
@@ -60,7 +60,7 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     public string[] EffortsFor(string? model)
     {
         if (!Available || !CanCreate || string.IsNullOrWhiteSpace(model) ||
-            model != Model && !ModelChoices.Contains(model, StringComparer.Ordinal) ||
+            model != Model && !GetModelChoices().Contains(model, StringComparer.Ordinal) ||
             ReasoningEfforts?.TryGetValue(model, out var choices) != true || choices == null)
             return [];
 
@@ -117,13 +117,13 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
             (Extensions ?? []).Where(e => e?.TargetId == session.TargetId && e is { Valid: true })
                 .DistinctBy(e => e.Id).ToArray();
 
-    [JsonIgnore]
-    public string[] ModelChoices => (Models ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
+    /// <summary>Return distinct model identifiers available to the picker.</summary>
+    public string[] GetModelChoices() => (Models ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
         .Distinct(StringComparer.Ordinal).ToArray();
 
     public string? SelectModel(string? previous)
     {
-        var choices = ModelChoices;
+        var choices = GetModelChoices();
         if (choices.Length <= 1) return null;
         return previous != null && choices.Contains(previous, StringComparer.Ordinal) ? previous :
             choices.FirstOrDefault(item => item == Model);
@@ -139,7 +139,7 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
         => Available && CanReview && Ci && session?.Github == true && !string.IsNullOrWhiteSpace(session.Pushed);
 
     public bool CanChooseModel(CodeSession? session)
-        => Available && CanCreate && ModelChoices.Length > 1 &&
+        => Available && CanCreate && GetModelChoices().Length > 1 &&
            (session == null || TurnModels && (session.CanContinue || session.CanQueue));
 
     public bool CanEdit(CodeSession? session)

@@ -20,7 +20,7 @@ public sealed class CodeModelChoice
 
         visible = true;
         var preferred = preserve && pending != null ? pending : activeModel;
-        return preferred == null || access.ModelChoices.Contains(preferred, StringComparer.Ordinal)
+        return preferred == null || access.GetModelChoices().Contains(preferred, StringComparer.Ordinal)
             ? access.SelectModel(preferred) : null;
     }
 }

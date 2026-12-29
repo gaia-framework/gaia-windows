@@ -152,8 +152,8 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? Checkpoints { get; init; }
 
-    [JsonIgnore]
-    public string[] SavedRevisions => new[] { Review?.Base }.Concat(Checkpoints ?? [])
+    /// <summary>Return the distinct review and checkpoint revisions eligible for comparison.</summary>
+    public string[] GetSavedRevisions() => new[] { Review?.Base }.Concat(Checkpoints ?? [])
         .Append(CommitSha).Append(Review?.Revision).OfType<string>()
         .Where(r => !string.IsNullOrWhiteSpace(r) && r.Length <= 64 && !r.Any(char.IsControl))
         .Distinct(StringComparer.Ordinal).ToArray();

@@ -6,7 +6,10 @@ using System.Text.Json;
 
 namespace GaiaDesktop.Shared.ViewModels.Code;
 
-public sealed record CodeSessionChoice(CodeSession Session, string Label);
+public sealed record CodeSessionChoice(CodeSession Session, string TaskLocation, string TaskStatus)
+{
+    public string Description => $"{Session.Title}\n{TaskLocation} · {Session.Branch}\n{TaskStatus} · {Session.UpdatedAt.ToLocalTime():g}";
+}
 
 public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
     IGaiaTokenProvider tokens) : ObservableObject
@@ -109,13 +112,14 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
                 var entry = assignments.GetValueOrDefault(item.Id);
                 var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
                 var state = entry?.ArchivedVersion == item.Version ? "Archived" : item.StateLabel;
-                var label = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host} · {state}";
-                return new CodeSessionChoice(item, label);
+                var location = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host}";
+                return new CodeSessionChoice(item, location, state);
             })
             .Where(choice => string.IsNullOrEmpty(query)
                 || choice.Session.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || choice.Session.Branch.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || choice.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
+                || choice.TaskLocation.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || choice.TaskStatus.Contains(query, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }
 
@@ -215,62 +219,82 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             Guard(token);
             var existing = sessions.FirstOrDefault(item => item.Id == Detail?.Id);
             var detail = existing is null ? null : await client.GetAsync(existing.Id, token);
-            return () =>
-            {
-                Access = access;
-                Routines = [];
-                if (Detail is { } prior && detail != null && (prior.Version > detail.Version || existing!.Version > detail.Version))
-                {
-                    Notice = "Refresh again to load the latest session.";
-                    return;
-                }
-
-                Projects = projects;
-                Sessions = sessions.Select(ListEntry).ToArray();
-                if (detail == null && Detail != null)
-                {
-                    Detail = null;
-                    WorkspaceNotice = null;
-                    retry = null;
-                    Notice = "That session is no longer available.";
-                }
-                else if (detail != null)
-                    Accept(detail);
-            };
+            return () => ApplyRefresh(access, sessions, projects, existing, detail);
         }, token);
+    }
+
+    private void ApplyRefresh(CodeCapabilities access, CodeSession[] sessions, CodeProjects? projects,
+        CodeSession? existing, CodeSession? detail)
+    {
+        Access = access;
+        Routines = [];
+        if (Detail is { } prior && detail != null && (prior.Version > detail.Version || existing?.Version > detail.Version))
+        {
+            Notice = "Refresh again to load the latest session.";
+            return;
+        }
+
+        Projects = projects;
+        Sessions = sessions.Select(ListEntry).ToArray();
+        if (detail == null && Detail != null)
+        {
+            Detail = null;
+            WorkspaceNotice = null;
+            retry = null;
+            Notice = "That session is no longer available.";
+        }
+        else if (detail != null)
+            Accept(detail);
     }
 
     public async Task PollAsync(CancellationToken token)
     {
         if (Busy || owner != Scope || !ShouldPoll || Detail is not { } current) return;
         var ticket = visit;
+        bool Superseded() => Busy || ticket != visit || token.IsCancellationRequested || Detail != current;
+
         try
         {
             if (!current.InProgress)
             {
                 var fresh = await client.IsWorktreeCurrentAsync(current, token);
-                if (Busy || ticket != visit || token.IsCancellationRequested || Detail != current || owner != Scope || !ShouldPoll) return;
+                if (Superseded() || owner != Scope || !ShouldPoll) return;
+
                 WorkspaceNotice = fresh ? null : "The worktree changed since the last review. Rerun checks before approving a commit.";
                 OnPropertyChanged(string.Empty);
                 return;
             }
+
             var next = await client.GetAsync(current.Id, token);
-            if (Busy || ticket != visit || token.IsCancellationRequested || Detail != current || owner != Scope) return;
-            if (next.Version <= current.Version && Notice != Interrupted) return;
-            if (Notice == Interrupted) Notice = null;
-            if (next.Version > current.Version) Accept(next);
-            OnPropertyChanged(string.Empty);
+            if (!Superseded() && owner == Scope) ApplyPoll(current, next);
         }
         catch (Exception error) when (error is HttpRequestException or GaiaApiException or JsonException or OperationCanceledException)
         {
-            if (Busy || ticket != visit || token.IsCancellationRequested || Detail != current) return;
-            if (owner != Scope || error is GaiaApiException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound })
-                Unavailable();
-            else if (current.InProgress && Notice == null)
-            {
-                Notice = Interrupted;
-                OnPropertyChanged(string.Empty);
-            }
+            if (!Superseded()) HandlePollError(error, current);
+        }
+    }
+
+    private void ApplyPoll(CodeSession current, CodeSession next)
+    {
+        if (next.Version <= current.Version && Notice != Interrupted) return;
+
+        if (Notice == Interrupted) Notice = null;
+        if (next.Version > current.Version) Accept(next);
+        OnPropertyChanged(string.Empty);
+    }
+
+    private bool AccessLost(Exception error) => owner != Scope || error is
+        GaiaApiException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound }
+        or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized };
+
+    private void HandlePollError(Exception error, CodeSession current)
+    {
+        if (AccessLost(error))
+            Unavailable();
+        else if (current.InProgress && Notice == null)
+        {
+            Notice = Interrupted;
+            OnPropertyChanged(string.Empty);
         }
     }
 
@@ -437,21 +461,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             or OperationCanceledException or ArgumentException)
         {
             if (ticket != visit || token.IsCancellationRequested) return false;
-            if (owner != Scope || error is GaiaApiException
-                {
-                    StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized
-                or HttpStatusCode.NotFound
-                } or HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
-                Unavailable();
-            else if (refreshOnConflict && error is GaiaApiException { StatusCode: HttpStatusCode.Conflict })
-            {
-                retry = null;
-                Busy = false;
-                if (await RefreshAsync(token) && ticket == visit)
-                    Notice = "The session changed. Review the latest state before trying again.";
-            }
-            else
-                Notice = "Couldn't confirm the session state. Refresh or try again.";
+            await HandleOperationErrorAsync(error, refreshOnConflict, ticket, token);
             return false;
         }
         finally
@@ -469,5 +479,20 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         Close();
         Notice = "Code sessions aren't available for this account.";
         OnPropertyChanged(string.Empty);
+    }
+
+    private async Task HandleOperationErrorAsync(Exception error, bool refreshOnConflict, int ticket, CancellationToken token)
+    {
+        if (AccessLost(error))
+            Unavailable();
+        else if (refreshOnConflict && error is GaiaApiException { StatusCode: HttpStatusCode.Conflict })
+        {
+            retry = null;
+            Busy = false;
+            if (await RefreshAsync(token) && ticket == visit)
+                Notice = "The session changed. Review the latest state before trying again.";
+        }
+        else
+            Notice = "Couldn't confirm the session state. Refresh or try again.";
     }
 }

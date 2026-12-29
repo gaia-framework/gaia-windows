@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
 
@@ -45,6 +47,23 @@ public sealed partial class CodePage
             await ShowDecisionAsync("Routines", Description("No approved routines for your repositories."), null);
             return;
         }
+
+        CodeRoutineRun? picked = null;
+        var (panel, picker, mode, interval, limit) = RoutineForm(access, run => picked = run);
+        bool review = await ShowDecisionAsync("Routines", panel, "Review", defaultAction: ContentDialogButton.Primary);
+        if (visit != lifetime) return;
+        if (picked != null)
+        {
+            await OpenFromListAsync(picked.Id);
+            return;
+        }
+        if (!review || picker.SelectedItem is not CodeRoutine selected || mode.SelectedIndex < 0) return;
+        await ConfirmRoutineAsync(selected, access, mode.SelectedIndex == 0, interval.Value, limit.Value, visit);
+    }
+
+    private (StackPanel Panel, ComboBox Picker, ComboBox Mode, NumberBox Interval, NumberBox Limit)
+        RoutineForm(CodeCapabilities access, Action<CodeRoutineRun> select)
+    {
         var panel = new StackPanel { Spacing = 12, Margin = new Thickness(4) };
         var picker = new ComboBox
         {
@@ -65,50 +84,7 @@ public sealed partial class CodePage
         panel.Children.Add(details);
         panel.Children.Add(mode);
         panel.Children.Add(cadence);
-        CodeRoutineRun? picked = null;
         var recent = new StackPanel { Spacing = 6 };
-        void ShowRuns(CodeRoutine item)
-        {
-            recent.Children.Clear();
-            if (item.RecentRuns is not { Length: > 0 } history) return;
-            recent.Children.Add(new TextBlock { Text = "Recent runs", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-            foreach (var run in history)
-            {
-                var description = new StackPanel { Spacing = 2 };
-                description.Children.Add(new TextBlock
-                {
-                    Text = run.Heading,
-                    TextWrapping = TextWrapping.Wrap
-                });
-                description.Children.Add(new TextBlock
-                {
-                    Text = run.CheckSummary,
-                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                    TextWrapping = TextWrapping.Wrap
-                });
-                var content = new Grid { ColumnSpacing = 12 };
-                content.ColumnDefinitions.Add(new ColumnDefinition());
-                content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var next = new FontIcon { Glyph = "\uE76C", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-                Grid.SetColumn(next, 1);
-                content.Children.Add(description);
-                content.Children.Add(next);
-                var row = new Button
-                {
-                    Content = content,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    IsEnabled = access.CanReview
-                };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"Open run · {run.Summary}");
-                row.Click += (_, _) =>
-                {
-                    picked = run;
-                    challenge?.Hide();
-                };
-                recent.Children.Add(row);
-            }
-        }
         panel.Children.Add(recent);
 
         void Update()
@@ -123,7 +99,7 @@ public sealed partial class CodePage
         {
             if (picker.SelectedItem is not CodeRoutine item) return;
             details.Text = item.Describe(access);
-            ShowRuns(item);
+            RenderRecentRuns(recent, item, access.CanReview, select);
             mode.ItemsSource = new[] { "Run once", item.Schedule == null ? "Schedule…" : "Cancel schedule…" };
             mode.SelectedIndex = 0;
             Update();
@@ -132,28 +108,75 @@ public sealed partial class CodePage
         interval.ValueChanged += (_, _) => Update();
         limit.ValueChanged += (_, _) => Update();
         picker.SelectedIndex = 0;
-        bool review = await ShowDecisionAsync("Routines", panel, "Review", defaultAction: ContentDialogButton.Primary);
-        if (visit != lifetime) return;
-        if (picked != null)
+        return (panel, picker, mode, interval, limit);
+    }
+
+    private void RenderRecentRuns(StackPanel recent, CodeRoutine item, bool canReview, Action<CodeRoutineRun> select)
+    {
+        recent.Children.Clear();
+        if (item.RecentRuns is not { Length: > 0 } history) return;
+        recent.Children.Add(new TextBlock { Text = "Recent runs", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        foreach (var run in history)
         {
-            await OpenFromListAsync(picked.Id);
-            return;
+            var description = new StackPanel { Spacing = 2 };
+            description.Children.Add(new TextBlock
+            {
+                Text = run.Heading,
+                TextWrapping = TextWrapping.Wrap
+            });
+            description.Children.Add(new TextBlock
+            {
+                Text = run.CheckSummary,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                TextWrapping = TextWrapping.Wrap
+            });
+            var content = new Grid { ColumnSpacing = 12 };
+            content.ColumnDefinitions.Add(new ColumnDefinition());
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var next = new FontIcon { Glyph = "\uE76C", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(next, 1);
+            content.Children.Add(description);
+            content.Children.Add(next);
+            var row = new Button
+            {
+                Content = content,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                IsEnabled = canReview
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"Open run · {run.Summary}");
+            row.Click += (_, _) =>
+            {
+                select(run);
+                challenge?.Hide();
+            };
+            recent.Children.Add(row);
         }
-        if (!review || picker.SelectedItem is not CodeRoutine selected || mode.SelectedIndex < 0) return;
+    }
+
+    private async Task ConfirmRoutineAsync(CodeRoutine selected, CodeCapabilities access, bool once,
+        double interval, double limit, CancellationTokenSource visit)
+    {
         var confirm = selected.Name + "\n" + selected.Describe(access);
-        if (mode.SelectedIndex == 0)
+        if (once)
         {
             if (!string.IsNullOrWhiteSpace(Prompt.Text))
                 confirm += "\n\nOpening this session discards your unsent draft.";
             if (await ShowDecisionAsync("Start one run?", Description(confirm), "Run once") && visit == lifetime &&
-                await model.RunRoutineAsync(selected, visit.Token)) Prompt.Text = "";
+                await model.RunRoutineAsync(selected, visit.Token) && visit == lifetime) Prompt.Text = "";
             return;
         }
 
+        await ConfirmScheduleAsync(selected, confirm, interval, limit, visit);
+    }
+
+    private async Task ConfirmScheduleAsync(CodeRoutine selected, string confirm, double interval, double limit,
+        CancellationTokenSource visit)
+    {
         bool cancel = selected.Schedule != null;
-        if (!cancel && !CodeSchedule.InBounds(interval.Value, limit.Value)) return;
-        int? minutes = cancel ? null : (int)interval.Value;
-        int? count = cancel ? null : (int)limit.Value;
+        if (!cancel && !CodeSchedule.InBounds(interval, limit)) return;
+        int? minutes = cancel ? null : (int)interval;
+        int? count = cancel ? null : (int)limit;
         confirm += cancel ? "\n\nCancel future runs only. Work already running will continue."
             : $"\n\nEvery {minutes:N0} minutes · {count} runs maximum. Nothing will be published automatically.";
         if (!await ShowDecisionAsync(cancel ? "Stop scheduled runs?" : "Schedule this routine?", Description(confirm),

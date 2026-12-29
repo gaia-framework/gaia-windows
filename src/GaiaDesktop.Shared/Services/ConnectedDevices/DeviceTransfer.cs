@@ -35,12 +35,16 @@ internal static class DeviceTransfer
         }
         finally
         {
-            if (!committed)
-            {
-                if (wasActive && !await startup.ReadStartupRegistrationAsync() && (saving || enabled()))
-                    await startup.EnableAsync();
-                if (saving && !enabled()) save(true);
-            }
+            if (!committed) await RestoreAsync(startup, enabled, save, wasActive, saving);
         }
+    }
+
+    private static async Task RestoreAsync(ILocalAgentStartupTaskService startup, Func<bool> enabled,
+        Action<bool> save, bool wasActive, bool saving)
+    {
+        if (wasActive && !await startup.ReadStartupRegistrationAsync() && (saving || enabled()))
+            await startup.EnableAsync();
+
+        if (saving && !enabled()) save(true);
     }
 }

@@ -67,7 +67,7 @@
                            VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
                 <Button x:Name="TaskPicker" Click="ToggleTasks" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE8FD;" FontSize="14"/>
+                        <FontIcon x:Name="TaskPickerIcon" Glyph="&#xE8FD;" FontSize="14"/>
                         <TextBlock x:Name="TaskPickerLabel" Text="Tasks"/>
                     </StackPanel>
                 </Button>
@@ -79,7 +79,7 @@
                 </Button>
             </Grid>
             <Grid x:Name="TaskPane" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="8">
-                <TextBox x:Name="Search" PlaceholderText="Search tasks" TextChanged="SearchChanged"
+                <TextBox x:Name="Search" PlaceholderText="Search tasks" TextChanged="SearchChanged" KeyDown="SearchKeyDown"
                          AutomationProperties.Name="Search tasks" ToolTipService.ToolTip="Search by task, project, repository, host or branch"/>
                 <ListView Grid.Row="1" x:Name="SessionList" AutomationProperties.Name="Tasks"
                           SelectionMode="Single" SingleSelectionFollowsFocus="False" IsItemClickEnabled="True" ItemClick="SessionSelected">
@@ -91,11 +91,16 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="vm:CodeSessionChoice">
-                            <StackPanel Spacing="4" ToolTipService.ToolTip="{x:Bind Session.Title}">
+                            <StackPanel Spacing="4" ToolTipService.ToolTip="{x:Bind Description}"
+                                        AutomationProperties.Name="{x:Bind Description}">
                                 <TextBlock Text="{x:Bind Session.Title}" FontWeight="SemiBold" MaxLines="2"
                                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{x:Bind Label}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"/>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <TextBlock Text="{x:Bind TaskLocation}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind TaskStatus}" TextWrapping="Wrap" MaxWidth="132"
+                                               Style="{StaticResource CaptionTextBlockStyle}"/>
+                                </Grid>
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>

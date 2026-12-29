@@ -31,7 +31,7 @@ public sealed partial class CodeSessionsClient
         string from, string to, CancellationToken token = default)
     {
         RequireManagedReview(capabilities, session);
-        var choices = session.SavedRevisions;
+        var choices = session.GetSavedRevisions();
         if (!capabilities.Ranges || from == to || !choices.Contains(from) || !choices.Contains(to))
             throw new ArgumentException("Choose two different saved revisions.");
         var route = Path(session.Id) + "/diff?scope=range&from=" + Uri.EscapeDataString(from) +

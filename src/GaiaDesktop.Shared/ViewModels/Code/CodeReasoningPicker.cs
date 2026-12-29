@@ -33,7 +33,7 @@ public sealed class CodeReasoningPicker
     public CodeEffortOption? Selection { get; private set; }
 
     internal static string? EffectiveModel(CodeCapabilities? access, CodeSession? session, string? model) =>
-        model ?? session?.Model ?? access?.Model ?? (access?.ModelChoices is [var single] ? single : null);
+        model ?? session?.Model ?? access?.Model ?? (access?.GetModelChoices() is [var single] ? single : null);
 
     internal void Refresh(CodeCapabilities? access, CodeSession? session, string? model)
     {
@@ -57,8 +57,8 @@ public sealed class CodeReasoningPicker
         if (!Options.Skip(1).Select(item => item.Level).SequenceEqual(levels))
             Options = [new(null), .. levels.Select(level => new CodeEffortOption(level))];
 
-        var selected = drafts.TryGetValue(active, out var draft)
-            ? draft.Level : source.Model == active ? source.Level : null;
+        var selected = source.Model == active ? source.Level : null;
+        if (drafts.TryGetValue(active, out var draft)) selected = draft.Level;
         Selection = Options.FirstOrDefault(item => item.Level == selected) ?? Options[0];
         if (selected != Selection.Level) drafts.Remove(active);
     }

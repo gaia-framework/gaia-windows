@@ -109,7 +109,7 @@ public sealed partial class CodeSessionsClientTests
         using var http = new HttpClient(peer);
         var client = new CodeSessionsClient(http, peer, peer, peer) { Paired = true };
         var caps = JsonSerializer.Deserialize<CodeCapabilities>(JsonSerializer.Serialize(Workspace, GaiaJson.Options), GaiaJson.Options)!;
-        Assert.Equal(["r1", "checkpoint", "r2"], Managed.SavedRevisions);
+        Assert.Equal(["r1", "checkpoint", "r2"], Managed.GetSavedRevisions());
         Assert.Equal("r2", (await client.RangeAsync(caps, Managed, "r1", "r2")).Revision);
         var preview = await client.PreviewMergeAsync(caps, Managed, File);
         Assert.Equal(Preview, preview);
