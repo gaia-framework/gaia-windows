@@ -8,6 +8,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     IGaiaAuthRefreshHandler refresh) : GaiaApiClient(http, endpoint, tokens, refresh)
 {
     private const string Sessions = "/code/sessions";
+    private const string ProjectsRoute = "/code/projects";
 
     public async Task<CodeCapabilities?> DiscoverAsync(CancellationToken cancellationToken = default)
     {
@@ -208,17 +209,21 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         if (action is not ("rerun" or "comment" or "commit" or "push" or "draft" or "stage" or "unstage") ||
             (action is "commit" or "push" or "draft" && !session.CanPublish(action, Paired)))
             throw new ArgumentException("Unsupported review action.", nameof(action));
+        ValidateReviewInput(session.Review, action, body, path, line);
+        return ReadSessionAsync(HttpMethod.Post, Path(session.Id) + "/actions",
+            new { requestId, session.Version, action, session.Review.Revision, body, path, line }, session.Id, cancellationToken);
+    }
+
+    private static void ValidateReviewInput(CodeReview review, string action, string? body, string? path, int? line)
+    {
         if (action is "comment" or "commit" or "draft")
             ArgumentException.ThrowIfNullOrWhiteSpace(body);
         if (action is "stage" or "unstage")
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (path != null && (action is not ("comment" or "stage" or "unstage") || session.Review.Files?.Any(file => file?.Path == path) != true))
+        if (path != null && (action is not ("comment" or "stage" or "unstage") || review.Files?.Any(file => file?.Path == path) != true))
             throw new ArgumentException("Choose a changed file for this action.", nameof(path));
         if (line != null && (path == null || line <= 0))
             throw new ArgumentOutOfRangeException(nameof(line));
-
-        return ReadSessionAsync(HttpMethod.Post, Path(session.Id) + "/actions",
-            new { requestId, session.Version, action, session.Review.Revision, body, path, line }, session.Id, cancellationToken);
     }
 
     /// <summary>Moves one complete hunk in an index comparison. The caller never supplies a patch.</summary>
@@ -253,7 +258,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public async Task<CodeProjects> ProjectsAsync(CancellationToken token = default)
     {
-        var result = await SendScopedAsync<CodeProjects>(HttpMethod.Get, "/code/projects", null, token);
+        var result = await SendScopedAsync<CodeProjects>(HttpMethod.Get, ProjectsRoute, null, token);
         return CodeProjects.Validate(result);
     }
 
@@ -274,7 +279,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         ArgumentOutOfRangeException.ThrowIfNegative(version);
         object request = sessionIds == null ? new { action = "unlinkChecks", version } :
             new { action = "linkChecks", sessionIds, version };
-        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, "/code/projects", request, token));
+        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, ProjectsRoute, request, token));
         if (result.Version <= version || (sessionIds == null ? result.LinkedChecks != null :
             result.LinkedChecks?.Select(item => item.SessionId).SequenceEqual(sessionIds) != true))
             throw new JsonException("The saved check pair did not match the request.");
@@ -295,7 +300,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
             throw new ArgumentException("Select two to eight different current reviews.", nameof(sessions));
 
         var reviews = rows.Select(row => new { sessionId = row.Id, row.Version, row.Review!.Revision }).ToArray();
-        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, "/code/projects",
+        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, ProjectsRoute,
             new { action = "saveCheckBatch", version, reviews }, token));
         if (result.Version <= version || result.CheckBatch is not { } saved || saved.Length != rows.Length ||
             !saved.Zip(rows).All(pair => pair.First.SessionId == pair.Second.Id &&
@@ -308,7 +313,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
     {
         if (!Paired) throw new InvalidOperationException("Check groups require a paired Code client.");
         ArgumentOutOfRangeException.ThrowIfNegative(version);
-        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, "/code/projects",
+        var result = CodeProjects.Validate(await SendScopedAsync<CodeProjects>(HttpMethod.Post, ProjectsRoute,
             new { action = "forgetCheckBatch", version }, token));
         if (result.Version <= version || result.CheckBatch != null)
             throw new JsonException("The check group was not cleared.");

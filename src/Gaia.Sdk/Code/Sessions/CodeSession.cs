@@ -94,6 +94,8 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     string? CommitRevision = null, string? Pushed = null, bool? Github = null, string? PullRequest = null,
     string? InterruptedBase = null)
 {
+    private const string RunningState = "running";
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeAttachment[]? QueuedAttachments { get; init; }
 
@@ -159,7 +161,7 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     internal static string FormatState(string state) => state switch
     {
         "review" => "Ready for review",
-        "running" => "Running",
+        RunningState => "Running",
         "queued" => "Queued",
         "stopped" => "Stopped",
         "stopping" => "Stopping",
@@ -184,16 +186,16 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     }
 
     [JsonIgnore]
-    public bool InProgress => State is "queued" or "running" or "stopping";
+    public bool InProgress => State is "queued" or RunningState or "stopping";
 
     [JsonIgnore]
-    public bool CanStop => State is "queued" or "running";
+    public bool CanStop => State is "queued" or RunningState;
 
     [JsonIgnore]
     public bool CanContinue => State is "review" or "failed" or "stopped";
 
     [JsonIgnore]
-    public bool CanQueue => State == "running" && !string.IsNullOrWhiteSpace(Attempt) && QueuedPrompt == null;
+    public bool CanQueue => State == RunningState && !string.IsNullOrWhiteSpace(Attempt) && QueuedPrompt == null;
 
     [JsonIgnore]
     public bool ReadyToPublish => Review is { Truncated: false, Checks.Length: > 0 }

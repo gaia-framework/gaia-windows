@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Gaia.Sdk.Code;
@@ -148,7 +149,7 @@ public sealed class CodeSpeechClient
         CancellationToken token = default)
     {
         const int pageSize = 80;
-        var query = FormattableString.Invariant($"&limit={pageSize}");
+        var query = string.Create(CultureInfo.InvariantCulture, $"&limit={pageSize}");
         if (!string.IsNullOrEmpty(before))
             query += "&before=" + Uri.EscapeDataString(before);
 

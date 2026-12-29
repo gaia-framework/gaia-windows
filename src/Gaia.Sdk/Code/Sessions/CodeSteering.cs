@@ -15,7 +15,7 @@ public sealed partial class CodeSessionsClient
         ArgumentNullException.ThrowIfNull(capabilities);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(prompt.Length, 4000, nameof(prompt));
+        if (prompt.Length > 4000) throw new ArgumentOutOfRangeException(nameof(prompt));
         if (requestId == Guid.Empty)
             throw new ArgumentException("A request ID is required.", nameof(requestId));
 

@@ -30,6 +30,11 @@ public sealed partial record CodeDebugRequest
     public static bool ValidBrowserText(string? value) =>
         value is { Length: > 0 and <= 1024 } && !value.Any(char.IsControl);
 
+    private bool ValidScroll(CodeDebugSnapshot? snapshot) =>
+        Text == null && Key == null && InsideViewport(snapshot) &&
+        DeltaX is >= -1200 and <= 1200 && DeltaY is >= -1200 and <= 1200 &&
+        (DeltaX != 0 || DeltaY != 0);
+
     private object ForBrowser(CodeShell shell, CodeDebugAdapter? adapter)
     {
         if (shell.Debug is not { State: "running", Runtime: "browser", BrowserInput: not false } ||
@@ -56,9 +61,7 @@ public sealed partial record CodeDebugRequest
                 => new { op, shell.Id, shell.Sequence, Action, Operation, Text },
             "key" when !pointer && Text == null && ValidBrowserKey(Key)
                 => new { op, shell.Id, shell.Sequence, Action, Operation, Key },
-            "scroll" when Text == null && Key == null && InsideViewport(shell.Debug) &&
-                DeltaX is >= -1200 and <= 1200 && DeltaY is >= -1200 and <= 1200 &&
-                (DeltaX != 0 || DeltaY != 0)
+            "scroll" when ValidScroll(shell.Debug)
                 => new { op, shell.Id, shell.Sequence, Action, Operation, X, Y, DeltaX, DeltaY },
             "back" or "forward" or "reload" when !pointer && Text == null && Key == null
                 => new { op, shell.Id, shell.Sequence, Action, Operation },

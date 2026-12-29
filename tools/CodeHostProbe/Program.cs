@@ -42,34 +42,8 @@ internal static class Program
         using var other = StartClient(name, "unregistered");
         var exited = assistant.WaitForExitAsync(token);
 
-        async Task HandleAsync(NamedPipeServerStream server)
-        {
-            await server.WaitForConnectionAsync(token);
-            var request = new byte[3];
-            while (await server.ReadAsync(request.AsMemory(0, 1), token) == 1)
-            {
-                await server.ReadExactlyAsync(request.AsMemory(1), token);
-                if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out var pid))
-                    throw new InvalidOperationException("Unable to authenticate client.");
-
-                var isCode = pid == code.Id && !code.HasExited;
-                var isAssistant = pid == assistant.Id && !assistant.HasExited;
-                var answer = request switch
-                {
-                    [Version, Status, 0] when isCode || isAssistant => Ready,
-                    [Version, DiscoverRepository, 1] when isCode => metadata,
-                    _ => Denied
-                };
-                await server.WriteAsync(new[] { answer }, token);
-                if (isCode && request is [Version, DiscoverRepository, 1])
-                {
-                    await exited;
-                    await server.WriteAsync(new[] { Ready }, token);
-                }
-            }
-        }
-
-        await Task.WhenAll(HandleAsync(first), HandleAsync(second), HandleAsync(third));
+        await Task.WhenAll(new[] { first, second, third }
+            .Select(pipe => HandleAsync(pipe, code, assistant, metadata, exited, token)));
         foreach (var child in new[] { code, assistant, other })
         {
             await child.WaitForExitAsync(token);
@@ -78,6 +52,34 @@ internal static class Program
         }
 
         Console.WriteLine("PASS two registered clients, unregistered peer denied, unknown version/method and wrong grant denied, Code survived Assistant exit.");
+    }
+
+    private static async Task HandleAsync(NamedPipeServerStream server, Process code, Process assistant,
+        byte metadata, Task exited, CancellationToken token)
+    {
+        await server.WaitForConnectionAsync(token);
+        var request = new byte[3];
+        while (await server.ReadAsync(request.AsMemory(0, 1), token) == 1)
+        {
+            await server.ReadExactlyAsync(request.AsMemory(1), token);
+            if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out var pid))
+                throw new InvalidOperationException("Unable to authenticate client.");
+
+            var isCode = pid == code.Id && !code.HasExited;
+            var isAssistant = pid == assistant.Id && !assistant.HasExited;
+            var answer = request switch
+            {
+                [Version, Status, 0] when isCode || isAssistant => Ready,
+                [Version, DiscoverRepository, 1] when isCode => metadata,
+                _ => Denied
+            };
+            await server.WriteAsync(new[] { answer }, token);
+            if (isCode && request is [Version, DiscoverRepository, 1])
+            {
+                await exited;
+                await server.WriteAsync(new[] { Ready }, token);
+            }
+        }
     }
 
     private static byte ReadGrantedMetadata()

@@ -56,8 +56,9 @@ public sealed record CodeRoutine(string Id, string Name, string TargetId, string
             "maintenance" => $"Maintenance · {Model}",
             _ => $"Review · {Model}"
         };
+        var status = CanRunNow ? "Passed" : "Waiting for passing checks";
         var dependency = RequiresPassing == null ? "" :
-            $"\nPrerequisite · {RequiresPassing} · {(CanRunNow ? "Passed" : "Waiting for passing checks")}";
+            $"\nPrerequisite · {RequiresPassing} · {status}";
         return $"{target.Caption}\n{model}{dependency}\n\n{Prompt}" +
             (Schedule == null ? "" : $"\n\n{Schedule.Summary}");
     }

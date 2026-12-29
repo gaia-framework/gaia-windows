@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Gaia.Sdk.Code;
@@ -76,7 +77,7 @@ public sealed partial class CodeSessionsClient
         {
             cancellationToken.ThrowIfCancellationRequested();
             var page = await SendScopedAsync<AttachmentChunk>(HttpMethod.Get,
-                FormattableString.Invariant($"{route}?offset={offset}"), null, cancellationToken, scope)
+                string.Create(CultureInfo.InvariantCulture, $"{route}?offset={offset}"), null, cancellationToken, scope)
                 .ConfigureAwait(false);
             if (page.Data is not { Length: > 0 and <= ChunkLength } || page.Offset != offset + page.Data.Length ||
                 page.Offset > attachment.Size || page.Done != (page.Offset == attachment.Size))

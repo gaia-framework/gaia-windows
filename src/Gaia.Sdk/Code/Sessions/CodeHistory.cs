@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Gaia.Sdk.Code;
@@ -14,8 +15,8 @@ public sealed partial class CodeSessionsClient
             throw new ArgumentException("Specify a positive before position or a nonnegative start.");
 
         var query = before.HasValue
-            ? FormattableString.Invariant($"before={before.Value}")
-            : FormattableString.Invariant($"start={start}");
+            ? string.Create(CultureInfo.InvariantCulture, $"before={before.Value}")
+            : string.Create(CultureInfo.InvariantCulture, $"start={start}");
         var result = await SendScopedAsync<CodeHistoryPage>(HttpMethod.Get,
             $"{Path(id)}/history?{query}", null, cancellationToken);
 

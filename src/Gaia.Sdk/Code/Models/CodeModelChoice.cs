@@ -12,8 +12,13 @@ public sealed class CodeModelChoice
         bool preserve = visible && sessionId == session?.Id && activeModel == session?.Model;
         sessionId = session?.Id;
         activeModel = session?.Model;
-        visible = access?.CanChooseModel(session) == true;
-        if (!visible || access == null) return null;
+        if (access == null || !access.CanChooseModel(session))
+        {
+            visible = false;
+            return null;
+        }
+
+        visible = true;
         var preferred = preserve && pending != null ? pending : activeModel;
         return preferred == null || access.ModelChoices.Contains(preferred, StringComparer.Ordinal)
             ? access.SelectModel(preferred) : null;
