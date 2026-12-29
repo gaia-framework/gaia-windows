@@ -17,6 +17,7 @@ public sealed class VoiceCaptureSendOwnershipTests
         public readonly object Page;
         public readonly Type PageType;
         public readonly List<string> Diagnostics = [];
+        public readonly List<string> Notifications = [];
         public readonly List<CancellationTokenSource> Lifetimes = [];
         public readonly TaskCompletionSource DispatcherQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Action? queued;
@@ -78,6 +79,9 @@ public sealed class VoiceCaptureSendOwnershipTests
 
                     if (method.Name == "Warn")
                         Diagnostics.Add((string)args![0]!);
+
+                    if (method.Name == "Display")
+                        Notifications.Add((string)args![0]!);
 
                     if (method.Name == "StopRecording")
                         AudioStops++;
@@ -217,6 +221,15 @@ public sealed class VoiceCaptureSendOwnershipTests
 
         public Task SendAsync() => (Task)PageType.GetMethod(PageType == typeof(VoiceChatViewModel) ? "SendCapturedAudioAsync" : "SendCapturedRealtimeAudioAsync", Flags)!.Invoke(Page, [new byte[1920]])!;
 
+        public Task ReceiveAsync(string message)
+        {
+            var dedicated = Page is VoiceChatViewModel;
+            var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
+            var handler = PageType.GetMethod(name, Flags)!;
+
+            return (Task)handler.Invoke(Page, dedicated ? [message] : [message, Current])!;
+        }
+
         public Task CloseAsync(IRealtimeVoiceSession? expected = null)
         {
             var dedicated = PageType == typeof(VoiceChatViewModel);
@@ -336,8 +349,6 @@ public sealed class VoiceCaptureSendOwnershipTests
         var message = live
             ? JsonSerializer.Serialize(new { type = "voice.session.ready", sessionId = "s", payload = new { recording = new { allowed = false } } })
             : JsonSerializer.Serialize(new { type = "realtime.configured" });
-        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
-        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
         if (!live && fixture.Page is VoiceChatViewModel voice)
         {
             // Let the received-message dispatch finish. Pause between Ready and microphone startup.
@@ -352,7 +363,7 @@ public sealed class VoiceCaptureSendOwnershipTests
             fixture.DelayNextDispatch = true;
         }
 
-        var receive = (Task)handler.Invoke(fixture.Page, [message])!;
+        var receive = fixture.ReceiveAsync(message);
         await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.False(receive.IsCompleted);
         await fixture.CloseAsync();
@@ -394,11 +405,9 @@ public sealed class VoiceCaptureSendOwnershipTests
     {
         using var fixture = new Fixture(dedicated);
         await fixture.InstallAsync(fixture.LegacySession());
-        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
-        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
         var limit = TimeSpan.FromSeconds(4);
         Task Receive(object payload) =>
-            ((Task)handler.Invoke(fixture.Page, [JsonSerializer.Serialize(payload)])!).WaitAsync(limit);
+            fixture.ReceiveAsync(JsonSerializer.Serialize(payload)).WaitAsync(limit);
 
         if (previousAudio)
         {
@@ -446,11 +455,9 @@ public sealed class VoiceCaptureSendOwnershipTests
     {
         using var fixture = new Fixture(dedicated);
         await fixture.InstallAsync(fixture.LegacySession());
-        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
-        var handler = fixture.PageType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
         var limit = TimeSpan.FromSeconds(4);
         Task Receive(object payload) =>
-            ((Task)handler.Invoke(fixture.Page, [JsonSerializer.Serialize(payload)])!).WaitAsync(limit);
+            fixture.ReceiveAsync(JsonSerializer.Serialize(payload)).WaitAsync(limit);
 
         static object Audio(string response) => new { type = "response.output_audio.delta", response_id = response, delta = "AQI=" };
         static object Wait(string response) => new
@@ -494,11 +501,9 @@ public sealed class VoiceCaptureSendOwnershipTests
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         var field = dedicated ? "_connectionStatus" : "_realtimeCallStatus";
         fixture.PageType.GetField(field, flags)!.SetValue(fixture.Page, configuring ? "Configuring" : "Ready");
-        var name = dedicated ? "HandleTextMessageAsync" : "HandleRealtimeVoiceTextMessageAsync";
         var payload = """{"type":"error","data":"OperationNotSupported PRIVATE_PROVIDER_DETAIL"}""";
-        var handler = fixture.PageType.GetMethod(name, flags)!;
 
-        await ((Task)handler.Invoke(fixture.Page, [payload])!).WaitAsync(TimeSpan.FromSeconds(3));
+        await fixture.ReceiveAsync(payload).WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(configuring ? 1 : 0, fixture.OldCloses);
         Assert.Equal(configuring ? 1 : 0, fixture.OldDisposes);
@@ -514,6 +519,72 @@ public sealed class VoiceCaptureSendOwnershipTests
                 Assert.DoesNotContain("PRIVATE_PROVIDER_DETAIL", page.CombinedMessagesText);
             }
         }
+        else if (configuring)
+        {
+            var notification = Assert.Single(fixture.Notifications);
+            Assert.Contains("another model", notification);
+            Assert.DoesNotContain("PRIVATE_PROVIDER_DETAIL", notification);
+        }
+        else
+        {
+            Assert.Equal("OperationNotSupported PRIVATE_PROVIDER_DETAIL", Assert.Single(fixture.Notifications));
+        }
+    }
+
+    [Fact]
+    public async Task SetupErrorAcceptedBeforeTransferCannotNotifyOrStopAudioAgain()
+    {
+        using var fixture = new Fixture(dedicated: false);
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var session = fixture.LegacySession(closing.Task);
+        await fixture.InstallAsync(session);
+        var page = (ChatPageViewModel)fixture.Page;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        fixture.PageType.GetField("_realtimeCallStatus", flags)!.SetValue(page, "Configuring");
+        var error = JsonSerializer.SerializeToElement(new { type = "error", data = "PRIVATE_PROVIDER_DETAIL" });
+
+        // Transfer starts after the first shutdown check, before the accepted error is dispatched.
+        var transfer = fixture.Coordinator.AcquireAsync(new object(), () => Task.CompletedTask, CancellationToken.None);
+        try
+        {
+            Assert.False(transfer.IsCompleted);
+            Assert.Same(session, fixture.Current);
+            Assert.Equal("Configuring", page.RealtimeCallStatus);
+            await page.HandleRealtimeVoiceErrorAsync(error, session).WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.Empty(fixture.Notifications);
+            Assert.Equal(1, fixture.AudioStops);
+            Assert.Equal(1, fixture.RealtimeClears);
+        }
+        finally
+        {
+            closing.TrySetResult();
+            await transfer.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.True(fixture.Coordinator.IsActive);
+    }
+
+    [Fact]
+    public async Task LateSetupErrorCannotNotifyForAReplacementCall()
+    {
+        using var fixture = new Fixture(dedicated: false);
+        var session = fixture.LegacySession();
+        await fixture.InstallAsync(session);
+        await fixture.CloseAsync();
+        var replacement = fixture.LegacySession();
+        await fixture.InstallAsync(replacement);
+        var page = (ChatPageViewModel)fixture.Page;
+        var error = JsonSerializer.SerializeToElement(new { type = "error", data = "PRIVATE_PROVIDER_DETAIL" });
+
+        await page.HandleRealtimeVoiceErrorAsync(error, session);
+
+        Assert.Empty(fixture.Notifications);
+        Assert.Same(replacement, fixture.Current);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.True(fixture.Coordinator.IsActive);
     }
 
     [Theory]

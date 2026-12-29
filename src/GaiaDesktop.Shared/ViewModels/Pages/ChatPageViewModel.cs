@@ -1556,7 +1556,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     }
                     else if (message.Kind == RealtimeVoiceSessionMessageKind.Text && message.Text != null)
                     {
-                        await HandleRealtimeVoiceTextMessageAsync(message.Text);
+                        await HandleRealtimeVoiceTextMessageAsync(message.Text, session);
                     }
                     else if (message.Kind == RealtimeVoiceSessionMessageKind.Binary && message.Binary != null)
                     {
@@ -1606,7 +1606,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await _realtimeAudioSession.StartRecordingAsync();
         }
 
-        private async Task HandleRealtimeVoiceTextMessageAsync(string data)
+        private async Task HandleRealtimeVoiceTextMessageAsync(string data, IRealtimeVoiceSession session)
         {
             JsonElement jsonData;
 
@@ -1686,14 +1686,27 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 case "conversation.item.input_audio_transcription.completed":
                     await ApplyRealtimeUserTranscriptCompletedAsync(jsonData);
                     break;
-                case "error" when RealtimeCallStatus == "Configuring" && !voiceEnding && _realtimeVoiceSession is { } session:
-                    _inAppNotificationService.Display(RealtimeSetupFailure.Describe(jsonData));
-                    await CloseRealtimeVoiceSessionAsync("Realtime setup failed", session);
-                    break;
                 case "error":
-                    _inAppNotificationService.Display(GetRealtimeErrorMessage(jsonData));
+                    await HandleRealtimeVoiceErrorAsync(jsonData, session);
                     break;
             }
+        }
+
+        internal async Task HandleRealtimeVoiceErrorAsync(JsonElement error, IRealtimeVoiceSession owner)
+        {
+            // A transfer can start after the receive loop accepted this message.
+            var configuring = RealtimeCallStatus == "Configuring";
+            if (voiceEnding || !ReferenceEquals(owner, _realtimeVoiceSession))
+                return;
+
+            if (configuring)
+            {
+                _inAppNotificationService.Display(RealtimeSetupFailure.Describe(error));
+                await CloseRealtimeVoiceSessionAsync("Realtime setup failed", owner);
+                return;
+            }
+
+            _inAppNotificationService.Display(GetRealtimeErrorMessage(error));
         }
 
         private async Task ApplyRealtimeUserTranscriptCompletedAsync(JsonElement jsonData)
