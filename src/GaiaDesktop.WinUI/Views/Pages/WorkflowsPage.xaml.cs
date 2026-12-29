@@ -23,6 +23,8 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class WorkflowsPage : Page, IDisposable
 {
+    private const string ToolsKey = "tools";
+
     private readonly WorkflowsPageViewModel model;
     private CancellationTokenSource? lifetime;
     private string? initialExecution;
@@ -74,7 +76,10 @@ public sealed partial class WorkflowsPage : Page, IDisposable
                 else if (mode == NavigationMode.Forward) frame.GoForward();
                 else frame.Navigate(target, parameter);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // Navigation ended the pending workflow page request.
+            }
             finally { leavingDraft = false; }
         });
     }
@@ -301,7 +306,10 @@ public sealed partial class WorkflowsPage : Page, IDisposable
                     notice.Text = team == WorkflowTeamSelection.None ? "This step runs without a team." : revisionHint;
                 };
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // Navigation cancels loading the team picker.
+            }
             catch (Exception)
             {
                 details.Children.Remove(choices);
@@ -322,7 +330,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         var child = kind is "subworkflow" or "forEach" ? new WorkflowChildReferenceForm(value, children, token) : null;
         var branches = kind == "parallel" ? new WorkflowBranchesForm(value["branches"]?.AsArray() ?? [], children,
             prior ?? [], inputSchema, token) : null;
-        var functions = kind == "agent" ? new WorkflowFunctionAllowlist(value["tools"]?.AsArray(), model.Functions) : null;
+        var functions = kind == "agent" ? new WorkflowFunctionAllowlist(value[ToolsKey]?.AsArray(), model.Functions) : null;
         var identifiers = new StackPanel { Spacing = 8 };
         WorkflowTeamSelection? team = null;
         if (child is not null) panel.Children.Add(child);
@@ -330,7 +338,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         foreach (var (name, property) in value)
         {
             if (name == "kind" || (child is not null && name is "workflowId" or "version") ||
-                (branches is not null && name == "branches") || (functions is not null && name is "tools" or "teamId" or "teamRevision")) continue;
+                (branches is not null && name == "branches") || (functions is not null && name is ToolsKey or "teamId" or "teamRevision")) continue;
             if (prior != null && WorkflowDraftEditor.ExpressionFieldType(value["kind"]?.ToString(), name) is { } type)
             {
                 var expression = new WorkflowExpressionForm(name, new JsonObject { ["type"] = type },
@@ -369,7 +377,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         if (functions is not null)
         {
             var allowed = functions.Value();
-            if (value.ContainsKey("tools") || allowed.Count > 0) value["tools"] = allowed;
+            if (value.ContainsKey(ToolsKey) || allowed.Count > 0) value[ToolsKey] = allowed;
         }
         foreach (var (name, input) in inputs)
         {

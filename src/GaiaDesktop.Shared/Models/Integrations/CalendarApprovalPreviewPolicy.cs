@@ -5,6 +5,9 @@ namespace GaiaDesktop.Shared.Models.Integrations;
 
 internal static class CalendarApprovalPreviewPolicy
 {
+    private const string DateTimeKey = "dateTime";
+    private const string StartKey = "start";
+
     private static readonly string[] IdentityFields = ["providerAccountId", "accountEmail", "calendarId", "calendarName"];
 
     public static bool IsComplete(JsonElement preview, string operation)
@@ -51,7 +54,7 @@ internal static class CalendarApprovalPreviewPolicy
         if (operation != "update")
             return true;
 
-        var start = changes.TryGetProperty("start", out var changedStart) ? changedStart : before.GetProperty("start");
+        var start = changes.TryGetProperty(StartKey, out var changedStart) ? changedStart : before.GetProperty(StartKey);
         var end = changes.TryGetProperty("end", out var changedEnd) ? changedEnd : before.GetProperty("end");
 
         return CompleteRange(start, end);
@@ -84,7 +87,7 @@ internal static class CalendarApprovalPreviewPolicy
     {
         "summary" => field.Value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.Value.GetString()),
         "description" or "location" => field.Value.ValueKind == JsonValueKind.String,
-        "start" or "end" => CompleteTime(field.Value, requireZone: true),
+        StartKey or "end" => CompleteTime(field.Value, requireZone: true),
         "attendees" => CompleteAttendees(field.Value),
         "recurrence" => field.Value.ValueKind == JsonValueKind.Array && field.Value.GetArrayLength() == 1
             && field.Value[0].ValueKind == JsonValueKind.String && field.Value[0].GetString()!.StartsWith("RRULE:", StringComparison.Ordinal),
@@ -114,7 +117,7 @@ internal static class CalendarApprovalPreviewPolicy
     private static bool CompleteAttendees(JsonElement value) => value.ValueKind == JsonValueKind.Array
         && value.GetArrayLength() <= 100 && value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.Object && HasText(item, "email"));
 
-    private static bool CompleteRange(JsonElement value) => value.TryGetProperty("start", out var start)
+    private static bool CompleteRange(JsonElement value) => value.TryGetProperty(StartKey, out var start)
         && value.TryGetProperty("end", out var end) && CompleteRange(start, end);
 
     private static bool CompleteRange(JsonElement start, JsonElement end)
@@ -129,7 +132,7 @@ internal static class CalendarApprovalPreviewPolicy
 
         return allDay
             ? DateOnly.ParseExact(date.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture) < DateOnly.ParseExact(endDate.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : DateTimeOffset.Parse(Text(start, "dateTime")!, CultureInfo.InvariantCulture) < DateTimeOffset.Parse(Text(end, "dateTime")!, CultureInfo.InvariantCulture);
+            : DateTimeOffset.Parse(Text(start, DateTimeKey)!, CultureInfo.InvariantCulture) < DateTimeOffset.Parse(Text(end, DateTimeKey)!, CultureInfo.InvariantCulture);
     }
 
     private static bool CompleteTime(JsonElement value, bool requireZone)
@@ -139,9 +142,9 @@ internal static class CalendarApprovalPreviewPolicy
 
         if (value.TryGetProperty("date", out var date))
             return date.ValueKind == JsonValueKind.String
-            && !value.TryGetProperty("dateTime", out _) && DateOnly.TryParseExact(date.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+            && !value.TryGetProperty(DateTimeKey, out _) && DateOnly.TryParseExact(date.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
-        var instant = Text(value, "dateTime");
+        var instant = Text(value, DateTimeKey);
         var hasOffset = instant != null && (instant.EndsWith('Z') || instant.Length >= 6 && instant[^6] is '+' or '-' && instant[^3] == ':');
 
         return hasOffset && DateTimeOffset.TryParse(instant, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)

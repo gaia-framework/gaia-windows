@@ -16,6 +16,8 @@ public sealed record ProjectEntry(string Id, string Title, string? Status = null
 public sealed class ProjectsClient(HttpClient http, IGaiaEndpointProvider endpoint, IGaiaTokenProvider tokens, IGaiaAuthRefreshHandler refresh)
     : GaiaApiClient(http, endpoint, tokens, refresh)
 {
+    private const string ProjectIdKey = "projectId";
+
     private sealed record Chats(List<ConversationDto> Conversations);
     private sealed record Memory(string Id, string Content);
     private sealed record MemoryPage(List<Memory> Memories, string? NextCursor);
@@ -57,13 +59,13 @@ public sealed class ProjectsClient(HttpClient http, IGaiaEndpointProvider endpoi
 
     public Task<ConversationDto> CreateChatAsync(GaiaProject project, string model, bool inheritAssistant, string? assistantId, CancellationToken ct)
     {
-        var body = new JsonObject { ["projectId"] = project.Id, ["title"] = "New chat", ["model"] = model };
+        var body = new JsonObject { [ProjectIdKey] = project.Id, ["title"] = "New chat", ["model"] = model };
         if (!inheritAssistant) body["assistantId"] = assistantId;
         return SendJsonAsync<ConversationDto>(HttpMethod.Post, "/conversations", body, ct);
     }
 
     public Task MoveAsync(string id, GaiaProject? destination, CancellationToken ct) =>
-        SendForSuccessAsync(HttpMethod.Put, $"/projects/conversations/{Uri.EscapeDataString(id)}", new JsonObject { ["projectId"] = destination?.Id }, ct);
+        SendForSuccessAsync(HttpMethod.Put, $"/projects/conversations/{Uri.EscapeDataString(id)}", new JsonObject { [ProjectIdKey] = destination?.Id }, ct);
 
     public Task AddMemoryAsync(GaiaProject project, string text, CancellationToken ct) =>
         SendForSuccessAsync(HttpMethod.Post, "/memories", new { projectId = project.Id, memory = text }, ct);
@@ -110,7 +112,7 @@ public sealed class ProjectsClient(HttpClient http, IGaiaEndpointProvider endpoi
             var file = new ByteArrayContent(bytes);
             file.Headers.ContentType = new MediaTypeHeaderValue(mime);
             var form = new MultipartFormDataContent { { file, "file", Path.GetFileName(name) } };
-            if (project is not null) form.Add(new StringContent(project.Id), "projectId");
+            if (project is not null) form.Add(new StringContent(project.Id), ProjectIdKey);
             request.Content = form;
             return request;
         }, ct);
@@ -120,7 +122,7 @@ public sealed class ProjectsClient(HttpClient http, IGaiaEndpointProvider endpoi
         (document ? "/embeddings/documents/" : "/memories/") + Uri.EscapeDataString(id);
 
     public Task MoveEntryAsync(string id, bool document, string? destination, CancellationToken ct) =>
-        SendForSuccessAsync(HttpMethod.Put, EntryPath(id, document) + "/project", new JsonObject { ["projectId"] = destination }, ct);
+        SendForSuccessAsync(HttpMethod.Put, EntryPath(id, document) + "/project", new JsonObject { [ProjectIdKey] = destination }, ct);
 
     public Task DeleteEntryAsync(string id, bool document, CancellationToken ct) =>
         SendForSuccessAsync(HttpMethod.Delete, EntryPath(id, document), cancellationToken: ct);

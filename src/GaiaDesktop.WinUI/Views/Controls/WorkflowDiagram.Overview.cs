@@ -195,7 +195,7 @@ public sealed partial class WorkflowDiagram
         foreach (var group in paths)
         {
             var geometry = new PathGeometry();
-            foreach (var wire in group) geometry.Figures.Add(WireFigure(wire.Route));
+            foreach (var connection in group) geometry.Figures.Add(WireFigure(connection.Route));
             overviewWires.Children.Add(new Path
             {
                 UseLayoutRounding = false,

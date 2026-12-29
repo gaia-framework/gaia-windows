@@ -126,7 +126,7 @@ public partial class App
         var tail = CodeBodies().Single(body => body.Text.StartsWith("second half", StringComparison.Ordinal));
         Require(ColorAt(tail, tail.Text.IndexOf("7", StringComparison.Ordinal)) is Color number && number != lightComment,
             "The comment scope did not end correctly on the next native chunk.");
-        Log(FormattableString.Invariant($"PASS CRLF multiline JavaScript: {watch.Elapsed.TotalMilliseconds:F1} ms assignment through colored continuation viewport"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"PASS CRLF multiline JavaScript: {watch.Elapsed.TotalMilliseconds:F1} ms assignment through colored continuation viewport"));
 
         scroll.ChangeView(null, 0, null, true);
         _renderer.Text = "```unknown-grammar\nconst untouched = 42;\n```";

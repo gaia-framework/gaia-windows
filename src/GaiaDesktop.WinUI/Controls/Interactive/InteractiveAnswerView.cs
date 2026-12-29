@@ -74,8 +74,12 @@ public sealed partial class InteractiveAnswerView : UserControl
             root.Children.Add(revision);
             refresh.Add(_ =>
             {
-                revision.Text = Model.Newer != null ? "Earlier version · A newer answer follows" :
-                    Model.Previous != null ? $"Revision of {Model.Previous.Document?.Title}" : "";
+                if (Model.Newer != null)
+                    revision.Text = "Earlier version · A newer answer follows";
+                else if (Model.Previous != null)
+                    revision.Text = $"Revision of {Model.Previous.Document?.Title}";
+                else
+                    revision.Text = "";
                 revision.Visibility = Show(revision.Text.Length > 0);
             });
 

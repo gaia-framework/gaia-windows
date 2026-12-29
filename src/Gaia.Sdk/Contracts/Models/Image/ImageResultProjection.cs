@@ -51,7 +51,7 @@ public static class ImageResultProjection
                 FileName = String(image, "fileName"),
                 MimeType = mime,
                 FileSize = image.TryGetProperty("fileSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var length) ? length : null,
-                UrlExpiresAt = DateTimeOffset.TryParse(String(image, "urlExpiresAt"), out var expiry) ? expiry : null,
+                UrlExpiresAt = DateTimeOffset.TryParse(String(image, "urlExpiresAt"), System.Globalization.CultureInfo.InvariantCulture, out var expiry) ? expiry : null,
             });
             // Client rendering is bounded even when an older/malformed server exceeds its output limit.
             if (preparedLayers || output.Count == 4) break;

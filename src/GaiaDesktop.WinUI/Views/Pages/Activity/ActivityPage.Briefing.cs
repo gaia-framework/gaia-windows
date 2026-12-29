@@ -103,7 +103,7 @@ public sealed partial class ActivityPage
             return;
 
         var editor = new AssignmentOptions(reviewed.Settings, reviewed.Destination.Label);
-        if (await ShowAsync("Alerts & learning", editor.Panel, "Save", "Cancel") && editor.Change is { } change &&
+        if (await ShowAsync("Alerts & learning", editor.Panel, "Save", CancelLabel) && editor.Change is { } change &&
             await ChangeAsync(reviewed, change))
             updates?.InvalidateAssignmentAlerts();
     }
@@ -113,7 +113,7 @@ public sealed partial class ActivityPage
         if (sender is FrameworkElement { DataContext: ActivityLesson lesson } && vm.Briefing is { } reviewed &&
             reviewed.State.Lessons.Contains(lesson) && await ShowAsync("Forget outcome?",
                 Note($"Remove “{lesson.Title}” from learning in {reviewed.Destination.Label}? The assignment stays in Activity."),
-                "Forget", "Cancel"))
+                "Forget", CancelLabel))
             await ChangeAsync(reviewed, ActivityChange.ForgetLesson(lesson.Id));
     }
 
@@ -121,7 +121,7 @@ public sealed partial class ActivityPage
     {
         if (sender is FrameworkElement { DataContext: RoutineRow row } && vm.Briefing is { } reviewed &&
             reviewed.Routines.Contains(row) && await ShowAsync("Delete routine?",
-                Note($"Delete “{row.Routine.Title}” and any draft based on it? Existing assignments stay in Activity."), "Delete", "Cancel"))
+                Note($"Delete “{row.Routine.Title}” and any draft based on it? Existing assignments stay in Activity."), "Delete", CancelLabel))
             await ChangeAsync(reviewed, ActivityChange.DeleteRoutine(row.Routine.Id));
     }
 
@@ -161,14 +161,14 @@ public sealed partial class ActivityPage
         var error = ValidationNote();
         panel.Children.Add(error);
         panel.Children.Add(Note("Source steps", true));
-        foreach (var step in vm.Selected!.Evidence)
+        foreach (var step in vm.Selected.Evidence)
         {
             panel.Children.Add(Note(step.Title, true));
             if (step.Target.Length > 0)
                 panel.Children.Add(Note(step.Target));
         }
 
-        if (!await ShowAsync("Save routine", panel, "Save", "Cancel",
+        if (!await ShowAsync("Save routine", panel, "Save", CancelLabel,
             () => Valid(error, string.IsNullOrWhiteSpace(title.Text) ? "Enter a routine name." : "")))
             return;
 
@@ -204,7 +204,7 @@ public sealed partial class ActivityPage
         if (goal.AssignmentIds.Count > 0)
             warning += "\n\nLinked assignments keep their current status. Stop or pause them separately in Activity.";
 
-        if (question.Item1 != null && !await ShowAsync(question.Item1, Note(question.Item2 + warning), question.Item3, "Cancel"))
+        if (question.Item1 != null && !await ShowAsync(question.Item1, Note(question.Item2 + warning), question.Item3, CancelLabel))
             return;
 
         await ChangeAsync(reviewed, ActivityChange.UpdateObjective(goal.Id, action));

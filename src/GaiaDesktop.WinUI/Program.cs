@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace GaiaDesktop.WinUI
 {
-    public class Program
+    public static class Program
     {
         internal static AppLaunchIntent InitialLaunchIntent { get; private set; } = AppLaunchIntent.Empty;
 
@@ -91,7 +91,7 @@ namespace GaiaDesktop.WinUI
             uint INFINITE = 0xFFFFFFFF;
             _ = CoWaitForMultipleObjects(
                CWMO_DEFAULT, INFINITE, 1,
-               [redirectEventHandle], out uint handleIndex);
+               [redirectEventHandle], out _);
 
             if (!launchIntent.Background)
             {

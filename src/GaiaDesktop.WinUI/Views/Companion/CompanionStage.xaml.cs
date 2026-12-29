@@ -193,10 +193,23 @@ public sealed partial class CompanionStage : UserControl
                 {
                     var tool = chat.CompanionToolActivity;
                     var waiting = chat.IsCompanionWaiting || status?.WaitingForApproval == true || tool == "approval";
-                    phase = done ? "idle" : hold != null || waiting ? "attend" : "busy";
+                    if (done)
+                        phase = "idle";
+                    else if (hold != null || waiting)
+                        phase = "attend";
+                    else
+                        phase = "busy";
                     status?.Tick(DateTimeOffset.UtcNow);
-                    title = done ? "Completed" : hold ?? (waiting ? "Waiting for approval" : tool == "researching"
-                        ? "Researching" : tool == "tool" ? "Using a tool" : "Working on your request");
+                    if (done)
+                        title = "Completed";
+                    else
+                        title = hold ?? tool switch
+                        {
+                            _ when waiting => "Waiting for approval",
+                            "researching" => "Researching",
+                            "tool" => "Using a tool",
+                            _ => "Working on your request"
+                        };
                     if (!done)
                     {
                         var seconds = chat.CompanionWorkStartedAt > 0 ? Math.Max(0, now - chat.CompanionWorkStartedAt) / 1000 : 0;
@@ -259,12 +272,15 @@ public sealed partial class CompanionStage : UserControl
                     }
                     else if (animate)
                     {
-                        title = call.Ready ? phase switch
-                        {
-                            "speaking" => "Speaking",
-                            "busy" => "Working",
-                            _ => call.MicrophoneMuted ? "Microphone muted" : "Listening"
-                        } : call.Status;
+                        if (!call.Ready)
+                            title = call.Status;
+                        else
+                            title = phase switch
+                            {
+                                "speaking" => "Speaking",
+                                "busy" => "Working",
+                                _ => call.MicrophoneMuted ? "Microphone muted" : "Listening"
+                            };
                     }
                     Show.IsChecked = animate;
                     Show.IsEnabled = call.Ready;
@@ -273,15 +289,22 @@ public sealed partial class CompanionStage : UserControl
                 {
                     done = !item.HasCompanionWork;
                     var hold = item.CompanionHoldTitle;
-                    phase = done ? "idle" : hold != null || item.IsCompanionWaiting ? "attend" : "busy";
-                    title = done ? item.CompanionStatus switch
-                    {
-                        { IsCompleted: true } => "Task completed",
-                        { IsFailed: true } => "Task failed",
-                        { IsCancelled: true } => "Task cancelled",
-                        _ => "Task finished"
-                    }
-                        : hold ?? (item.IsCompanionWaiting ? "Waiting for approval" : "Working in the background");
+                    if (done)
+                        phase = "idle";
+                    else if (hold != null || item.IsCompanionWaiting)
+                        phase = "attend";
+                    else
+                        phase = "busy";
+                    if (done)
+                        title = item.CompanionStatus switch
+                        {
+                            { IsCompleted: true } => "Task completed",
+                            { IsFailed: true } => "Task failed",
+                            { IsCancelled: true } => "Task cancelled",
+                            _ => "Task finished"
+                        };
+                    else
+                        title = hold ?? (item.IsCompanionWaiting ? "Waiting for approval" : "Working in the background");
                     description = item.CurrentConversation?.Title;
                     show = animate = model.Enabled;
                 }
@@ -297,14 +320,32 @@ public sealed partial class CompanionStage : UserControl
                 var header = Heading != null;
                 PageHeading.Text = Heading ?? "";
                 PageHeading.Visibility = Visible(header);
-                var width = preview ? 114 : dock ? 60 : text ? 58 : header ? 104 : 86;
+                int width;
+                if (preview)
+                    width = 114;
+                else if (dock)
+                    width = 60;
+                else if (text)
+                    width = 58;
+                else if (header)
+                    width = 104;
+                else
+                    width = 86;
                 Actor.Width = width;
                 Actor.Height = width + (text ? 4 : 10);
                 Actor.Visibility = Visible(animate);
                 Details.Visibility = Visible(!preview);
                 Layout.ColumnSpacing = animate && !preview ? 10 : 0;
-                Layout.Margin = dock ? new Thickness(12) : preview || header ? new Thickness(0)
-                    : text ? new Thickness(0, 4, 12, 4) : animate ? new Thickness(10, 6, 16, 6) : new Thickness(0, 5, 0, 5);
+                if (dock)
+                    Layout.Margin = new Thickness(12);
+                else if (preview || header)
+                    Layout.Margin = new Thickness(0);
+                else if (text)
+                    Layout.Margin = new Thickness(0, 4, 12, 4);
+                else if (animate)
+                    Layout.Margin = new Thickness(10, 6, 16, 6);
+                else
+                    Layout.Margin = new Thickness(0, 5, 0, 5);
                 Title.Text = title ?? "";
                 Title.Visibility = Visible(title != null);
                 Description.Text = description ?? "";

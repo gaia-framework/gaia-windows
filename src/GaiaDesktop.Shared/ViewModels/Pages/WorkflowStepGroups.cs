@@ -4,10 +4,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public static class WorkflowStepGroups
 {
+    private const string GroupsKey = "groups";
+
     public const int MaxGroups = 64;
 
     public static IReadOnlyList<JsonObject> Read(JsonObject definition) =>
-        (definition["groups"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
+        (definition[GroupsKey] as JsonArray ?? []).OfType<JsonObject>().ToArray();
 
     public static HashSet<string> Members(JsonObject group) =>
         (group["nodeIds"] as JsonArray ?? []).OfType<JsonValue>().Select(id => id.ToString()).ToHashSet();
@@ -34,8 +36,8 @@ public static class WorkflowStepGroups
         group["nodeIds"] = new JsonArray(ordered.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
         if (existing is null)
         {
-            definition["groups"] ??= new JsonArray();
-            definition["groups"]!.AsArray().Add(group);
+            definition[GroupsKey] ??= new JsonArray();
+            definition[GroupsKey]!.AsArray().Add(group);
         }
         return true;
     }
@@ -43,6 +45,6 @@ public static class WorkflowStepGroups
     public static bool Remove(JsonObject definition, string id)
     {
         var group = Read(definition).FirstOrDefault(item => item["id"]?.ToString() == id);
-        return group is not null && definition["groups"]!.AsArray().Remove(group);
+        return group is not null && definition[GroupsKey]!.AsArray().Remove(group);
     }
 }

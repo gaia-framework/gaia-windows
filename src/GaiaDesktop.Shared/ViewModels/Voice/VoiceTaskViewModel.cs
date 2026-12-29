@@ -20,11 +20,16 @@ public sealed record VoiceDeskReview(VoiceTaskViewModel Task, string ReviewId)
 
 public sealed class VoiceTaskViewModel : ObservableObject
 {
+    private const string CancelledStatus = "cancelled";
+    private const string CompletedStatus = "completed";
+    private const string FailedStatus = "failed";
+    private const string PendingStatus = "pending";
+
     private readonly IVoiceSessionDataService data;
     private readonly IDispatcherService dispatcher;
     private RunRecoveryResponseDto? snapshot;
     private readonly string? conversationId;
-    private readonly object refreshGate = new();
+    private readonly System.Threading.Lock refreshGate = new();
     private Task? refresh;
     private int busy;
     private string? displayName;
@@ -103,15 +108,27 @@ public sealed class VoiceTaskViewModel : ObservableObject
     private bool CurrentMailSession => !ApprovalCalls.Any(call => MailTrackingReview.Supports(call.ToolName))
         || MailSchedules?.Current != false;
 
-    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == "pending"
+    public bool PendingApproval => Active && snapshot?.PendingApproval?.Status == PendingStatus
         && CurrentMailSession && data.GetPendingApprovalDecision(RunId) == null;
 
     public bool CanSubmitApproval => PendingApproval && !NeedsClarification
         && ToolApprovalEnvelopePolicy.Error(snapshot?.PendingApproval) == null && !ApprovalCalls.Any(call => call.ApprovalError != null);
 
-    public bool NeedsAttention => Subagents?.NeedsAttention == true || Active && (snapshot?.PendingApproval?.Status == "pending" || NeedsClarification || snapshot?.StatusDetail is "waiting_for_voice_context" or "waiting_for_budget" or "waiting_for_recovery");
+    public bool NeedsAttention => Subagents?.NeedsAttention == true || Active && (snapshot?.PendingApproval?.Status == PendingStatus || NeedsClarification || snapshot?.StatusDetail is "waiting_for_voice_context" or "waiting_for_budget" or "waiting_for_recovery");
 
-    public string Title => !string.IsNullOrWhiteSpace(displayName) ? displayName : !string.IsNullOrWhiteSpace(ApprovalSummary) ? ApprovalSummary : Content.FirstOrDefault(item => item.IsTool)?.Item.ToolDisplayName ?? "Task";
+    public string Title
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(displayName))
+                return displayName;
+
+            if (!string.IsNullOrWhiteSpace(ApprovalSummary))
+                return ApprovalSummary;
+
+            return Content.FirstOrDefault(item => item.IsTool)?.Item.ToolDisplayName ?? "Task";
+        }
+    }
 
     internal void SetDisplayName(string? value)
     {
@@ -123,17 +140,38 @@ public sealed class VoiceTaskViewModel : ObservableObject
         OnPropertyChanged(nameof(ActivityTitle));
     }
 
-    public string DisplayStatus => NeedsClarification ? (snapshot?.PendingApproval?.Status == "pending" ? "Needs clarification · Approval pending" : "Needs clarification") : Active && snapshot?.PendingApproval?.Status == "pending" ? (PendingApproval ? "Needs approval" : "Confirming decision") : Active && snapshot?.StatusDetail == "waiting_for_voice_context" ? "Needs clarification" : Active && snapshot?.StatusDetail == "waiting_for_budget" ? "Paused for budget" : Active && snapshot?.StatusDetail == "waiting_for_recovery" ? "Paused for recovery" : Status switch
+    public string DisplayStatus
     {
-        "completed" => "Completed",
-        "cancelled" => "Cancelled",
-        "failed" => "Failed",
-        "queued" => "Queued",
-        "waiting_for_voice_context" => "Needs clarification",
-        _ => "Working",
-    };
+        get
+        {
+            if (NeedsClarification)
+                return (snapshot?.PendingApproval?.Status == PendingStatus ? "Needs clarification · Approval pending" : "Needs clarification");
 
-    public bool Active => Status is not ("completed" or "failed" or "cancelled");
+            if (Active && snapshot?.PendingApproval?.Status == PendingStatus)
+                return (PendingApproval ? "Needs approval" : "Confirming decision");
+
+            if (Active && snapshot?.StatusDetail == "waiting_for_voice_context")
+                return "Needs clarification";
+
+            if (Active && snapshot?.StatusDetail == "waiting_for_budget")
+                return "Paused for budget";
+
+            if (Active && snapshot?.StatusDetail == "waiting_for_recovery")
+                return "Paused for recovery";
+
+            return Status switch
+            {
+                CompletedStatus => "Completed",
+                CancelledStatus => "Cancelled",
+                FailedStatus => "Failed",
+                "queued" => "Queued",
+                "waiting_for_voice_context" => "Needs clarification",
+                _ => "Working",
+            };
+        }
+    }
+
+    public bool Active => Status is not (CompletedStatus or FailedStatus or CancelledStatus);
 
     public IAsyncRelayCommand ApproveCommand { get; private set; }
 
@@ -188,10 +226,10 @@ public sealed class VoiceTaskViewModel : ObservableObject
         if (next.RunId != RunId || (conversationId != null && next.ConversationId != conversationId) || (snapshot != null && next.ConversationId != snapshot.ConversationId))
             throw new InvalidDataException("Task response does not belong to this conversation.");
 
-        if (snapshot != null && (next.LatestSequence < snapshot.LatestSequence || (!Active && next.Status is not ("completed" or "failed" or "cancelled"))))
+        if (snapshot != null && (next.LatestSequence < snapshot.LatestSequence || (!Active && next.Status is not (CompletedStatus or FailedStatus or CancelledStatus))))
             return;
 
-        var completed = next.Status is "completed" or "failed" or "cancelled" ? await data.GetTaskResultAsync(RunId, cancellationToken) : null;
+        var completed = next.Status is CompletedStatus or FailedStatus or CancelledStatus ? await data.GetTaskResultAsync(RunId, cancellationToken) : null;
 
         if (completed != null && completed.RunId != RunId)
             throw new InvalidDataException("Task result does not belong to this Run.");
@@ -200,7 +238,7 @@ public sealed class VoiceTaskViewModel : ObservableObject
             throw new InvalidDataException("Result message does not belong to this conversation.");
 
         var approval = JsonSerializer.Serialize(next.PendingApproval);
-        var schedules = approval != approvalVersion && MailSchedules != null && next.PendingApproval?.Status == "pending"
+        var schedules = approval != approvalVersion && MailSchedules != null && next.PendingApproval?.Status == PendingStatus
             ? await MailSchedules.VerifyAsync(next.PendingApproval, cancellationToken) : null;
 
         await dispatcher.RunOnUIThreadAsync(() =>
@@ -223,7 +261,7 @@ public sealed class VoiceTaskViewModel : ObservableObject
 
             var marker = data.GetPendingApprovalDecision(RunId);
 
-            if (marker != null && (!Active || next.PendingApproval?.Status != "pending" || next.PendingApproval.ApprovalRequestId != marker))
+            if (marker != null && (!Active || next.PendingApproval?.Status != PendingStatus || next.PendingApproval.ApprovalRequestId != marker))
             {
                 data.ClearApprovalDecision(RunId, marker);
                 marker = null;
@@ -272,8 +310,13 @@ public sealed class VoiceTaskViewModel : ObservableObject
                 OnPropertyChanged(nameof(RejectCommand));
             }
 
-            var envelopeError = next.PendingApproval is { Status: "pending" } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
-            Error = AnswerPending ? "Waiting for GAIA to confirm your answer. It will not be sent again." : marker != null ? "Waiting for GAIA to confirm the previous approval decision. It will not be sent again." : envelopeError ?? (next.VoiceContext?.AnswerFailure != null ? "GAIA could not interpret the previous answer. Review the question and send a new answer." : next.ErrorMessage ?? "");
+            var envelopeError = next.PendingApproval is { Status: PendingStatus } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
+            if (AnswerPending)
+                Error = "Waiting for GAIA to confirm your answer. It will not be sent again.";
+            else if (marker != null)
+                Error = "Waiting for GAIA to confirm the previous approval decision. It will not be sent again.";
+            else
+                Error = envelopeError ?? (next.VoiceContext?.AnswerFailure != null ? "GAIA could not interpret the previous answer. Review the question and send a new answer." : next.ErrorMessage ?? "");
             RefreshCommands();
         });
     }
@@ -319,7 +362,19 @@ public sealed class VoiceTaskViewModel : ObservableObject
         foreach (var row in Content) row.RefreshSpacing();
     }
 
-    private static string? ContentKey(MessageContentItem item) => item.ContentItemId is { Length: > 0 } contentId ? $"{item.Type}:content:{contentId}" : item.ToolInvocationId is { Length: > 0 } invocationId ? $"{item.Type}:tool:{invocationId}" : item.MediaId is { Length: > 0 } mediaId ? $"{item.Type}:media:{mediaId}" : null;
+    private static string? ContentKey(MessageContentItem item)
+    {
+        if (item.ContentItemId is { Length: > 0 } contentId)
+            return $"{item.Type}:content:{contentId}";
+
+        if (item.ToolInvocationId is { Length: > 0 } invocationId)
+            return $"{item.Type}:tool:{invocationId}";
+
+        if (item.MediaId is { Length: > 0 } mediaId)
+            return $"{item.Type}:media:{mediaId}";
+
+        return null;
+    }
 
     private Task AnswerAsync()
     {

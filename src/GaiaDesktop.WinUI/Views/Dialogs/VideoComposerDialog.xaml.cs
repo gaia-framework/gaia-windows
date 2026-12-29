@@ -17,6 +17,9 @@ namespace GaiaDesktop.WinUI.Views.Dialogs;
 
 public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
 {
+    private const string FirstFrameRole = "firstFrame";
+    private const string FramesMode = "frames";
+
     private readonly IEventAggregator _events = App.Current.ServiceHost.Services.GetRequiredService<IEventAggregator>();
     private readonly VideoComposer _composer = new();
     private readonly List<MediaDto> _library = [];
@@ -79,7 +82,7 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
     {
         var models = _models.Where(m => m.Provider == Provider.SelectedItem as string).ToList();
         Model.ItemsSource = models;
-        Model.SelectedItem = models.FirstOrDefault(m => m.Capabilities?.ReferenceImages == true) ?? models.FirstOrDefault();
+        Model.SelectedItem = models.FirstOrDefault(m => m.Capabilities?.ReferenceImages ?? false) ?? models.FirstOrDefault();
     }
 
     private void ModelChanged(object sender, SelectionChangedEventArgs e)
@@ -98,14 +101,20 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         Mode.SelectedItem = previousMode != null && modes.Contains(previousMode) ? previousMode : modes[0];
         Mode.Visibility = Show(modes.Count > 1);
         var caps = model.Capabilities;
-        var limits = caps?.ReferenceLimits;
-        Prompt.MaxLength = limits is { ClipLimitPerReference: false } ? limits.StandaloneLastFrame ? 25000 : 20000
-            : model.Id.StartsWith("minimax/", StringComparison.Ordinal) ? 7000 : 32000;
+        Prompt.MaxLength = PromptLimit(model);
         Configure(Resolution, caps?.Resolutions, "480p");
         Configure(RenderMode, caps?.RenderModes, "quality");
         Audio.Visibility = Show(caps?.OutputAudio == true);
         SwitchMode();
     }
+
+    private static int PromptLimit(VideoModel model) => model.Capabilities?.ReferenceLimits switch
+    {
+        { ClipLimitPerReference: false, StandaloneLastFrame: true } => 25000,
+        { ClipLimitPerReference: false } => 20000,
+        _ when model.Id.StartsWith("minimax/", StringComparison.Ordinal) => 7000,
+        _ => 32000
+    };
 
     private void ModeChanged(object sender, SelectionChangedEventArgs e) => SwitchMode();
 
@@ -113,7 +122,7 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
     {
         _composer.Mode = (Mode.SelectedItem as string) switch
         {
-            "Start/end frames" => "frames", "Edit video" => "edit", "Extend video" => "extend", _ => "reference",
+            "Start/end frames" => FramesMode, "Edit video" => "edit", "Extend video" => "extend", _ => "reference",
         };
         RefreshChoices();
         Configure(Ratio, _composer.OmitRatio ? null : _composer.Caps?.AspectRatios, "adaptive");
@@ -155,7 +164,7 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         try
         {
             var caps = _composer.Caps;
-            var frames = _composer.Mode == "frames";
+            var frames = _composer.Mode == FramesMode;
             Sources.Visibility = Show(_composer.References.Count > 0 || frames || caps?.ReferenceImages == true || _composer.Mode is "edit" or "extend");
             Library.ItemsSource = _library.Where(_composer.Accepts).ToList();
             Library.SelectedIndex = -1;
@@ -163,8 +172,12 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             var imageAllowed = _composer.Accepts(new MediaDto { Id = Guid.NewGuid().ToString(), Type = "image" });
             Upload.IsEnabled = Paste.IsEnabled = imageAllowed;
             var limits = caps?.ReferenceLimits;
-            Limits.Text = frames ? (_composer.SingleFrame ? "Choose a single start frame." : "Choose a start or end frame.")
-                : limits == null ? $"Up to {caps?.MaxReferences} references." : $"Up to {limits.MaxImages} images, {limits.MaxVideos} videos and {limits.MaxAudio} audio clips. Clip limit: {limits.MaxClipSeconds} seconds {(limits.ClipLimitPerReference ? "per clip" : "per media type combined")}.";
+            if (frames)
+                Limits.Text = (_composer.SingleFrame ? "Choose a single start frame." : "Choose a start or end frame.");
+            else if (limits == null)
+                Limits.Text = $"Up to {caps?.MaxReferences} references.";
+            else
+                Limits.Text = $"Up to {limits.MaxImages} images, {limits.MaxVideos} videos and {limits.MaxAudio} audio clips. Clip limit: {limits.MaxClipSeconds} seconds {(limits.ClipLimitPerReference ? "per clip" : "per media type combined")}.";
             var error = _composer.SelectionError();
             SelectionIssue.Text = error ?? "";
             SelectionIssue.Visibility = Show(error != null);
@@ -172,8 +185,13 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             foreach (var reference in _composer.References.ToArray()) AddRow(reference);
             var previous = (Duration.SelectedItem as DurationChoice)?.Seconds;
             var durations = _composer.Durations().ToList();
-            var selected = previous.HasValue && durations.Contains(previous.Value) ? previous.Value
-                : durations.Contains(-1) ? -1 : _composer.DurationRange?.Default ?? durations.FirstOrDefault();
+            int selected;
+            if (previous.HasValue && durations.Contains(previous.Value))
+                selected = previous.Value;
+            else if (durations.Contains(-1))
+                selected = -1;
+            else
+                selected = _composer.DurationRange?.Default ?? durations.FirstOrDefault();
             var choices = durations.Select(seconds => new DurationChoice(seconds)).ToList();
             Duration.ItemsSource = choices;
             Duration.SelectedItem = choices.Find(choice => choice.Seconds == selected);
@@ -225,9 +243,15 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
             row.Children.Add(new Image { Width = 64, Height = 54, Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill,
                 Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(uri) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        if (_composer.Mode == "frames" || reference.Role != "reference")
+        if (_composer.Mode == FramesMode || reference.Role != "reference")
         {
-            string[] roles = _composer.Mode != "frames" ? ["reference"] : _composer.SingleFrame ? ["firstFrame"] : ["firstFrame", "lastFrame"];
+            string[] roles;
+            if (_composer.Mode != FramesMode)
+                roles = ["reference"];
+            else if (_composer.SingleFrame)
+                roles = [FirstFrameRole];
+            else
+                roles = [FirstFrameRole, "lastFrame"];
             var role = new ComboBox { ItemsSource = roles, SelectedItem = reference.Role, PlaceholderText = "Choose role" };
             role.SelectionChanged += (_, _) =>
             {
@@ -255,7 +279,13 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
     private void Add(MediaDto media)
     {
         if (!_composer.Accepts(media)) throw new InvalidOperationException("The model's reference limit was reached.");
-        var role = _composer.Mode != "frames" ? "reference" : _composer.References.Any(r => r.Role == "firstFrame") ? "lastFrame" : "firstFrame";
+        string role;
+        if (_composer.Mode != FramesMode)
+            role = "reference";
+        else if (_composer.References.Any(r => r.Role == FirstFrameRole))
+            role = "lastFrame";
+        else
+            role = FirstFrameRole;
         _composer.References.Add(new(media, role));
         RefreshChoices();
     }
@@ -268,8 +298,13 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         Fields.IsEnabled = IsPrimaryButtonEnabled = false;
         try
         {
-            var slots = Math.Min(_composer.Remaining, _composer.Mode == "frames" ? _composer.Remaining :
-                (_composer.Caps?.ReferenceLimits?.MaxImages ?? _composer.Remaining) - (_composer.Caps?.ReferenceLimits == null ? 0 : _composer.References.Count(r => r.Media.IsImage)));
+            var slots = _composer.Remaining;
+            if (_composer.Mode != FramesMode)
+            {
+                var limits = _composer.Caps?.ReferenceLimits;
+                var used = limits == null ? 0 : _composer.References.Count(r => r.Media.IsImage);
+                slots = Math.Min(slots, (limits?.MaxImages ?? slots) - used);
+            }
             var entries = paste ? await LibraryImageUpload.PasteAsync() : await LibraryImageUpload.PickAsync();
             if (entries.Count > slots) throw new InvalidOperationException($"Choose up to {slots} more images.");
             foreach (var entry in entries)
@@ -308,7 +343,7 @@ public sealed partial class VideoComposerDialog : ContentDialog, IDisposable
         try
         {
             var request = _composer.Build(Prompt.Text, Ratio.SelectedItem as string, Resolution.SelectedItem as string,
-                RenderMode.SelectedItem as string, (Duration.SelectedItem as DurationChoice)?.Seconds, Audio.IsChecked == true);
+                RenderMode.SelectedItem as string, (Duration.SelectedItem as DurationChoice)?.Seconds, Audio.IsChecked ?? false);
             _render = wait;
             Fields.IsEnabled = IsPrimaryButtonEnabled = false;
             Stop.Visibility = Visibility.Visible;

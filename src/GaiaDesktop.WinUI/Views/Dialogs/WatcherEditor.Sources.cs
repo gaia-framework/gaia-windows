@@ -16,6 +16,8 @@ namespace GaiaDesktop.WinUI.Views.Dialogs;
 
 public sealed partial class WatcherEditor
 {
+    private const string BooleanType = "boolean";
+
     private IReadOnlyList<FunctionToolSchema> functions = [];
     private IReadOnlyList<ConnectedDevice> devices = [];
     private bool catalogStarted;
@@ -161,10 +163,10 @@ public sealed partial class WatcherEditor
         catch (JsonException) { /* Keep the raw draft editable while its JSON is incomplete. */ }
         if (!isEvent && values is null) Validation.Text = "Enter a JSON object for function arguments.";
         var simple = schema?.Properties.Count > 0 && schema.Properties.All(p =>
-            p.Value.Type is "string" or "integer" or "number" or "boolean") && values is not null
+            p.Value.Type is "string" or "integer" or "number" or BooleanType) && values is not null
             && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue && p.Value.ToString().Length > 0);
         Raw.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
-        var fields = simple && Raw.IsChecked != true;
+        var fields = simple && !(Raw.IsChecked ?? false);
         Arguments.Visibility = !isEvent && !fields ? Visibility.Visible : Visibility.Collapsed;
         ArgumentFields.Visibility = fields ? Visibility.Visible : Visibility.Collapsed;
         InsertRequired.Visibility = !isEvent && !fields && schema?.Required.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -174,11 +176,11 @@ public sealed partial class WatcherEditor
         {
             var header = key + (schema.Required.Contains(key) ? " (required)" : " (optional)");
             var current = values[key]?.ToString() ?? "";
-            var options = field.Type == "boolean" ? new List<string> { "true", "false" } : field.Enum;
+            var options = field.Type == BooleanType ? new List<string> { "true", "false" } : field.Enum;
             if (options?.Count > 0)
             {
                 var picker = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
-                Populate(picker, new[] { ("", "Choose a value") }.Concat(options.Select(v => (v, v))), field.Type == "boolean" ? current.ToLowerInvariant() : current);
+                Populate(picker, new[] { ("", "Choose a value") }.Concat(options.Select(v => (v, v))), field.Type == BooleanType ? current.ToLowerInvariant() : current);
                 ArgumentFields.Children.Add(picker);
                 fieldValues[key] = () => Choice(picker);
             }
@@ -222,7 +224,7 @@ public sealed partial class WatcherEditor
                 var valid = field.Type switch
                 {
                     "string" => kind == JsonValueKind.String,
-                    "boolean" => kind is JsonValueKind.True or JsonValueKind.False,
+                    BooleanType => kind is JsonValueKind.True or JsonValueKind.False,
                     "number" => kind == JsonValueKind.Number,
                     "integer" => kind == JsonValueKind.Number && decimal.TryParse(value!.ToJsonString(),
                         System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,

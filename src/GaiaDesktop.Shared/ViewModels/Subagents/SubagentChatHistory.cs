@@ -22,7 +22,13 @@ public static class SubagentChatHistory
     public static IReadOnlyList<SubagentChatEntry> Entries(IEnumerable<ChatMessageViewModel> messages, IReadOnlyList<RunDto> runs, string? selectedRunId)
     {
         var selected = runs.FirstOrDefault(run => run.Id == selectedRunId);
-        var scoped = selectedRunId == null ? messages.ToList() : selected == null ? [] : messages.Where(message => Belongs(message, selected)).ToList();
+        List<ChatMessageViewModel> scoped;
+        if (selectedRunId == null)
+            scoped = messages.ToList();
+        else if (selected == null)
+            scoped = [];
+        else
+            scoped = messages.Where(message => Belongs(message, selected)).ToList();
         var seen = new HashSet<string>();
         return scoped.Select(message => {
             var run = runs.FirstOrDefault(run => message.SourceRunId == run.Id || message.Id == run.ResultMessageId);
@@ -41,7 +47,13 @@ public static class SubagentChatHistory
     {
         if (run.CreatedTimestamp is not { } start || run.CompletedTimestamp is not { } end || end < start) return null;
         var seconds = (long)(end - start).TotalSeconds;
-        return seconds < 60 ? $"{seconds}s" : seconds < 3600 ? $"{seconds / 60}m {seconds % 60}s" : $"{seconds / 3600}h {seconds % 3600 / 60}m";
+        if (seconds < 60)
+            return $"{seconds}s";
+
+        if (seconds < 3600)
+            return $"{seconds / 60}m {seconds % 60}s";
+
+        return $"{seconds / 3600}h {seconds % 3600 / 60}m";
     }
 
     internal static List<ChatMessageDto> WithProgress(List<ChatMessageDto> messages, SubagentDetail detail)

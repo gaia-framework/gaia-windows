@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.IO;
 using System.Linq;
@@ -149,6 +151,7 @@ internal sealed partial class IdentityPageSmoke
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
+                // The test owns the receive loop and cancels it on teardown.
             }
         }
     }

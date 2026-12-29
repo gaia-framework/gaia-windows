@@ -127,8 +127,13 @@ public sealed partial class MediaPlaybackDialog : ContentDialog, IDisposable
         PlaybackViewport.Width = viewport.Width;
         double contentWidth = viewport.Width;
         PlaybackViewport.MaxHeight = viewport.Height;
-        PlayerSurface.Height = _audio ? Math.Min(76, viewport.Height) :
-            Math.Min(contentWidth * 9 / 16, viewport.Height * (Info.Visibility == Visibility.Visible ? 0.64 : 1));
+        if (_audio)
+            PlayerSurface.Height = Math.Min(76, viewport.Height);
+        else
+        {
+            var heightFraction = Info.Visibility == Visibility.Visible ? 0.64 : 1;
+            PlayerSurface.Height = Math.Min(contentWidth * 9 / 16, viewport.Height * heightFraction);
+        }
         Player.TransportControls.IsCompact = contentWidth < 600;
     }
 

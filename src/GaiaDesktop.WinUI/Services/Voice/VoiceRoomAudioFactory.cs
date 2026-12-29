@@ -30,9 +30,9 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
         private int generation;
         private readonly VoiceRoomControlReceipt controlReceipts = new();
         private readonly VoiceMicrophoneDiagnostics microphoneDiagnostics = new();
-        private VoiceMediaGrantDto? grant;
-        private TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public event Action<bool>? ConnectionChanged;
 
@@ -40,14 +40,13 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
 
         public VoiceRtcPlaybackReport? Playback { get; private set; }
 
-        public async Task ConnectAsync(VoiceMediaGrantDto value, CancellationToken token)
+        public async Task ConnectAsync(VoiceMediaGrantDto grant, CancellationToken cancellationToken)
         {
             if (disposed || started)
                 throw new InvalidOperationException("Voice audio is already connected.");
 
             started = true;
-            grant = value;
-            generation = value.MediaGeneration;
+            generation = grant.MediaGeneration;
 
             var startupStage = "host";
 
@@ -111,19 +110,18 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
                     view.Source = new Uri(Origin + "/index.html");
                 });
                 startupStage = "bridge-load";
-                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+                await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
                 await OnUi(() =>
                 {
                     if (disposed)
                         throw new OperationCanceledException();
 
-                    Post(new { type = "connect", generation, grant = value });
-                    grant = null; // Credentials live only in the connecting room, never persisted or logged.
+                    Post(new { type = "connect", generation, grant });
 
                     return Task.CompletedTask;
                 });
                 startupStage = "room-ready";
-                await connected.Task.WaitAsync(TimeSpan.FromSeconds(25), token);
+                await connected.Task.WaitAsync(TimeSpan.FromSeconds(25), cancellationToken);
             }
             catch (Exception error)
             {
@@ -281,7 +279,6 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
 
             disposed = true;
             started = false;
-            grant = null;
             Playback = null;
             controlReceipts.Clear();
             connected.TrySetCanceled();

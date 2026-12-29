@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
+- Gaia.Sdk 4.11.1 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.
+
 ## v1.18.0 - 2026-12-23
 
 - Save team templates with dependencies, evidence requirements, execution strategy and project scope on compatible servers. Inspect the dependency graph, workspace revisions, peer threads and review evidence in chat and Live.

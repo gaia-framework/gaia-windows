@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Diagnostics;
 using System.Reflection;
 using Gaia.Sdk.Contracts.Dto.Chat;
@@ -41,6 +43,8 @@ internal static class Program
 
 internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 {
+    private const string BlocksName = "Blocks";
+
     private static readonly string Report = Path.Combine(AppContext.BaseDirectory, "chat-width.txt");
     private readonly List<string> _failures = [];
     private Window _window = null!;
@@ -122,7 +126,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 
         if (shortWidth > 200) _failures.Add($"{template} short answer expanded to {shortWidth}.");
         var scroll = Descendants<ScrollViewer>(_list).First();
-        var blocks = (ItemsRepeater)renderer.FindName("Blocks");
+        var blocks = (ItemsRepeater)renderer.FindName(BlocksName);
 
         foreach (var (rules, count) in new[] { ("---", 1), ("---\n\n***", 2) })
         {
@@ -157,7 +161,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 
         if (template == "BotMessageWithImageTemplate") saved.Content.Add(new MessageContentItem { Type = "image" });
         _list.Items.Add(saved);
-        await UntilAsync(() => Descendants<MarkdownRenderer>(_list).Any(r => ((ItemsRepeater)r.FindName("Blocks")).ItemsSourceView?.Count >= 350));
+        await UntilAsync(() => Descendants<MarkdownRenderer>(_list).Any(r => ((ItemsRepeater)r.FindName(BlocksName)).ItemsSourceView?.Count >= 350));
         renderer = Descendants<MarkdownRenderer>(_list).Single();
         bubble = FindAssistantCard(renderer);
 
@@ -189,7 +193,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
 
         var item = saved.Content[0];
         item.Text = "# Four quick steps\n\n| Task | State |\n| --- | --- |\n| Verify | Done |\n\n- Build\n- Test\n\n```sh\npwd\n```";
-        await UntilAsync(() => ((ItemsRepeater)renderer.FindName("Blocks")).ItemsSourceView?.Count == 6);
+        await UntilAsync(() => ((ItemsRepeater)renderer.FindName(BlocksName)).ItemsSourceView?.Count == 6);
 
         double shortReference = await ReferenceCardWidthAsync(item.Text, bubble);
 
@@ -241,7 +245,7 @@ internal sealed partial class AcceptanceApp : GaiaDesktop.WinUI.App
         }
 
         var renderer = Descendants<MarkdownRenderer>(bubble).Single();
-        var blocks = (ItemsRepeater)renderer.FindName("Blocks");
+        var blocks = (ItemsRepeater)renderer.FindName(BlocksName);
         int realized = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(blocks))
             .Count(i => VisualTreeHelper.GetChild(blocks, i) is UIElement row && blocks.GetElementIndex(row) >= 0);
         Log($"{scenario} top/middle/end/top {string.Join("/", widths)} DIP, {realized}/{blocks.ItemsSourceView.Count} rows");

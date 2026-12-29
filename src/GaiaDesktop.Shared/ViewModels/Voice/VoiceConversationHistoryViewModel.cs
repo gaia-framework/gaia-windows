@@ -96,6 +96,7 @@ public sealed class VoiceConversationHistoryViewModel(IVoiceSessionDataService? 
         }
         catch (OperationCanceledException)
         {
+            // Leaving the conversation cancels its history request.
         }
         catch (Exception)
         {

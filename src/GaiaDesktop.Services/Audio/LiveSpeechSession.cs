@@ -91,7 +91,10 @@ public sealed class LiveSpeechSession(IGaiaEndpointProvider endpoint, IGaiaToken
             throw new TimeoutException("The speech provider did not finish configuring the microphone session.");
         }
         catch (OperationCanceledException) when (_captureError != null) { throw new IOException("Microphone streaming stopped.", _captureError); }
-        catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0 && translation) { }
+        catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0 && translation)
+        {
+            // Stopping translation cancels the pending receive.
+        }
         finally
         {
             capture.AudioCaptured -= Enqueue;
@@ -156,7 +159,10 @@ public sealed class LiveSpeechSession(IGaiaEndpointProvider endpoint, IGaiaToken
             await foreach (var pcm in _audio.Reader.ReadAllAsync(ct))
                 await SendAsync(pcm, WebSocketMessageType.Binary, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The session no longer accepts audio after cancellation.
+        }
         catch (Exception ex) { Fail(ex); }
     }
 

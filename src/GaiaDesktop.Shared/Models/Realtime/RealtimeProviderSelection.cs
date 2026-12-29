@@ -5,8 +5,10 @@ namespace GaiaDesktop.Shared.Models.Realtime
 {
     public static class RealtimeProviderSelection
     {
+        private const string RealtimeMode = "realtime";
+
         private static bool IsAvailable(VoiceModelDto model) =>
-            model.Availability.Configured && (model.IsLive || model.Runtime == "realtime")
+            model.Availability.Configured && (model.IsLive || model.Runtime == RealtimeMode)
             && !string.IsNullOrWhiteSpace(model.Provider);
 
         public static List<VoiceModelDto> AvailableModels(VoiceCatalogDto? catalog) =>
@@ -37,8 +39,8 @@ namespace GaiaDesktop.Shared.Models.Realtime
                     continue;
 
                 var primary = OpenAiLiveDefault(group)
-                    ?? group.FirstOrDefault(model => model.Runtime == "realtime" && model.IsDefault)
-                    ?? group.FirstOrDefault(model => model.Runtime == "realtime")
+                    ?? group.FirstOrDefault(model => model.Runtime == RealtimeMode && model.IsDefault)
+                    ?? group.FirstOrDefault(model => model.Runtime == RealtimeMode)
                     ?? group.FirstOrDefault(model => model.IsDefault)
                     ?? group.First();
                 providers.Add(new()
@@ -68,7 +70,7 @@ namespace GaiaDesktop.Shared.Models.Realtime
             return available.FirstOrDefault(model => model.Id == savedModel)
                 ?? OpenAiLiveDefault(available)
                 ?? available.FirstOrDefault(model => model.ProviderModel == provider.DefaultModel)
-                ?? available.FirstOrDefault(model => model.Runtime == "realtime")
+                ?? available.FirstOrDefault(model => model.Runtime == RealtimeMode)
                 ?? available.FirstOrDefault(model => model.IsDefault)
                 ?? available.FirstOrDefault();
         }

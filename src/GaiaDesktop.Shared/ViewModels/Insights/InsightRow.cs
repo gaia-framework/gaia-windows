@@ -103,8 +103,19 @@ public sealed partial record InsightRow(Insight Data)
 
     public string Status => string.Join(" · ", Labels());
 
-    public string PriorityLabel => !string.IsNullOrWhiteSpace(Data.Priority)
-        ? Humanize(Data.Priority) : Data.Urgent && Active ? "Time sensitive" : "";
+    public string PriorityLabel
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(Data.Priority))
+                return Humanize(Data.Priority);
+
+            if (Data.Urgent && Active)
+                return "Time sensitive";
+
+            return "";
+        }
+    }
 
     public bool IsCritical => Data.Priority == "critical";
 

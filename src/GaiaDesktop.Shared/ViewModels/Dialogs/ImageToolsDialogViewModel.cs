@@ -41,8 +41,12 @@ public sealed class ImageToolsDialogViewModel(ToolsSettingsPageViewModel tools, 
             Editing = functions.FirstOrDefault(function => function.FunctionName == "edit_image");
             Layering = functions.FirstOrDefault(function => function.FunctionName == "layerize_image");
             HasLoadError = tools.HasError;
-            ErrorMessage = tools.HasError ? tools.ErrorMessage : Generation == null || Editing == null || Video == null
-                ? "Some media tools are unavailable on this server. Disabled options cannot be enabled here." : "";
+            if (tools.HasError)
+                ErrorMessage = tools.ErrorMessage;
+            else if (Generation == null || Editing == null || Video == null)
+                ErrorMessage = "Some media tools are unavailable on this server. Disabled options cannot be enabled here.";
+            else
+                ErrorMessage = "";
         }
         catch (Exception)
         {

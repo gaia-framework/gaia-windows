@@ -19,8 +19,11 @@ using GaiaDesktop.Shared.Services.Session;
 
 namespace GaiaDesktop.Services.Session
 {
-    public class UserSessionService : IUserSessionService, IDisposable
+    public sealed class UserSessionService : IUserSessionService, IDisposable
     {
+        private const string NotificationType = "notification";
+        private const string PayloadKey = "payload";
+
         private static readonly TimeSpan[] RetryDelays =
         {
             TimeSpan.FromSeconds(1),
@@ -161,6 +164,7 @@ namespace GaiaDesktop.Services.Session
                 }
                 catch (OperationCanceledException)
                 {
+                    // Stopping the session cancels the lifecycle task.
                 }
             }
 
@@ -326,9 +330,11 @@ namespace GaiaDesktop.Services.Session
                         }
                         catch (OperationCanceledException)
                         {
+                            // The session shutdown also stops its heartbeat.
                         }
                         catch (WebSocketException)
                         {
+                            // The heartbeat can lose its socket during teardown.
                         }
                     }
                 }
@@ -447,7 +453,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleErrorMessage(JsonElement root)
         {
-            if (!root.TryGetProperty("payload", out var payload) || !payload.TryGetProperty("message", out var message))
+            if (!root.TryGetProperty(PayloadKey, out var payload) || !payload.TryGetProperty("message", out var message))
             {
                 return;
             }
@@ -457,7 +463,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleAckMessage(JsonElement root)
         {
-            if (!root.TryGetProperty("payload", out var payload))
+            if (!root.TryGetProperty(PayloadKey, out var payload))
             {
                 return;
             }
@@ -479,7 +485,7 @@ namespace GaiaDesktop.Services.Session
 
         private async Task HandleUserEventMessageAsync(JsonElement root, CancellationToken cancellationToken)
         {
-            if (!root.TryGetProperty("payload", out var payload) || !payload.TryGetProperty("event", out var eventElement))
+            if (!root.TryGetProperty(PayloadKey, out var payload) || !payload.TryGetProperty("event", out var eventElement))
             {
                 return;
             }
@@ -496,7 +502,7 @@ namespace GaiaDesktop.Services.Session
                     {
                         _lastConversationUserEventSequence = Math.Max(_lastConversationUserEventSequence, sequence);
                     }
-                    else if (string.Equals(family, "notification", StringComparison.Ordinal))
+                    else if (string.Equals(family, NotificationType, StringComparison.Ordinal))
                     {
                         _lastNotificationUserEventSequence = Math.Max(_lastNotificationUserEventSequence, sequence);
                     }
@@ -510,7 +516,7 @@ namespace GaiaDesktop.Services.Session
 
             var eventType = eventTypeProperty.GetString();
 
-            if (!eventElement.TryGetProperty("payload", out var eventPayload))
+            if (!eventElement.TryGetProperty(PayloadKey, out var eventPayload))
             {
                 return;
             }
@@ -624,7 +630,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleNotificationCreated(JsonElement payload, bool replayed)
         {
-            if (!payload.TryGetProperty("notification", out var notificationElement))
+            if (!payload.TryGetProperty(NotificationType, out var notificationElement))
             {
                 return;
             }
@@ -641,7 +647,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleNotificationUpdated(JsonElement payload)
         {
-            if (!payload.TryGetProperty("notification", out var notificationElement))
+            if (!payload.TryGetProperty(NotificationType, out var notificationElement))
             {
                 return;
             }
@@ -722,7 +728,7 @@ namespace GaiaDesktop.Services.Session
 
         private static DateTimeOffset? ParseDateTimeOffset(string? rawValue)
         {
-            if (DateTimeOffset.TryParse(rawValue, out var parsed))
+            if (DateTimeOffset.TryParse(rawValue, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             {
                 return parsed;
             }
@@ -820,7 +826,7 @@ namespace GaiaDesktop.Services.Session
 
             if (notificationCursor > 0)
             {
-                cursors["notification"] = notificationCursor;
+                cursors[NotificationType] = notificationCursor;
             }
 
             var envelope = new
@@ -857,7 +863,13 @@ namespace GaiaDesktop.Services.Session
 
                 var isVisible = _windowVisible;
                 var hasFocus = isVisible && _windowActive;
-                var appState = !isVisible ? "background" : hasFocus ? "foreground" : "inactive";
+                string appState;
+                if (!isVisible)
+                    appState = "background";
+                else if (hasFocus)
+                    appState = "foreground";
+                else
+                    appState = "inactive";
                 var visibilityState = isVisible ? "visible" : "hidden";
                 envelope = new
                 {
@@ -983,6 +995,7 @@ namespace GaiaDesktop.Services.Session
             }
             catch
             {
+                // A peer may disconnect before the close handshake finishes. Disposal still runs.
             }
         }
 

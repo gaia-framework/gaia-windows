@@ -14,6 +14,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 {
     public sealed class IntegrationsSettingsPageViewModel : ObservableObject, IDisposable
     {
+        private const string GoogleLabel = "Google";
+        private const string GoogleProvider = "google";
+        private const string MicrosoftProvider = "microsoft";
+
         private readonly IIntegrationsService _integrationsService;
         private readonly IGaiaEndpointProvider _endpoint;
         private readonly IGaiaAuthorizationNotifications? _authority;
@@ -40,7 +44,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool ShowMcpManagement => _integrationsService.SupportsMcpManagement && !IsProviderDetail;
         public bool IsProviderDetail => _detailProvider != null;
-        public string PageTitle => _detailProvider == null ? "Integrations" : $"{(_detailProvider == "google" ? "Google" : "Microsoft")} integrations";
+        public string PageTitle
+        {
+            get
+            {
+                if (_detailProvider == null)
+                    return "Integrations";
+
+                return $"{(_detailProvider == GoogleProvider ? GoogleLabel : "Microsoft")} integrations";
+            }
+        }
         public string BackLabel => IsProviderDetail ? "Back to integrations" : "Back to Settings";
 
         public void OpenProvider(IntegrationProviderViewModel provider)
@@ -190,7 +203,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception ex)
             {
-                var name = provider == "google" ? "Google" : "Microsoft";
+                var name = provider == GoogleProvider ? GoogleLabel : "Microsoft";
                 _loggerService.Error(ex, $"Failed to load {name} integration accounts.");
                 return (null, $"{name} account status could not be refreshed. Retry to load current permissions.");
             }
@@ -244,12 +257,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 var available = (await availableTask).Integrations;
                 var connected = (await connectedTask).Integrations;
-                var googleAvailable = available.FirstOrDefault(item => item.Provider == "google");
-                var hasGoogleConnections = connected.Any(item => item.Provider == "google");
-                var microsoftAvailable = available.FirstOrDefault(item => item.Provider == "microsoft");
-                var hasMicrosoftConnections = connected.Any(item => item.Provider == "microsoft");
-                var googleTask = LoadAccountsAsync("google", googleAvailable?.Enabled == true || hasGoogleConnections);
-                var microsoftTask = LoadAccountsAsync("microsoft", microsoftAvailable?.Enabled == true || hasMicrosoftConnections);
+                var googleAvailable = available.FirstOrDefault(item => item.Provider == GoogleProvider);
+                var hasGoogleConnections = connected.Any(item => item.Provider == GoogleProvider);
+                var microsoftAvailable = available.FirstOrDefault(item => item.Provider == MicrosoftProvider);
+                var hasMicrosoftConnections = connected.Any(item => item.Provider == MicrosoftProvider);
+                var googleTask = LoadAccountsAsync(GoogleProvider, googleAvailable?.Enabled == true || hasGoogleConnections);
+                var microsoftTask = LoadAccountsAsync(MicrosoftProvider, microsoftAvailable?.Enabled == true || hasMicrosoftConnections);
 
                 var (google, googleLoadError) = await googleTask;
                 var (microsoft, microsoftLoadError) = await microsoftTask;
@@ -259,7 +272,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
 
                 var providers = available
-                    .Where(integration => integration.Enabled || integration.Provider == "google" && hasGoogleConnections || integration.Provider == "microsoft" && hasMicrosoftConnections)
+                    .Where(integration => integration.Enabled || integration.Provider == GoogleProvider && hasGoogleConnections || integration.Provider == MicrosoftProvider && hasMicrosoftConnections)
                     .OrderBy(integration => IntegrationProviderCatalog.Get(integration.Provider).DisplayName, StringComparer.CurrentCultureIgnoreCase)
                     .Select(integration => BuildProvider(integration, connectedByProvider))
                     .ToList();
@@ -267,9 +280,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (google != null || !string.IsNullOrEmpty(googleLoadError))
                 {
                     if (googleAvailable == null)
-                        providers.Add(BuildProvider(new Integration { Provider = "google" }, connectedByProvider));
+                        providers.Add(BuildProvider(new Integration { Provider = GoogleProvider }, connectedByProvider));
 
-                    var provider = providers.Single(item => item.ProviderKey == "google");
+                    var provider = providers.Single(item => item.ProviderKey == GoogleProvider);
 
                     provider.AccountLoadError = googleLoadError;
                     provider.RetryAccountsCommand = LoadCommand;
@@ -287,9 +300,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (microsoft != null || !string.IsNullOrEmpty(microsoftLoadError))
                 {
                     if (microsoftAvailable == null)
-                        providers.Add(BuildProvider(new Integration { Provider = "microsoft" }, connectedByProvider));
+                        providers.Add(BuildProvider(new Integration { Provider = MicrosoftProvider }, connectedByProvider));
 
-                    var provider = providers.Single(item => item.ProviderKey == "microsoft");
+                    var provider = providers.Single(item => item.ProviderKey == MicrosoftProvider);
 
                     provider.AccountLoadError = microsoftLoadError;
                     provider.RetryAccountsCommand = LoadCommand;
@@ -297,7 +310,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     if (microsoft != null)
                         foreach (var account in microsoft.Accounts)
-                            provider.Accounts.Add(BuildGoogleAccount(account, microsoftAvailable?.Capabilities ?? [], microsoft.Defaults, microsoftAvailable?.Enabled == true, "microsoft"));
+                            provider.Accounts.Add(BuildGoogleAccount(account, microsoftAvailable?.Capabilities ?? [], microsoft.Defaults, microsoftAvailable?.Enabled == true, MicrosoftProvider));
 
                     provider.RaiseComputed();
                 }
@@ -360,10 +373,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var verified = new HashSet<string>(StringComparer.Ordinal);
 
             if (googleVerified)
-                verified.Add("google");
+                verified.Add(GoogleProvider);
 
             if (microsoftVerified)
-                verified.Add("microsoft");
+                verified.Add(MicrosoftProvider);
 
             var accounts = providers.Where(provider => provider.IsManagedProvider).SelectMany(provider => provider.Accounts).ToArray();
             var keys = accounts.Select(account => (account.ProviderKey, account.AccountId, account.AccountUsername)).ToHashSet();
@@ -518,12 +531,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return accountViewModel;
         }
 
-        private IntegrationAccountViewModel BuildGoogleAccount(GoogleIntegrationAccount account, List<IntegrationCapability> capabilities, Dictionary<string, string> defaults, bool authorizationEnabled, string provider = "google")
+        private IntegrationAccountViewModel BuildGoogleAccount(GoogleIntegrationAccount account, List<IntegrationCapability> capabilities, Dictionary<string, string> defaults, bool authorizationEnabled, string provider = GoogleProvider)
         {
             var permissionStateVersion = Volatile.Read(ref _permissionStateVersion);
-            var mail = provider == "google" ? "gmail" : "outlook";
-            var files = provider == "google" ? "drive" : "onedrive";
-            var providerName = provider == "google" ? "Google" : "Microsoft";
+            var mail = provider == GoogleProvider ? "gmail" : "outlook";
+            var files = provider == GoogleProvider ? "drive" : "onedrive";
+            var providerName = provider == GoogleProvider ? GoogleLabel : "Microsoft";
             var missing = account.EnabledCapabilities.Except(account.GrantedCapabilities, StringComparer.Ordinal).ToArray();
             var model = new IntegrationAccountViewModel
             {
@@ -533,20 +546,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 GrantedAccessStatus = "Provider grants: " + string.Join(", ", account.GrantedCapabilities),
                 EnabledAccessStatus = "Saved access: " + string.Join(", ", account.EnabledCapabilities),
                 MissingConsentStatus = missing.Length == 0 ? "No missing consent" : "Consent needed: " + string.Join(", ", missing),
-                AccountType = account.AccountKind == "organization" ? "Organization" : account.AccountKind == "personal" ? "User" : string.Empty,
+                AccountType = account.AccountKind switch
+                {
+                    "organization" => "Organization",
+                    "personal" => "User",
+                    _ => string.Empty
+                },
                 ReconnectRequired = account.ReconnectRequired || missing.Length > 0,
                 CanReconnectGoogle = authorizationEnabled && !account.RevocationPending,
                 IsPermissionWritePending = _permissionWrites.IsPending(provider, account.ProviderAccountId),
                 DisconnectLabel = account.RevocationPending ? "Retry Disconnect" : "Disconnect",
-                GoogleStatus = account.RevocationPending
-                    ? "Google revocation is pending. Retry Disconnect before reconnecting."
-                    : account.ReconnectRequired
-                        ? "Reconnect required: Google authorization expired or was revoked."
-                        : missing.Length > 0
-                            ? "Some enabled access needs Google permission. Select the access you want and reconnect."
-                            : "Connected. GAIA can use access that is both enabled and granted by Google.",
-                GmailDefaultStatus = DefaultStatus(provider == "google" ? "Gmail" : "Outlook", defaults.GetValueOrDefault(mail), account.ProviderAccountId),
-                DriveDefaultStatus = DefaultStatus(provider == "google" ? "Drive" : "OneDrive", defaults.GetValueOrDefault(files), account.ProviderAccountId),
+                GoogleStatus = account switch
+                {
+                    { RevocationPending: true } => "Google revocation is pending. Retry Disconnect before reconnecting.",
+                    { ReconnectRequired: true } => "Reconnect required: Google authorization expired or was revoked.",
+                    _ when missing.Length > 0 => "Some enabled access needs Google permission. Select the access you want and reconnect.",
+                    _ => "Connected. GAIA can use access that is both enabled and granted by Google."
+                },
+                GmailDefaultStatus = DefaultStatus(provider == GoogleProvider ? "Gmail" : "Outlook", defaults.GetValueOrDefault(mail), account.ProviderAccountId),
+                DriveDefaultStatus = DefaultStatus(provider == GoogleProvider ? "Drive" : "OneDrive", defaults.GetValueOrDefault(files), account.ProviderAccountId),
                 CanDefaultGmail = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith(mail + ".", StringComparison.Ordinal)),
                 CanDefaultDrive = authorizationEnabled && !account.RevocationPending && !account.ReconnectRequired
                     && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith(files + ".", StringComparison.Ordinal)),
@@ -583,7 +601,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 && account.EnabledCapabilities.Intersect(account.GrantedCapabilities).Any(item => item.StartsWith("contacts.", StringComparison.Ordinal));
             model.DefaultContactsCommand = GuardedCommand(() => SetProviderDefaultAsync(provider, "contacts", model.AccountId),
                 () => contactsAvailable && CanSetDefault());
-            model.GoogleStatus = model.GoogleStatus.Replace("Google", providerName, StringComparison.Ordinal);
+            model.GoogleStatus = model.GoogleStatus.Replace(GoogleLabel, providerName, StringComparison.Ordinal);
             model.CalendarDefaultStatus = DefaultStatus("Calendar", defaults.GetValueOrDefault("calendar"), account.ProviderAccountId);
             model.PreferredCalendarStatus = "Preferred calendar: " + (account.PreferredCalendarId ?? "Not selected");
 
@@ -649,7 +667,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         });
 
         private static string DefaultStatus(string service, string? defaultAccountId, string accountId)
-            => $"{service}: {(string.IsNullOrEmpty(defaultAccountId) ? "no default set" : defaultAccountId == accountId ? "default account" : "another account is the default")}";
+        {
+            if (string.IsNullOrEmpty(defaultAccountId))
+                return $"{service}: no default set";
+
+            var label = defaultAccountId == accountId ? "default account" : "another account is the default";
+            return $"{service}: {label}";
+        }
 
         private static string[] SelectedCapabilities(IntegrationAccountViewModel account) => account.GoogleCapabilities.Where(item => item.IsSelected).Select(item => item.Id).ToArray();
 
@@ -970,7 +994,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!Current)
                 return;
 
-            if (e.Provider is "google" or "microsoft")
+            if (e.Provider is GoogleProvider or MicrosoftProvider)
             {
                 _notificationService.Display(e.Status switch
                 {

@@ -95,6 +95,9 @@ public sealed record ActivityHistoryEntry(DelegationEvent Event)
 
 public sealed record ActivityRow(ActivityItem Item, string Destination)
 {
+    private const string PausedStatus = "paused";
+    private const string ReleaseAction = "release";
+
     public string Source => Item.Source switch
     {
         "delegation" => "Assignment",
@@ -111,7 +114,7 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
 
     public int Priority => Item.NeedsYou ? 0 : Item.Status switch
     {
-        "paused" => 3,
+        PausedStatus => 3,
         "waiting" or "blocked" or "monitoring" or "scheduled" => 2,
         _ => 1
     };
@@ -122,7 +125,7 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
 
     public string Summary => $"{Source}  ·  {Destination}";
 
-    public string Timing => Item.NextCheckAt is { } date && !Item.NeedsYou && Item.Status != "paused"
+    public string Timing => Item.NextCheckAt is { } date && !Item.NeedsYou && Item.Status != PausedStatus
         ? $"Updated {Item.UpdatedAt.LocalDateTime:g}  ·  Next check {date.LocalDateTime:g}"
         : $"Updated {Item.UpdatedAt.LocalDateTime:g}";
 
@@ -164,17 +167,21 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
 
     public bool HasSteps => Assignment?.Steps.Count > 0;
 
-    public bool CanRevise => Assignment is { Status: "paused" } plan && plan.Actions.Contains("resume") &&
+    public bool CanRevise => Assignment is { Status: PausedStatus } plan && plan.Actions.Contains("resume") &&
         plan.Steps.All(s => s.AuthorizedAt == null && s.ExecutionId == null);
 
     public bool HasSource => Item.Source is "watcher" or "task" or "workflow" or "goal" or "insight" || Item.ConversationId != null;
 
     private IEnumerable<ActivityDecision> Available => Assignment?.Actions.Distinct().Select(command =>
-        command == "stop" && Item.Status == "completed"
-            ? new ActivityDecision("stop", "Stop follow-up checks", "End the follow-up checks. The recorded result and scheduled work will remain.")
-            : command == "authorize" && Assignment.Permission == "release"
-                ? new ActivityDecision(command, "Review release plan", ReleaseOperation.Warning)
-                : ActivityDecision.For(command)).OfType<ActivityDecision>() ?? [];
+    {
+        if (command == "stop" && Item.Status == "completed")
+            return new ActivityDecision("stop", "Stop follow-up checks", "End the follow-up checks. The recorded result and scheduled work will remain.");
+
+        if (command == "authorize" && Assignment.Permission == ReleaseAction)
+            return new ActivityDecision(command, "Review release plan", ReleaseOperation.Warning);
+
+        return ActivityDecision.For(command);
+    }).OfType<ActivityDecision>() ?? [];
 
     public IEnumerable<ActivityDecision> Decisions => Available.Where(option => !option.IsFeedback);
 
@@ -192,8 +199,8 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
 
     private static string TermsLabel(Assignment plan) => plan switch
     {
-        { Permission: "release", Status: "paused" or "review" } => "Release plan · Approve each remaining change",
-        { Permission: "release" } => "Release plan",
+        { Permission: ReleaseAction, Status: PausedStatus or "review" } => "Release plan · Approve each remaining change",
+        { Permission: ReleaseAction } => "Release plan",
         _ => PermissionLabel(plan.Permission)
     };
 
@@ -203,7 +210,7 @@ public sealed record ActivityRow(ActivityItem Item, string Destination)
         "prepare" => "Prepare privately",
         "review" => "Ask before changes",
         "selected" => "Schedule one personal reminder",
-        "release" => "Authorize this release plan",
+        ReleaseAction => "Authorize this release plan",
         _ => "Permission unavailable"
     };
 }

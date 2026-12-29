@@ -37,8 +37,12 @@ public sealed partial class ConnectedDeviceViewModel
         new("Last seen", LastSeen),
         new("Connections", _device.Health?.ActiveConnectionCount.ToString(CultureInfo.CurrentCulture) ?? "Not reported"),
         new("Hardware components", Components.Count.ToString(CultureInfo.CurrentCulture)),
-        new("Event outbox", _device.LatestConnection?.Metadata?.EventDeliveryHealth is not { } health
-            ? "Not reported" : health.Overflowed ? "Outbox full" : $"{health.PendingCount} pending"),
+        new("Event outbox", _device.LatestConnection?.Metadata?.EventDeliveryHealth switch
+        {
+            null => MissingValueLabel,
+            { Overflowed: true } => "Outbox full",
+            var health => $"{health.PendingCount} pending"
+        }),
     ];
 
     public IReadOnlyList<ConnectedDeviceField> HealthFields => _device.Health is not { } health ? [] :
@@ -52,13 +56,21 @@ public sealed partial class ConnectedDeviceViewModel
         new("Last issue", HealthLastIssue),
     ];
     public bool HasEventDeliveryHealth => _device.LatestConnection?.Metadata?.EventDeliveryHealth != null;
-    public IReadOnlyList<ConnectedDeviceField> EventDeliveryFields => _device.LatestConnection?.Metadata?.EventDeliveryHealth is not { } health ? [] :
-    [
-        new("Pending", health.PendingCount.ToString(CultureInfo.CurrentCulture)),
-        new("Queued data", FormatBytes(health.PendingBytes)),
-        new("Oldest pending", FormatDuration(health.OldestPendingAgeMs)),
-        new("Status", health.Overflowed ? "Outbox full" : "Healthy"),
-    ];
+    public IReadOnlyList<ConnectedDeviceField> EventDeliveryFields
+    {
+        get
+        {
+            if (_device.LatestConnection?.Metadata?.EventDeliveryHealth is not { } health)
+                return [];
+
+            return [
+                    new("Pending", health.PendingCount.ToString(CultureInfo.CurrentCulture)),
+                    new("Queued data", FormatBytes(health.PendingBytes)),
+                    new("Oldest pending", FormatDuration(health.OldestPendingAgeMs)),
+                    new("Status", health.Overflowed ? "Outbox full" : "Healthy"),
+                ];
+        }
+    }
     public IReadOnlyList<ConnectedDeviceField> AccessFields
     {
         get

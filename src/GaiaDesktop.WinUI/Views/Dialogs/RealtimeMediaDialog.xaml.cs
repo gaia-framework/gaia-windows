@@ -65,7 +65,10 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
             await ConnectAsync();
             await MonitorSessionAsync();
         }
-        catch (OperationCanceledException) when (_closed) { }
+        catch (OperationCanceledException) when (_closed)
+        {
+            // The viewer closed during initialization.
+        }
         catch { if (!_closed) StatusText.Text = "The live viewer could not connect. Close and reopen View to retry."; }
     }
 
@@ -86,7 +89,10 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
             if (_connecting) _resumePending = true;
             else await ConnectAsync();
         }
-        catch (OperationCanceledException) when (_closed) { }
+        catch (OperationCanceledException) when (_closed)
+        {
+            // Closing the viewer cancels reconnection.
+        }
         catch { if (!_closed) StatusText.Text = "The live viewer could not reconnect. Close and reopen View to retry."; }
     }
     private void ResizeViewer()
@@ -196,7 +202,10 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
             }
             finally { _reconnectPending = false; }
         }
-        catch (OperationCanceledException) when (_closed) { }
+        catch (OperationCanceledException) when (_closed)
+        {
+            // A closed viewer no longer needs the pending response.
+        }
         catch { if (!_closed) StatusText.Text = "Live viewer disconnected. Close and reopen View to retry."; }
     }
 

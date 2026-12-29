@@ -40,6 +40,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
     public sealed partial class ChatPage : Page
     {
+        private const string ImageType = "image";
+
         private async void OpenDesk(object sender, RoutedEventArgs args)
             => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
                 (sender as FrameworkElement)?.Tag as string);
@@ -171,7 +173,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         public ChatPage()
         {
             this.InitializeComponent();
-            
+
             this.DataContext =
                 App.Current.ServiceHost.Services.GetRequiredService<ChatPageViewModel>();
             _userSessionService = App.Current.ServiceHost.Services.GetRequiredService<IUserSessionService>();
@@ -268,7 +270,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private async void ChatImageDeliveryFailed(object sender, ExceptionRoutedEventArgs e)
         {
-            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: "image" } item })
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: ImageType } item })
             {
                 await RetryMediaDeliveryAsync((FrameworkElement)sender, item);
             }
@@ -285,7 +287,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ChatImageDeliveryOpened(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: "image" } item })
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: ImageType } item })
             {
                 FindLoadingIndicator(sender)?.Complete();
                 ChatViewModel.MarkMediaDeliverySucceeded(item);
@@ -438,7 +440,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 try
                 {
                     var page = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Media.IMediaService>()
-                        .ListAsync(new() { Type = "image", Cursor = cursor, Limit = 100 }, lifetime.Token);
+                        .ListAsync(new() { Type = ImageType, Cursor = cursor, Limit = 100 }, lifetime.Token);
                     if (lifetime.IsCancellationRequested) return;
                     foreach (var image in page.Items) images.Add(image);
                     cursor = page.NextCursor;
@@ -466,7 +468,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             if (!IsLoaded || result != ContentDialogResult.Primary) return;
             foreach (var image in picker.SelectedItems.OfType<Gaia.Sdk.Contracts.Dto.Media.MediaDto>())
-                ImageUseForEdit(sender, new MessageContentItem { Type = "image", MediaId = image.Id, FileName = image.FileName,
+                ImageUseForEdit(sender, new MessageContentItem { Type = ImageType, MediaId = image.Id, FileName = image.FileName,
                     MimeType = image.MimeType, FileSize = image.FileSize });
         }
 

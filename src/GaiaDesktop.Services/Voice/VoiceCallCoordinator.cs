@@ -144,6 +144,7 @@ public sealed class VoiceCallCoordinator(InsightVoiceOffer? insightOffer = null)
         }
         catch (TimeoutException)
         {
+            // Clip updates are optional. Resume polling after the bounded wait.
         }
         finally
         {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Tg+1b2Z39MC0EAi1Sbz6viz1GM61nu+PJ+yDhZpJlGQ='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4rPM9ElD7PVv4AQ9luxHbWZGLgwbpy/9PSILzQwl21A='; style-src 'sha256-7eyz/gqrUy0B5rrLAixQLVa64Ai59niRTe4UC3qyhtE='; img-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Edit layers</title>
 <style>
 :root {
@@ -147,11 +147,11 @@ label input, label select { width: 100%; font-weight: 400; }
 <main id="editor" hidden>
   <section class="preview" aria-label="Layer preview">
     <div class="toolbar">
-      <span id="selection-caption" role="status" aria-live="polite"></span>
+      <output id="selection-caption" aria-live="polite"></output>
       <div class="row"><button id="original" type="button">View original</button><button id="undo" type="button" aria-keyshortcuts="Control+Z">Undo</button></div>
     </div>
     <div class="stage" id="stage">
-      <button type="button" id="surface" aria-label="Select or move a layer" aria-describedby="canvas-help"><img id="picture" alt="Edited image"><span id="selection-box" hidden aria-hidden="true"></span></button>
+      <button type="button" id="surface" aria-label="Select or move a layer" aria-describedby="canvas-help"><img id="picture" alt="Edited artwork"><span id="selection-box" hidden aria-hidden="true"></span></button>
     </div>
     <p class="help" id="canvas-help">Drag to move. Use arrow keys for fine adjustments or Shift+arrow for a larger step.</p>
   </section>
@@ -165,7 +165,7 @@ label input, label select { width: 100%; font-weight: 400; }
     <label id="textField">Text<input id="textValue" maxlength="4000"></label>
     <div id="paintField" class="group"><label for="color" id="paintLabel">Fill color</label><div class="color-row"><input type="color" id="color"><input aria-label="Hex color" id="hex" maxlength="7" spellcheck="false"></div></div>
     <div class="coordinates"><label>X offset<input type="number" step="any" id="x"></label><label>Y offset<input type="number" step="any" id="y"></label></div>
-    <p id="status" role="status"></p>
+    <output id="status"></output>
   </aside>
 </main>
 <p id="error" role="alert"></p>
@@ -185,6 +185,18 @@ const names = new Set('font-weight font-style text-anchor dominant-baseline grad
 const paints = new Set(['fill', 'stroke', 'stop-color', 'flood-color', 'color']);
 const resources = new Set(['mask', 'filter', 'clip-path']);
 const color = /^(?:#[\da-f]{3,8}|[a-z]+|rgba?\([\d.,%\s]+\))$/i;
+function acceptGeometryOrStyle(key, value) {
+    if (key === 'transform' || key === 'gradientTransform')
+        return /^(?:(?:matrix|translate|scale|rotate|skewX|skewY)\([+\-\d.eE,\s]+\)\s*)+$/.test(value);
+    if (names.has(key))
+        return /^[\w. -]+$/.test(value);
+    if (key === 'font-family')
+        return /^[\w ,"'-]+$/.test(value);
+    if (key === 'd')
+        return /^[MmLlHhVvCcSsQqTtAaZz+\-\d.eE,\s]+$/.test(value);
+    return ['points', 'values', 'stroke-dasharray'].includes(key) && /^[+\-\d.eE,\s]+$/.test(value);
+}
+
 function accept(tag, key, value) {
     if (key === 'href') {
         if (tag === 'image')
@@ -205,16 +217,22 @@ function accept(tag, key, value) {
         return reference.test(value);
     if (numeric.has(key))
         return scalar.test(value);
-    if (key === 'transform' || key === 'gradientTransform')
-        return /^(?:(?:matrix|translate|scale|rotate|skewX|skewY)\([+\-\d.eE,\s]+\)\s*)+$/.test(value);
-    if (names.has(key))
-        return /^[\w. -]+$/.test(value);
-    if (key === 'font-family')
-        return /^[\w ,"'-]+$/.test(value);
-    if (key === 'd')
-        return /^[MmLlHhVvCcSsQqTtAaZz+\-\d.eE,\s]+$/.test(value);
-    return ['points', 'values', 'stroke-dasharray'].includes(key) && /^[+\-\d.eE,\s]+$/.test(value);
+    return acceptGeometryOrStyle(key, value);
 }
+
+function copyAttributes(from, el, tag) {
+    for (const a of Array.from(from.attributes)) {
+        if ((!a.namespaceURI || a.namespaceURI === 'http://www.w3.org/1999/xlink' && a.localName === 'href')
+            && accept(tag, a.localName, a.value))
+            el.setAttribute(a.localName, a.value);
+    }
+    for (const decl of (from.getAttribute('style') || '').split(';')) {
+        const [key, val] = decl.split(':').map(s => s.trim());
+        if (val && (paints.has(key) || numeric.has(key) || key.startsWith('font-')) && accept(tag, key, val))
+            el.setAttribute(key, val);
+    }
+}
+
 // Rebuild a passive SVG in a detached XML document. Neither the provider markup nor the result is mounted as DOM.
 function readScene(xml) {
     if (xml.length > 18 * 1024 ** 2 || /<!DOCTYPE|<!ENTITY/i.test(xml))
@@ -242,16 +260,7 @@ function readScene(xml) {
             throw new Error('This layer document is too complex.');
         const el = doc.createElementNS(ns, tag);
         parent.append(el);
-        for (const a of Array.from(from.attributes)) {
-            if ((!a.namespaceURI || a.namespaceURI === 'http://www.w3.org/1999/xlink' && a.localName === 'href')
-                && accept(tag, a.localName, a.value))
-                el.setAttribute(a.localName, a.value);
-        }
-        for (const decl of (from.getAttribute('style') || '').split(';')) {
-            const [key, val] = decl.split(':').map(s => s.trim());
-            if (val && (paints.has(key) || numeric.has(key) || key.startsWith('font-')) && accept(tag, key, val))
-                el.setAttribute(key, val);
-        }
+        copyAttributes(from, el, tag);
         for (const child of Array.from(from.childNodes)) {
             if (child.nodeType === 1)
                 copy(child, el, depth + 1);
@@ -427,15 +436,40 @@ function exportScene(scene, edits) {
         if (members.slice(1).every((el, i) => members[i].nextElementSibling === el)) {
             const wrapper = root.ownerDocument.createElementNS(root.namespaceURI, 'g');
             members[0].before(wrapper);
-            wrapper.setAttribute('data-gaia-link', String(id));
+            wrapper.dataset.gaiaLink = String(id);
             wrapper.append(...members);
         }
         else {
             for (const el of members)
-                el.setAttribute('data-gaia-link', String(id));
+                el.dataset.gaiaLink = String(id);
         }
     }
     return new XMLSerializer().serializeToString(root);
+}
+
+function pickedObject(root, leaf, elements, indices, visibleInstance) {
+    if (leaf.localName === 'text') {
+        const text = leaf.querySelector('tspan') ?? leaf;
+        return indices.get(text);
+    }
+    if (!visibleInstance && leaf.localName === 'use') {
+        const targetId = leaf.getAttribute('href')?.slice(1);
+        const ref = targetId ? elements.find(element => element.id === targetId) : undefined;
+        const texts = ref?.querySelectorAll('text');
+        if (ref?.localName === 'text' || texts?.length === 1 && !ref?.querySelector('image,path,rect,polygon')) {
+            const text = ref?.localName === 'text' ? ref : texts[0];
+            return indices.get(text.querySelector('tspan') ?? text);
+        }
+    }
+    // Select the object (for example the whole pendant), not just one of its painted parts.
+    let object = leaf;
+    for (let parent = leaf.parentElement; parent && parent !== root; parent = parent.parentElement) {
+        if (parent.localName === 'g' && parent.id && parent.parentElement &&
+            Array.from(parent.parentElement.children).some(sibling => sibling !== parent && !['defs', 'filter', 'mask', 'clipPath'].includes(sibling.localName))) {
+            object = parent;
+        }
+    }
+    return indices.get(object);
 }
 
 // GAIA Framework pickLayer
@@ -487,29 +521,7 @@ async function pickLayer(scene, edits, x, y, signal, visibleInstance = false) {
     }
     if (!await painted(lo, hi))
         return;
-    const leaf = leaves[lo];
-    if (leaf.localName === 'text') {
-        const text = leaf.querySelector('tspan') ?? leaf;
-        return indices.get(text);
-    }
-    if (!visibleInstance && leaf.localName === 'use') {
-        const targetId = leaf.getAttribute('href')?.slice(1);
-        const ref = targetId ? elements.find(element => element.id === targetId) : undefined;
-        const texts = ref?.querySelectorAll('text');
-        if (ref?.localName === 'text' || texts?.length === 1 && !ref?.querySelector('image,path,rect,polygon')) {
-            const text = ref?.localName === 'text' ? ref : texts[0];
-            return indices.get(text.querySelector('tspan') ?? text);
-        }
-    }
-    // Select the object (for example the whole pendant), not just one of its painted parts.
-    let object = leaf;
-    for (let parent = leaf.parentElement; parent && parent !== root; parent = parent.parentElement) {
-        if (parent.localName === 'g' && parent.id && parent.parentElement &&
-            Array.from(parent.parentElement.children).some(sibling => sibling !== parent && !['defs', 'filter', 'mask', 'clipPath'].includes(sibling.localName))) {
-            object = parent;
-        }
-    }
-    return indices.get(object);
+    return pickedObject(root, leaves[lo], elements, indices, visibleInstance);
 }
 
 const byId = id => document.getElementById(id);
@@ -642,6 +654,12 @@ function labelFor(layer) {
   return edits[layer.index]?.text?.trim() || layer.label;
 }
 
+function linkHint(shared, canFindPeer) {
+  if (shared) return 'This is a shared property. Select its artwork layer to move or link it.';
+  if (linking) return 'Choose another object in the image or layer list.';
+  return canFindPeer ? '' : 'Linking needs two independent artwork layers.';
+}
+
 function setFields() {
   const layer = scene.layers.find(item => item.index === selected);
   const current = edits[selected] || {};
@@ -672,8 +690,7 @@ function setFields() {
   const canFindPeer = !shared && visibleLayers.some(item => canLink(scene, edits, selected, item.index));
   byId('link').disabled = !canFindPeer;
   byId('link').setAttribute('aria-pressed', String(linking));
-  byId('link-hint').textContent = shared ? 'This is a shared property. Select its artwork layer to move or link it.'
-    : linking ? 'Choose another object in the image or layer list.' : !canFindPeer ? 'Linking needs two independent artwork layers.' : '';
+  byId('link-hint').textContent = linkHint(shared, canFindPeer);
   byId('x').disabled = byId('y').disabled = shared;
   byId('selection-box').hidden = true;
   const revision = ++selectionRevision;
@@ -719,6 +736,21 @@ function cancelGesture() {
   gesture = undefined;
 }
 
+function restoreEdits(layers, draft) {
+  const restored = {};
+  for (const {index} of layers) {
+    const edit = draft?.[index];
+    if (!edit || typeof edit !== 'object') continue;
+    const clean = {};
+    if (typeof edit.text === 'string') clean.text = edit.text.slice(0,4000);
+    if (typeof edit.color === 'string' && /^#[0-9a-f]{6}$/i.test(edit.color)) clean.color = edit.color;
+    for (const axis of ['x','y']) if (Number.isFinite(edit[axis])) clean[axis] = edit[axis];
+    if (Number.isInteger(edit.link) && edit.link >= 0) clean.link = edit.link;
+    restored[index] = clean;
+  }
+  return restored;
+}
+
 function open({svg, edits: draft}) {
   try {
     cancelGesture();
@@ -726,18 +758,7 @@ function open({svg, edits: draft}) {
     typing = false;
     scene = readScene(svg);
     original = renderScene(scene, {});
-    const restored = {};
-    for (const {index} of scene.layers) {
-      const edit = draft?.[index];
-      if (!edit || typeof edit !== 'object') continue;
-      const clean = {};
-      if (typeof edit.text === 'string') clean.text = edit.text.slice(0,4000);
-      if (typeof edit.color === 'string' && /^#[0-9a-f]{6}$/i.test(edit.color)) clean.color = edit.color;
-      for (const axis of ['x','y']) if (Number.isFinite(edit[axis])) clean[axis] = edit[axis];
-      if (Number.isInteger(edit.link) && edit.link >= 0) clean.link = edit.link;
-      restored[index] = clean;
-    }
-    edits = savedEdits = restored;
+    edits = savedEdits = restoreEdits(scene.layers, draft);
     submitted = undefined;
     selected = preparePicker();
     undoStack = [];

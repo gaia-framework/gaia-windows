@@ -206,7 +206,7 @@ public sealed partial class ChatPage
                 !message.IsAwaitingResponse && !message.IsStreamingText;
 
             if (text || message.HasMedia || message.ShowTyping)
-                timings.Rendered(message.SourceRunId!, text, final, null, message);
+                timings.Rendered(message.SourceRunId, text, final, null, message);
         }
     }
 }

@@ -34,7 +34,7 @@ public partial class App
         await MeasureSyntaxViewportAsync("400 mixed fences", feed, enabled);
 
         process.Refresh();
-        Log(FormattableString.Invariant($"Highlighting {enabled}: process private memory change {(process.PrivateMemorySize64 - initialPrivateBytes) / 1048576.0:F1} MiB"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Highlighting {enabled}: process private memory change {(process.PrivateMemorySize64 - initialPrivateBytes) / 1048576.0:F1} MiB"));
         await MeasureSettledMemoryAsync(process, initialPrivateBytes);
     }
 
@@ -59,12 +59,12 @@ public partial class App
         }
 
         string color = firstColor?.ToString("F1", CultureInfo.InvariantCulture) is { } ms ? ms + " ms" : "plain";
-        Log(FormattableString.Invariant($"{name}: highlighting={enabled}, {realized}/{Blocks.ItemsSourceView.Count} blocks realized, first viewport {firstLayout:F1} ms, first color {color}"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{name}: highlighting={enabled}, {realized}/{Blocks.ItemsSourceView.Count} blocks realized, first viewport {firstLayout:F1} ms, first color {color}"));
 
         if (Blocks.ItemsSourceView.Count > 1)
         {
             await UntilAsync(() => _renderer.HasMeasuredDocumentWidth);
-            Log(FormattableString.Invariant($"{name}: layout, color and full-document width ready by {watch.Elapsed.TotalMilliseconds:F1} ms"));
+            Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{name}: layout, color and full-document width ready by {watch.Elapsed.TotalMilliseconds:F1} ms"));
         }
     }
 
@@ -128,9 +128,9 @@ public partial class App
         process.Refresh();
         double privateDelta = (process.PrivateMemorySize64 - initialPrivateBytes) / 1048576.0;
         string color = firstColor?.ToString("F1", CultureInfo.InvariantCulture) ?? "plain";
-        Log(FormattableString.Invariant($"Mixed stream: highlighting={enabled}, chars={source.Length}, updates={updates}, preview={streamTime:F1} ms, realized={previewRealized}/{previewChunks}, completion to layout={firstLayout:F1} ms, completion to first color={color}, formatted={formattedRealized}/{formattedBlocks}, private change={privateDelta:F1} MiB"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Mixed stream: highlighting={enabled}, chars={source.Length}, updates={updates}, preview={streamTime:F1} ms, realized={previewRealized}/{previewChunks}, completion to layout={firstLayout:F1} ms, completion to first color={color}, formatted={formattedRealized}/{formattedBlocks}, private change={privateDelta:F1} MiB"));
         await UntilAsync(() => _renderer.HasMeasuredDocumentWidth);
-        Log(FormattableString.Invariant($"Mixed stream: final layout, color and full-document width ready by {settle.Elapsed.TotalMilliseconds:F1} ms after completion"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Mixed stream: final layout, color and full-document width ready by {settle.Elapsed.TotalMilliseconds:F1} ms after completion"));
     }
 
     private async Task MeasureSettledMemoryAsync(Process process, long initialPrivateBytes)
@@ -139,7 +139,7 @@ public partial class App
         await Task.Delay(500);
         long managedBytes = GC.GetTotalMemory(forceFullCollection: true);
         process.Refresh();
-        Log(FormattableString.Invariant($"Settled viewport: private change {(process.PrivateMemorySize64 - initialPrivateBytes) / 1048576.0:F1} MiB, live managed heap {managedBytes / 1048576.0:F1} MiB"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Settled viewport: private change {(process.PrivateMemorySize64 - initialPrivateBytes) / 1048576.0:F1} MiB, live managed heap {managedBytes / 1048576.0:F1} MiB"));
     }
 
     private IEnumerable<MarkdownCodeChunk> FirstViewportCode()

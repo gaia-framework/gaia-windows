@@ -51,7 +51,7 @@ public sealed partial class VoicePicker : UserControl
         var query = Search.Text.Trim();
         var voices = Voices?.Where(voice =>
             voice.DisplayLabel.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-            voice.Type?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true).ToList() ?? [];
+            (voice.Type?.Contains(query, StringComparison.CurrentCultureIgnoreCase) ?? false)).ToList() ?? [];
 
         Matches.ItemsSource = voices;
         Matches.SelectedItem = SelectedVoice;

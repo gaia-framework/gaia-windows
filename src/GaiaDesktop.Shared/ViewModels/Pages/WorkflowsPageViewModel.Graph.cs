@@ -8,6 +8,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public sealed partial class WorkflowsPageViewModel
 {
+    private const string NodesKey = "nodes";
+
     private IReadOnlyList<int> schemaVersions = [1];
 
     [ObservableProperty]
@@ -165,14 +167,14 @@ public sealed partial class WorkflowsPageViewModel
         Draft = WorkflowDraftEditor.Show(graph);
     }
 
-    public JsonObject Node(string id) => WorkflowDraftEditor.Parse(Draft)["nodes"]!.AsArray()
+    public JsonObject Node(string id) => WorkflowDraftEditor.Parse(Draft)[NodesKey]!.AsArray()
         .OfType<JsonObject>().Single(node => node["id"]?.ToString() == id);
 
     public void UpdateNode(string id, JsonObject updated)
     {
         EnsureEditable();
         var graph = WorkflowDraftEditor.Parse(Draft);
-        var nodes = graph["nodes"]!.AsArray();
+        var nodes = graph[NodesKey]!.AsArray();
         var previous = nodes.OfType<JsonObject>().Single(node => node["id"]?.ToString() == id);
         if (updated["id"]?.ToString() != id || !JsonNode.DeepEquals(updated["kind"], previous["kind"]))
             throw new FormatException("Keep the selected step's ID and type.");
@@ -194,7 +196,7 @@ public sealed partial class WorkflowsPageViewModel
     {
         EnsureEditable();
         var graph = WorkflowDraftEditor.Parse(Draft);
-        var nodes = graph["nodes"]!.AsArray();
+        var nodes = graph[NodesKey]!.AsArray();
         if (nodes.Count == 1) throw new InvalidOperationException("Add another step before removing the last step.");
         var edges = graph["edges"]!.AsArray();
         foreach (var edge in edges.OfType<JsonObject>().Where(edge => edge["from"]?.ToString() == id || edge["to"]?.ToString() == id).ToList())
@@ -213,7 +215,7 @@ public sealed partial class WorkflowsPageViewModel
 
     private bool SupportsGraph(JsonObject graph) =>
         int.TryParse(graph["schemaVersion"]?.ToString(), out var version) && version == 1 && schemaVersions.Contains(version) &&
-        graph["nodes"] is JsonArray nodes && nodes.All(item => item is JsonObject node && node["kind"]?.ToString() is { } kind && AllowedKinds.Contains(kind));
+        graph[NodesKey] is JsonArray nodes && nodes.All(item => item is JsonObject node && node["kind"]?.ToString() is { } kind && AllowedKinds.Contains(kind));
 
     public async Task ValidateDraftAsync(CancellationToken token)
     {
@@ -257,13 +259,13 @@ public sealed partial class WorkflowsPageViewModel
             else if (!JsonNode.DeepEquals(a, b)) result.Add("Edited " + id + ": " + string.Join(", ", a.Select(p => p.Key).Union(b.Select(p => p.Key)).Where(key => !JsonNode.DeepEquals(a[key], b[key]))));
         }
 
-        foreach (var key in older.Select(p => p.Key).Union(newer.Select(p => p.Key)).Where(key => key != "nodes"))
+        foreach (var key in older.Select(p => p.Key).Union(newer.Select(p => p.Key)).Where(key => key != NodesKey))
             if (!JsonNode.DeepEquals(older[key], newer[key])) result.Add("Changed " + key);
         return result.Count == 0 ? "The definitions match." : string.Join(Environment.NewLine, result);
     }
 
     private static Dictionary<string, JsonObject> NodesById(JsonObject graph) =>
-        (graph["nodes"] as JsonArray ?? []).OfType<JsonObject>().Where(node => node["id"] is not null)
+        (graph[NodesKey] as JsonArray ?? []).OfType<JsonObject>().Where(node => node["id"] is not null)
             .DistinctBy(node => node["id"]!.ToString()).ToDictionary(node => node["id"]!.ToString());
 
     public string ConflictChanges(Workflow saved)

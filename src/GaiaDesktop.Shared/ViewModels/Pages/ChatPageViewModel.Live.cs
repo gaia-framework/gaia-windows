@@ -40,7 +40,19 @@ public partial class ChatPageViewModel
             // Captions only replace text. Existing image elements and receipt identities remain intact.
             foreach (var content in incoming.Content)
             {
-                var match = existing.Content.FirstOrDefault(item => item.Type == content.Type && (content.Type == "tool_invocation" ? _toolInvocations.Matches(item, content, incoming.Voice?.TaskId) : content.ContentItemId != null ? item.ContentItemId == content.ContentItemId : content.MediaId != null ? item.MediaId == content.MediaId : item.Type == "text"));
+                var match = existing.Content.FirstOrDefault(item =>
+                {
+                    if (item.Type != content.Type)
+                        return false;
+
+                    if (content.Type == "tool_invocation")
+                        return _toolInvocations.Matches(item, content, incoming.Voice?.TaskId);
+
+                    if (content.ContentItemId != null)
+                        return item.ContentItemId == content.ContentItemId;
+
+                    return content.MediaId != null ? item.MediaId == content.MediaId : item.Type == "text";
+                });
 
                 if (match == null)
                     existing.Content.Add(content);

@@ -25,25 +25,25 @@ internal sealed class LiveCamera : ILiveCamera
             .ToArray();
     }
 
-    public async Task StreamAsync(LiveCameraSource device, Action<LiveCameraPreview> attachPreview,
+    public async Task StreamAsync(LiveCameraSource source, Action<LiveCameraPreview> attachPreview,
         LiveCameraSender sender, CancellationToken cancellationToken)
     {
         // Initialize on the UI thread so Windows can present camera consent.
-        using var capture = await OpenAsync(device.Id, sender.StreamFps > 0, cancellationToken);
-        var source = capture.FrameSources.Values
+        using var capture = await OpenAsync(source.Id, sender.StreamFps > 0, cancellationToken);
+        var frameSource = capture.FrameSources.Values
             .Where(item => item.Info.SourceKind == MediaFrameSourceKind.Color)
             .OrderByDescending(item => item.Info.MediaStreamType == MediaStreamType.VideoPreview)
             .FirstOrDefault() ?? throw new InvalidOperationException("No color video stream.");
 
-        var fps = await SelectRateAsync(source, sender.StreamFps, cancellationToken);
-        var size = PreviewSize(source.CurrentFormat.VideoFormat);
-        using var reader = await StartReaderAsync(capture, source, size, fps > 0, cancellationToken);
+        var fps = await SelectRateAsync(frameSource, sender.StreamFps, cancellationToken);
+        var size = PreviewSize(frameSource.CurrentFormat.VideoFormat);
+        using var reader = await StartReaderAsync(capture, frameSource, size, fps > 0, cancellationToken);
         var feed = new LiveCameraFeed();
         reader.FrameArrived += feed.ReadFrame;
 
         try
         {
-            await feed.RunAsync(device, attachPreview, sender, fps, cancellationToken);
+            await feed.RunAsync(source, attachPreview, sender, fps, cancellationToken);
         }
         finally
         {

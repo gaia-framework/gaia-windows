@@ -9,6 +9,11 @@ public sealed record DeskField(string Label, string Value);
 /// <summary>Only an exact, complete and supported server preview can enable a decision.</summary>
 public sealed class DeskReview(DeskItem item)
 {
+    private const string CompletedStatus = "completed";
+    private const string DraftKind = "draft";
+    private const string LocalProvider = "local";
+    private const string PendingStatus = "pending";
+
     public DeskItem Item => item;
 
     public string Title => item.Input.Title;
@@ -17,11 +22,11 @@ public sealed class DeskReview(DeskItem item)
 
     public string Status => item.Status switch
     {
-        "pending" => "Awaiting review",
+        PendingStatus => "Awaiting review",
         "dispatching" => "Checking progress",
         "unknown" => "Outcome unknown",
         "failed" => "Failed",
-        "completed" => "Completed",
+        CompletedStatus => "Completed",
         "cancelled" => "Cancelled",
         _ => "Unsupported status"
     };
@@ -29,7 +34,7 @@ public sealed class DeskReview(DeskItem item)
     public string Notice => item.Status switch
     {
         "unknown" or "dispatching" => "Check the provider before taking further action. Do not repeat this request.",
-        "pending" => $"Review {item.Revision} · Expires {item.ExpiresAt.LocalDateTime:g}",
+        PendingStatus => $"Review {item.Revision} · Expires {item.ExpiresAt.LocalDateTime:g}",
         _ => $"Review {item.Revision}"
     };
 
@@ -37,25 +42,25 @@ public sealed class DeskReview(DeskItem item)
 
     public DeskSection Section => Operation?.Section ?? DeskSection.Mail;
 
-    public bool Saved => item.Status == "completed" && (item.Input.Kind == "draft"
-        || item.Input is { Provider: "local", Kind: "document" or "contact", ResourceId: null });
+    public bool Saved => item.Status == CompletedStatus && (item.Input.Kind == DraftKind
+        || item.Input is { Provider: LocalProvider, Kind: "document" or "contact", ResourceId: null });
 
     public string ActionLabel => Operation?.ActionLabel(item.Input) ?? "Update required";
 
     public string Heading => item switch
     {
-        { Status: "pending", Input.Kind: "send" } => "Email ready for review",
-        { Status: "pending", Input.Kind: "draft" } => "Review draft",
+        { Status: PendingStatus, Input.Kind: "send" } => "Email ready for review",
+        { Status: PendingStatus, Input.Kind: DraftKind } => "Review draft",
         _ => Title
     };
 
-    public bool IsPending => item.Status == "pending";
+    public bool IsPending => item.Status == PendingStatus;
 
-    public bool CanExport => item is { Status: "completed", Input: { Kind: "document", Provider: "local", Format: null or "text" or "markdown" or "docx" } };
+    public bool CanExport => item is { Status: CompletedStatus, Input: { Kind: "document", Provider: LocalProvider, Format: null or "text" or "markdown" or "docx" } };
 
     internal DeskDocumentEvidence? Document => DeskDocumentEvidence.Read(item);
 
-    public bool IsDraft => item is { Status: "completed", Input.Kind: "draft" }
+    public bool IsDraft => item is { Status: CompletedStatus, Input.Kind: DraftKind }
         && !item.Input.HasUnrecognizedFields();
 
     public bool CanCheckDraft => IsDraft && item.Input.Provider is "google" or "microsoft";
@@ -99,11 +104,11 @@ public sealed class DeskReview(DeskItem item)
         get
         {
             var input = item.Input;
-            if (input.Kind is not ("draft" or "send") || input.ProviderAccountId == null)
+            if (input.Kind is not (DraftKind or "send") || input.ProviderAccountId == null)
             {
                 yield return new("Account", input.Provider switch
                 {
-                    "local" => DeskAccount.Private.Label,
+                    LocalProvider => DeskAccount.Private.Label,
                     "google" => "Google",
                     "microsoft" => "Microsoft",
                     _ => input.Provider
@@ -231,7 +236,7 @@ public sealed class DeskReview(DeskItem item)
             var selected = input.RecipientSources?.FirstOrDefault(source => source?.Email == address);
             var label = selected?.Provider switch
             {
-                "local" => $"{field} · private contact",
+                LocalProvider => $"{field} · private contact",
                 "google" => $"{field} · Google contact",
                 "microsoft" => $"{field} · Outlook contact",
                 _ => field

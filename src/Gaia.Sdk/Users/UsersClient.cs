@@ -5,6 +5,8 @@ namespace Gaia.Sdk.Users;
 
 public sealed class UsersClient : GaiaApiClient, IUsersClient
 {
+    private const string EmailChangePath = "/users/me/account-email-change";
+
     public UsersClient(
         HttpClient httpClient,
         IGaiaEndpointProvider endpointProvider,
@@ -18,16 +20,16 @@ public sealed class UsersClient : GaiaApiClient, IUsersClient
         GetJsonAsync<CurrentUserDto>("/users/me", cancellationToken);
 
     public Task<AccountEmailChangeStatusDto> GetAccountEmailChangeStatusAsync(CancellationToken cancellationToken = default) =>
-        GetJsonAsync<AccountEmailChangeStatusDto>("/users/me/account-email-change", cancellationToken);
+        GetJsonAsync<AccountEmailChangeStatusDto>(EmailChangePath, cancellationToken);
 
     public Task<AccountEmailChangeStatusDto> RequestAccountEmailChangeAsync(string newEmail, CancellationToken cancellationToken = default) =>
-        SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, "/users/me/account-email-change", new RequestAccountEmailChangeDto(newEmail), cancellationToken);
+        SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, EmailChangePath, new RequestAccountEmailChangeDto(newEmail), cancellationToken);
 
     public Task<AccountEmailChangeStatusDto> ResendAccountEmailChangeAsync(CancellationToken cancellationToken = default) =>
         SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, "/users/me/account-email-change/resend", new { }, cancellationToken);
 
     public Task CancelAccountEmailChangeAsync(CancellationToken cancellationToken = default) =>
-        SendForSuccessAsync(HttpMethod.Delete, "/users/me/account-email-change", cancellationToken: cancellationToken);
+        SendForSuccessAsync(HttpMethod.Delete, EmailChangePath, cancellationToken: cancellationToken);
 
     public Task AddEmailSignInMethodAsync(string email, string password, CancellationToken cancellationToken = default) =>
         SendForSuccessAsync(HttpMethod.Post, "/users/me/email-sign-in-method", new { email, password }, cancellationToken);
@@ -46,7 +48,7 @@ public sealed class UsersClient : GaiaApiClient, IUsersClient
     }
 
     public Task<AccountEmailChangeStatusDto> RequestAccountEmailChangeAsync(string newEmail, string passkeyVerificationToken, CancellationToken cancellationToken) =>
-        SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, "/users/me/account-email-change", new { newEmail, passkeyVerificationToken }, cancellationToken);
+        SendJsonAsync<AccountEmailChangeStatusDto>(HttpMethod.Post, EmailChangePath, new { newEmail, passkeyVerificationToken }, cancellationToken);
 
     public Task RevokeAuthenticatorAsync(string authenticatorId, CancellationToken cancellationToken = default) =>
         SendForSuccessAsync(HttpMethod.Delete, $"/users/me/authenticators/{Uri.EscapeDataString(authenticatorId)}", cancellationToken: cancellationToken);

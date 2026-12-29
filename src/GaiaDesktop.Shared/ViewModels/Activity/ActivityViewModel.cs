@@ -159,8 +159,13 @@ public sealed partial class ActivityViewModel(
         if (projectId != null && assistantId != null)
             return new($"{project?.Label ?? "Project"} / {assistant?.Label ?? "Assistant"}", projectId, assistantId);
 
-        return project ?? assistant ?? (projectId != null ? new("Project", projectId)
-            : assistantId != null ? new("Assistant", null, assistantId) : destinations[0]);
+        if ((project ?? assistant) is { } known)
+            return known;
+
+        if (projectId != null)
+            return new("Project", projectId);
+
+        return assistantId != null ? new("Assistant", null, assistantId) : destinations[0];
     }
 
     public void Clear()
@@ -231,9 +236,14 @@ public sealed partial class ActivityViewModel(
         fetchedAt = time.GetUtcNow();
         OnPropertyChanged(nameof(Checked));
 
-        Health = feed.Partial is { Count: > 0 } ? $"Some sources are unavailable · {string.Join(", ", feed.Partial)}"
-            : Capabilities == null ? "Delegation settings are unavailable."
-            : !Capabilities.Enabled ? "Delegation is disabled on this server." : "";
+        if (feed.Partial is { Count: > 0 })
+            Health = $"Some sources are unavailable · {string.Join(", ", feed.Partial)}";
+        else if (Capabilities == null)
+            Health = "Delegation settings are unavailable.";
+        else if (!Capabilities.Enabled)
+            Health = "Delegation is disabled on this server.";
+        else
+            Health = "";
         Display();
 
         if (assignmentId != null)
@@ -285,11 +295,16 @@ public sealed partial class ActivityViewModel(
                 .Select((r, index) => index == 0 ? r with { Heading = r.Group } : r)).ToList()
             : rows.ToList();
 
-        Empty = Rows.Count != 0 || asOf == null ? ""
-            : HasMore ? "No matches so far. Load more to check older items."
-            : Filter != null ? "No matching work in this destination."
-            : Health.StartsWith("Some sources", StringComparison.Ordinal) ? "No items from available sources."
-            : Section switch
+        if (Rows.Count != 0 || asOf == null)
+            Empty = "";
+        else if (HasMore)
+            Empty = "No matches so far. Load more to check older items.";
+        else if (Filter != null)
+            Empty = "No matching work in this destination.";
+        else if (Health.StartsWith("Some sources", StringComparison.Ordinal))
+            Empty = "No items from available sources.";
+        else
+            Empty = Section switch
             {
                 ActivitySection.History => "No previous activity yet.",
                 ActivitySection.Monitoring => "No active monitors.",

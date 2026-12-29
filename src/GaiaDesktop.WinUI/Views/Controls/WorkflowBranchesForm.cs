@@ -10,6 +10,8 @@ namespace GaiaDesktop.WinUI.Views.Controls;
 
 public sealed class WorkflowBranchesForm : StackPanel
 {
+    private const string InputKey = "input";
+
     private sealed record Branch(JsonObject Original, TextBox Id, WorkflowChildReferenceForm Child, WorkflowExpressionForm Input);
 
     private readonly List<Branch> rows = [];
@@ -34,7 +36,7 @@ public sealed class WorkflowBranchesForm : StackPanel
         {
             var index = 1;
             while (rows.Any(row => row.Id.Text == "branch-" + index)) index++;
-            Add(new JsonObject { ["id"] = "branch-" + index, ["input"] = new JsonObject { ["from"] = "input" } });
+            Add(new JsonObject { ["id"] = "branch-" + index, [InputKey] = new JsonObject { ["from"] = InputKey } });
         };
         Children.Add(add);
     }
@@ -43,7 +45,7 @@ public sealed class WorkflowBranchesForm : StackPanel
     {
         var id = new TextBox { Header = "Branch ID", Text = original["id"]?.ToString() ?? "" };
         var child = new WorkflowChildReferenceForm(original, catalog, token);
-        var input = new WorkflowExpressionForm("Branch input", null, original["input"], prior, true, inputSchema);
+        var input = new WorkflowExpressionForm("Branch input", null, original[InputKey], prior, true, inputSchema);
         var row = new Branch(original, id, child, input);
         rows.Add(row);
         var panel = new StackPanel { Spacing = 8 };
@@ -74,7 +76,7 @@ public sealed class WorkflowBranchesForm : StackPanel
             if (id.Length == 0 || !ids.Add(id)) throw new FormatException("Enter a unique ID for every branch.");
             var branch = row.Original.DeepClone().AsObject();
             branch["id"] = id;
-            branch["input"] = row.Input.Value();
+            branch[InputKey] = row.Input.Value();
             row.Child.Apply(branch);
             result.Add(branch);
         }

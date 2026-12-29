@@ -57,7 +57,10 @@ public sealed partial class AccountManagementPage : Page, IDisposable
         Fields.IsEnabled = false;
         Notice.IsOpen = false;
         try { await operation(ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The account page cancelled its pending operation.
+        }
         catch (Exception ex) { if (!ct.IsCancellationRequested) { Notice.Message = ex.Message; Notice.IsOpen = true; } }
         finally { _busy = false; Fields.IsEnabled = true; }
     }
@@ -78,7 +81,7 @@ public sealed partial class AccountManagementPage : Page, IDisposable
 
     private async void LoadKeys_Click(object sender, RoutedEventArgs e) => await Run(RefreshKeys);
 
-    private static string DateLabel(string? date) => DateTimeOffset.TryParse(date, out var value) ? value.LocalDateTime.ToString("g", System.Globalization.CultureInfo.CurrentCulture) : "Never";
+    private static string DateLabel(string? date) => DateTimeOffset.TryParse(date, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value.LocalDateTime.ToString("g", System.Globalization.CultureInfo.CurrentCulture) : "Never";
 
     private async Task RefreshKeys(CancellationToken ct)
     {

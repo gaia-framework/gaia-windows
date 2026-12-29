@@ -29,8 +29,8 @@ public sealed record DeskMessage(string Provider, string AccountId, string Messa
 
 public sealed partial class DeskViewModel
 {
-    public IEnumerable<DeskMessage> OriginalMessages => Review is { } review
-        ? DeskMessage.OriginalMessages(review.Item.Input).Where(CanRead) : [];
+    public IEnumerable<DeskMessage> OriginalMessages => Review is { } currentReview
+        ? DeskMessage.OriginalMessages(currentReview.Item.Input).Where(CanRead) : [];
 
     public string MailboxLabel
     {

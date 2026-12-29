@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.Models.Chat;
 
 public sealed class ToolInvocationReconciler
 {
+    private const string CompletedStatus = "completed";
+
     private readonly ConditionalWeakTable<MessageContentItem, Revision> _revisions = new();
 
     public bool IsTrackedInRun(MessageContentItem item, string runId) => _revisions.TryGetValue(item, out var revision) && revision.RunId == runId;
@@ -58,14 +60,18 @@ public sealed class ToolInvocationReconciler
         original.ContentItemId ??= update.ContentItemId;
         original.ToolId = string.IsNullOrWhiteSpace(update.ToolId) ? original.ToolId : update.ToolId;
         original.FunctionName = string.IsNullOrWhiteSpace(update.FunctionName) ? original.FunctionName : update.FunctionName;
-        var wasCompleted = original.Status == "completed";
+        var wasCompleted = original.Status == CompletedStatus;
         original.Status = update.Status ?? original.Status;
         original.DisplayArguments = MergeDetails(original.DisplayArguments, update.DisplayArguments);
         // A completion must not promote an earlier partial display payload into a live surface.
         if (Interactive.AnswerDocument.Completed(original))
         {
-            original.DisplayResult = wasCompleted && update.Status == null
-                ? original.DisplayResult : update.Status == "completed" ? update.DisplayResult : null;
+            if (wasCompleted && update.Status == null)
+                original.DisplayResult = original.DisplayResult;
+            else if (update.Status == CompletedStatus)
+                original.DisplayResult = update.DisplayResult;
+            else
+                original.DisplayResult = null;
             original.PendingApproval = update.PendingApproval;
         }
         else
@@ -89,7 +95,7 @@ public sealed class ToolInvocationReconciler
         if (next == "cancelled" && current is not ("started" or "requires_approval" or "approved"))
             return false;
 
-        if (current is "completed" or "failed" or "rejected" or "denied" or "cancelled")
+        if (current is CompletedStatus or "failed" or "rejected" or "denied" or "cancelled")
             return false;
 
         if (current is "approved" or "executing" && next is "rejected" or "denied")
@@ -104,7 +110,7 @@ public sealed class ToolInvocationReconciler
         "requires_approval" => 2,
         "approved" => 3,
         "executing" => 4,
-        "completed" or "failed" or "rejected" or "denied" or "cancelled" => 5,
+        CompletedStatus or "failed" or "rejected" or "denied" or "cancelled" => 5,
         _ => 0,
     };
 

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,6 +17,10 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string ApproveAction = "approve";
+    private const string EditDraftLabel = "Edit draft";
+    private const string EditRoutineLabel = "Edit routine";
+
     private async Task VerifyActivityBriefingAsync(INavigationService navigation)
     {
         var api = ServiceHost.Services.GetRequiredService<ActivityClient>();
@@ -47,17 +53,17 @@ internal sealed partial class IdentityPageSmoke
             Require(assignment.Revision == verified.Revision && assignment.Status == verified.Status,
                 "The assignment changed while opening the page.");
             await Shot(page, "assignment-detail.png");
-            var decision = assignment.Status switch { "review" => "approve", "completed" => "audit", _ => null };
+            var decision = assignment.Status switch { "review" => ApproveAction, "completed" => "audit", _ => null };
             if (decision != null && vm.CanAct && Desc<Button>(page).FirstOrDefault(button =>
                 button.IsEnabled && button.IsLoaded && button.DataContext is ActivityDecision { Warning: not null } choice &&
                 choice.Command == decision) is { } review)
             {
                 Invoke(review);
-                var preview = await Prompt(decision == "approve" ? "Review change" : "Check daily");
-                Require(preview.PrimaryButtonText == (decision == "approve" ? "Approve this change" : "Check daily"),
+                var preview = await Prompt(decision == ApproveAction ? "Review change" : "Check daily");
+                Require(preview.PrimaryButtonText == (decision == ApproveAction ? "Approve this change" : "Check daily"),
                     "Missing explicit confirmation.");
                 Require(preview.DefaultButton == ContentDialogButton.Close, "Approval must be an explicit choice.");
-                await Shot(preview, decision == "approve" ? "review-change.png" : "review-audit.png");
+                await Shot(preview, decision == ApproveAction ? "review-change.png" : "review-audit.png");
                 preview.Hide();
                 await Until(() => OpenDialog(frame) == null);
                 Trace("Viewed the exact confirmation and closed its review without approving.");
@@ -136,12 +142,12 @@ internal sealed partial class IdentityPageSmoke
             var target = vm.Briefing!.Routines.Single(row => row.Routine.Id == routineId);
             var recent = target.Recent[0];
             var snapshot = target.Routine.History!.First(entry => entry.Parameters?.Any(field =>
-                !string.IsNullOrWhiteSpace(field.Value)) == true);
+                !string.IsNullOrWhiteSpace(field.Value)) ?? false);
             var field = snapshot.Parameters!.First(item => !string.IsNullOrWhiteSpace(item.Value));
             if (target.Routine.Parameters is { Count: > 0 })
             {
-                Invoke(await Find(routines, "Edit routine", context => context is RoutineRow row && row.Routine.Id == routineId));
-                var editor = await Prompt("Edit routine");
+                Invoke(await Find(routines, EditRoutineLabel, context => context is RoutineRow row && row.Routine.Id == routineId));
+                var editor = await Prompt(EditRoutineLabel);
                 var invalidField = Desc<TextBox>(editor).First(box => box.AcceptsReturn);
                 var originalValue = invalidField.Text;
                 invalidField.Text = new string('x', 161);
@@ -259,12 +265,12 @@ internal sealed partial class IdentityPageSmoke
         Desc<CalendarDatePicker>(goalEditor).Single().Date = vm.Now.AddDays(7);
         await Shot(goalEditor, "objective.png");
         Accept(goalEditor);
-        await Ready(() => vm.Briefing?.State.Goals.Any(goal => goal.Title == title && goal.TargetAt != null) == true);
+        await Ready(() => vm.Briefing?.State.Goals.Any(goal => goal.Title == title && goal.TargetAt != null) ?? false);
         var goal = vm.Briefing!.State.Goals.First(g => g.Title == title);
         objectives.IsExpanded = true;
         bool MatchesGoal(object context) => context is ObjectiveRow row && row.Goal.Id == goal.Id;
         Invoke(await Find(objectives, "Plan next steps", MatchesGoal));
-        var draft = await Prompt("Edit draft");
+        var draft = await Prompt(EditDraftLabel);
         Require(vm.Briefing!.State.Plan?.GoalId == goal.Id && vm.Selected == null, "A draft started work or lost its objective.");
         // Simulate another device replacing the draft while the native review dialog remains open.
         var typed = Desc<TextBox>(draft).First(box => box.AcceptsReturn);
@@ -280,8 +286,8 @@ internal sealed partial class IdentityPageSmoke
             latest.Goals.Single(item => item.Id == goal.Id).AssignmentIds.Count == 0,
             "A stale submission applied to the replacement plan.");
         await Shot(page, "draft-conflict.png");
-        Invoke(await Find(pane, "Edit draft"));
-        draft = await Prompt("Edit draft");
+        Invoke(await Find(pane, EditDraftLabel));
+        draft = await Prompt(EditDraftLabel);
         Require(Desc<TextBox>(draft).First(box => box.AcceptsReturn).Text != "Stale notes",
             "Another plan inherited the discarded preview's edits.");
         Trace("A second device replaced the reviewed draft. Stale confirmation produced no proposal or write.");
@@ -313,7 +319,7 @@ internal sealed partial class IdentityPageSmoke
         Require((await api.GetAsync(id)).Steps.Single().Status == "confirmed", "Missing manual receipt.");
         await Shot(page, "completed.png");
         Invoke(await Find(page, "Replan"));
-        var successor = await Prompt("Edit draft");
+        var successor = await Prompt(EditDraftLabel);
         Require(vm.Briefing?.State.Plan is { Preserved.Count: 1 } next && next.SourceId == id,
             "A completed assignment lost its receipt during replanning.");
         await Shot(successor, "replan.png");
@@ -339,8 +345,8 @@ internal sealed partial class IdentityPageSmoke
         await Shot(page, "saved-routine.png");
         if (initial.Planning != null)
         {
-            Invoke(await Find(routines, "Edit routine", context => context is RoutineRow row && row.Routine.Title == routine));
-            var edit = await Prompt("Edit routine");
+            Invoke(await Find(routines, EditRoutineLabel, context => context is RoutineRow row && row.Routine.Title == routine));
+            var edit = await Prompt(EditRoutineLabel);
             var updatedTitle = routine + " updated";
             Desc<TextBox>(edit).Single(box => box.Header as string == "Routine name").Text = updatedTitle;
             Desc<ToggleSwitch>(edit).Single().IsOn = false;
@@ -358,7 +364,7 @@ internal sealed partial class IdentityPageSmoke
         }
 
         Invoke(await Find(routines, "Use routine", context => context is RoutineRow item && item.Routine.Title == routine));
-        var reuse = await Prompt("Edit draft");
+        var reuse = await Prompt(EditDraftLabel);
         Require(vm.Briefing?.State.Plan?.SourceId == id && vm.Briefing.State.Plan.Permission == "track",
             "Routine did not yield a new track-only draft.");
         await Shot(reuse, "routine-preview.png");

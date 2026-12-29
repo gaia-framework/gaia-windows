@@ -337,7 +337,7 @@ public sealed partial class WorkflowDiagram
         if (!LargeGraph)
         {
             foreach (var (source, wires) in smallWires)
-                foreach (var wire in wires) wire.StrokeThickness = source == selected ? 2.5 : 1.8;
+                foreach (var connection in wires) connection.StrokeThickness = source == selected ? 2.5 : 1.8;
             return;
         }
         if (selected is null || !routed.TryGetValue(selected, out var outgoing)) return;

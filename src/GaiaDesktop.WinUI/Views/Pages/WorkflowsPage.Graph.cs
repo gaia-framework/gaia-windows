@@ -17,6 +17,8 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class WorkflowsPage
 {
+    private const string LabelKey = "label";
+
     private async void EditGroup(object? sender, WorkflowDiagramRequest<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) => await Act(async token =>
     {
         if (!model.CanEdit) return;
@@ -34,7 +36,7 @@ public sealed partial class WorkflowsPage
         var members = group is null ? [] : WorkflowStepGroups.Members(group);
         members.IntersectWith(choices.Select(choice => choice.Id));
 
-        var editor = new WorkflowStepGroupDialog(id is null, group?["label"]?.ToString() ?? "", members, choices)
+        var editor = new WorkflowStepGroupDialog(id is null, group?[LabelKey]?.ToString() ?? "", members, choices)
         {
             RequestedTheme = ActualTheme,
             SecondaryButtonText = id is null ? "" : "Ungroup steps"
@@ -82,7 +84,7 @@ public sealed partial class WorkflowsPage
         var node = model.Node(id);
         if (!model.CanEdit)
         {
-            await Show(node["label"]?.ToString() ?? id, ReadText(WorkflowDraftEditor.Show(node)), null, null, token);
+            await Show(node[LabelKey]?.ToString() ?? id, ReadText(WorkflowDraftEditor.Show(node)), null, null, token);
             return;
         }
         if (await EditNodeFields(node, "Save step", token)) model.UpdateNode(id, node);
@@ -181,9 +183,9 @@ public sealed partial class WorkflowsPage
         var prior = WorkflowMappings.PriorOutputs(graph, before ?? node["id"]!.ToString(), model.Functions);
         if (node["kind"]?.ToString() != "tool")
         {
-            if (!node.ContainsKey("label")) node.Insert(0, "label", "");
+            if (!node.ContainsKey(LabelKey)) node.Insert(0, LabelKey, "");
             var confirmed = await EditFields("Configure " + node["kind"], node, verb, token, prior, graph["inputSchema"] as JsonObject);
-            if (string.IsNullOrWhiteSpace(node["label"]?.ToString())) node.Remove("label");
+            if (string.IsNullOrWhiteSpace(node[LabelKey]?.ToString())) node.Remove(LabelKey);
             return confirmed;
         }
         var editor = new Controls.WorkflowToolForm(node, model.Functions, prior, graph["inputSchema"] as JsonObject,

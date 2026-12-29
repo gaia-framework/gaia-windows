@@ -66,7 +66,10 @@ public sealed partial class AgentTeamDialog : ContentDialog, IDisposable
                 await model.PollAsync(token);
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The dialog closed while the initial request was in flight.
+        }
         finally
         {
             if (ReferenceEquals(polling, session)) polling = null;

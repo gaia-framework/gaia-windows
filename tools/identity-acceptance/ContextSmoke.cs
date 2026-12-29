@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -57,6 +59,9 @@ internal sealed partial class IdentityPageSmoke
 
     private sealed class ContextServer : HttpMessageHandler
     {
+        private const string ReleaseChatTitle = "Framework release";
+        private const string ReviewTitle = "Review SDK changes";
+
         public int Reads { get; private set; }
 
         public int Writes { get; private set; }
@@ -64,7 +69,7 @@ internal sealed partial class IdentityPageSmoke
         private const string Step = "sync demo/framework 0123456789abcdef0123456789abcdef01234567 main";
         public const string Check = "build demo/framework 0123456789abcdef0123456789abcdef01234567 SDK compatibility";
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var now = DateTimeOffset.UtcNow;
             var goal = "aaaabbbb-1111-4222-8333-000000000000";
@@ -82,7 +87,7 @@ internal sealed partial class IdentityPageSmoke
                 }
 
                 Reads++;
-                var data = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
+                var data = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
                 Require(data.GetProperty("revision").GetInt32() == 4, "Wrong preview revision.");
                 if (path.EndsWith("/advice", StringComparison.Ordinal))
                     Require(data.GetProperty("planId").GetString() == goal &&
@@ -99,7 +104,7 @@ internal sealed partial class IdentityPageSmoke
             }
 
             var outlook = new InsightOutlook("on_track", "The review fits before the release window.",
-                now.AddHours(4), now.AddMinutes(60), (InsightPlannedMilestone[])[new("Review SDK changes", 12, now, now.AddMinutes(12))],
+                now.AddHours(4), now.AddMinutes(60), (InsightPlannedMilestone[])[new(ReviewTitle, 12, now, now.AddMinutes(12))],
                 (string[])["The build passed."], [], "Review the SDK compatibility report.", []);
             object value = path switch
             {
@@ -113,7 +118,7 @@ internal sealed partial class IdentityPageSmoke
                 "/api/v1/me/insights/sources" => new { sources = Array.Empty<InsightSource>() },
                 "/api/v1/me/insights" => new InsightPage([], null),
                 "/api/v1/me/insights/continuity" => new InsightContinuity(4, true, true, false, false,
-                    (InsightGoal[])[new(goal, "Framework release", "active", (InsightMilestone[])[new("Review SDK changes", false, "") { Minutes = 12 }, new("pr demo/framework#2", false, "")], []),
+                    (InsightGoal[])[new(goal, ReleaseChatTitle, "active", (InsightMilestone[])[new(ReviewTitle, false, "") { Minutes = 12 }, new("pr demo/framework#2", false, "")], []),
                         new(other, "Downstream testing", "active", (InsightMilestone[])[new("Review downstream results", false, "")], []),
                         new("aaaabbbb-1111-4222-8333-999999999999",
                             "Review the release checklist and compatibility notes for each supported desktop and mobile operating system before publication",
@@ -121,10 +126,10 @@ internal sealed partial class IdentityPageSmoke
                     [], [], [])
                     {
                         ContextualPlanning = true,
-                        Situations = (InsightSituation[])[new(goal, "Framework release", "One milestone remains.", now, [], []) { Outlook = outlook }]
+                        Situations = (InsightSituation[])[new(goal, ReleaseChatTitle, "One milestone remains.", now, [], []) { Outlook = outlook }]
                     },
                 "/api/v1/me/insights/planning/next" => new InsightNextAction(4, now, 19, "recommended",
-                    new("Framework release", 12, "owner", "The review unblocks the Framework release.", goal, Step: "Review SDK changes"),
+                    new(ReleaseChatTitle, 12, "owner", "The review unblocks the Framework release.", goal, Step: ReviewTitle),
                     (string[])["Calendar coverage ends after your next meeting."]),
                 "/api/v1/me/insights/planning/scenario" => new InsightComparison(4, now,
                     "Move the Framework release to tomorrow.", outlook, outlook with
@@ -136,8 +141,8 @@ internal sealed partial class IdentityPageSmoke
                 "/api/v1/me/delegations/capabilities" => new DelegationCapabilities(true, "observe", false, 16),
                 "/api/v1/me/activity" => new ActivityFeed([], null, now, 0, 0, []),
                 "/api/v1/me/activity/continuity" => new ActivityContinuity(4, now, [], 0, [], "inbox", true,
-                    [], (ActivityRoutine[])[new(other, "Release checklist", (string[])["Review SDK changes"], 4) { Version = 1 }], [], [],
-                    Plan: new(goal, "Framework release",
+                    [], (ActivityRoutine[])[new(other, "Release checklist", (string[])[ReviewTitle], 4) { Version = 1 }], [], [],
+                    Plan: new(goal, ReleaseChatTitle,
                         (string[])[Step], [], [], [], "track"))
                     { ContextualAdvice = true, Planning = new(true, false, true, 1, 1) },
                 "/api/v1/me/delegations/advice" => new ActivityAdviceResult(4,
@@ -209,7 +214,7 @@ internal sealed partial class IdentityPageSmoke
 
         Require(next.DefaultButton == ContentDialogButton.Primary, "The time preview needs a keyboard default.");
         Invoke(ButtonFor(next, "Find a step"));
-        await Until(() => !vm.Busy && vm.Continuity?.Planning?.HasNext == true);
+        await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasNext ?? false));
         if (synthetic)
             Require(vm.Continuity?.Planning?.Next is { Focus: "Framework release", Title: "Review SDK changes" },
                 "The step must be the heading, with its goal shown once.");
@@ -259,7 +264,7 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => ((InsightPlanningEditor)form.DataContext).StartDate?.Date == tomorrow.Date);
         await Shot(comparison, "scenario-input.png");
         Invoke(ButtonFor(comparison, "Compare"));
-        await Until(() => !vm.Busy && vm.Continuity?.Planning?.HasComparison == true);
+        await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasComparison ?? false));
         Require(vm.Continuity!.Planning!.Comparison is { HasCurrent: true, HasProposed: true },
             "Both forecasts are expected for this fixture.");
         await Shot(surface, "forecast-wide.png");
@@ -271,7 +276,7 @@ internal sealed partial class IdentityPageSmoke
         await Shot(surface, "forecast-narrow.png");
         Trace("Compared forecasts side by side and stacked in light mode.");
         Invoke(ButtonFor(pane, "Close preview"));
-        await Until(() => vm.Continuity?.Planning?.HasResult == false);
+        await Until(() => !(vm.Continuity?.Planning?.HasResult ?? true));
         if (server == null)
         {
             var after = await insights.GetContinuityAsync();
@@ -279,7 +284,7 @@ internal sealed partial class IdentityPageSmoke
                 JsonSerializer.Serialize(baseline.Goals) == JsonSerializer.Serialize(after.Goals),
                 "A read-only forecast changed the owner's goals.");
             var memory = new Gaia.Sdk.Memories.MemoriesClient(transport, access, access, access);
-            Require((await memory.GetChatDefaultAsync()).WorkUpdatesSupported == true, "Missing work update control.");
+            Require((await memory.GetChatDefaultAsync()).WorkUpdatesSupported ?? false, "Missing work update control.");
             Trace("Verified unchanged goal data and revision, and the chat policy capability.");
             return;
         }

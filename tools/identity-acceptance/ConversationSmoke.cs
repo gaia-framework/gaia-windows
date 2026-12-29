@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Globalization;
 using System.Diagnostics;
@@ -22,6 +24,12 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string ContentFrameName = "ContentFrame";
+    private const string ConversationDraft = "Can we check the latest run?";
+    private const string ReleaseChatId = "release";
+    private const string ReleaseChatTitle = "Framework release";
+    private const string TodayChatId = "today";
+
     private static void ConfigureConversations(IServiceCollection services, Access access)
     {
         ConfigureContext(services, access);
@@ -45,11 +53,11 @@ internal sealed partial class IdentityPageSmoke
         {
             id, title, model = "GAIA", createdAt = new DateTimeOffset(2026, 12, day, 10, 0, 0, TimeSpan.Zero),
             summaryVersion = 1 + revision, pinRevision = revision, messagePagingSupported = true, fresh = id == "fresh",
-            pinnedAt = pinned && id == "release" ? "2026-12-22T10:00:00Z" : null,
-            latestMessageSequence = 100000, lastReadMessageSequence = id == "release" ? 99800 : 100000, hasUnread = id == "release"
+            pinnedAt = pinned && id == ReleaseChatId ? "2026-12-22T10:00:00Z" : null,
+            latestMessageSequence = 100000, lastReadMessageSequence = id == ReleaseChatId ? 99800 : 100000, hasUnread = id == ReleaseChatId
         };
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
             Require(uri.IsLoopback, "Unexpected remote request.");
@@ -57,11 +65,11 @@ internal sealed partial class IdentityPageSmoke
             var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
             if (request.Method == HttpMethod.Put && path.EndsWith("/release/pin", StringComparison.Ordinal))
             {
-                var body = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
+                var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
                 Require(body.GetProperty("pinRevision").GetInt32() == revision, "Wrong pin revision.");
                 pinned = body.GetProperty("pinned").GetBoolean();
                 revision++;
-                return Json(Chat("release", "Framework release", 15));
+                return Json(Chat(ReleaseChatId, ReleaseChatTitle, 15));
             }
 
             if (path.EndsWith("/read", StringComparison.Ordinal))
@@ -73,8 +81,8 @@ internal sealed partial class IdentityPageSmoke
             Require(request.Method == HttpMethod.Get, "Unexpected write.");
             if (path.EndsWith("/conversations", StringComparison.Ordinal))
             {
-                return Json(new[] { Chat("today", "Release planning", 22), Chat("fresh", "Dinner ideas", 21),
-                    Chat("android", "Release planning", 20), Chat("release", "Framework release", 15) });
+                return Json(new[] { Chat(TodayChatId, "Release planning", 22), Chat("fresh", "Dinner ideas", 21),
+                    Chat("android", "Release planning", 20), Chat(ReleaseChatId, ReleaseChatTitle, 15) });
             }
             if (path.EndsWith("/runs", StringComparison.Ordinal))
                 return Json(new { runs = Array.Empty<object>() });
@@ -87,18 +95,23 @@ internal sealed partial class IdentityPageSmoke
             var archive = path.Contains("/release/", StringComparison.Ordinal);
             if (archive)
             {
-                Require(query["sourceConversationId"] == "today" && query["answerMessageId"] == "m100000" &&
+                Require(query["sourceConversationId"] == TodayChatId && query["answerMessageId"] == "m100000" &&
                     query["aroundMessageId"] == "m250", "Wrong preview scope.");
                 PreviewReads++;
             }
 
             var limit = int.Parse(query["limit"]!, CultureInfo.InvariantCulture);
-            var end = archive ? 250 + limit / 2 :
-                query["before"] == null ? 100000 : int.Parse(query["before"]!, CultureInfo.InvariantCulture);
+            int end;
+            if (archive)
+                end = 250 + limit / 2;
+            else if (query["before"] == null)
+                end = 100000;
+            else
+                end = int.Parse(query["before"]!, CultureInfo.InvariantCulture);
             var messages = Enumerable.Range(end - limit + 1, limit).Select(sequence => new
             {
                 id = $"m{sequence}", sequence, role = sequence % 2 == 0 ? "assistant" : "user",
-                conversationId = archive ? "release" : "today",
+                conversationId = archive ? ReleaseChatId : TodayChatId,
                 content = new[] { new { type = "text", text = sequence switch
                 {
                     250 => "We agreed to ship the Framework SDK after the Windows compatibility run. Android has its own release checklist.",
@@ -109,8 +122,8 @@ internal sealed partial class IdentityPageSmoke
                     _ => sequence % 2 == 0 ? $"I’ve recorded the decision for milestone {sequence / 2:N0}." :
                         $"Save the release notes for milestone {(sequence + 1) / 2:N0}."
                 } } },
-                conversationSources = sequence == 100000 ? new[] { new { conversationId = "release", messageId = "m250",
-                    title = "Framework release", timestamp = "2026-12-21T18:00:00Z" } } : null
+                conversationSources = sequence == 100000 ? new[] { new { conversationId = ReleaseChatId, messageId = "m250",
+                    title = ReleaseChatTitle, timestamp = "2026-12-21T18:00:00Z" } } : null
             });
             return Json(new { messages, olderCursor = (end - limit).ToString(CultureInfo.InvariantCulture),
                 newerCursor = end == 100000 ? null : "newer", latestMessageSequence = 100000, atLatest = end == 100000 });
@@ -127,7 +140,7 @@ internal sealed partial class IdentityPageSmoke
         var chats = (ChatsPage)frame.Content;
         var handoff = chats.ViewModel.Chats.Single(row => row.Id == handoffId);
         chats.ViewModel.SelectedChat = handoff;
-        var content = (Frame)chats.FindName("ContentFrame");
+        var content = (Frame)chats.FindName(ContentFrameName);
         content.Navigate(typeof(ChatPage), handoff.ToDto());
         await Until(() => content.Content is ChatPage { IsLoaded: true } page &&
             page.ChatViewModel.Messages.Any(message => message.Role == "assistant"));
@@ -153,7 +166,7 @@ internal sealed partial class IdentityPageSmoke
             {
                 var timer = Stopwatch.StartNew();
                 var preview = await chat.ChatViewModel.PreviewSourceAsync(answer, source);
-                Require(preview?.Messages.Any(row => row.Id == source.MessageId && row.ConversationId == source.ConversationId) == true,
+                Require(preview?.Messages.Any(row => row.Id == source.MessageId && row.ConversationId == source.ConversationId) ?? false,
                     "Missing or mismatched voice source.");
                 var sequence = preview!.Messages.Single(row => row.Id == source.MessageId).Sequence;
                 Trace($"Voice source {++count} resolved at sequence {sequence} in a {preview.Messages.Count}-message preview in {timer.ElapsedMilliseconds}ms.");
@@ -212,7 +225,7 @@ internal sealed partial class IdentityPageSmoke
             vm.RecentChats.Contains(later) && !vm.PinnedChats.Contains(later), "Unexpected shared pin state.");
         Trace($"WinUI matched both Release conversations. Older pinned {earlier.IsPinned}, revision {earlier.PinRevision}, newer first by activity.");
 
-        var content = (Frame)chats.FindName("ContentFrame");
+        var content = (Frame)chats.FindName(ContentFrameName);
         vm.SelectedChat = later;
         content.Navigate(typeof(ChatPage), later.ToDto());
         await Until(() => content.Content is ChatPage { IsLoaded: true } page && page.ChatViewModel.Messages.Count > 0);
@@ -351,7 +364,7 @@ internal sealed partial class IdentityPageSmoke
         var vm = chats.ViewModel;
         var own = vm.Chats.Single(chat => chat.Id == desktop.Id);
         var archive = vm.Chats.Single(chat => chat.Id == atlas.Id);
-        var content = (Frame)chats.FindName("ContentFrame");
+        var content = (Frame)chats.FindName(ContentFrameName);
         vm.SelectedChat = own;
         await vm.TogglePinAsync(own);
         Require(own.IsPinned && vm.PinnedChats.Count(row => row.Id == own.Id) == 1 && !vm.RecentChats.Contains(own), "Pin failed.");
@@ -424,7 +437,7 @@ internal sealed partial class IdentityPageSmoke
         var chats = (ChatsPage)frame.Content;
         var vm = chats.ViewModel;
         var pinned = vm.PinnedChats.Single();
-        Require(pinned.HasUnread && vm.RecentChats.Count == 3 && vm.RecentChats[0].Id == "today", "Incorrect grouping.");
+        Require(pinned.HasUnread && vm.RecentChats.Count == 3 && vm.RecentChats[0].Id == TodayChatId, "Incorrect grouping.");
         Require(vm.RecentChats[0].DisplayTitle == "Release planning (2)" && vm.RecentChats[^1].DisplayTitle == "Release planning (1)",
             "Duplicate titles did not retain creation order.");
         var pinnedList = (ListView)chats.FindName("PinnedListView");
@@ -446,22 +459,22 @@ internal sealed partial class IdentityPageSmoke
         Require(vm.PinnedChats.Single() == pinned && pinned.HasUnread && !pinned.PinPending, "Pin changed receipt.");
         Trace("Pin and unpin preserved selection, unread and recent order.");
         var selected = vm.SelectedChat = vm.RecentChats[0];
-        var content = (Frame)chats.FindName("ContentFrame");
+        var content = (Frame)chats.FindName(ContentFrameName);
         content.Navigate(typeof(ChatPage), selected.ToDto());
         await Until(() => content.Content is ChatPage { IsLoaded: true } chat && chat.ChatViewModel.Messages.Count == 50);
         var page = (ChatPage)content.Content;
         var model = page.ChatViewModel;
-        model.UserInput = "Can we check the latest run?";
+        model.UserInput = ConversationDraft;
         var list = (ListView)page.FindName("ChatListView");
         await Until(() => list.IsEnabled && list.ContainerFromItem(model.Messages[^1]) != null);
         var answer = model.Messages[^1];
         Require(answer.PersistedSequence == 100000 && server.Pages == 1, "Initial read was not one tail page.");
         var source = Desc<HyperlinkButton>(list).Single(b => b.Tag == answer);
-        Require(AutomationProperties.GetName(source).Contains("Framework release", StringComparison.Ordinal), "Missing source name.");
+        Require(AutomationProperties.GetName(source).Contains(ReleaseChatTitle, StringComparison.Ordinal), "Missing source name.");
         await Until(() => source.TransformToVisual(list).TransformPoint(default).Y + source.ActualHeight <= list.ActualHeight + 1);
         var composer = (Control)page.FindName("InputTextBox");
         Require(composer.Focus(FocusState.Keyboard) && !await InvokePinShortcutAsync(chats), "Pin shortcut took over the composer.");
-        Require(model.UserInput == "Can we check the latest run?" && !selected.IsPinned, "Composer shortcut changed the chat.");
+        Require(model.UserInput == ConversationDraft && !selected.IsPinned, "Composer shortcut changed the chat.");
         Trace("Focused composer ignored the pin shortcut without losing the draft.");
 
         await Shot(surface, "chats-dark.png");
@@ -469,21 +482,21 @@ internal sealed partial class IdentityPageSmoke
         surface.RequestedTheme = ElementTheme.Light;
         await Shot(surface, "chats-light.png");
         ((IInvokeProvider)new HyperlinkButtonAutomationPeer(source).GetPattern(PatternInterface.Invoke)).Invoke();
-        await Until(() => OpenDialog(frame)?.Title as string == "Framework release");
+        await Until(() => OpenDialog(frame)?.Title as string == ReleaseChatTitle);
         var dialog = OpenDialog(frame)!;
         await Shot(dialog, "source-preview.png");
         Invoke(Desc<Button>(dialog).Single(b => b.Content as string == "Show context"));
         await Until(() => server.PreviewReads == 2 && dialog.PrimaryButtonText == "");
         await Shot(dialog, "source-context.png");
         var events = ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Events.IEventAggregator>();
-        events.PublishChatUpdated(new() { Conversation = new() { Id = "release", Fresh = true } });
+        events.PublishChatUpdated(new() { Conversation = new() { Id = ReleaseChatId, Fresh = true } });
         await Until(() => dialog.Title as string == "Source unavailable" && !answer.HasConversationSources);
         Require(!Desc<TextBlock>(dialog).Any(text => text.Text.Contains("compatibility run", StringComparison.Ordinal)),
             "Changing the origin to Fresh left an excerpt in the open dialog.");
         Trace("A Fresh source update cleared the open preview and the source link.");
         dialog.Hide();
         await Until(() => OpenDialog(frame) == null);
-        Require(model.UserInput == "Can we check the latest run?" && pinned.HasUnread && server.Receipts == 0, "Preview changed draft or read state.");
+        Require(model.UserInput == ConversationDraft && pinned.HasUnread && server.Receipts == 0, "Preview changed draft or read state.");
         Trace("Read-only source m250 opened from m100000, draft retained and zero receipts.");
         list.ScrollIntoView(model.Messages[0], ScrollIntoViewAlignment.Leading);
         await Task.Delay(300);
@@ -499,7 +512,7 @@ internal sealed partial class IdentityPageSmoke
         await Shot(surface, "earlier.png");
         Invoke((Button)page.FindName("JumpLatest"));
         await Until(() => model.Messages.Count == 50 && !model.ShowJumpToLatest);
-        Require(model.Messages[^1].Id == "m100000" && model.UserInput == "Can we check the latest run?", "Jump lost the draft or latest reply.");
+        Require(model.Messages[^1].Id == "m100000" && model.UserInput == ConversationDraft, "Jump lost the draft or latest reply.");
         Require(!model.Messages[^1].HasConversationSources, "Reloading a page restored a Fresh source.");
         Trace("Bounded at 200 saved rows after four prepends. Jump to latest restored the draft and m100000 without the revoked source.");
         Require(server.LegacyReads == 0 && server.Receipts == 0, "Unexpected full read or receipt.");
@@ -516,7 +529,7 @@ internal sealed partial class IdentityPageSmoke
         group.IsExpanded = false;
         await Shot(surface, "compact-recent.png");
         Require(recentList.ActualHeight > 0 && vm.SelectedChat == selected &&
-            model.UserInput == "Can we check the latest run?", "Compact sidebar affected the current chat.");
+            model.UserInput == ConversationDraft, "Compact sidebar affected the current chat.");
         group.IsExpanded = true;
         vm.IsChatsPaneOpen = false;
         await Shot(surface, "compact-chat.png");

@@ -12,7 +12,7 @@ namespace GaiaDesktop.Services.WinUI.Authentication
     {
         private static readonly byte[] AdditionalEntropy = Encoding.UTF8.GetBytes("GaiaFrameworkDesktop.TokenStorage.v1");
 
-        private readonly object _syncRoot = new();
+        private readonly global::System.Threading.Lock _syncRoot = new();
         private readonly ILogger<TokenStorageService> _logger;
         private readonly string _authStatePath;
 

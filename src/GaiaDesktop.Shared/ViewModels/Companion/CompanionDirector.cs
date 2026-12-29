@@ -8,6 +8,9 @@ namespace GaiaDesktop.Shared.ViewModels.Companion;
 /// <summary>One optional, cancellable direction stream per call or visible chat. Never blocks playback or chat.</summary>
 public sealed class CompanionDirector(ICompanionDirectionService service) : IDisposable
 {
+    private const string AssistantRole = "assistant";
+    private const string DialogueMode = "dialogue";
+
     private readonly List<CompanionPose> recent = [];
     private readonly HashSet<string> used = [];
     private CancellationTokenSource? pending;
@@ -77,9 +80,14 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             run = id;
         }
 
-        if (waiting) used.Add("dialogue");
-        var action = waiting ? "approval" : allowDialogue && !used.Contains("dialogue") && now - changed < 9500
-            ? "dialogue" : tool;
+        if (waiting) used.Add(DialogueMode);
+        string? action;
+        if (waiting)
+            action = "approval";
+        else if (allowDialogue && !used.Contains(DialogueMode) && now - changed < 9500)
+            action = DialogueMode;
+        else
+            action = tool;
         if (action != observed)
         {
             observed = action;
@@ -88,10 +96,10 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
 
         if (action == null || used.Contains(action) || now - lastRequest < 2400
             || action is "tool" or "researching" && (used.Contains("tool") || used.Contains("researching"))
-            || now - taskChanged < (waiting ? 450 : action == "dialogue" ? 650 : 1400)) return;
+            || now - taskChanged < ((waiting, action) switch { (true, _) => 450, (_, DialogueMode) => 650, _ => 1400 })) return;
 
         used.Add(action);
-        var dialogue = action == "dialogue";
+        var dialogue = action == DialogueMode;
         _ = RequestAsync(false, id, new
         {
             style = preferences.StyleName,
@@ -196,7 +204,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         {
             speaking = revision;
             lastSpoken = now;
-            answering = current.Speaker == "assistant";
+            answering = current.Speaker == AssistantRole;
         }
 
         // Keep the caller turn stable even if the assistant starts before the final revision.
@@ -217,15 +225,19 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
                 changed = now;
                 waitingForScene = !renderReady;
             }
-            if (current?.Speaker == "assistant") replyAt ??= now;
+            if (current?.Speaker == AssistantRole) replyAt ??= now;
         }
 
         // Re-entering attend interrupts a sequence. A quiet gap in playout isn't a new turn.
         var lastAudio = Interlocked.Read(ref audibleAt);
         var audible = !call.OutputMuted && lastAudio > 0 && now - lastAudio < 270;
         if (audible) answering = true;
-        Phase = audible || answering && current?.Speaker == "assistant" && now - lastSpoken < 1250
-            ? "speaking" : answering ? "idle" : "attend";
+        if (audible || answering && current?.Speaker == AssistantRole && now - lastSpoken < 1250)
+            Phase = "speaking";
+        else if (answering)
+            Phase = "idle";
+        else
+            Phase = "attend";
 
         if (!renderReady)
         {
@@ -250,7 +262,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             lastUser = user.Id;
             var start = Math.Max(firstCaption, caller - 3);
             var lines = entries.Skip(start).Take(caller - start + 1)
-                .Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
+                .Where(item => item.Speaker is "user" or AssistantRole && !string.IsNullOrWhiteSpace(item.Text))
                 .Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
             _ = RequestAsync(true, call.SessionId, new
             {
@@ -267,8 +279,15 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         if (task == null) return;
 
         var tool = task.Content.LastOrDefault(item => item.IsTool)?.Item;
-        var activity = task.PendingApproval ? "approval" : task.Active ? ToolActivity(tool?.Status, tool?.FunctionName) ?? "working"
-            : task.Status is "completed" or "cancelled" or "failed" ? task.Status : null;
+        string? activity;
+        if (task.PendingApproval)
+            activity = "approval";
+        else if (task.Active)
+            activity = ToolActivity(tool?.Status, tool?.FunctionName) ?? "working";
+        else if (task.Status is "completed" or "cancelled" or "failed")
+            activity = task.Status;
+        else
+            activity = null;
         if (task.Active && !task.NeedsAttention && Phase != "speaking") Phase = "busy";
         if (activity == null) return;
         var key = task.RunId + "/" + activity;

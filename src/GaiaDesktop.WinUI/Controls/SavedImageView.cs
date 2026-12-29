@@ -236,7 +236,10 @@ public sealed class SavedImageView : UserControl
             using var dialog = new Views.Dialogs.MediaLayerDialog(media, choices, documentId) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
             await dialog.ShowAsync();
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The image selection changed while loading its layers.
+        }
         catch (Exception)
         {
             if (!_loaded || Media?.MediaId != id) return;
@@ -462,7 +465,10 @@ public sealed class SavedImageView : UserControl
             SelectionBitmap.Tint(bitmap, gray, new byte[width * height * 4]);
             _selectionBrush.ImageSource = bitmap;
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // A different image now owns the selection.
+        }
         catch (Exception)
         {
             if (cancellation.IsCancellationRequested || !Equals(selection, Media?.EditSelection))
@@ -731,6 +737,7 @@ public sealed class SavedImageView : UserControl
         }
         catch (OperationCanceledException)
         {
+            // Dismissing the file picker cancels saving.
         }
         catch (Exception)
         {

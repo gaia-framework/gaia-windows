@@ -83,8 +83,12 @@ public sealed partial class InsightsPage : Page, IDisposable
             position = null;
         }
 
-        var tab = position?.Tab ?? (visit?.GoalId != null ? InsightTab.Continuity :
-            visit?.Settings == true ? InsightTab.Settings : InsightTab.Inbox);
+        var tab = position?.Tab ?? (visit switch
+        {
+            { GoalId: not null } => InsightTab.Continuity,
+            { Settings: true } => InsightTab.Settings,
+            _ => InsightTab.Inbox
+        });
         await LoadAsync(tab, visit?.Scope ?? new(), position?.Id ?? visit?.InsightId ?? target);
         if (visit?.Delivery == true && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Settings)
             FocusSettingsSection("Delivery");
@@ -300,7 +304,13 @@ public sealed partial class InsightsPage : Page, IDisposable
         Detail.Padding = split ? new Thickness(20, 0, 0, 0) : default;
         InboxPanel.Visibility = Visible(split || !detail);
         var width = split ? (Workspace.ActualWidth - Workspace.Padding.Left) / 2.2 : Workspace.ActualWidth;
-        var compact = width < (viewModel.CanUseContinuity ? 742 : viewModel.CanReview ? 550 : 390);
+        var compactThreshold = viewModel switch
+        {
+            { CanUseContinuity: true } => 742,
+            { CanReview: true } => 550,
+            _ => 390
+        };
+        var compact = width < compactThreshold;
         Tabs.Visibility = Visible(!compact);
         CompactTabs.Visibility = Visible(compact);
         ReviewTab.Visibility = QuietTab.Visibility = CompactReview.Visibility = CompactQuiet.Visibility = Visible(viewModel.CanReview);

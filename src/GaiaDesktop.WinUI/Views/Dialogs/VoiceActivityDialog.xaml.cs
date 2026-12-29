@@ -40,7 +40,12 @@ public sealed partial class VoiceActivityDialog : ContentDialog
         var active = System.Linq.Enumerable.Where(owner.Tasks, task => task.Active);
         var choices = System.Linq.Enumerable.ToArray(active);
         TaskList.SelectedItem = System.Linq.Enumerable.FirstOrDefault(owner.Tasks, task => task.RunId == preferredRunId)
-            ?? (choices.Length == 1 ? choices[0] : owner.Tasks.Count == 1 ? owner.Tasks[0] : null);
+            ?? (choices.Length switch
+            {
+                1 => choices[0],
+                _ when owner.Tasks.Count == 1 => owner.Tasks[0],
+                _ => null
+            });
         Resize();
     }
 
@@ -140,7 +145,12 @@ public sealed partial class VoiceActivityDialog : ContentDialog
         TaskList.Visibility = showList ? Visibility.Visible : Visibility.Collapsed;
         TaskDivider.Visibility = wide && showList && selected != null ? Visibility.Visible : Visibility.Collapsed;
         DetailScroller.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
-        ListColumn.Width = !showList ? new GridLength(0) : selected == null ? new GridLength(1, GridUnitType.Star) : new GridLength(240);
+        if (!showList)
+            ListColumn.Width = new GridLength(0);
+        else if (selected == null)
+            ListColumn.Width = new GridLength(1, GridUnitType.Star);
+        else
+            ListColumn.Width = new GridLength(240);
         DetailColumn.Width = selected == null ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         BackButton.Visibility = !wide && selected != null && owner.Tasks.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     }

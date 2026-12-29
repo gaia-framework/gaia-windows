@@ -105,7 +105,13 @@ public sealed partial class AgentTeamSettingsControl : UserControl
     {
         if (settings == null || syncing) return;
         syncing = true;
-        var index = !DelegationEnabled ? 0 : settings.UseTeam ? 2 : 1;
+        int index;
+        if (!DelegationEnabled)
+            index = 0;
+        else if (settings.UseTeam)
+            index = 2;
+        else
+            index = 1;
         TeamOption.Visibility = settings.Available || index == 2 ? Visibility.Visible : Visibility.Collapsed;
         TeamOption.IsEnabled = settings.Available;
         ModePicker.SelectedIndex = index;

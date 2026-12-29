@@ -4,7 +4,7 @@ using Gaia.Sdk.Contracts.Models.Model;
 
 namespace GaiaDesktop.Shared.Models.Settings
 {
-    public class UserSettings
+    public static class UserSettings
     {
         public const string SessionDeviceId = "SessionDeviceId";
         public const string LocalAgentAccessMode = "LocalAgentAccessMode";

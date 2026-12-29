@@ -11,6 +11,8 @@ namespace GaiaDesktop.WinUI.Controls;
 /// <summary>Resolves embedded TextMate grammars on demand and emits palette-independent syntax categories.</summary>
 internal sealed class MarkdownGrammarRegistry : IGrammarRepository, IThemeProvider
 {
+    private const string EntityScope = "entity";
+
     // A compiled grammar owns its cloned rules. Share raw sources for embedded
     // languages without retaining another complete grammar graph after collection.
     private readonly Dictionary<string, WeakReference<IRawGrammar>> _sources = new(StringComparer.Ordinal);
@@ -87,9 +89,12 @@ internal sealed class MarkdownGrammarRegistry : IGrammarRepository, IThemeProvid
 
         // The package's older shell grammar leaves external commands unscoped.
         // The pinned VS Code shell grammar also recognizes arbitrary CLI names.
-        using var stream = scopeName == "source.shell"
-            ? typeof(MarkdownGrammarRegistry).Assembly.GetManifestResourceStream("GaiaDesktop.Grammars.Shell")
-            : Catalog.Resources.TryGetValue(scopeName, out var resource) ? Catalog.GrammarAssembly.GetManifestResourceStream(resource) : null;
+        using var stream = scopeName switch
+        {
+            "source.shell" => typeof(MarkdownGrammarRegistry).Assembly.GetManifestResourceStream("GaiaDesktop.Grammars.Shell"),
+            _ when Catalog.Resources.TryGetValue(scopeName, out var resource) => Catalog.GrammarAssembly.GetManifestResourceStream(resource),
+            _ => null
+        };
         if (stream is null)
         {
             return null;
@@ -185,11 +190,11 @@ internal sealed class MarkdownGrammarRegistry : IGrammarRepository, IThemeProvid
             "support" when detail.StartsWith("type.property-name") => MarkdownSyntaxKind.Property,
             "support" when detail.StartsWith("function") => MarkdownSyntaxKind.Function,
             "support" when detail.StartsWith("type") || detail.StartsWith("class") => MarkdownSyntaxKind.Type,
-            "entity" when detail.StartsWith("name.command") || detail.StartsWith("name.function") => MarkdownSyntaxKind.Function,
-            "entity" when detail.StartsWith("name.type") || detail.StartsWith("name.class") => MarkdownSyntaxKind.Type,
-            "entity" when detail.StartsWith("name.variable") => MarkdownSyntaxKind.Variable,
-            "entity" when detail.StartsWith("other.attribute-name") => MarkdownSyntaxKind.Property,
-            "entity" when detail.StartsWith("name.section") => MarkdownSyntaxKind.Keyword,
+            EntityScope when detail.StartsWith("name.command") || detail.StartsWith("name.function") => MarkdownSyntaxKind.Function,
+            EntityScope when detail.StartsWith("name.type") || detail.StartsWith("name.class") => MarkdownSyntaxKind.Type,
+            EntityScope when detail.StartsWith("name.variable") => MarkdownSyntaxKind.Variable,
+            EntityScope when detail.StartsWith("other.attribute-name") => MarkdownSyntaxKind.Property,
+            EntityScope when detail.StartsWith("name.section") => MarkdownSyntaxKind.Keyword,
             "meta" when detail.StartsWith("object-literal.key") => MarkdownSyntaxKind.Property,
             "markup" when detail.StartsWith("heading") => MarkdownSyntaxKind.Keyword,
             "markup" when detail.StartsWith("inline.raw") => MarkdownSyntaxKind.String,

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -105,7 +107,7 @@ internal sealed partial class IdentityPageSmoke
                 await ApplyChoiceAsync();
             Require((await client.GetContinuityAsync()).SmartCatchUp, "Could not enable Smart catch up.");
             Trace("Confirmed Smart catch up and the current destination through the SDK.");
-            if (vm.Continuity?.Groups.Any(group => group.Links.Count > 0) == true)
+            if (vm.Continuity?.Groups.Any(group => group.Links.Count > 0) ?? false)
             {
                 var link = Desc<HyperlinkButton>(pane).First(button => button.DataContext is InsightRelatedItem);
                 ((IInvokeProvider)new HyperlinkButtonAutomationPeer(link).GetPattern(PatternInterface.Invoke)).Invoke();

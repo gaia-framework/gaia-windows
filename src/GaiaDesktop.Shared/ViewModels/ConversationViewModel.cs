@@ -79,7 +79,19 @@ namespace GaiaDesktop.Shared.ViewModels
         public bool CanPin => PinRevision.HasValue && Source is not ("subagent" or "worker");
         public bool IsPinned => CanPin && PinnedAt.HasValue;
         public bool CanChangePin => CanPin && !PinPending;
-        public string PinLabel => PinPending ? "Saving…" : IsPinned ? "Unpin chat" : "Pin chat";
+        public string PinLabel
+        {
+            get
+            {
+                if (PinPending)
+                    return "Saving…";
+
+                if (IsPinned)
+                    return "Unpin chat";
+
+                return "Pin chat";
+            }
+        }
 
         private void OnPinEligibilityChanged()
         {

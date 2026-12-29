@@ -161,8 +161,12 @@ public sealed partial class MusicComposerDialog : ContentDialog, IDisposable
         var choices = _tracks.Where(_composer.Accepts).ToList();
         Library.ItemsSource = choices;
         Library.SelectedItem = choices.Find(item => item.Id == selected?.Id);
-        Library.PlaceholderText = _loading ? "Loading tracks…" : choices.Count == 0
-            ? "No matching tracks" : "Choose from library…";
+        if (_loading)
+            Library.PlaceholderText = "Loading tracks…";
+        else if (choices.Count == 0)
+            Library.PlaceholderText = "No matching tracks";
+        else
+            Library.PlaceholderText = "Choose from library…";
         Library.IsEnabled = choices.Count > 0;
         EmptySources.Visibility = Show(!_loading && _listed && choices.Count == 0 && _cursor == null);
         EmptySources.Text = _composer.Task == MusicTask.Edit

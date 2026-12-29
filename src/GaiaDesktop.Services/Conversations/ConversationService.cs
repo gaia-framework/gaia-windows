@@ -10,6 +10,9 @@ namespace GaiaDesktop.Services.Conversations
 {
     public class ConversationService : IConversationService, IConversationRecallNotifications
     {
+        private const string TaskResultType = "task_result";
+        private const string ToolInvocationType = "tool_invocation";
+
         public event EventHandler<bool>? RecallAvailabilityChanged;
 
         private readonly IConversationsClient _conversationsClient;
@@ -134,9 +137,9 @@ namespace GaiaDesktop.Services.Conversations
 
         private async Task RecoverVoiceTaskStatusAsync(string conversationId, List<ChatMessage> messages, CancellationToken token)
         {
-            if (_runsClient != null && messages.Any(message => message.Voice?.Kind == "task_result" && message.Content.Any(item => item.Type == "tool_invocation" && item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled"))))
+            if (_runsClient != null && messages.Any(message => message.Voice?.Kind == TaskResultType && message.Content.Any(item => item.Type == ToolInvocationType && item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled"))))
             {
-                var pendingTools = messages.Where(message => message.Voice?.Kind == "task_result").SelectMany(message => message.Content).Where(item => item.Type == "tool_invocation" && item.Status == "requires_approval");
+                var pendingTools = messages.Where(message => message.Voice?.Kind == TaskResultType).SelectMany(message => message.Content).Where(item => item.Type == ToolInvocationType && item.Status == "requires_approval");
 
                 foreach (var tool in pendingTools)
                     tool.ApprovalStatusUnavailable = true;
@@ -148,17 +151,17 @@ namespace GaiaDesktop.Services.Conversations
 
                     foreach (var run in runs.Where(run => run.ConversationId == conversationId))
                     {
-                        var known = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
+                        var known = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == TaskResultType);
 
-                        foreach (var tool in known?.Content.Where(item => item.Type == "tool_invocation") ?? [])
+                        foreach (var tool in known?.Content.Where(item => item.Type == ToolInvocationType) ?? [])
                             tool.ApprovalStatusUnavailable = false;
                     }
 
                     foreach (var run in runs.Where(run => run.ConversationId == conversationId && run.Status is "completed" or "failed" or "cancelled"))
                     {
-                        var message = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
+                        var message = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == TaskResultType);
 
-                        foreach (var tool in message?.Content.Where(item => item.Type == "tool_invocation") ?? [])
+                        foreach (var tool in message?.Content.Where(item => item.Type == ToolInvocationType) ?? [])
                             tool.TerminalTaskStatus = run.Status;
                     }
                 }

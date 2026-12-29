@@ -11,6 +11,10 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class ActivityPage
 {
+    private const string AuthorizeAction = "authorize";
+    private const string ReleaseAction = "release";
+    private const string SelectedScope = "selected";
+
     private static TextBlock Note(string text, bool strong = false) => new()
     {
         Text = text,
@@ -33,8 +37,12 @@ public sealed partial class ActivityPage
             PrimaryButtonText = primary,
             CloseButtonText = close,
             SecondaryButtonText = edit == null ? "" : secondary,
-            DefaultButton = defaultToClose ? ContentDialogButton.Close :
-                validate == null ? ContentDialogButton.None : ContentDialogButton.Primary,
+            DefaultButton = (defaultToClose, validate) switch
+            {
+                (true, _) => ContentDialogButton.Close,
+                (_, null) => ContentDialogButton.None,
+                _ => ContentDialogButton.Primary
+            },
             RequestedTheme = ActualTheme,
             Content = new ScrollViewer
             {
@@ -70,7 +78,7 @@ public sealed partial class ActivityPage
         var warning = reviewed.Frozen
             ? "Allow new changes to be approved for this account again. Each change still needs your review."
             : "Block new approvals on every device and revoke pending reminder and release permissions. Monitoring and checks will continue. Already dispatched work may still finish.";
-        if (await ShowAsync(vm.PolicyAction, Note(warning), vm.PolicyAction, "Cancel", defaultToClose: true))
+        if (await ShowAsync(vm.PolicyAction, Note(warning), vm.PolicyAction, CancelLabel, defaultToClose: true))
         {
             await vm.SetFrozenAsync(reviewed, token);
             Render();
@@ -119,7 +127,7 @@ public sealed partial class ActivityPage
             if (vm.Proposal is not { } plan)
                 return;
 
-            var action = plan.Permission is "selected" or "release" ? "authorize" : "start";
+            var action = plan.Permission is SelectedScope or ReleaseAction ? AuthorizeAction : "start";
             if (!plan.Actions.Contains(action) || !vm.Allows(plan, action))
             {
                 await ShowAsync("Plan unavailable", Note(plan.Detail));
@@ -129,8 +137,8 @@ public sealed partial class ActivityPage
             var revise = false;
             var label = plan.Permission switch
             {
-                "selected" => "Authorize once",
-                "release" => "Authorize release",
+                SelectedScope => "Authorize once",
+                ReleaseAction => "Authorize release",
                 _ => "Start"
             };
             if (await ShowAsync("Review assignment", Review(plan), label, "Review later",
@@ -180,9 +188,9 @@ public sealed partial class ActivityPage
         string[] Available() => ActivityDraft.Permissions(vm.Capabilities)
             .Where(p => p switch
             {
-                "selected" => draft.Replaces == null &&
+                SelectedScope => draft.Replaces == null &&
                     destination.SelectedItem is ActivityDestination { ProjectId: null, AssistantId: null },
-                "release" => draft.Replaces == null,
+                ReleaseAction => draft.Replaces == null,
                 _ => true
             })
             .ToArray();
@@ -203,11 +211,11 @@ public sealed partial class ActivityPage
             {
                 "prepare" => "Prepare a private report or dependency diff without publishing changes.",
                 "review" => "Ask you to approve each supported change before it runs.",
-                "selected" => "End with one remind step. After authorization, GAIA can schedule it when all checks pass. No other changes are allowed.",
-                "release" => "Review the plan once. Include at least one GitHub action and use automatic checks only. GAIA can run each listed action once.",
+                SelectedScope => "End with one remind step. After authorization, GAIA can schedule it when all checks pass. No other changes are allowed.",
+                ReleaseAction => "Review the plan once. Include at least one GitHub action and use automatic checks only. GAIA can run each listed action once.",
                 _ => "Check progress without making changes."
             };
-            if (selected is "prepare" or "review" or "release")
+            if (selected is "prepare" or "review" or ReleaseAction)
                 explanation.Text += " Patches pin direct dependency ranges to exact versions and may query the public npm registry.";
         }
 
@@ -294,17 +302,17 @@ public sealed partial class ActivityPage
         void ShowOptions()
         {
             var selected = choices.ElementAtOrDefault(permission.SelectedIndex);
-            steps.PlaceholderText = selected == "release"
+            steps.PlaceholderText = selected == ReleaseAction
                 ? "Choose a format from Available release actions"
                 : "pr owner/repo#123\nCheck the release notes";
-            appointment.Visibility = Show(selected != "release" &&
+            appointment.Visibility = Show(selected != ReleaseAction &&
                 destination.SelectedItem is ActivityDestination { ProjectId: null, AssistantId: null });
-            var changes = selected is "review" or "release";
-            releaseActions.Visibility = Show(changes && releaseActions.Content != null);
-            readBuilder.Visibility = Show(!changes && selected != "selected");
-            writeBuilder.Visibility = Show(changes);
-            budget.Visibility = Show(changes || selected == "selected");
-            draftPullRequest.Visibility = Show(changes && vm.Capabilities is { Drafts: true, MaxSteps: >= 2 } &&
+            var hasChanges = selected is "review" or ReleaseAction;
+            releaseActions.Visibility = Show(hasChanges && releaseActions.Content != null);
+            readBuilder.Visibility = Show(!hasChanges && selected != SelectedScope);
+            writeBuilder.Visibility = Show(hasChanges);
+            budget.Visibility = Show(hasChanges || selected == SelectedScope);
+            draftPullRequest.Visibility = Show(hasChanges && vm.Capabilities is { Drafts: true, MaxSteps: >= 2 } &&
                 ActivityDraft.DraftTarget(steps.Text) != null);
         }
 
@@ -350,7 +358,7 @@ public sealed partial class ActivityPage
             return error.Text.Length == 0;
         }
 
-        var accepted = await ShowAsync("Delegate", panel, "Review plan", "Cancel", Valid);
+        var accepted = await ShowAsync("Delegate", panel, "Review plan", CancelLabel, Valid);
         await picker.CancelAsync();
         if (!accepted || ReadDraft() is not { } next)
             return null;
@@ -382,8 +390,12 @@ public sealed partial class ActivityPage
             var source = ActivityDraft.DraftTarget(steps.Text);
             var target = destination.Text.Trim();
             add.IsEnabled = source != null && ActivityDraft.ValidBase(source, target);
-            preview.Text = add.IsEnabled ? $"{source} {target}" :
-                target.Length == 0 ? "" : "Enter a different, valid branch name.";
+            if (add.IsEnabled)
+                preview.Text = $"{source} {target}";
+            else if (target.Length == 0)
+                preview.Text = "";
+            else
+                preview.Text = "Enter a different, valid branch name.";
         }
 
         destination.TextChanged += (_, _) => Update();
@@ -448,9 +460,9 @@ public sealed partial class ActivityPage
         panel.Children.Add(Note(plan.Objective, true));
         panel.Children.Add(Note(row.Destination));
         panel.Children.Add(Note(row.Terms));
-        if (plan.Permission == "selected" && plan.Status == "proposed")
-            panel.Children.Add(Note(ActivityDecision.For("authorize")!.Warning!, true));
-        if (plan.Permission == "release" && plan.Status == "proposed")
+        if (plan.Permission == SelectedScope && plan.Status == "proposed")
+            panel.Children.Add(Note(ActivityDecision.For(AuthorizeAction)!.Warning!, true));
+        if (plan.Permission == ReleaseAction && plan.Status == "proposed")
             panel.Children.Add(Note(ReleaseOperation.Warning, true));
         if (plan.Replaces is { } prior)
             panel.Children.Add(Note($"Replaces paused revision {prior.Revision}. Starting stops the previous assignment.", true));
@@ -509,15 +521,15 @@ public sealed partial class ActivityPage
         if (choice.Warning != null)
         {
             var panel = Review(reviewed, choice.Command is "confirm" or "approve" or "reject");
-            if (choice.Command != "authorize")
+            if (choice.Command != AuthorizeAction)
                 panel.Children.Insert(0, Note(choice.Warning, true));
             var confirm = choice.Command switch
             {
-                "authorize" when reviewed.Permission == "release" => "Authorize release",
+                AuthorizeAction when reviewed.Permission == ReleaseAction => "Authorize release",
                 "approve" => "Approve this change",
                 _ => choice.Label
             };
-            if (!await ShowAsync(choice.Label, panel, confirm, "Cancel", defaultToClose: true))
+            if (!await ShowAsync(choice.Label, panel, confirm, CancelLabel, defaultToClose: true))
                 return;
         }
 
@@ -541,7 +553,7 @@ public sealed partial class ActivityPage
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(Note("Open an assignment from another device signed into this account. No approvals are transferred."));
         panel.Children.Add(input);
-        if (await ShowAsync("Continue here", panel, "Open assignment", "Cancel",
+        if (await ShowAsync("Continue here", panel, "Open assignment", CancelLabel,
             () => !string.IsNullOrWhiteSpace(input.Text)))
         {
             await vm.ClaimAsync(input.Text, token);

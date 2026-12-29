@@ -10,12 +10,16 @@ namespace GaiaDesktop.Services.Integrations
 {
     public sealed class IntegrationsService : IIntegrationsService, IDisposable
     {
+        private const string GoogleProvider = "google";
+        private const string MicrosoftProvider = "microsoft";
+        private const string PendingStatus = "pending";
+
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _pendingGoogle = new(StringComparer.Ordinal);
         private readonly SemaphoreSlim _googleCallbackLock = new(1, 1);
 
         public async Task<string> StartGoogleIntegrationAsync(IReadOnlyCollection<string> capabilities, string? accountId = null)
         {
-            if (capabilities.Count == 0 || capabilities.Any(value => !WorkspaceCapabilities.Supports("google", value)))
+            if (capabilities.Count == 0 || capabilities.Any(value => !WorkspaceCapabilities.Supports(GoogleProvider, value)))
                 throw new ArgumentException("Select at least one Google capability.", nameof(capabilities));
 
             var redirectUri = IntegrationCallback.RedirectUri;
@@ -47,10 +51,10 @@ namespace GaiaDesktop.Services.Integrations
                 // Callback text is untrusted. Only the authenticated canonical lookup decides the result.
                 var result = await _integrationsClient.GetGoogleTransactionAsync(transactionId);
 
-                if (result.TransactionId != transactionId || result.Provider != "google" || result.Status is not ("pending" or "connected" or "failed"))
+                if (result.TransactionId != transactionId || result.Provider != GoogleProvider || result.Status is not (PendingStatus or "connected" or "failed"))
                     return null;
 
-                if (result.Status != "pending")
+                if (result.Status != PendingStatus)
                     _pendingGoogle.TryRemove(transactionId, out _);
 
                 return result;
@@ -72,10 +76,10 @@ namespace GaiaDesktop.Services.Integrations
 
         public async Task<string> StartProviderIntegrationAsync(string provider, IReadOnlyCollection<string> capabilities, string? accountId = null)
         {
-            if (provider == "google")
+            if (provider == GoogleProvider)
                 return await StartGoogleIntegrationAsync(capabilities, accountId);
 
-            if (provider != "microsoft" || capabilities.Count == 0 || capabilities.Any(value => !WorkspaceCapabilities.Supports("microsoft", value)))
+            if (provider != MicrosoftProvider || capabilities.Count == 0 || capabilities.Any(value => !WorkspaceCapabilities.Supports(MicrosoftProvider, value)))
                 throw new ArgumentException("Choose supported Microsoft access.", nameof(capabilities));
 
             var result = await _integrationsClient.StartProviderIntegrationAsync(provider, capabilities, accountId, IntegrationCallback.RedirectUri);
@@ -96,7 +100,7 @@ namespace GaiaDesktop.Services.Integrations
             if (IntegrationCallback.TryGetGoogleTransaction(callback, out _))
                 return await CompleteGoogleCallbackAsync(callback);
 
-            if (!IntegrationCallback.TryGetProviderTransaction(callback, "microsoft", out var id))
+            if (!IntegrationCallback.TryGetProviderTransaction(callback, MicrosoftProvider, out var id))
                 return null;
 
             await _googleCallbackLock.WaitAsync();
@@ -108,12 +112,12 @@ namespace GaiaDesktop.Services.Integrations
                 if (!_pendingGoogle.TryGetValue(key, out var expiry) || expiry <= DateTimeOffset.UtcNow)
                     return null;
 
-                var result = await _integrationsClient.GetProviderTransactionAsync("microsoft", id);
+                var result = await _integrationsClient.GetProviderTransactionAsync(MicrosoftProvider, id);
 
-                if (result.Provider != "microsoft" || result.TransactionId != id || result.Status is not ("pending" or "connected" or "failed"))
+                if (result.Provider != MicrosoftProvider || result.TransactionId != id || result.Status is not (PendingStatus or "connected" or "failed"))
                     return null;
 
-                if (result.Status != "pending")
+                if (result.Status != PendingStatus)
                     _pendingGoogle.TryRemove(key, out _);
 
                 return result;
@@ -124,16 +128,16 @@ namespace GaiaDesktop.Services.Integrations
             }
         }
 
-        public Task<GoogleIntegrationAccountsResponse> GetProviderAccountsAsync(string provider) => provider == "google" ? GetGoogleAccountsAsync() : _integrationsClient.GetProviderAccountsAsync(provider);
+        public Task<GoogleIntegrationAccountsResponse> GetProviderAccountsAsync(string provider) => provider == GoogleProvider ? GetGoogleAccountsAsync() : _integrationsClient.GetProviderAccountsAsync(provider);
 
-        public Task UpdateProviderAccountAsync(string provider, string accountId, IReadOnlyCollection<string> capabilities) => provider == "google" ? UpdateGoogleAccountAsync(accountId, capabilities) : _integrationsClient.UpdateProviderAccountAsync(provider, accountId, capabilities);
+        public Task UpdateProviderAccountAsync(string provider, string accountId, IReadOnlyCollection<string> capabilities) => provider == GoogleProvider ? UpdateGoogleAccountAsync(accountId, capabilities) : _integrationsClient.UpdateProviderAccountAsync(provider, accountId, capabilities);
 
         public Task UpdateProviderCapabilitiesV2Async(string provider, string accountId, IReadOnlyCollection<string> capabilities)
             => _integrationsClient.UpdateProviderCapabilitiesV2Async(provider, accountId, capabilities);
 
-        public Task SetProviderDefaultAsync(string provider, string service, string accountId) => provider == "google" ? SetGoogleDefaultAsync(service, accountId) : _integrationsClient.SetProviderDefaultAsync(provider, service, accountId);
+        public Task SetProviderDefaultAsync(string provider, string service, string accountId) => provider == GoogleProvider ? SetGoogleDefaultAsync(service, accountId) : _integrationsClient.SetProviderDefaultAsync(provider, service, accountId);
 
-        public Task DisconnectProviderAccountAsync(string provider, string accountId) => provider == "google" ? DisconnectGoogleAccountAsync(accountId) : _integrationsClient.DisconnectProviderAccountAsync(provider, accountId);
+        public Task DisconnectProviderAccountAsync(string provider, string accountId) => provider == GoogleProvider ? DisconnectGoogleAccountAsync(accountId) : _integrationsClient.DisconnectProviderAccountAsync(provider, accountId);
 
         public Task<IReadOnlyList<IntegrationCalendar>> GetProviderCalendarsAsync(string provider, string accountId) => _integrationsClient.GetProviderCalendarsAsync(provider, accountId);
 

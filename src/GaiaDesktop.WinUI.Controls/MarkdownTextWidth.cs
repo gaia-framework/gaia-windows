@@ -24,9 +24,12 @@ internal readonly record struct MarkdownWidthFont(
         string family = host.FontFamily.Source;
         if (string.IsNullOrEmpty(family) || family.Equals("XamlAutoFontFamily", StringComparison.OrdinalIgnoreCase))
         {
-            family = language is "ko" or "ko-KR" or "ja" or "ja-JP"
-                ? new LanguageFontGroup(language).UITextFont.FontFamily
-                : OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? "Segoe UI Variable Text" : "Segoe UI";
+            if (language is "ko" or "ko-KR" or "ja" or "ja-JP")
+                family = new LanguageFontGroup(language).UITextFont.FontFamily;
+            else if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+                family = "Segoe UI Variable Text";
+            else
+                family = "Segoe UI";
         }
 
         return new(family, host.FontSize, host.FontWeight.Weight, (int)host.FontStyle, (int)host.FontStretch,

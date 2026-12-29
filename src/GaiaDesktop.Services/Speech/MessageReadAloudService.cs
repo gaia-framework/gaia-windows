@@ -101,6 +101,7 @@ namespace GaiaDesktop.Services.Speech
             }
             catch (OperationCanceledException) when (cancellationSource.IsCancellationRequested)
             {
+                // Stopping playback cancels the current read.
             }
             catch (Exception ex)
             {

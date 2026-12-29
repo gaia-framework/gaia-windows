@@ -130,7 +130,10 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
     {
         if (!_ready || _closed) return;
         try { await ApplyPalette(); }
-        catch (Exception) when (_closed) { }
+        catch (Exception) when (_closed)
+        {
+            // The dialog closed before the queued palette update ran.
+        }
     });
 
     private async Task ApplyPalette()
@@ -330,7 +333,7 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
             else if (!_draftAvailable && ModelPicker.SelectedItem is LayerSource source)
             {
                 SetStatus("Preparing editable layers…");
-                request = source.Request(_media.Id, Prompt.Text, EditableText.IsChecked == true);
+                request = source.Request(_media.Id, Prompt.Text, EditableText.IsChecked ?? false);
             }
             else
                 throw new InvalidDataException("Saved edits are unavailable. Reopen the editor to prepare layers.");
@@ -490,7 +493,10 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
             Original.Source = bitmap;
             PreviewStatus.Visibility = Visibility.Collapsed;
         }
-        catch (Exception) when (token.IsCancellationRequested) { }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            // The dialog no longer needs the original image.
+        }
         catch (Exception)
         {
             PreviewMessage.Text = "The original image could not be loaded.";

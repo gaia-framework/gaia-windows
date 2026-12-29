@@ -400,18 +400,27 @@ test('connection diagnostics contain a bounded stage and no provider payload', a
     assert.equal(JSON.stringify(h.reports).includes('private-fixture'), false);
     assert.equal(h.rooms[0].disconnects, 1);
 });
-test('playback permission failure is bounded and never reports credentials', async () => {
-    const h = await harness();
-    h.send(connect(1));
-    await tick();
-    h.playback(Promise.reject(new DOMException('private-fixture payload', 'NotAllowedError')));
-    h.subscribe();
-    await tick();
+for (const [name, stage] of [
+    ['NotAllowedError', 'playback-permission'],
+    ['AbortError', 'playback-interrupted'],
+    ['NotSupportedError', 'playback-format'],
+    ['UnknownError', 'playback'],
+    [null, 'playback']
+]) {
+    test(`playback failure (${name ?? 'non-DOM'}) reports only the bounded stage`, async () => {
+        const h = await harness();
+        h.send(connect(1));
+        await tick();
+        const message = 'private-fixture payload';
+        h.playback(Promise.reject(name ? new DOMException(message, name) : new Error(message)));
+        h.subscribe();
+        await tick();
 
-    assert.equal(h.reports.find((x) => x.type === 'failed').stage, 'playback-permission');
-    assert.equal(JSON.stringify(h.reports).includes('private-fixture'), false);
-    assert.equal(h.tracks[0].stopped, true);
-});
+        assert.equal(h.reports.find((x) => x.type === 'failed').stage, stage);
+        assert.equal(JSON.stringify(h.reports).includes('private-fixture'), false);
+        assert.equal(h.tracks[0].stopped, true);
+    });
+}
 
 test('receiver absence cannot report local readiness or fabricated zero playback', async () => {
     const h = await harness();

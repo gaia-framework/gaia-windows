@@ -10,6 +10,8 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
 {
     public static class PromptTemplate
     {
+        private const string InputVariableType = "input_variable";
+
         private static readonly Regex VariableRegex =
             new(@"{{([^{}]+)}}", RegexOptions.NonBacktracking);
 
@@ -53,7 +55,7 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
                 if (piece == null)
                     continue;
 
-                if (string.Equals(piece.Type, "input_variable", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(piece.Type, InputVariableType, StringComparison.OrdinalIgnoreCase))
                 {
                     AddVariable((piece.Name ?? string.Empty).Trim(), seen, result);
                     continue;
@@ -116,7 +118,7 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
 
             // Otherwise: any variable or any non-whitespace text => not empty
             return !content.Any(p =>
-                (string.Equals(p.Type, "input_variable", StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(p.Type, InputVariableType, StringComparison.OrdinalIgnoreCase) &&
                  IsValidVariableName(p.Name ?? string.Empty))
                 ||
                 (string.Equals(p.Type, "text", StringComparison.OrdinalIgnoreCase) &&
@@ -132,7 +134,7 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
             {
                 if (piece == null) continue;
 
-                if (string.Equals(piece.Type, "input_variable", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(piece.Type, InputVariableType, StringComparison.OrdinalIgnoreCase))
                 {
                     sb.Append("{{").Append(piece.Name).Append("}}");
                 }
@@ -159,7 +161,7 @@ namespace GaiaDesktop.Shared.Models.Prompts.Api
             var sb = new StringBuilder();
             foreach (var piece in pieces)
             {
-                if (string.Equals(piece.Type, "input_variable", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(piece.Type, InputVariableType, StringComparison.OrdinalIgnoreCase))
                 {
                     var key = (piece.Name ?? string.Empty).Trim();
                     if (values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v))
