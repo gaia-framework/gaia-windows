@@ -6,16 +6,21 @@ namespace GaiaDesktop.Shared.ViewModels.Desk;
 
 internal static class DeskValidation
 {
+    private const string DocumentKind = "document";
+    private const string GoogleProvider = "google";
+    private const string LocalProvider = "local";
+    private const string MicrosoftProvider = "microsoft";
+
     internal const int TitleLimit = 200;
 
     internal static string? Error(DeskInput input)
     {
-        if (input.Provider == "local")
+        if (input.Provider == LocalProvider)
         {
             if (!DeskAccount.Private.Supports(input.Kind) || input.ProviderAccountId != null)
                 return "Choose a connected account for this action.";
         }
-        else if (input.Provider is not ("google" or "microsoft") || Missing(input.ProviderAccountId))
+        else if (input.Provider is not (GoogleProvider or MicrosoftProvider) || Missing(input.ProviderAccountId))
         {
             return "Choose an account with the required permissions in Integrations.";
         }
@@ -34,12 +39,12 @@ internal static class DeskValidation
         if (input.Kind != "contact" && (input.OtherEmails != null || input.Relationship != null || input.ImportantDate != null))
             return "Contact details require a contact review.";
 
-        if (input.SourceDocumentId != null && (input.Kind != "document" || !Guid.TryParseExact(input.SourceDocumentId, "D", out _)))
+        if (input.SourceDocumentId != null && (input.Kind != DocumentKind || !Guid.TryParseExact(input.SourceDocumentId, "D", out _)))
             return "Choose a private document to copy.";
 
         if (input.ReplySubject != null || input.ReplyBody != null)
         {
-            if (input.Kind != "document" || input.Provider != "local")
+            if (input.Kind != DocumentKind || input.Provider != LocalProvider)
                 return "Save the email suggestion with a private document only.";
 
             if (Missing(input.ReplySubject) || Missing(input.ReplyBody))
@@ -66,10 +71,10 @@ internal static class DeskValidation
     {
         "contact" => ContactError(input),
         "draft" or "send" => MailError(input),
-        "document" when Missing(input.Body) => "Enter the document content.",
-        "document" when input.Format == "googleDoc" && input.Provider != "google" => "Select Google Drive for Google Docs.",
-        "document" when input.Format is not (null or "text" or "markdown" or "docx" or "googleDoc") => "Choose a supported format.",
-        "edit" when input.Provider != "google" || Missing(input.Body) => "Choose a Google Doc and enter replacement text.",
+        DocumentKind when Missing(input.Body) => "Enter the document content.",
+        DocumentKind when input.Format == "googleDoc" && input.Provider != GoogleProvider => "Select Google Drive for Google Docs.",
+        DocumentKind when input.Format is not (null or "text" or "markdown" or "docx" or "googleDoc") => "Choose a supported format.",
+        "edit" when input.Provider != GoogleProvider || Missing(input.Body) => "Choose a Google Doc and enter replacement text.",
         "rename" or "move" or "copy" or "edit" when Missing(input.ResourceId) => "Find and select a file.",
         "move" or "copy" when Missing(input.DestinationId) => "Choose a destination folder.",
         "compare" when input.Ids is not { Length: 2 } => "Select two files to compare.",
@@ -80,7 +85,7 @@ internal static class DeskValidation
 
     private static string? ContactError(DeskInput input)
     {
-        if (input.Provider != "local" && (input.Alias != null || input.Relationship != null
+        if (input.Provider != LocalProvider && (input.Alias != null || input.Relationship != null
             || input.ImportantDate != null || input.RecipientSources != null))
             return "Nicknames, relationships, important dates and contact links stay in GAIA.";
 
@@ -94,7 +99,7 @@ internal static class DeskValidation
         if (input.OtherEmails is { Length: > 9 } || input.OtherEmails?.Length > 0 && Missing(input.Email))
             return "Enter a primary address and up to nine additional addresses.";
 
-        if (input.Provider == "microsoft" && input.OtherEmails?.Length > 2)
+        if (input.Provider == MicrosoftProvider && input.OtherEmails?.Length > 2)
             return "Outlook supports up to three addresses per contact, including the primary address.";
 
         if (new[] { input.Phone, input.Alias, input.Relationship }.Any(text => text != null && (text.Length > 200 || UnsafeLabel(text))))
@@ -109,7 +114,7 @@ internal static class DeskValidation
             return "Use complete, distinct email addresses.";
 
         if (input.RecipientSources != null && (input.RecipientSources is not [var source]
-            || source.Provider is not ("google" or "microsoft") || Missing(source.ProviderAccountId)
+            || source.Provider is not (GoogleProvider or MicrosoftProvider) || Missing(source.ProviderAccountId)
             || Missing(source.Id) || Missing(source.Version) || source.Email != input.Email || Missing(input.Alias)
             || input.OtherEmails != null))
             return "Enter a nickname and keep the linked email address or remove the link.";
@@ -131,10 +136,10 @@ internal static class DeskValidation
         if (input.AttachmentId != null && !Guid.TryParseExact(input.AttachmentId, "D", out _))
             return "Choose a valid private document or remove the attachment.";
 
-        if (input.ResourceId != null && (input.Provider == "local" || input.To is not { Length: > 0 }))
+        if (input.ResourceId != null && (input.Provider == LocalProvider || input.To is not { Length: > 0 }))
             return "Choose a mailbox and the original sender for a reply.";
 
-        if (input.Provider == "microsoft" && input.ResourceId != null &&
+        if (input.Provider == MicrosoftProvider && input.ResourceId != null &&
             (input.To is not { Length: 1 } || input.Cc?.Length > 0 || input.Bcc?.Length > 0))
             return "Keep only the original sender for a threaded Outlook reply.";
 
@@ -142,8 +147,8 @@ internal static class DeskValidation
 
         if (input.RecipientSources?.Any(row => Missing(row.Id) || Missing(row.Version) || InvalidAddress(row.Email)
             || !addresses.Contains(row.Email)
-            || (row.Provider == "local" ? row.ProviderAccountId != null
-                : row.Provider is not ("google" or "microsoft") || Missing(row.ProviderAccountId))) == true)
+            || (row.Provider == LocalProvider ? row.ProviderAccountId != null
+                : row.Provider is not (GoogleProvider or MicrosoftProvider) || Missing(row.ProviderAccountId))) == true)
             return "Choose the contact again and verify its address in To, Cc or Bcc.";
 
         if (addresses.Any(InvalidAddress))
@@ -156,8 +161,8 @@ internal static class DeskValidation
     private static string? OrganizeError(DeskInput input) => input.Action switch
     {
         "archive" or "read" or "unread" => null,
-        "label" or "unlabel" when input.Provider == "google" && !Missing(input.DestinationId) => null,
-        "move" when input.Provider == "microsoft" && !Missing(input.DestinationId) => null,
+        "label" or "unlabel" when input.Provider == GoogleProvider && !Missing(input.DestinationId) => null,
+        "move" when input.Provider == MicrosoftProvider && !Missing(input.DestinationId) => null,
         _ => "Choose an action and its destination."
     };
 

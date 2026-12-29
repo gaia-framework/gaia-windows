@@ -46,7 +46,7 @@ public sealed partial class DeskViewModel
     private void RebuildGroups()
     {
         var items = Reviews.Where(review => review.Section == Section).ToArray();
-        var groups = new List<DeskGroup>();
+        var sections = new List<DeskGroup>();
         Add("Awaiting your review", items.Where(item => item.IsPending));
         Add("Check status", items.Where(item => item.Item.Status is "unknown" or "dispatching"));
         Add(Section switch
@@ -57,17 +57,17 @@ public sealed partial class DeskViewModel
         }, items.Where(item => item.Saved));
         Add("Recent activity", items.Where(item => !item.Saved
             && item.Item.Status is not ("pending" or "unknown" or "dispatching")));
-        Groups = groups.ToArray();
+        Groups = sections.ToArray();
 
         void Add(string heading, IEnumerable<DeskReview> entries)
         {
             var rows = entries.ToArray();
             if (rows.Length != 0)
-                groups.Add(new DeskGroup(heading, rows));
+                sections.Add(new DeskGroup(heading, rows));
         }
     }
 
-    public bool CanChangeMailAction => CanEdit && Review?.Operation?.IsMail == true;
+    public bool CanChangeMailAction => CanEdit && (Review?.Operation?.IsMail ?? false);
 
     public string AlternateMailAction => Review?.Item.Input.Kind == "send" ? "Save as draft…" : "Prepare to send…";
 

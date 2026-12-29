@@ -494,15 +494,13 @@ namespace GaiaDesktop.Services.Notifications
 
         private static NotificationPreferences EnsurePreferenceDefaults(NotificationPreferences preferences)
         {
-            foreach (var category in NotificationPreferenceCategories.SupportedBy(preferences))
+            foreach (var category in NotificationPreferenceCategories.SupportedBy(preferences)
+                .Where(category => !preferences.Categories.ContainsKey(category)))
             {
-                if (!preferences.Categories.ContainsKey(category))
+                preferences.Categories[category] = new NotificationChannelPreference
                 {
-                    preferences.Categories[category] = new NotificationChannelPreference
-                    {
-                        Toast = category == NotificationPreferenceCategories.Workflows
-                    };
-                }
+                    Toast = category == NotificationPreferenceCategories.Workflows
+                };
             }
 
             return preferences;

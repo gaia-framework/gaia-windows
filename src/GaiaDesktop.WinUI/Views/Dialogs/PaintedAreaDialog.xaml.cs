@@ -83,7 +83,10 @@ public sealed partial class PaintedAreaDialog : ContentDialog, IDisposable
             FitSurface();
             IsPrimaryButtonEnabled = _initial != null;
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The dialog closed before the image finished loading.
+        }
         catch (Exception error)
         {
             if (!_closed) ShowError(error.Message);
@@ -114,7 +117,7 @@ public sealed partial class PaintedAreaDialog : ContentDialog, IDisposable
     {
         if (_overlay == null || _saving || _pointerId != null) return;
         var pointer = e.GetCurrentPoint(Surface);
-        var isPan = Pan.IsChecked == true || pointer.Properties.IsRightButtonPressed;
+        var isPan = (Pan.IsChecked ?? false) || pointer.Properties.IsRightButtonPressed;
         if (!isPan && !pointer.Properties.IsLeftButtonPressed && !pointer.IsInContact) return;
         if (!Surface.CapturePointer(e.Pointer)) return;
         KeyboardCursor.Visibility = Visibility.Collapsed;
@@ -135,7 +138,7 @@ public sealed partial class PaintedAreaDialog : ContentDialog, IDisposable
     private void BeginBrush(MaskPoint point)
     {
         _stroke = new Stroke(Diameter.Value / (Surface.ActualWidth * Viewport.ZoomFactor) * _width,
-            Erase.IsChecked == true, [point]);
+            Erase.IsChecked ?? false, [point]);
         _strokes.Add(_stroke);
         _cursor = point;
         Draw(_preview, _previewWidth, _previewHeight, _stroke, point, point);
@@ -242,7 +245,7 @@ public sealed partial class PaintedAreaDialog : ContentDialog, IDisposable
             VirtualKey.Down => _cursor with { Y = Math.Min(_height, _cursor.Y + step) },
             _ => _cursor
         };
-        if (e.Key == VirtualKey.Space && Pan.IsChecked != true)
+        if (e.Key == VirtualKey.Space && !(Pan.IsChecked ?? false))
         {
             BeginBrush(_cursor);
             _stroke = null;

@@ -17,6 +17,8 @@ namespace GaiaDesktop.WinUI.Controls;
 
 public sealed partial class InteractiveAnswerView
 {
+    private const string ProgressKind = "progress";
+
     private StackPanel Layout(AnswerNode node)
     {
         var root = Stack(10);
@@ -65,7 +67,13 @@ public sealed partial class InteractiveAnswerView
         {
             var grid = new Grid { RowSpacing = 10, ColumnSpacing = 10 };
             foreach (var section in sections) grid.Children.Add(Render(section));
-            int columns = int.TryParse(node.Value, out var requested) ? Math.Clamp(requested, 1, 4) : node.Kind == "row" ? Math.Min(sections.Count, 4) : 2;
+            int columns;
+            if (int.TryParse(node.Value, out var requested))
+                columns = Math.Clamp(requested, 1, 4);
+            else if (node.Kind == "row")
+                columns = Math.Min(sections.Count, 4);
+            else
+                columns = 2;
             void ArrangeColumns(int count)
             {
                 if (grid.ColumnDefinitions.Count == count) return;
@@ -229,11 +237,11 @@ public sealed partial class InteractiveAnswerView
     {
         if (node.Kind == "divider") return new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] };
         var root = Stack();
-        var value = Text("", node.Kind is "metric" or "progress" ? 24 : node.Kind == "heading" ? 18 : 14,
-            node.Kind is "metric" or "progress" or "heading");
+        var value = Text("", node.Kind switch { "metric" or "progress" => 24, "heading" => 18, _ => 14 },
+            node.Kind is "metric" or ProgressKind or "heading");
         var progress = new ProgressBar { Maximum = 100 };
         root.Children.Add(value);
-        if (node.Kind == "progress") root.Children.Add(progress);
+        if (node.Kind == ProgressKind) root.Children.Add(progress);
         Watch(node, n =>
         {
             var body = string.Join("\n", new[] { n.Value }.Concat(n.Items.Select(ItemText)).Where(t => t.Length != 0));
@@ -253,7 +261,7 @@ public sealed partial class InteractiveAnswerView
                 }, n.Label),
                 _ => body
             };
-            if (n.Kind != "progress") return;
+            if (n.Kind != ProgressKind) return;
             bool valid = TryNumber(body, out double amount);
             progress.Visibility = Show(valid);
             if (!valid) return;

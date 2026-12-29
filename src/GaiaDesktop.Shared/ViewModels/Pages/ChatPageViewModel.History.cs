@@ -303,10 +303,9 @@ public partial class ChatPageViewModel
         if (!first)
         {
             // Retain command identities, captured audio and in-flight local placeholders.
-            foreach (var row in Messages)
+            foreach (var row in Messages.Where(row => !included.Contains(row.Id) && Protected(row)))
             {
-                if (!included.Contains(row.Id) && Protected(row))
-                    visible.Add(row);
+                visible.Add(row);
             }
         }
 

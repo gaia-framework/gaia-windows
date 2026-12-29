@@ -43,7 +43,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void UpdateLayoutState(double width)
         {
-            var state = width >= 1120 ? "WideLayout" : width >= 760 ? "NarrowLayout" : "CompactLayout";
+            string state;
+            if (width >= 1120)
+                state = "WideLayout";
+            else if (width >= 760)
+                state = "NarrowLayout";
+            else
+                state = "CompactLayout";
             VisualStateManager.GoToState(this, state, false);
         }
 

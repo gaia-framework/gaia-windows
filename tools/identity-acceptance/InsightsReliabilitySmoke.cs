@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,6 +15,8 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string UsefulRating = "useful";
+
     private static async Task VerifyRankingAsync(InsightsPage page, InsightsViewModel vm,
         InsightsClient client, InsightPreferences saved)
     {
@@ -30,8 +34,8 @@ internal sealed partial class IdentityPageSmoke
             foreach (var item in items)
             {
                 var current = await client.GetAsync(item.Data.Id);
-                var rated = await client.RespondAsync(current.Id, current.Revision, "useful");
-                Require(rated.Delivery?.Outcome == "useful", "The server did not record this rating.");
+                var rated = await client.RespondAsync(current.Id, current.Revision, UsefulRating);
+                Require(rated.Delivery?.Outcome == UsefulRating, "The server did not record this rating.");
             }
 
             var pane = await OpenContinuityAsync(page, vm);
@@ -69,7 +73,7 @@ internal sealed partial class IdentityPageSmoke
             Invoke(choice);
             await Until(() => !vm.Busy && vm.Continuity?.Revision == revision + 1);
         }
-        Require(vm.Continuity?.HasSuggestions == false, "Expected reviewed suggestions to be removed.");
+        Require(!(vm.Continuity?.HasSuggestions ?? true), "Expected reviewed suggestions to be removed.");
         Trace("Applied, restored and dismissed ranking changes using the displayed revision without new permissions.");
     }
 
@@ -79,6 +83,7 @@ internal sealed partial class IdentityPageSmoke
         Require(saved.Reliability is { AutoReminders: false, LearnOutcomes: false } && saved.Enabled &&
             !saved.Voice && !saved.Push && !saved.Toast && saved.DailyLimit >= 1 && !saved.Personalize,
             "Use a disposable enabled test owner with no delivery or learning grants.");
+        ArgumentNullException.ThrowIfNull(saved.Reliability);
         var candidate = vm.Rows.First(row => row.CanProtect);
         await Shot(page, "inbox.png");
         Invoke((Button)page.FindName("SettingsButton"));
@@ -93,7 +98,7 @@ internal sealed partial class IdentityPageSmoke
         tabs.SelectedItem = "Priorities and interests";
         ((TextBox)editor.FindName("PriorityList")).Text = "Release blockers\r\nDeadlines";
         ToggleChoice((CheckBox)editor.FindName("Planning"));
-        if (saved.Reliability!.PredictiveAlerts == false)
+        if (!saved.Reliability.PredictiveAlerts.GetValueOrDefault(true))
         {
             var predict = (CheckBox)editor.FindName("PredictiveAlerts");
             await Until(() => predict.IsEnabled && predict.ActualHeight > 0);
@@ -124,7 +129,7 @@ internal sealed partial class IdentityPageSmoke
         ToggleChoice((CheckBox)editor.FindName("Personalize"));
         await Until(() => ((CheckBox)editor.FindName("LearnOutcomes")).IsEnabled);
         ToggleChoice((CheckBox)editor.FindName("LearnOutcomes"));
-        if (saved.Reliability.LearnBehavior == false)
+        if (!(saved.Reliability.LearnBehavior ?? true))
         {
             var behavior = (CheckBox)editor.FindName("LearnBehavior");
             await Until(() => behavior.IsEnabled && behavior.ActualHeight > 0);
@@ -200,17 +205,17 @@ internal sealed partial class IdentityPageSmoke
         Invoke((Button)page.FindName("ProtectAlert"));
         await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Protect commitment");
         Invoke(Desc<Button>(OpenDialog(frame)).First(button => button.Content as string == "Protect commitment"));
-        await Until(() => !vm.Busy && vm.Selected?.CanUnprotect == true);
+        await Until(() => !vm.Busy && (vm.Selected?.CanUnprotect ?? false));
         Require(vm.Selected!.Data.Priority == "critical", "Expected critical priority after opting in.");
         var history = (Expander)page.FindName("DeliveryEvents");
         history.IsExpanded = true;
         await Shot(page, "protected-alert.png");
-        await vm.RespondAsync(vm.Selected, "useful", default);
-        Require(vm.Selected?.Data.Delivery?.Outcome == "useful", "Expected explicit outcome.");
+        await vm.RespondAsync(vm.Selected, UsefulRating, default);
+        Require(vm.Selected?.Data.Delivery?.Outcome == UsefulRating, "Expected explicit outcome.");
         Invoke((Button)page.FindName("UnprotectAlert"));
-        await Until(() => !vm.Busy && vm.Selected?.CanProtect == true);
+        await Until(() => !vm.Busy && (vm.Selected?.CanProtect ?? false));
         Invoke((Button)page.FindName("AcknowledgeAlert"));
-        await Until(() => !vm.Busy && vm.Selected?.Data.Delivery?.Acknowledged == true);
+        await Until(() => !vm.Busy && (vm.Selected?.Data.Delivery?.Acknowledged ?? false));
         ((Grid)frame.Parent).RequestedTheme = ElementTheme.Dark;
         await Shot(page, "acknowledged.png");
         Trace("Live item protected and unprotected. Explicit feedback and acknowledgement round-tripped with delivery history.");

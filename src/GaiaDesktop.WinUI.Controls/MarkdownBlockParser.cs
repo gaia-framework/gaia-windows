@@ -152,7 +152,7 @@ internal static class MarkdownBlockParser
                 runs.Append("\n", MarkdownTextStyle.Code);
             }
 
-            ref readonly var line = ref code.Lines.Lines![i];
+            ref readonly var line = ref code.Lines.Lines[i];
             if (i == 0)
             {
                 contiguousSource = line.Slice.Text;
@@ -227,7 +227,7 @@ internal static class MarkdownBlockParser
             for (int i = 0; i < state.code.Lines.Count; i++)
             {
                 state.cancellationToken.ThrowIfCancellationRequested();
-                ref readonly var line = ref state.code.Lines.Lines![i];
+                ref readonly var line = ref state.code.Lines.Lines[i];
                 var content = line.Slice.AsSpan();
                 content.CopyTo(destination);
                 destination = destination[content.Length..];

@@ -32,6 +32,9 @@ public sealed record AnswerNode(string Id, string Parent, string Kind, string La
 
 public sealed partial record AnswerDocument(int Version, string Title, AnswerNode[] Nodes, bool Revises, int Bytes)
 {
+    private const string LabelKey = "label";
+    private const string ValueKey = "value";
+
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -54,9 +57,9 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
     {
         if (data.ValueKind != JsonValueKind.Object) return false;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var field in data.EnumerateObject())
+        foreach (var name in data.EnumerateObject().Select(field => field.Name))
         {
-            if (!names.Contains(field.Name) || !seen.Add(field.Name)) return false;
+            if (!names.Contains(name) || !seen.Add(name)) return false;
         }
 
         return seen.Count == names.Length;
@@ -83,7 +86,7 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
         if (!Completed(item) || item.PendingApproval != null ||
             item.DisplayResult is not { ValueKind: JsonValueKind.Object } result ||
             !Clear(result, "redactions") || !Clear(result, "collapsed") ||
-            !result.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Object ||
+            !result.TryGetProperty(ValueKey, out var value) || value.ValueKind != JsonValueKind.Object ||
             !value.TryGetProperty("version", out var revision) || revision.ValueKind != JsonValueKind.Number ||
             !revision.TryGetInt32(out int version) || version is not (1 or 2)) return null;
 
@@ -109,7 +112,7 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
             foreach (var entry in entries.EnumerateArray())
             {
                 if (legacy ? !Fields(entry, "heading", "kind", "items")
-                    : !Fields(entry, "id", "parent", "kind", "label", "value", "items")) return null;
+                    : !Fields(entry, "id", "parent", "kind", LabelKey, ValueKey, "items")) return null;
                 var id = legacy ? $"section{nodes.Count}" : Field(entry, "id", 40);
                 var parent = legacy ? "" : Field(entry, "parent", 40);
                 if (!ValidId(id) || !ids.Add(id) || !depth.TryGetValue(parent, out int level) || level >= 6) return null;
@@ -118,8 +121,8 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
                 count += items.GetArrayLength();
                 if (count > (legacy ? 24 : 130)) return null;
                 var node = new AnswerNode(id, parent, Field(entry, "kind", 16),
-                    legacy ? Field(entry, "heading", 90, true, true) : Field(entry, "label", 140),
-                    legacy ? "" : Field(entry, "value", 700),
+                    legacy ? Field(entry, "heading", 90, true, true) : Field(entry, LabelKey, 140),
+                    legacy ? "" : Field(entry, ValueKey, 700),
                     items.EnumerateArray().Select(i => ReadItem(i, legacy)).ToArray());
 
                 if (!(legacy ? ValidSection(node) : ValidNode(node))) return null;
@@ -128,7 +131,8 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
             }
 
             int bytes = JsonSerializer.SerializeToUtf8Bytes(value, Wire).Length;
-            return bytes > (legacy ? 10240 : 24576) ? null : new(version, title, [.. nodes], revises, bytes);
+            var maxBytes = legacy ? 10240 : 24576;
+            return bytes > maxBytes ? null : new(version, title, [.. nodes], revises, bytes);
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or JsonException or ArgumentException)
         {
@@ -138,9 +142,9 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
 
     private static AnswerItem ReadItem(JsonElement i, bool legacy)
     {
-        if (!Fields(i, "label", "value", "detail")) throw new FormatException();
-        return new(Field(i, "label", legacy ? 100 : 140, legacy, true),
-            Field(i, "value", legacy ? 48 : 180, legacy), Field(i, "detail", legacy ? 180 : 360, legacy));
+        if (!Fields(i, LabelKey, ValueKey, "detail")) throw new FormatException();
+        return new(Field(i, LabelKey, legacy ? 100 : 140, legacy, true),
+            Field(i, ValueKey, legacy ? 48 : 180, legacy), Field(i, "detail", legacy ? 180 : 360, legacy));
     }
 
     private static bool ValidSection(AnswerNode node) => node.Items.Length >= 2 && node.Items.All(i => node.Kind switch

@@ -10,7 +10,7 @@ public interface IAudioMediaPlaybackResources : IDisposable
 /// <summary>Owns preparation and native playback before asynchronous copying starts.</summary>
 public sealed class AudioMediaPlaybackLifecycle : IDisposable
 {
-    private readonly object sync = new();
+    private readonly System.Threading.Lock sync = new();
     private AudioMediaPlaybackAttempt? current;
     private long generation;
     private bool disposed;
@@ -134,7 +134,12 @@ public sealed class AudioMediaPlaybackLifecycle : IDisposable
         if (attempt == null || !attempt.TryFinish(error, cancelled))
             return;
 
-        attempt.Observe(error != null && !cancelled ? "media_failed" : cancelled ? "cancelled" : "actual_media_ended");
+        attempt.Observe((cancelled, error) switch
+        {
+            (true, _) => "cancelled",
+            (_, not null) => "media_failed",
+            _ => "actual_media_ended"
+        });
 
         try
         {

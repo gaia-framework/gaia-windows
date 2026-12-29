@@ -88,8 +88,11 @@ public sealed partial class ActivityPage
             result.Children.Clear();
             if (response?.Advice is not { } advice)
             {
-                result.Children.Add(Note(response != null ? "There isn’t enough comparable evidence to suggest a change." :
-                    vm.Message.Length > 0 ? vm.Message : "Refresh Activity before reviewing this draft."));
+                var adviceMessage = "There isn’t enough comparable evidence to suggest a change.";
+                if (response == null)
+                    adviceMessage = vm.Message.Length > 0 ? vm.Message : "Refresh Activity before reviewing this draft.";
+
+                result.Children.Add(Note(adviceMessage));
                 return;
             }
 

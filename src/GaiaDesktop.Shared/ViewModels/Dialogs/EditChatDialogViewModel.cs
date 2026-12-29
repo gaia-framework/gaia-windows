@@ -16,6 +16,8 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 {
     public class EditChatDialogViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
+        private const string ServerMode = "server";
+
         private string _assistantId = string.Empty;
         private string _assistantName = string.Empty;
         private ConversationDto? _currentChat;
@@ -105,7 +107,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public bool SupportsFastMode => Model?.SupportsFastMode == true;
 
         public bool CanChooseVideoExecution => Model?.VideoUnderstanding?.AllowedExecutionModes is { } modes
-            && modes.Contains("client") && modes.Contains("server");
+            && modes.Contains("client") && modes.Contains(ServerMode);
 
         public bool FastMode
         {
@@ -127,7 +129,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
             FastMode = SupportsFastMode && _drafts?.UsesFastMode(SelectedModel!) == true;
             HostedVideo = CanChooseVideoExecution
-                && (_drafts?.GetVideoExecution(SelectedModel!) ?? Model?.VideoUnderstanding?.DefaultExecutionMode) == "server";
+                && (_drafts?.GetVideoExecution(SelectedModel!) ?? Model?.VideoUnderstanding?.DefaultExecutionMode) == ServerMode;
         }
 
         public ChatSettingsResult? GetResult()
@@ -138,9 +140,16 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 
             bool? fastMode = SupportsFastMode && FastMode != _drafts.UsesFastMode(model) ? FastMode : null;
             var execution = _drafts.GetVideoExecution(model) ?? Model?.VideoUnderstanding?.DefaultExecutionMode;
-            var choice = CanChooseVideoExecution && HostedVideo != (execution == "server")
-                ? HostedVideo ? "server" : "client"
-                : null;
+            string? choice;
+            if (CanChooseVideoExecution && HostedVideo != (execution == ServerMode))
+            {
+                if (HostedVideo)
+                    choice = ServerMode;
+                else
+                    choice = "client";
+            }
+            else
+                choice = null;
 
             if (fastMode == null && choice == null) return new(CurrentChat);
 

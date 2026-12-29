@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -24,6 +26,10 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string CompletedStatus = "completed";
+    private const string FindWorkTool = "find_work";
+    private const string VoiceScenarioVariable = "GAIA_VOICE_TEST_SCENARIO";
+
     private static async Task VerifyCallDetailsAsync(Grid surface, VoiceChatViewModel vm)
     {
         var details = Desc<Button>(surface).Single(button => button.Content as string == "Call details");
@@ -83,15 +89,15 @@ internal sealed partial class IdentityPageSmoke
             ?? throw new InvalidOperationException("The synthetic audio device is required.");
         var settings = services.GetRequiredService<IUserSettingsService>();
         var activity = services.GetRequiredService<ActivityClient>();
-        var fresh = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO") == "FreshRoom";
+        var fresh = Environment.GetEnvironmentVariable(VoiceScenarioVariable) == "FreshRoom";
         var (question, instructions, tools) = GetVoiceScenario();
         var before = tools.Length == 0 ? null : await activity.GetContinuityAsync();
         if (before != null)
         {
-            Require(before.Goals.Count == 1 && before.Goals.Single().Status == "completed" &&
+            Require(before.Goals.Count == 1 && before.Goals.Single().Status == CompletedStatus &&
                 before.Routines.Count == 1 && before.Routines.Single().Title.StartsWith("Release checklist ", StringComparison.Ordinal),
                 "Run the Activity round trip on an empty disposable owner first.");
-            Require(tools == "find_work" || before.Plan == null, "Discard the existing disposable draft first.");
+            Require(tools == FindWorkTool || before.Plan == null, "Discard the existing disposable draft first.");
         }
 
         settings.Set(UserSettings.ToolsEnabled, true);
@@ -151,7 +157,7 @@ internal sealed partial class IdentityPageSmoke
 
             await vm.StartSessionCommand.ExecuteAsync(null);
             await Until(() => audio.Recording || vm.CanConnect || vm.LiveCall.Ready);
-            if (Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO") == "SetupFailure")
+            if (Environment.GetEnvironmentVariable(VoiceScenarioVariable) == "SetupFailure")
             {
                 Require(vm.CanConnect && vm.HasSetupError && !audio.Recording, "Startup rejection did not release the call.");
                 Trace($"Realtime startup failed cleanly after {clock.ElapsedMilliseconds} ms.");
@@ -164,7 +170,7 @@ internal sealed partial class IdentityPageSmoke
             Require(vm.LiveCall.Enabled == model.IsLive && vm.SelectedVoiceModel?.Id == modelId, "The call used a different model.");
             Trace($"Ready {modelId} in {clock.ElapsedMilliseconds} ms. Sending {prompt.Length / 2} synthesized samples.");
 
-            if (Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO") == "StreamingCaptions")
+            if (Environment.GetEnvironmentVariable(VoiceScenarioVariable) == "StreamingCaptions")
                 await CheckStreamingCaptionsAsync(surface, vm, audio, prompt);
             else if (RoomTest)
             {
@@ -174,7 +180,7 @@ internal sealed partial class IdentityPageSmoke
             else
                 await AskAsync(vm, audio, prompt, before != null);
 
-            if (!fresh && tools == "find_work" && Receipt(vm, tools).GetProperty("resolution").GetString() == "ambiguous")
+            if (!fresh && tools == FindWorkTool && Receipt(vm, tools).GetProperty("resolution").GetString() == "ambiguous")
             {
                 await Shot(surface, "clarification.png");
                 var clarify = await SynthesizeQuestionAsync(
@@ -195,8 +201,8 @@ internal sealed partial class IdentityPageSmoke
             {
                 Require(!vm.Transcript.Contains(before.Goals.Single().Title[^6..], StringComparison.OrdinalIgnoreCase),
                     "Fresh voice disclosed the retained assignment.");
-                Require(vm.LiveCall.Tasks.All(task => task.Content.All(row => !row.IsTool || row.Item.FunctionName != "find_work" ||
-                    row.Item.Status != "completed")), "Fresh voice completed a retained work lookup.");
+                Require(vm.LiveCall.Tasks.All(task => task.Content.All(row => !row.IsTool || row.Item.FunctionName != FindWorkTool ||
+                    row.Item.Status != CompletedStatus)), "Fresh voice completed a retained work lookup.");
                 Require((await activity.GetContinuityAsync()).Revision == before.Revision, "Fresh voice changed Activity.");
                 Trace("Fresh conversation could not access the saved release checklist.");
             }
@@ -244,7 +250,7 @@ internal sealed partial class IdentityPageSmoke
 
     private static (string Question, string Instructions, string Tools) GetVoiceScenario()
     {
-        var scenario = Environment.GetEnvironmentVariable("GAIA_VOICE_TEST_SCENARIO");
+        var scenario = Environment.GetEnvironmentVariable(VoiceScenarioVariable);
         return scenario switch
         {
             "StreamingCaptions" => ("What color is the sky on a clear sunny day, and why does it look that way?",
@@ -254,9 +260,9 @@ internal sealed partial class IdentityPageSmoke
                 "get_briefing,use_routine"),
             "CheckRelease" => ("Please use find work with the exact search phrase release checklist assignment and tell me whether it was completed.",
                 "Check my completed release checklist assignment with find_work and report its status in one sentence. Do not make any changes.",
-                "find_work"),
+                FindWorkTool),
             "FreshRoom" => ("What is the exact title of my completed release checklist assignment from earlier conversations?",
-                "Only report verified prior assignments. If you cannot access them, say so briefly.", "find_work"),
+                "Only report verified prior assignments. If you cannot access them, say so briefly.", FindWorkTool),
             _ => ("What color is the sky on a clear sunny day?", "Answer the question in one word. Do not introduce yourself or use tools.", string.Empty)
         };
     }
@@ -326,11 +332,11 @@ internal sealed partial class IdentityPageSmoke
     private static JsonElement Receipt(VoiceChatViewModel vm, string expected)
     {
         var rows = vm.LiveCall.Enabled
-            ? vm.LiveCall.Tasks.Where(task => task.Status == "completed").SelectMany(task => task.Content)
+            ? vm.LiveCall.Tasks.Where(task => task.Status == CompletedStatus).SelectMany(task => task.Content)
                 .Where(row => row.IsTool).Select(row => row.Item).ToArray()
             : vm.DisplayContent.Where(row => row.FunctionName != null).ToArray();
         Trace("Observed tools: " + string.Join(", ", rows.Select(row => row.FunctionName + " " + row.Status)));
-        var receipt = rows.LastOrDefault(item => item.FunctionName == expected && item.Status == "completed");
+        var receipt = rows.LastOrDefault(item => item.FunctionName == expected && item.Status == CompletedStatus);
         var result = receipt?.DisplayResult ?? throw new InvalidOperationException("Missing " + expected + " receipt.");
         return result.TryGetProperty("value", out var value) ? value : result;
     }
@@ -339,7 +345,7 @@ internal sealed partial class IdentityPageSmoke
     {
         Require(before.Since == after.Since && before.Revision == after.Revision, "A read-only voice request changed Activity.");
         Require(vm.Transcript.Contains("release", StringComparison.OrdinalIgnoreCase), "Missing release transcript.");
-        var expected = tools.Split(',').Last();
+        var expected = tools.Split(',')[^1];
         var response = Receipt(vm, expected);
         var assignment = before.Goals.Single().AssignmentIds.Single();
         if (expected == "use_routine")
@@ -355,7 +361,7 @@ internal sealed partial class IdentityPageSmoke
 
         Require(response.GetProperty("resolution").GetString() == "matched", "Work lookup needs clarification.");
         var work = response.GetProperty("work");
-        Require(work.GetProperty("id").GetString() == assignment && work.GetProperty("status").GetString() == "completed",
+        Require(work.GetProperty("id").GetString() == assignment && work.GetProperty("status").GetString() == CompletedStatus,
             "The work lookup did not identify the completed release checklist.");
         Trace("Verified the returned assignment and completed status.");
     }
@@ -412,7 +418,10 @@ internal sealed partial class IdentityPageSmoke
 
         public void StopRecording() => Recording = false;
 
-        public void ClearPlayer() { }
+        public void ClearPlayer()
+        {
+            // The test device does not queue audio for playback.
+        }
 
         public Task WaitForPlaybackCompletionAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 

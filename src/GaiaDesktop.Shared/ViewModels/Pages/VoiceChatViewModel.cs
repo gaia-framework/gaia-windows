@@ -29,8 +29,15 @@ using GaiaDesktop.Shared.Events;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages
 {
-    public class VoiceChatViewModel : ObservableObject, IVoiceSessionManager
+    public sealed class VoiceChatViewModel : ObservableObject, IVoiceSessionManager
     {
+        private const string DeltaType = "delta";
+        private const string DisconnectedStatus = "Disconnected";
+        private const string ErrorType = "error";
+        private const string IntermediateTextType = "intermediate_text";
+        private const string ReadyStatus = "Ready";
+        private const string ReceivedType = "received";
+
         private readonly IDispatcherService _dispatcherService;
         private readonly IUserSettingsService _userSettingsService;
         private readonly IDefaultPromptResolver _defaultPromptResolver;
@@ -88,7 +95,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        private string _connectionStatus = "Disconnected";
+        private string _connectionStatus = DisconnectedStatus;
         private string _setupError = string.Empty;
         private bool _catalogUnavailable;
         private int _catalogRequest;
@@ -294,15 +301,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         // A terminal Live event can update the status before the old transport has closed.
         public bool CanConnect => !_disposed && !_ending && !_isBusy && !CatalogUnavailable &&
-            _cts == null && _realtimeSession == null && ConnectionStatus == "Disconnected";
+            _cts == null && _realtimeSession == null && ConnectionStatus == DisconnectedStatus;
 
-        public bool CanDisconnect => ConnectionStatus != "Disconnected";
+        public bool CanDisconnect => ConnectionStatus != DisconnectedStatus;
 
-        public bool CanSendMessage => ConnectionStatus == "Ready" && (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
+        public bool CanSendMessage => ConnectionStatus == ReadyStatus && (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
 
-        public bool CanEditSessionConfiguration => ConnectionStatus == "Disconnected";
+        public bool CanEditSessionConfiguration => ConnectionStatus == DisconnectedStatus;
 
-        public bool IsSessionActive => ConnectionStatus != "Disconnected";
+        public bool IsSessionActive => ConnectionStatus != DisconnectedStatus;
 
         public bool ShowShellVoiceDock => BackgroundModeEnabled && IsSessionActive;
 
@@ -320,7 +327,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (string.IsNullOrWhiteSpace(transcript))
                 {
-                    return ConnectionStatus == "Ready"
+                    return ConnectionStatus == ReadyStatus
                         ? "Listening. Your transcript will appear here."
                         : "Your transcript will appear here during the call.";
                 }
@@ -389,7 +396,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 MailSchedules = mailSchedules
             };
-            LiveCall.PropertyChanged += (_, change) =>
+            LiveCall.PropertyChanged += (sender, change) =>
             {
                 if (change.PropertyName == nameof(LiveCall.CaptionText))
                     Transcript = LiveCall.CaptionText;
@@ -399,7 +406,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !_ending)
                 {
-                    ConnectionStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
+                    ConnectionStatus = LiveCall.Ready ? ReadyStatus : LiveCall.Status;
                     _ = UpdatePropertiesAsync();
                 }
             };
@@ -418,7 +425,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             LiveCall.StopCamera();
 
-            if (BackgroundModeEnabled || ConnectionStatus == "Disconnected")
+            if (BackgroundModeEnabled || ConnectionStatus == DisconnectedStatus)
             {
                 return;
             }
@@ -527,7 +534,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task EndSessionAsync()
         {
-            if (ConnectionStatus == "Disconnected")
+            if (ConnectionStatus == DisconnectedStatus)
             {
                 return;
             }
@@ -558,7 +565,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception exception)
             {
-                await AppendMessageAsync(exception.Message, "error", current, retainLiveSendError: true);
+                await AppendMessageAsync(exception.Message, ErrorType, current, retainLiveSendError: true);
             }
 
             await UpdatePropertiesAsync(nameof(MessageText), nameof(CanSendMessage));
@@ -679,13 +686,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
                 else
                 {
-                    ConnectionStatus = "Disconnected";
-                    await AppendMessageAsync("Failed to connect.", "error");
+                    ConnectionStatus = DisconnectedStatus;
+                    await AppendMessageAsync("Failed to connect.", ErrorType);
                     await CloseAsync("Connection unavailable");
                 }
             }
             catch (OperationCanceledException) when (callToken.IsCancellationRequested || _ending || _disposed)
             {
+                // Hanging up during connection is a normal end to a call.
             }
             catch (Exception ex)
             {
@@ -695,8 +703,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.ReportFailure("The voice call could not start."));
 
                 await CloseAsync("startup_failed");
-                ConnectionStatus = "Disconnected";
-                await AppendMessageAsync($"Connection error: {ex.Message}", "error");
+                ConnectionStatus = DisconnectedStatus;
+                await AppendMessageAsync($"Connection error: {ex.Message}", ErrorType);
             }
             finally
             {
@@ -822,7 +830,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                                     Messages.RemoveAt(0);
                             }
 
-                            ConnectionStatus = "Disconnected";
+                            ConnectionStatus = DisconnectedStatus;
                             _ending = false;
                             _callCoordinator?.Release(this);
                         });
@@ -1026,7 +1034,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     });
                 }
 
-                await AppendMessageAsync($"WebSocket error: {ex.Message}", "error", session);
+                await AppendMessageAsync($"WebSocket error: {ex.Message}", ErrorType, session);
                 await CloseAsync("Exception in ReceiveLoop", session, clearRealtime: true);
             }
         }
@@ -1059,7 +1067,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
 
                 var type = jsonData.GetProperty("type").GetString();
-                if (type == "error" && ConnectionStatus == "Configuring" && !_ending && _realtimeSession is { } session)
+                if (type == ErrorType && ConnectionStatus == "Configuring" && !_ending && _realtimeSession is { } session)
                 {
                     SetupError = RealtimeSetupFailure.Describe(jsonData);
                     await CloseAsync("Realtime setup failed", session);
@@ -1079,21 +1087,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
 
                 var owner = _realtimeSession;
-                await AppendMessageAsync($"{type}\n{data}", "received", owner);
+                await AppendMessageAsync($"{type}\n{data}", ReceivedType, owner);
                 if (_ending || !ReferenceEquals(owner, _realtimeSession))
                     return;
 
-                if (type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
+                if ((type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
                     or "conversation.entry.completed" or "conversation.message.persisted")
+                    && _realtimeTranscript.Apply(jsonData))
                 {
-                    if (_realtimeTranscript.Apply(jsonData))
-                        Transcript = _realtimeTranscript.Text;
+                    Transcript = _realtimeTranscript.Text;
                 }
 
                 switch (type)
                 {
                     case "realtime.configured":
-                        ConnectionStatus = "Ready";
+                        ConnectionStatus = ReadyStatus;
                         await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
                         await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
                         if (!_ending && owner != null && ReferenceEquals(owner, _realtimeSession))
@@ -1106,7 +1114,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         await AppendMessageAsync("Provider session updated.", "info");
                         break;
                     case "response.output_audio_transcript.delta":
-                        if (TryGetStringProperty(jsonData, "delta") is { } delta && _realtimeTranscript.AppendPreview(delta))
+                        if (TryGetStringProperty(jsonData, DeltaType) is { } delta && _realtimeTranscript.AppendPreview(delta))
                             Transcript = _realtimeTranscript.Text;
 
                         break;
@@ -1121,7 +1129,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         await ApplyCompletedMessageAsync(jsonData);
                         break;
                     case "response.output_audio.delta":
-                        if (jsonData.TryGetProperty("delta", out var audioDeltaProp) && audioDeltaProp.ValueKind == JsonValueKind.String)
+                        if (jsonData.TryGetProperty(DeltaType, out var audioDeltaProp) && audioDeltaProp.ValueKind == JsonValueKind.String)
                         {
                             var audioBase64 = audioDeltaProp.GetString();
 
@@ -1155,14 +1163,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         _realtimeTranscript.FinishPreview();
                         await AppendMessageAsync("Response completed.", "info");
                         break;
-                    case "error":
+                    case ErrorType:
                         if (jsonData.TryGetProperty("data", out var errorData) && errorData.ValueKind == JsonValueKind.String)
                         {
-                            await AppendMessageAsync(errorData.GetString() ?? "Realtime session error.", "error");
+                            await AppendMessageAsync(errorData.GetString() ?? "Realtime session error.", ErrorType);
                         }
                         else
                         {
-                            await AppendMessageAsync("Realtime session error.", "error");
+                            await AppendMessageAsync("Realtime session error.", ErrorType);
                         }
 
                         break;
@@ -1177,13 +1185,13 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (LiveCall.Enabled)
                     throw;
 
-                await AppendMessageAsync($"Received invalid JSON: {data}. Error: {ex.Message}", "error");
+                await AppendMessageAsync($"Received invalid JSON: {data}. Error: {ex.Message}", ErrorType);
             }
         }
 
         private async Task ApplyMessageDeltaAsync(JsonElement jsonData)
         {
-            if (!jsonData.TryGetProperty("delta", out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
+            if (!jsonData.TryGetProperty(DeltaType, out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
             {
                 return;
             }
@@ -1195,9 +1203,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), "intermediate_text", StringComparison.Ordinal) ? "intermediate_text" : "text";
+            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), IntermediateTextType, StringComparison.Ordinal) ? IntermediateTextType : "text";
 
-            if (string.Equals(contentType, "intermediate_text", StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            if (string.Equals(contentType, IntermediateTextType, StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             {
                 return;
             }
@@ -1225,7 +1233,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             contentItem.ContentItemId ??= TryGetStringProperty(jsonData, "contentItemId") ?? TryGetStringProperty(jsonData, "messageId");
 
-            if (string.Equals(contentItem.Type, "intermediate_text", StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            if (string.Equals(contentItem.Type, IntermediateTextType, StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             {
                 return;
             }
@@ -1235,7 +1243,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ApplyIntermediateDeltaAsync(JsonElement jsonData)
         {
-            if (!jsonData.TryGetProperty("delta", out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
+            if (!jsonData.TryGetProperty(DeltaType, out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
             {
                 return;
             }
@@ -1244,11 +1252,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var delta = deltaProperty.GetString() ?? string.Empty;
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                var item = DisplayContent.LastOrDefault(content => content.Type == "intermediate_text" && (string.IsNullOrEmpty(contentItemId) || content.ContentItemId == contentItemId));
+                var item = DisplayContent.LastOrDefault(content => content.Type == IntermediateTextType && (string.IsNullOrEmpty(contentItemId) || content.ContentItemId == contentItemId));
 
                 if (item == null)
                 {
-                    DisplayContent.Add(new MessageContentItem { Type = "intermediate_text", ContentItemId = contentItemId, Text = delta, });
+                    DisplayContent.Add(new MessageContentItem { Type = IntermediateTextType, ContentItemId = contentItemId, Text = delta, });
 
                     return;
                 }
@@ -1282,7 +1290,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var contentItems = JsonSerializer.Deserialize<List<MessageContentItem>>(contentProperty.GetRawText()) ?? new List<MessageContentItem>();
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                foreach (var contentItem in contentItems.Where(item => item.Type == "intermediate_text" && !string.IsNullOrWhiteSpace(item.Text)))
+                foreach (var contentItem in contentItems.Where(item => item.Type == IntermediateTextType && !string.IsNullOrWhiteSpace(item.Text)))
                 {
                     UpsertDisplayContent(contentItem);
                 }
@@ -1347,7 +1355,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task HandleBinaryMessageAsync(byte[] data)
         {
-            await AppendMessageAsync($"Received binary data ({data.Length} bytes).", "received");
+            await AppendMessageAsync($"Received binary data ({data.Length} bytes).", ReceivedType);
             // Handle binary data if needed.
         }
 
@@ -1412,7 +1420,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!reported)
                     return;
 
-                await AppendMessageAsync(session is ILiveVoiceSession ? "The microphone connection failed. The call has ended." : exception.Message, "error", session);
+                await AppendMessageAsync(session is ILiveVoiceSession ? "The microphone connection failed. The call has ended." : exception.Message, ErrorType, session);
                 await CloseAsync("capture_send_failed", session);
             }
         }
@@ -1427,7 +1435,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Sent: "
                 },
                 {
-                    "received",
+                    ReceivedType,
                     "Received: "
                 },
                 {
@@ -1435,7 +1443,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Info: "
                 },
                 {
-                    "error",
+                    ErrorType,
                     "Error: "
                 }
             };
@@ -1470,7 +1478,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Sent: "
                 },
                 {
-                    "received",
+                    ReceivedType,
                     "Received: "
                 },
                 {
@@ -1478,7 +1486,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Info: "
                 },
                 {
-                    "error",
+                    ErrorType,
                     "Error: "
                 }
             };

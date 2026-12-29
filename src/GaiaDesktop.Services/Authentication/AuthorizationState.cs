@@ -5,7 +5,7 @@ namespace GaiaDesktop.Services.Authentication;
 /// <summary>Serializes commits to the existing token store. Network operations never hold this lock.</summary>
 public sealed class AuthorizationState(ITokenStorageService storage)
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private long generation, loginAttempt;
 
     public event Action? Changed;
@@ -184,6 +184,7 @@ public sealed class AuthorizationState(ITokenStorageService storage)
             }
             catch
             {
+                // One failing subscriber must not prevent other listeners from seeing the authorization change.
             }
     }
 }

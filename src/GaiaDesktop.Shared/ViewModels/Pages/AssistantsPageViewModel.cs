@@ -17,7 +17,7 @@ using GaiaDesktop.Shared.Services.Assistants;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages
 {
-    public class AssistantsPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
+    public sealed class AssistantsPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
     {
         private readonly IInAppNotificationService _appNotificationService;
         private readonly IDialogService _dialogService;
@@ -245,7 +245,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var result = await _dialogService.ShowDeleteDialogAsync(new DeleteConfirmationRequest(
                 "Delete assistant?",
                 $"Delete '{SelectedAssistant.Name}'? This action cannot be undone."));
-            if (result == false)
+            if (!result)
             {
                 return;
             }

@@ -9,9 +9,13 @@ public sealed class LayerDraftKey(string folder, string endpoint, string userId,
     public string GetPath(string? model = null, string? documentId = null)
     {
         // The original-model route retains the existing local draft key, including Nano Banana edits.
-        string[] scope = documentId != null ? [endpoint, userId, mediaId, "document", documentId]
-            : model != null ? [endpoint, userId, mediaId, "model", model]
-            : [endpoint, userId, mediaId];
+        string[] scope;
+        if (documentId != null)
+            scope = [endpoint, userId, mediaId, "document", documentId];
+        else if (model != null)
+            scope = [endpoint, userId, mediaId, "model", model];
+        else
+            scope = [endpoint, userId, mediaId];
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(scope)));
         return Path.Combine(folder, Convert.ToHexString(hash) + ".json");

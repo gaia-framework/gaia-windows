@@ -304,6 +304,7 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // The caller no longer needs the conflict refresh.
         }
         catch (Exception)
         {
@@ -322,6 +323,7 @@ public sealed partial class IdentityJournalViewModel(IdentityClient client, Proj
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // A cancelled journal operation does not need an error banner.
         }
         catch (GaiaApiException error) when (error.StatusCode == HttpStatusCode.Conflict)
         {

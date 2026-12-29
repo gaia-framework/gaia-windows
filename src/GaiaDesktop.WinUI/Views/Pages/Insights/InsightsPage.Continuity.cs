@@ -92,7 +92,7 @@ public sealed partial class InsightsPage
 
         var meeting = selected.Data;
         var at = meeting.ExpiresAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
-        var check = FormattableString.Invariant($"appointment {meeting.Id} {meeting.Revision} {at}");
+        var check = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"appointment {meeting.Id} {meeting.Revision} {at}");
         ActivityVisit.Open(new(null, null, Objective: $"Prepare for my meeting on {meeting.ExpiresAt.LocalDateTime:g}",
             Steps: new[] { check, "Review my meeting notes" }));
     }

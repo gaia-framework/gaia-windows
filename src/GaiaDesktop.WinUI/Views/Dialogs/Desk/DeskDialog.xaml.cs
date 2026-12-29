@@ -115,8 +115,12 @@ public sealed partial class DeskDialog : ContentDialog
         if (!IsLoaded || !vm.Home || !vm.CanInteract || sender.SelectedItem == null)
             return;
 
-        vm.Section = sender.SelectedItem == PeopleTab ? DeskSection.People
-            : sender.SelectedItem == FilesTab ? DeskSection.Files : DeskSection.Mail;
+        if (sender.SelectedItem == PeopleTab)
+            vm.Section = DeskSection.People;
+        else if (sender.SelectedItem == FilesTab)
+            vm.Section = DeskSection.Files;
+        else
+            vm.Section = DeskSection.Mail;
     }
 
     private async void OpenMessage(object sender, RoutedEventArgs args)

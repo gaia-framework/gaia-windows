@@ -7,6 +7,11 @@ namespace GaiaDesktop.Shared.ViewModels.Desk;
 
 public sealed partial class DeskEditor : ObservableObject
 {
+    private const string FolderKind = "folder";
+    private const string GoogleProvider = "google";
+    private const string LocalProvider = "local";
+    private const string MicrosoftProvider = "microsoft";
+
     private readonly DeskItem? original;
     private readonly DeskInput? documentSource;
     private readonly DeskReview[] reviews;
@@ -85,12 +90,12 @@ public sealed partial class DeskEditor : ObservableObject
 
     internal void AddAccounts(DeskAccount[] accounts)
     {
-        foreach (var account in accounts)
+        foreach (var candidate in accounts)
         {
-            allAccounts.Add(account);
-            if (account.Supports(Operation.Kind)
-                && (documentSource == null || (account.Provider == "local") == (documentSource.Provider == "local")))
-                choices.Add(account);
+            allAccounts.Add(candidate);
+            if (candidate.Supports(Operation.Kind)
+                && (documentSource == null || (candidate.Provider == LocalProvider) == (documentSource.Provider == LocalProvider)))
+                choices.Add(candidate);
         }
 
         OnPropertyChanged(nameof(NoAccounts));
@@ -122,9 +127,9 @@ public sealed partial class DeskEditor : ObservableObject
 
     private static readonly DeskChoice[] OutlookActions = [.. MailActions, new("move", "Move to folder")];
 
-    public IReadOnlyList<DeskChoice> Formats => Account?.Provider == "google" ? GoogleFormats : FileFormats;
+    public IReadOnlyList<DeskChoice> Formats => Account?.Provider == GoogleProvider ? GoogleFormats : FileFormats;
 
-    public IReadOnlyList<DeskChoice> Actions => Account?.Provider == "google" ? GmailActions : OutlookActions;
+    public IReadOnlyList<DeskChoice> Actions => Account?.Provider == GoogleProvider ? GmailActions : OutlookActions;
 
     public string DestinationLabel => Action?.Value is "label" or "unlabel" ? "Choose Gmail label" : "Choose Outlook folder";
 
@@ -140,39 +145,58 @@ public sealed partial class DeskEditor : ObservableObject
 
     public string LinkedAddress => Linked ? $"Linked to {recipientSources[0].Provider} · {recipientSources[0].Email}" : "";
 
-    public bool IsCloudCopy => documentSource != null && documentSource.Provider != "local";
+    public bool IsCloudCopy => documentSource != null && documentSource.Provider != LocalProvider;
 
     public bool CanChooseFormat => Operation.IsDocument && !IsCloudCopy;
 
-    public string Heading => IsCloudCopy ? "Save a cloud copy"
-        : documentSource != null ? "Revise a private copy" : Operation.Label;
+    public string Heading
+    {
+        get
+        {
+            if (IsCloudCopy)
+                return "Save a cloud copy";
+
+            if (documentSource != null)
+                return "Revise a private copy";
+
+            return Operation.Label;
+        }
+    }
 
     public bool HasReply => Operation.IsDocument && (!string.IsNullOrEmpty(ReplySubject) || !string.IsNullOrEmpty(ReplyBody));
 
-    public string AccountReference => Account?.Id != null
-        ? $"Account ID · {Account.Id}"
-        : Account == null && unavailableAccountId != null
-            ? $"The previous account ({unavailableAccountId}) is unavailable for this action. Choose another account."
-            : "";
+    public string AccountReference
+    {
+        get
+        {
+            if (Account?.Id != null)
+                return $"Account ID · {Account.Id}";
+
+            if (Account == null && unavailableAccountId != null)
+                return $"The previous account ({unavailableAccountId}) is unavailable for this action. Choose another account.";
+
+            return "";
+        }
+    }
 
     public string AccountHint => Account?.Provider switch
     {
-        "microsoft" when Operation.IsMail => "Threaded Outlook replies go only to the original sender. Start a new message to add others.",
-        "microsoft" when Operation.IsContact => "Use up to three addresses. Edit existing contacts in Outlook.",
-        "microsoft" when RequiresOneDriveFolder => "Choose a private destination folder. Saving to GAIA’s app folder requires OneDrive creation access.",
-        "microsoft" when (Operation.IsDocument || Operation.Kind == "folder") && !CanPickFolder
+        MicrosoftProvider when Operation.IsMail => "Threaded Outlook replies go only to the original sender. Start a new message to add others.",
+        MicrosoftProvider when Operation.IsContact => "Use up to three addresses. Edit existing contacts in Outlook.",
+        MicrosoftProvider when RequiresOneDriveFolder => "Choose a private destination folder. Saving to GAIA’s app folder requires OneDrive creation access.",
+        MicrosoftProvider when (Operation.IsDocument || Operation.Kind == FolderKind) && !CanPickFolder
             => "This will be saved in GAIA’s app folder in OneDrive.",
-        "microsoft" when Operation.IsDocument || Operation.Kind == "folder"
+        MicrosoftProvider when Operation.IsDocument || Operation.Kind == FolderKind
             => "Leave the destination empty to use GAIA’s app folder, or select a private folder with OneDrive write access.",
         _ => ""
     };
 
     public bool NeedsDestination => Operation.IsOrganize && Action?.Value is "move" or "label" or "unlabel";
 
-    public bool CanPickFolder => Operation.HasDestination && Account?.CanSearch("files") == true
-        && (Account.Provider == "google" || Account.Capabilities.Contains("onedrive.write"));
+    public bool CanPickFolder => Operation.HasDestination && (Account?.CanSearch("files") ?? false)
+        && (Account.Provider == GoogleProvider || Account.Capabilities.Contains("onedrive.write"));
 
-    private bool RequiresOneDriveFolder => Account?.Provider == "microsoft" && Operation.Kind is "document" or "folder"
+    private bool RequiresOneDriveFolder => Account?.Provider == MicrosoftProvider && Operation.Kind is "document" or FolderKind
         && !Account.Capabilities.Contains("onedrive.create");
 
     internal string? PreparationError(DeskInput input)
@@ -218,8 +242,8 @@ public sealed partial class DeskEditor : ObservableObject
     }
 
     public bool CanPickSource => ShowAlias || Operation.Kind == "compare" && Account == DeskAccount.Private
-        || Operation.Source != null && Account?.CanSearch(Operation.Source) == true
-        && (Account.Provider == "google" || !Operation.IsContact);
+        || Operation.Source != null && (Account?.CanSearch(Operation.Source) ?? false)
+        && (Account.Provider == GoogleProvider || !Operation.IsContact);
 
     public string FindLabel => Operation.IsMail ? "Reply to a message" : Operation.Source switch
     {
@@ -248,7 +272,7 @@ public sealed partial class DeskEditor : ObservableObject
                 return $"Document unavailable{(id == null ? "" : $" ({id})")}. Choose a document or select No attachment.";
             }
 
-            return Attachment?.Value is { Length: > 0 } selected ? $"Document ID · {selected}" : "";
+            return Attachment?.Value is { Length: > 0 } documentId ? $"Document ID · {documentId}" : "";
         }
     }
 
@@ -355,14 +379,14 @@ public sealed partial class DeskEditor : ObservableObject
         if (oldValue != null && oldValue.Provider == newValue?.Provider && oldValue.Id == newValue?.Id)
             return;
 
-        var previous = recipientSources.Where(row => row.Provider != "local").Select(row => RecipientKey(row.Email)).ToHashSet(StringComparer.Ordinal);
+        var previous = recipientSources.Where(row => row.Provider != LocalProvider).Select(row => RecipientKey(row.Email)).ToHashSet(StringComparer.Ordinal);
         if (previous.Count == 0)
             return;
 
         string KeepOtherAddresses(string field) => string.Join(", ", (Split(field) ?? [])
             .Where(email => !previous.Contains(RecipientKey(email))));
 
-        recipientSources.RemoveAll(row => row.Provider != "local");
+        recipientSources.RemoveAll(row => row.Provider != LocalProvider);
         To = KeepOtherAddresses(To);
         Cc = KeepOtherAddresses(Cc);
         Bcc = KeepOtherAddresses(Bcc);
@@ -446,7 +470,7 @@ public sealed partial class DeskEditor : ObservableObject
         {
             var saved = reviews.Select(review => review.Item).FirstOrDefault(item => item.Id == entry.Id
                 && item.Digest == entry.Version && item.Status == "completed"
-                && item.Input is { Provider: "local", Kind: "contact" });
+                && item.Input is { Provider: LocalProvider, Kind: "contact" });
             if (saved?.Input.RecipientSources is [var linked] && entry.Email == linked.Email)
                 recipientSources.Add(linked);
         }
@@ -482,7 +506,7 @@ public sealed partial class DeskEditor : ObservableObject
                 SelectRecipient(new(source.Provider, entry.Id, entry.Version, entry.Email, source.Id));
                 break;
             case "mailFolder":
-            case "folder":
+            case FolderKind:
                 Destination = entry.Id;
                 DestinationTitle = entry.Title;
                 break;
@@ -516,12 +540,12 @@ public sealed partial class DeskEditor : ObservableObject
         recipientSources.Add(contact);
 
         // Refresh in place. Never move a hidden recipient to To or reorder a reply's sender.
-        if (RefreshAddress(To) is { } to)
-            To = to;
-        else if (RefreshAddress(Cc) is { } cc)
-            Cc = cc;
-        else if (RefreshAddress(Bcc) is { } bcc)
-            Bcc = bcc;
+        if (RefreshAddress(To) is { } refreshedTo)
+            To = refreshedTo;
+        else if (RefreshAddress(Cc) is { } refreshedCc)
+            Cc = refreshedCc;
+        else if (RefreshAddress(Bcc) is { } refreshedBcc)
+            Bcc = refreshedBcc;
         else
             To = Addresses([.. Split(To) ?? [], contact.Email]);
 
@@ -561,11 +585,11 @@ public sealed partial class DeskEditor : ObservableObject
     public DeskInput Build()
     {
         var contact = Operation.IsContact;
-        var to = Recipients(To);
-        var cc = Recipients(Cc);
-        var bcc = Recipients(Bcc);
-        var recipients = (to ?? []).Concat(cc ?? []).Concat(bcc ?? []).ToHashSet(StringComparer.Ordinal);
-        var selected = recipientSources.Where(source => Linked || recipients.Contains(source.Email)).ToArray();
+        var toRecipients = Recipients(To);
+        var ccRecipients = Recipients(Cc);
+        var bccRecipients = Recipients(Bcc);
+        var recipients = (toRecipients ?? []).Concat(ccRecipients ?? []).Concat(bccRecipients ?? []).ToHashSet(StringComparer.Ordinal);
+        var selectedSources = recipientSources.Where(source => Linked || recipients.Contains(source.Email)).ToArray();
 
         var currentAccount = Account != null && Accounts.Contains(Account) ? Account : null;
 
@@ -579,10 +603,10 @@ public sealed partial class DeskEditor : ObservableObject
             Relationship = ShowAlias ? Optional(Relationship) : null,
             Alias = ShowAlias ? Optional(Alias) : null,
             Phone = contact ? Optional(Phone) : null,
-            To = to,
-            RecipientSources = selected.Length == 0 ? null : selected,
-            Cc = cc,
-            Bcc = bcc,
+            To = toRecipients,
+            RecipientSources = selectedSources.Length == 0 ? null : selectedSources,
+            Cc = ccRecipients,
+            Bcc = bccRecipients,
             AttachmentId = Operation.IsMail && !MissingAttachment ? Optional(Attachment?.Value) : null,
             SourceDocumentId = documentSource?.SourceDocumentId,
             ReplyBody = HasReply ? Optional(ReplyBody) : null,

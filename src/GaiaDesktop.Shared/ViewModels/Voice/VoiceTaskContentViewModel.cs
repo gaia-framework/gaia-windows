@@ -69,6 +69,7 @@ public sealed class VoiceTaskContentViewModel : ObservableObject
             }
             catch (OperationCanceledException)
             {
+                // Dismissing the save picker cancels the download.
             }
             catch
             {

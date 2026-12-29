@@ -123,6 +123,7 @@ internal sealed partial class MarkdownCodeChunk
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
+            // A newer document owns the highlighting spans.
         }
         catch (Exception ex)
         {

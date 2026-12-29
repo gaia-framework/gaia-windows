@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,7 +19,7 @@ internal sealed partial class IdentityPageSmoke
         InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
     {
         var status = await client.GetStatusAsync();
-        Require(!status.Shadow && saved.Shadow == false && saved.RespectAvailability == false &&
+        Require(!status.Shadow && !(saved.Shadow ?? true) && !(saved.RespectAvailability ?? true) &&
             saved.HasFocusUntil && saved.FocusUntil == null && !saved.Toast && !saved.Push && !saved.Voice,
             "Use a disposable Insights owner with idle delivery controls and all channels disabled.");
         Invoke((Button)page.FindName("SettingsButton"));
@@ -66,7 +68,7 @@ internal sealed partial class IdentityPageSmoke
         var updated = await SaveAsync();
         try
         {
-            Require(updated.Shadow == true && updated.RespectAvailability == true &&
+            Require((updated.Shadow ?? false) && (updated.RespectAvailability ?? false) &&
                 updated.FocusUntil > vm.Now.AddMinutes(58) && updated.DailyModelLimit == 0 &&
                 updated.DailyLimit == 0 && saved.Sources.ToHashSet().SetEquals(updated.Sources),
                 "Settings did not round trip or changed source permissions.");

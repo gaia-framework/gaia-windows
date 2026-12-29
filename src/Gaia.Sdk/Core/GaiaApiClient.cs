@@ -105,11 +105,6 @@ public abstract class GaiaApiClient
         using var _ = await SendAsync(token => CreateJsonRequest(method, relativePath, body, token), cancellationToken);
     }
 
-    protected Task<HttpResponseMessage> SendAsync(
-        Func<string?, HttpRequestMessage> requestFactory,
-        CancellationToken cancellationToken = default) =>
-        SendAsync(requestFactory, HttpCompletionOption.ResponseContentRead, cancellationToken);
-
     // Downloads reject errors without buffering a possibly unbounded error body.
     protected async Task<HttpResponseMessage> SendDownloadAsync(Func<string?, HttpRequestMessage> requestFactory, CancellationToken cancellationToken)
     {
@@ -146,6 +141,11 @@ public abstract class GaiaApiClient
 
         return new HttpRequestException(message, null, status);
     }
+
+    protected Task<HttpResponseMessage> SendAsync(
+        Func<string?, HttpRequestMessage> requestFactory,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(requestFactory, HttpCompletionOption.ResponseContentRead, cancellationToken);
 
     protected Task<HttpResponseMessage> SendAsync(
         Func<string?, HttpRequestMessage> requestFactory,

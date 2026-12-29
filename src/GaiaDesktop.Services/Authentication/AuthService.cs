@@ -9,7 +9,7 @@ using System.Net;
 
 namespace GaiaDesktop.Services.Authentication
 {
-    public class AuthService : IAuthService, IDisposable
+    public sealed class AuthService : IAuthService, IDisposable
     {
         private readonly OAuthDesktopLoginService _browserLoginService;
         private readonly ITokenStorageService _tokenStorageService;
@@ -20,7 +20,7 @@ namespace GaiaDesktop.Services.Authentication
         private readonly IAccountAccessService _accountAccess;
         private readonly IUsersClient _usersClient;
         private readonly ILoggerService _loggerService;
-        private readonly object _refreshLoopSync = new();
+        private readonly System.Threading.Lock _refreshLoopSync = new();
         private CancellationTokenSource? _tokenRefreshCts;
         private Task? _tokenRefreshLoopTask;
         private bool _disposed;

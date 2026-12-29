@@ -134,7 +134,7 @@ public sealed partial class SpeechPage : Page, IDisposable
     private void UpdateOutputOptions()
     {
         var canStream = Mode.SelectedIndex == 0 && Selected?.Modes.Contains("file-stream") == true;
-        var timed = IncludeTimestamps.IsChecked == true;
+        var timed = IncludeTimestamps.IsChecked ?? false;
         StreamFile.Visibility = canStream && !timed ? Visibility.Visible : Visibility.Collapsed;
         TimingOutputHint.Visibility = canStream && timed ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -155,7 +155,10 @@ public sealed partial class SpeechPage : Page, IDisposable
         Mode.IsEnabled = Model.IsEnabled = Turn.IsEnabled = TargetLanguage.IsEnabled = Start.IsEnabled = Voices.IsHitTestVisible = false;
         Notice.IsOpen = false;
         try { await action(ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Leaving the transcription page cancels the request.
+        }
         catch (Exception ex) { if (!ct.IsCancellationRequested) Message(ex.Message, true); }
         finally
         {
@@ -191,13 +194,13 @@ public sealed partial class SpeechPage : Page, IDisposable
             if (model.MaxUploadBytes is { } max && (await file.GetBasicPropertiesAsync()).Size > max)
                 throw new InvalidOperationException("This file exceeds the selected model’s upload limit.");
             var provider = _capabilities!.Providers.First(p => p.Models.Contains(model));
-            var timestamps = model.Settings.Contains("timestamps") && IncludeTimestamps.IsChecked == true;
+            var timestamps = model.Settings.Contains("timestamps") && (IncludeTimestamps.IsChecked ?? false);
             var options = new TranscriptionOptions(provider.Id, model.Id, Timestamps: timestamps ? true : null);
             _fileResult = null;
             ShowWordTimings();
             UpdateDownload();
             Transcript.Text = "";
-            if (!timestamps && StreamFile.IsChecked == true && model.Modes.Contains("file-stream"))
+            if (!timestamps && (StreamFile.IsChecked ?? false) && model.Modes.Contains("file-stream"))
             {
                 await foreach (var update in _api.StreamTranscriptionAsync(Upload(file), options, ct))
                 {

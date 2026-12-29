@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -54,7 +56,7 @@ internal sealed partial class IdentityPageSmoke
                 await Until(() => !vm.Busy && vm.Continuity?.Revision == revision + 1);
             }
 
-            Require(vm.Continuity?.HasSuggestions == false, "Dismissed advice is still visible.");
+            Require(!(vm.Continuity?.HasSuggestions ?? true), "Dismissed advice is still visible.");
             var final = await client.GetPreferencesAsync();
             Require(final.Revision == scheduled.Revision + 3 && !final.Toast && !final.Push && !final.Voice &&
                 final.BriefingTime == "08:30" && saved.Sources.ToHashSet().SetEquals(final.Sources),

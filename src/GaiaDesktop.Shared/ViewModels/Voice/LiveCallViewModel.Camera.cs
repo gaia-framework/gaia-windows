@@ -38,8 +38,19 @@ public sealed partial class LiveCallViewModel
 
     public bool SharingCamera => sharing != null;
 
-    public string CameraLabel => SharingCamera ? "Stop sharing" :
-        discovering != null || ShowCameraPicker ? "Cancel" : "Share camera";
+    public string CameraLabel
+    {
+        get
+        {
+            if (SharingCamera)
+                return "Stop sharing";
+
+            if (discovering != null || ShowCameraPicker)
+                return "Cancel";
+
+            return "Share camera";
+        }
+    }
 
     public IReadOnlyList<LiveCameraSource> Cameras
     {
@@ -151,11 +162,11 @@ public sealed partial class LiveCallViewModel
             SelectedCamera = sources.Count == 0 ? null : sources[0];
             CameraStatus = sources.Count == 0 ? "No camera found. Connect a camera and try again, or continue with audio." : "";
         }
-        catch (Exception error)
+        catch (Exception exception)
         {
             if (!owner.IsCancellationRequested)
             {
-                CameraAccessDenied = error is UnauthorizedAccessException;
+                CameraAccessDenied = exception is UnauthorizedAccessException;
                 CameraStatus = CameraAccessDenied ? CameraPermissionMessage : "Couldn’t find cameras. Your audio call can continue.";
             }
         }
@@ -261,6 +272,7 @@ public sealed partial class LiveCallViewModel
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            // Stopping camera sharing cancels the stream.
         }
         catch (UnauthorizedAccessException)
         {

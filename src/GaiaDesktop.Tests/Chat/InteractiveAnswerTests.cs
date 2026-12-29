@@ -79,6 +79,22 @@ public sealed class InteractiveAnswerTests
     }
 
     [Fact]
+    public void StatusFreeUpdateKeepsTheCompletedDisplay()
+    {
+        var call = Call("x", Node("original"));
+        var update = Call("x", Node("partial"));
+        update.Status = null;
+        var reconciler = new ToolInvocationReconciler();
+
+        Assert.True(reconciler.Merge(call, update, "run", 2));
+        Assert.Equal("original", Assert.Single(AnswerDocument.Parse(call)!.Nodes).Id);
+
+        update.Status = "completed";
+        Assert.True(reconciler.Merge(call, update, "run", 3));
+        Assert.Equal("partial", Assert.Single(AnswerDocument.Parse(call)!.Nodes).Id);
+    }
+
+    [Fact]
     public void CompletionWithoutDisplayCannotPromoteEarlyData()
     {
         var call = Call("x", Node("amount", "slider", "5|0|10|1"));

@@ -23,6 +23,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 {
     public sealed partial class ShellPage : Page
     {
+        private const string SettingsTag = "Settings";
+
         private DispatcherQueueTimer? _notificationTimer;
         private InfoBar? _inAppNotificationBar;
         private readonly INotificationService _notificationService;
@@ -107,7 +109,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(AgentTeamsPage) => "AgentTeams",
                 nameof(CodePage) => "Code",
                 nameof(ProjectsPage) => "Projects",
-                nameof(IdentityPage) => "Settings",
+                nameof(IdentityPage) => SettingsTag,
                 nameof(InsightsPage) => "Insights",
                 nameof(ActivityPage) => "Activity",
                 nameof(WatchersPage) => "Watchers",
@@ -116,11 +118,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(ConnectedDevicesPage) => "ConnectedDevices",
                 nameof(NotificationsPage) => "Notifications",
                 nameof(VoiceChatPage) => "VoiceChat",
-                nameof(SettingsPage) or nameof(AccountAccessPage) or nameof(ToolsSettingsPage) or nameof(IntegrationsSettingsPage) => "Settings",
+                nameof(SettingsPage) or nameof(AccountAccessPage) or nameof(ToolsSettingsPage) or nameof(IntegrationsSettingsPage) => SettingsTag,
                 _ => "InstantChat"
             };
 
-            if (tag == "Settings")
+            if (tag == SettingsTag)
             {
                 mainNav.SelectedItem = mainNav.SettingsItem;
                 return;
@@ -227,7 +229,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private async void mainNav_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
-            var tag = args.IsSettingsInvoked ? "Settings" : args.InvokedItemContainer?.Tag?.ToString();
+            var tag = args.IsSettingsInvoked ? SettingsTag : args.InvokedItemContainer?.Tag?.ToString();
 
             if (tag == "PictureInPicture")
             {

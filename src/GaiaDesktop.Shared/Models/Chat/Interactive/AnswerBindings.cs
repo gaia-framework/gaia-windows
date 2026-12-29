@@ -65,14 +65,20 @@ public sealed partial class AnswerBindings(AnswerDocument document, IReadOnlyDic
         var result => Format(result)
     };
 
-    public AnswerNode Resolve(AnswerNode node) => document.Version == 1 ? node : node with
+    public AnswerNode Resolve(AnswerNode node)
     {
-        Label = Resolve(node.Label),
-        Value = node.Input || node.Kind == "metric" ? Format(Read(node.Id)) : Resolve(node.Value, node.Kind == "progress"),
-        Items = [.. node.Items.Select(item => new AnswerItem(Resolve(item.Label),
-            node.Kind is "options" or "select" ? item.Value : Resolve(item.Value, node.Kind is "line" or "bars" or "pie"),
-            Resolve(item.Detail)))]
-    };
+        if (document.Version == 1)
+            return node;
+
+        return node with
+        {
+            Label = Resolve(node.Label),
+            Value = node.Input || node.Kind == "metric" ? Format(Read(node.Id)) : Resolve(node.Value, node.Kind == "progress"),
+            Items = [.. node.Items.Select(item => new AnswerItem(Resolve(item.Label),
+                node.Kind is "options" or "select" ? item.Value : Resolve(item.Value, node.Kind is "line" or "bars" or "pie"),
+                Resolve(item.Detail)))]
+        };
+    }
 
     // Two stacks keep deeply nested metric dependencies from multiplying parser recursion.
     // References resolve to numeric operands only. Input never becomes executable source.
@@ -134,7 +140,7 @@ public sealed partial class AnswerBindings(AnswerDocument document, IReadOnlyDic
                     if (++count > 128) throw new FormatException();
                     if (c is '(' or '+' or '-')
                     {
-                        operations.Push(c == '(' ? '(' : c == '-' ? '~' : '#');
+                        operations.Push(c switch { '(' => '(', '-' => '~', _ => '#' });
                         continue;
                     }
 

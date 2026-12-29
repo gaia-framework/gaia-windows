@@ -164,6 +164,7 @@ public sealed class WebSocketRenewalClient : IDisposable
         }
         catch (OperationCanceledException)
         {
+            // Renewal or shutdown disarms the old expiry timer.
         }
     }
 
@@ -231,6 +232,7 @@ public sealed class WebSocketRenewalClient : IDisposable
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
+            // Stopping the client cancels outstanding deliveries.
         }
         catch
         {
@@ -329,6 +331,7 @@ public sealed class WebSocketRenewalClient : IDisposable
         }
         catch
         {
+            // Failure notification is best effort. A listener cannot recover the failed socket.
         }
     }
 

@@ -30,13 +30,17 @@ public sealed class SpeechTranscript
         if ((!segment.Final || type == "transcription.final") && update.TryGetProperty("text", out var text))
             segment.Text = text.GetString() ?? "";
         if (type == "transcription.final")
-        {
-            if (update.TryGetProperty("speaker", out var speaker)) segment.Speaker = speaker.GetString();
-            if (update.TryGetProperty("startSeconds", out var start) && start.ValueKind == JsonValueKind.Number) segment.StartSeconds = start.GetDouble();
-            if (update.TryGetProperty("endSeconds", out var end) && end.ValueKind == JsonValueKind.Number) segment.EndSeconds = end.GetDouble();
-        }
+            ApplyFinalMetadata(segment, update);
+
         segment.Final |= type == "transcription.final";
         return Render();
+    }
+
+    private static void ApplyFinalMetadata(Segment segment, JsonElement update)
+    {
+        if (update.TryGetProperty("speaker", out var speaker)) segment.Speaker = speaker.GetString();
+        if (update.TryGetProperty("startSeconds", out var start) && start.ValueKind == JsonValueKind.Number) segment.StartSeconds = start.GetDouble();
+        if (update.TryGetProperty("endSeconds", out var end) && end.ValueKind == JsonValueKind.Number) segment.EndSeconds = end.GetDouble();
     }
 
     private string Render() => string.Join(Environment.NewLine, OrderedItems().Where(s => s.Text.Length > 0).Select(s => s.Text));
@@ -44,7 +48,7 @@ public sealed class SpeechTranscript
     public static string FormatSegment(string text, string? speaker, double? start, double? end)
     {
         var timing = start.HasValue
-            ? FormattableString.Invariant($"[{start:F2}–{end?.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) ?? "…"}s] ")
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"[{start:F2}–{end?.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) ?? "…"}s] ")
             : "";
         return timing + (string.IsNullOrEmpty(speaker) ? "" : $"Speaker {speaker}: ") + text;
     }
@@ -57,7 +61,7 @@ public sealed class SpeechTranscript
         {
             (double start, double end) => $"{start:F2}–{end:F2} s",
             (double start, _) => $"From {start:F2} s",
-            (_, var end) => $"Until {end:F2} s"
+            _ => $"Until {word.EndSeconds:F2} s"
         })).ToArray() ?? [];
 
     public static string FormatFile(Transcript result) => result.Segments is { Length: > 0 } segments

@@ -96,30 +96,28 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        private static NavigationPageKeys ConvertTagToPageKey(string tag)
+        private static NavigationPageKeys ConvertTagToPageKey(string tag) => tag switch
         {
-            if (tag == "ChatPage") return NavigationPageKeys.ChatPage;
-            if (tag == "Assistants") return NavigationPageKeys.AssistantsPage;
-            if (tag == "Chats") return NavigationPageKeys.ChatsPage;
-            if (tag == "Settings") return NavigationPageKeys.SettingsPage;
-            if (tag == "New Image") return NavigationPageKeys.ChatPage;
-            if (tag == "Prompts") return NavigationPageKeys.PromptsPage;
-            if (tag == "Knowledge") return NavigationPageKeys.KnowledgePage;
-            if (tag == "Speech") return NavigationPageKeys.SpeechPage;
-            if (tag == "Computers") return NavigationPageKeys.ComputersPage;
-            if (tag == "AgentTeams") return NavigationPageKeys.AgentTeamsPage;
-            if (tag == "Code") return NavigationPageKeys.CodePage;
-            if (tag == "Projects") return NavigationPageKeys.ProjectsPage;
-            if (tag == "Insights") return NavigationPageKeys.InsightsPage;
-            if (tag == "Activity") return NavigationPageKeys.ActivityPage;
-            if (tag == "Watchers") return NavigationPageKeys.WatchersPage;
-            if (tag == "Workflows") return NavigationPageKeys.WorkflowsPage;
-            if (tag == "Tasks") return NavigationPageKeys.TasksPage;
-            if (tag == "Library") return NavigationPageKeys.LibraryPage;
-            if (tag == "ConnectedDevices") return NavigationPageKeys.ConnectedDevicesPage;
-            if (tag == "Notifications") return NavigationPageKeys.NotificationsPage;
-            if (tag == "VoiceChat") return NavigationPageKeys.VoiceChatPage;
-            return NavigationPageKeys.ChatPage;
-        }
+            "Assistants" => NavigationPageKeys.AssistantsPage,
+            "Chats" => NavigationPageKeys.ChatsPage,
+            "Settings" => NavigationPageKeys.SettingsPage,
+            "Prompts" => NavigationPageKeys.PromptsPage,
+            "Knowledge" => NavigationPageKeys.KnowledgePage,
+            "Speech" => NavigationPageKeys.SpeechPage,
+            "Computers" => NavigationPageKeys.ComputersPage,
+            "AgentTeams" => NavigationPageKeys.AgentTeamsPage,
+            "Code" => NavigationPageKeys.CodePage,
+            "Projects" => NavigationPageKeys.ProjectsPage,
+            "Insights" => NavigationPageKeys.InsightsPage,
+            "Activity" => NavigationPageKeys.ActivityPage,
+            "Watchers" => NavigationPageKeys.WatchersPage,
+            "Workflows" => NavigationPageKeys.WorkflowsPage,
+            "Tasks" => NavigationPageKeys.TasksPage,
+            "Library" => NavigationPageKeys.LibraryPage,
+            "ConnectedDevices" => NavigationPageKeys.ConnectedDevicesPage,
+            "Notifications" => NavigationPageKeys.NotificationsPage,
+            "VoiceChat" => NavigationPageKeys.VoiceChatPage,
+            _ => NavigationPageKeys.ChatPage
+        };
     }
 }

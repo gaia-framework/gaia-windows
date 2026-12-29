@@ -60,7 +60,10 @@ public sealed partial class McpSettingsPage : Page
             _policy = endpoints;
             Render(endpoints, accounts);
         }
-        catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        {
+            // The settings page no longer needs the operation result.
+        }
         catch (Exception)
         {
             Notice.Message = consent ? "Couldn’t connect. Check that Windows consent is enabled for this provider and try again."

@@ -8,6 +8,8 @@ namespace Gaia.Sdk.Contracts.Dto.Chat;
 
 public sealed class MessageWebSourcesDto
 {
+    private const string ExtractedPageKind = "extracted_page";
+
     [JsonProperty("version")]
     [JsonPropertyName("version")]
     public int Version { get; set; } = 1;
@@ -33,7 +35,7 @@ public sealed class MessageWebSourcesDto
         foreach (var entry in Entries)
         {
             if (entry?.SafeUri is not { } uri
-                || entry.ObservedKind is not ("search_result" or "extracted_page")) continue;
+                || entry.ObservedKind is not ("search_result" or ExtractedPageKind)) continue;
 
             var pageUrl = PageUrlKey(entry.Url, uri);
 
@@ -58,8 +60,11 @@ public sealed class MessageWebSourcesDto
         var authorityStart = originalUrl.IndexOf("://", StringComparison.Ordinal) + 3;
         var pathStart = originalUrl.IndexOfAny(PathDelimiters, authorityStart);
         var fragmentStart = originalUrl.IndexOf('#', authorityStart);
-        var pathAndQuery = pathStart < 0 ? string.Empty
-            : originalUrl.Substring(pathStart, (fragmentStart < 0 ? originalUrl.Length : fragmentStart) - pathStart);
+        string pathAndQuery;
+        if (pathStart < 0)
+            pathAndQuery = string.Empty;
+        else
+            pathAndQuery = originalUrl.Substring(pathStart, (fragmentStart < 0 ? originalUrl.Length : fragmentStart) - pathStart);
 
         if (pathAndQuery.Length == 0 || pathAndQuery[0] == '?') pathAndQuery = "/" + pathAndQuery;
 
@@ -68,12 +73,12 @@ public sealed class MessageWebSourcesDto
 
     private static MessageWebSourceDto SummarizePage(List<MessageWebSourceDto> group)
     {
-        var opened = group.FirstOrDefault(entry => entry.ObservedKind == "extracted_page");
+        var opened = group.FirstOrDefault(entry => entry.ObservedKind == ExtractedPageKind);
         var display = (opened ?? group[0]).Clone();
-        display.Title = group.Where(entry => entry.ObservedKind == "extracted_page").Select(DescriptiveTitle).FirstOrDefault(title => title != null)
+        display.Title = group.Where(entry => entry.ObservedKind == ExtractedPageKind).Select(DescriptiveTitle).FirstOrDefault(title => title != null)
             ?? group.Select(DescriptiveTitle).FirstOrDefault(title => title != null)
             ?? display.SafeUri!.Host;
-        display.FaviconUrl = group.Where(entry => entry.ObservedKind == "extracted_page").Select(entry => entry.SafeFaviconUri?.AbsoluteUri).FirstOrDefault(uri => uri != null)
+        display.FaviconUrl = group.Where(entry => entry.ObservedKind == ExtractedPageKind).Select(entry => entry.SafeFaviconUri?.AbsoluteUri).FirstOrDefault(uri => uri != null)
             ?? group.Select(entry => entry.SafeFaviconUri?.AbsoluteUri).FirstOrDefault(uri => uri != null);
         display.CitedInAnswer = group.Any(entry => entry.CitedInAnswer);
 

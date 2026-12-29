@@ -117,6 +117,11 @@ internal static class MarkdownBlockPresenter
             return 12;
         }
 
+        return ParagraphSpacing(block, previous);
+    }
+
+    private static double ParagraphSpacing(MarkdownDisplayBlock block, MarkdownDisplayBlock previous)
+    {
         if (block.ListDepth > 0 && previous.ListDepth > 0)
         {
             return block.Kind == MarkdownBlockKind.Paragraph && previous.Kind == MarkdownBlockKind.Paragraph ? 4 : 8;

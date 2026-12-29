@@ -4,7 +4,7 @@ using Gaia.Sdk.Contracts.Services.Common;
 
 namespace GaiaDesktop.Services.Audio
 {
-    public class AudioSessionService : IAudioSessionService
+    public sealed class AudioSessionService : IAudioSessionService
     {
         public event Action<byte[]>? AudioChunkCaptured;
 
@@ -48,7 +48,7 @@ namespace GaiaDesktop.Services.Audio
         private double accumulatedBytes; // track how many bytes accumulated before starting playback
         private readonly object lockObj = new();
         // How many seconds to buffer before starting playback
-        private double initialBufferSeconds = 1.0;
+        private readonly double initialBufferSeconds = 1.0;
 
         private double initialBufferThresholdBytes => floatOutputFormat.AverageBytesPerSecond * initialBufferSeconds;
 

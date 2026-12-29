@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -142,8 +144,8 @@ internal sealed partial class IdentityPageSmoke
         limit.Value = replacement;
         await Until(() => vm.Quiet?.DailyLimit == replacement);
         Invoke((Button)page.FindName("CompareButton"));
-        await Until(() => !vm.Busy && (vm.Quiet?.HasPreview == true || vm.Message.Length > 0));
-        Require(vm.Quiet?.HasPreview == true, "Expected a delivery simulation.");
+        await Until(() => !vm.Busy && ((vm.Quiet?.HasPreview ?? false) || vm.Message.Length > 0));
+        Require(vm.Quiet?.HasPreview ?? false, "Expected a delivery simulation.");
         await Shot(page, "compact-comparison.png");
         window.AppWindow.Resize(new(1280, 900));
         await Shot(page, "comparison.png");
@@ -328,7 +330,7 @@ internal sealed partial class IdentityPageSmoke
         var editor = (TextBox)composer.FindName("InputTextBox");
         var quoted = System.Text.Json.JsonSerializer.Serialize(summary, DraftText);
         await Until(() => editor.Text.Contains(quoted, StringComparison.Ordinal));
-        Require(draft.CurrentConversation.Id == null && draft.CurrentConversation.Fresh == false && draft.Messages.Count == 0,
+        Require(draft.CurrentConversation.Id == null && !(draft.CurrentConversation.Fresh ?? true) && draft.Messages.Count == 0,
             "Draft should be unsent and separate from existing chats.");
         await Shot(composer, "discuss-unsent-draft.png");
         App.MainWindow!.AppWindow.Resize(new(1100, 740));

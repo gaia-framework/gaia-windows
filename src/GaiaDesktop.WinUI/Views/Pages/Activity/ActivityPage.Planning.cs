@@ -91,7 +91,7 @@ public sealed partial class ActivityPage
             return Valid(error, ActivityPlanEditor.ValidateLines(milestones.Text, 50));
         }
 
-        if (!await ShowAsync("New objective", panel, "Create objective", "Cancel", Validate))
+        if (!await ShowAsync("New objective", panel, "Create objective", CancelLabel, Validate))
             return;
 
         var lines = ActivityPlanEditor.Lines(milestones.Text);
@@ -124,7 +124,7 @@ public sealed partial class ActivityPage
         bool Validate() => Valid(error, string.IsNullOrWhiteSpace(objective.Text)
             ? "Describe what GAIA should achieve." : ActivityPlanEditor.ValidateLines(milestones.Text, 16, true));
 
-        if (!await ShowAsync("Plan next steps", panel, "Create draft", "Cancel", Validate))
+        if (!await ShowAsync("Plan next steps", panel, "Create draft", CancelLabel, Validate))
             return;
 
         var lines = ActivityPlanEditor.Lines(milestones.Text);
@@ -161,7 +161,7 @@ public sealed partial class ActivityPage
     private async Task CreateDraftAsync(ActivityBriefing reviewed, ActivityChange change)
     {
         if (reviewed.State.Plan is { } existing && !await ShowAsync("Replace draft?",
-            Note($"Replace “{existing.Title}” in {reviewed.Destination.Label}? Unsent edits will be lost."), "Replace draft", "Cancel"))
+            Note($"Replace “{existing.Title}” in {reviewed.Destination.Label}? Unsent edits will be lost."), "Replace draft", CancelLabel))
             return;
 
         if (!await ChangeAsync(reviewed, change) || vm.Briefing is not { HasPlan: true } next)
@@ -177,7 +177,7 @@ public sealed partial class ActivityPage
     private async void DiscardBriefingDraft(object sender, RoutedEventArgs args)
     {
         if (vm.Briefing is { State.Plan: { } plan } reviewed &&
-            await ShowAsync("Discard draft?", Note($"Remove “{plan.Title}” and any unsent edits? Existing assignments stay in place."), "Discard", "Cancel"))
+            await ShowAsync("Discard draft?", Note($"Remove “{plan.Title}” and any unsent edits? Existing assignments stay in place."), "Discard", CancelLabel))
             await ChangeAsync(reviewed, ActivityChange.DiscardPlan(plan.Id));
     }
 

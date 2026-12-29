@@ -186,7 +186,12 @@ public sealed partial class InteractiveAnswerView
 
                 cursor = page.Cursor;
                 more.Visibility = Show(!string.IsNullOrEmpty(cursor));
-                feedback.Text = page.Partial ? "Some activity is unavailable." : list.Children.Count == 0 ? "No matching items." : "Private to you.";
+                if (page.Partial)
+                    feedback.Text = "Some activity is unavailable.";
+                else if (list.Children.Count == 0)
+                    feedback.Text = "No matching items.";
+                else
+                    feedback.Text = "Private to you.";
                 if (!append && !library) timer.Start();
             }
             catch (Exception)

@@ -5,10 +5,12 @@ namespace GaiaDesktop.Shared.ViewModels.Desk;
 
 public sealed partial class DeskViewModel
 {
+    private const string DraftPurpose = "draft";
+
     [RelayCommand]
     public Task CheckDraftAsync() => RunAsync(async token =>
     {
-        if (Review?.CanCheckDraft != true)
+        if (!(Review?.CanCheckDraft ?? false))
             return;
 
         var result = await client.CheckDraftAsync(Review.Item.Id, token);
@@ -35,26 +37,28 @@ public sealed partial class DeskViewModel
     [RelayCommand]
     public void ReuseDocument(string purpose)
     {
-        if (!CanInteract || Review?.CanReuseDocument != true || purpose is not ("draft" or "revise" or "cloud"))
+        if (!CanInteract || !(Review?.CanReuseDocument ?? false) || purpose is not (DraftPurpose or "revise" or "cloud"))
             return;
 
         var item = Review.Item;
-        var source = item.Input;
-        var input = purpose == "draft"
-            ? new DeskInput("draft", "local", source.ReplySubject ?? source.Title)
+        var originalInput = item.Input;
+        DeskInput input;
+        if (purpose == DraftPurpose)
+            input = new DeskInput(DraftPurpose, "local", originalInput.ReplySubject ?? originalInput.Title)
             {
                 AttachmentId = item.Id,
-                Body = source.ReplyBody
-            }
-            : new DeskInput("document", purpose == "cloud" ? "" : "local", source.Title)
+                Body = originalInput.ReplyBody
+            };
+        else
+            input = new DeskInput("document", purpose == "cloud" ? "" : "local", originalInput.Title)
             {
                 SourceDocumentId = item.Id,
-                Body = source.Body,
-                Format = source.Format
+                Body = originalInput.Body,
+                Format = originalInput.Format
             };
 
         Editor = DeskEditor.NewCopy(accounts, Reviews, input);
         Review = null;
-        Message = purpose == "draft" ? "Check the attachment and choose a recipient. Saving a draft does not send it." : "";
+        Message = purpose == DraftPurpose ? "Check the attachment and choose a recipient. Saving a draft does not send it." : "";
     }
 }

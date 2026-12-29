@@ -10,6 +10,8 @@ public sealed record AnswerPart(string Invocation, AnswerDocument Document);
 
 public sealed class InteractiveAnswerViewModel : ObservableObject
 {
+    private const string SavingLabel = "Saving…";
+
     private readonly Dictionary<string, string> inputs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AnswerState> remote = new(StringComparer.Ordinal);
     private Func<IAnswerStateClient>? client;
@@ -198,15 +200,15 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
         if (Document?.Nodes.FirstOrDefault(n => n.Id == id) is not { } node) return;
         inputs[id] = value[..Math.Min(180, value.Length)];
         OnPropertyChanged(nameof(Inputs));
-        if (node.Choice && Status is "Saved" or "Saving…" or "Save choices privately")
+        if (node.Choice && Status is "Saved" or SavingLabel or "Save choices privately")
             _ = ScheduleAsync(++edits);
     }
 
     private async Task ScheduleAsync(int change)
     {
-        Status = "Saving…";
+        Status = SavingLabel;
         await Task.Delay(220);
-        if (change == edits && Status == "Saving…") await FlushAsync();
+        if (change == edits && Status == SavingLabel) await FlushAsync();
     }
 
     public async Task RetryAsync()
@@ -232,7 +234,7 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
 
     public void Reset()
     {
-        if (Status is not ("Saved" or "Save choices privately" or "Saving…")) return;
+        if (Status is not ("Saved" or "Save choices privately" or SavingLabel)) return;
         ClearChoices();
         _ = ScheduleAsync(++edits);
     }
@@ -252,7 +254,7 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
                     var row = remote[part.Invocation];
                     var next = AnswerChoices.Encode(part.Document.Nodes, inputs);
                     if (next.Count == row.Values.Count && next.All(pair => row.Values.GetValueOrDefault(pair.Key) == pair.Value)) continue;
-                    Status = "Saving…";
+                    Status = SavingLabel;
                     remote[part.Invocation] = await client().PutAsync(Key(part), new(row.Revision, next));
                 }
             }

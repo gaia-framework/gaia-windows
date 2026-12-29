@@ -144,6 +144,21 @@ function applyControls(requestRevision?: number) {
         });
 }
 
+function playbackFailure(error: unknown) {
+    if (!(error instanceof DOMException)) return 'playback';
+
+    switch (error.name) {
+        case 'NotAllowedError':
+            return 'playback-permission';
+        case 'AbortError':
+            return 'playback-interrupted';
+        case 'NotSupportedError':
+            return 'playback-format';
+        default:
+            return 'playback';
+    }
+}
+
 async function connect(grant: Grant, expected: number) {
     const current = new Room({ adaptiveStream: false, dynacast: false });
     room = current;
@@ -210,16 +225,7 @@ async function connect(grant: Grant, expected: number) {
                 }
             })
             .catch((error: unknown) => {
-                const name = error instanceof DOMException ? error.name : '';
-                fail(
-                    name === 'NotAllowedError'
-                        ? 'playback-permission'
-                        : name === 'AbortError'
-                          ? 'playback-interrupted'
-                          : name === 'NotSupportedError'
-                            ? 'playback-format'
-                            : 'playback'
-                );
+                fail(playbackFailure(error));
             });
         subscribed = true;
         ready();
@@ -288,7 +294,7 @@ async function connect(grant: Grant, expected: number) {
         stage = 'room-identity';
 
         if (current.name !== grant.room || current.localParticipant.identity !== grant.identity)
-            throw Error('Unexpected room identity');
+            throw new Error('Unexpected room identity');
 
         subscribeAssistant();
         stage = 'microphone';

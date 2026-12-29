@@ -24,7 +24,7 @@ public sealed class WorkspaceGuiClient(HttpClient http, IGaiaEndpointProvider en
 
     public Task<DesktopState> InspectAsync(string id, DesktopView view, CancellationToken token = default)
     {
-        var query = FormattableString.Invariant($"?viewId={Uri.EscapeDataString(view.ViewId)}&generation={view.Generation}&parentRunId={Uri.EscapeDataString(view.ParentRunId)}");
+        var query = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"?viewId={Uri.EscapeDataString(view.ViewId)}&generation={view.Generation}&parentRunId={Uri.EscapeDataString(view.ParentRunId)}");
         return SendJsonAsync<DesktopState>(HttpMethod.Get, Path(id) + "/gui/control" + query, null, token);
     }
 

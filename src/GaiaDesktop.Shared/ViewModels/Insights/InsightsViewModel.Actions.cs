@@ -228,9 +228,11 @@ public sealed partial class InsightsViewModel
                 }
             }
 
-            var preview = choice == null
-                ? await client.PreviewAsync(item.Id, item.Revision, action, token)
-                : await client.PreviewReminderAsync(item.Id, item.Revision, choice.Timing,
+            InsightPreview preview;
+            if (choice == null)
+                preview = await client.PreviewAsync(item.Id, item.Revision, action, token);
+            else
+                preview = await client.PreviewReminderAsync(item.Id, item.Revision, choice.Timing,
                     choice.Timing == "custom" ? choice.At : null, token);
             Check(token);
             if (preview.ExpiresAt <= Now)

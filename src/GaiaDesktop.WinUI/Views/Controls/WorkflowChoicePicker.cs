@@ -68,7 +68,10 @@ public sealed class WorkflowChoicePicker : StackPanel
                 }
                 menu.ShowAt(fetch);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                // A new selection supersedes this list of choices.
+            }
             catch (Exception error) { if (request == generation) feedback.Text = error.Message; }
             finally { fetch.IsEnabled = true; }
         };

@@ -86,7 +86,10 @@ public sealed partial class TeamFindingEditor(IMediaService? media, Cancellation
             BrowseLabel = "Show more files";
             MediaNotice = Media.Count == 0 ? "No ready files found." : "Select up to four files to share with this finding.";
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            // The board no longer needs the media list after disposal.
+        }
         catch (Exception)
         {
             MediaNotice = "Couldn’t load your Media Library. Try again or publish without files.";
@@ -149,7 +152,19 @@ public sealed partial class AgentTeamBoardViewModel
         ? $"{Tasks.Count} of {cap.MaxTasks} tasks · {Tasks.Sum(item => item.DependsOn.Count)} of {cap.MaxDependencies} dependencies · {cap.MaxAttempts} attempts per task"
         : "";
 
-    public string EditorLabel => !Adding ? $"Edit {TaskKey}" : CanPlan ? "Start a plan" : "New task";
+    public string EditorLabel
+    {
+        get
+        {
+            if (!Adding)
+                return $"Edit {TaskKey}";
+
+            if (CanPlan)
+                return "Start a plan";
+
+            return "New task";
+        }
+    }
 
     private static string FreshKey() => $"fresh_{Guid.NewGuid():N}";
 

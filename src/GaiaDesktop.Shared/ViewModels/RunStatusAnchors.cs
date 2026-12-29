@@ -27,7 +27,7 @@ public static class RunStatusAnchors
                 : byResult.GetValueOrDefault(message.Id);
         }
 
-        bool VoiceOwned(ChatMessageViewModel message) => message.Voice != null || !string.IsNullOrWhiteSpace(message.RealtimeSessionId);
+        static bool VoiceOwned(ChatMessageViewModel message) => message.Voice != null || !string.IsNullOrWhiteSpace(message.RealtimeSessionId);
 
         var voiceRuns = all.Where(VoiceOwned).Select(Resolve).OfType<RunDto>().Select(run => run.Id).ToHashSet();
         var anchored = new HashSet<string>();

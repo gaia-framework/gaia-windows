@@ -56,13 +56,10 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             _assistantService = assistantService;
             _defaultPromptResolver = defaultPromptResolver;
 
-            _assistants = new ObservableCollection<AssistantViewModel>();
-
             ConversationType = "Standard";
             Models = new ObservableCollection<string>();
 
             LoadedCommand = new AsyncRelayCommand(LoadAssistants);
-            _modelManagerService = modelManagerService;
         }
 
         private string _createError = string.Empty;

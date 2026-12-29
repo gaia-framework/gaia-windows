@@ -58,8 +58,8 @@ public sealed partial class DeskViewModel
 
     private BriefingRow Briefing(MailBriefing record)
     {
-        var mailbox = Mailboxes.FirstOrDefault(row => row.Provider == record.Provider && row.Id == record.ProviderAccountId);
-        return new(record, mailbox?.Label ?? record.Provider + " · " + record.ProviderAccountId);
+        var sourceMailbox = Mailboxes.FirstOrDefault(row => row.Provider == record.Provider && row.Id == record.ProviderAccountId);
+        return new(record, sourceMailbox?.Label ?? record.Provider + " · " + record.ProviderAccountId);
     }
 
     [RelayCommand]

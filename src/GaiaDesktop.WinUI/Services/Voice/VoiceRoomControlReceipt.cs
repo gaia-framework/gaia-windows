@@ -18,7 +18,7 @@ internal sealed class VoiceRoomControlReceipt
         Invalid
     }
 
-    private readonly object gate = new();
+    private readonly global::System.Threading.Lock gate = new();
     private Request? current;
     private long revision;
 
@@ -59,13 +59,13 @@ internal sealed class VoiceRoomControlReceipt
             if (request == null)
                 return Outcome.Stale;
 
-            if (!payload.TryGetProperty("generation", out var gen) || !gen.TryGetInt32(out var generation) || !payload.TryGetProperty("revision", out var rev) || !rev.TryGetInt64(out var revision))
+            if (!payload.TryGetProperty("generation", out var gen) || !gen.TryGetInt32(out var generation) || !payload.TryGetProperty("revision", out var rev) || !rev.TryGetInt64(out var receivedRevision))
                 return Outcome.Invalid;
 
-            if (generation != request.Generation || revision < request.Revision)
+            if (generation != request.Generation || receivedRevision < request.Revision)
                 return Outcome.Stale;
 
-            if (revision != request.Revision)
+            if (receivedRevision != request.Revision)
                 return Outcome.Invalid;
 
             bool Matches(string name, bool expected) => payload.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False && value.GetBoolean() == expected;

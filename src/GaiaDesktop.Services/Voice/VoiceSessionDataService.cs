@@ -22,7 +22,7 @@ public sealed class VoiceSessionDataService(
     IFileDownloadService downloads,
     IVoiceCallCoordinator calls) : IVoiceSessionDataService
 {
-    private readonly object decisionGate = new();
+    private readonly System.Threading.Lock decisionGate = new();
     private CancellationTokenSource? replay;
 
     public Task<VoiceSessionPageDto> ListSessionsAsync(string conversationId, string? before = null, CancellationToken cancellationToken = default) => voice.ListSessionsAsync(conversationId, before, cancellationToken);

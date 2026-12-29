@@ -9,6 +9,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public partial class ChatPageViewModel
 {
+    private const string PendingStatus = "pending";
+
     private readonly ToolInvocationReconciler _toolInvocations = new();
     private CancellationTokenSource _approvalContextCts = new();
     private int _approvalContextVersion;
@@ -43,6 +45,7 @@ public partial class ChatPageViewModel
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // Closing the approval view ends observation.
         }
         catch (Exception ex)
         {
@@ -66,7 +69,7 @@ public partial class ChatPageViewModel
 
         var recovery = await _runService.RecoverRunApprovalAsync(approval.RunId, approval.ConversationId, approval.Approval.ApprovalRequestId, approval.LatestSequence, cancellationToken);
 
-        if (recovery.PendingApproval?.ApprovalRequestId == approval.Approval.ApprovalRequestId && recovery.PendingApproval.Status == "pending")
+        if (recovery.PendingApproval?.ApprovalRequestId == approval.Approval.ApprovalRequestId && recovery.PendingApproval.Status == PendingStatus)
         {
             approval.CheckMailPreview(recovery.PendingApproval);
             return;
@@ -88,7 +91,7 @@ public partial class ChatPageViewModel
             ApplyKnownApprovalSubmission(approval);
             observedDecision = true;
 
-            if (recovery.PendingApproval is { Status: "pending" } next)
+            if (recovery.PendingApproval is { Status: PendingStatus } next)
                 AddOrReplaceApprovalMessage(CreateToolApprovalMessage(approval.RunId, next, recovery.LatestSequence));
         });
 
@@ -100,7 +103,7 @@ public partial class ChatPageViewModel
     {
         foreach (var item in recovery.PartialMessage?.ContentItems ?? [])
         {
-            if (item.Type == "tool_invocation")
+            if (item.Type == ToolInvocationType)
                 UpsertAssistantContentItem(item, runId: recovery.RunId, sequence: recovery.LatestSequence);
         }
     }
@@ -177,7 +180,7 @@ public partial class ChatPageViewModel
 
     private bool RememberApprovalContext(ToolApprovalMessageViewModel approval)
     {
-        var tools = Messages.Where(message => !message.IsUser && string.IsNullOrWhiteSpace(message.RealtimeSessionId)).SelectMany(message => message.Content).Where(item => _toolInvocations.IsTrackedInRun(item, approval.RunId) && item.Type == "tool_invocation" && item.Status == "requires_approval" && (!string.IsNullOrEmpty(item.ToolInvocationId) || !string.IsNullOrEmpty(item.ContentItemId)) && (item.PendingApproval == null || item.PendingApproval.ApprovalRequestId == approval.Approval.ApprovalRequestId)).ToList();
+        var tools = Messages.Where(message => !message.IsUser && string.IsNullOrWhiteSpace(message.RealtimeSessionId)).SelectMany(message => message.Content).Where(item => _toolInvocations.IsTrackedInRun(item, approval.RunId) && item.Type == ToolInvocationType && item.Status == "requires_approval" && (!string.IsNullOrEmpty(item.ToolInvocationId) || !string.IsNullOrEmpty(item.ContentItemId)) && (item.PendingApproval == null || item.PendingApproval.ApprovalRequestId == approval.Approval.ApprovalRequestId)).ToList();
         var index = Messages.IndexOf(approval);
 
         return _runService.RememberApproval(new RunApprovalRecoveryContext(approval.ConversationId, approval.RunId, approval.Approval, approval.LatestSequence, tools, index < 0 ? Messages.Count : index));
@@ -189,7 +192,7 @@ public partial class ChatPageViewModel
         int? sequence,
         bool authoritative = false)
     {
-        if (runId != null && CurrentConversation.Id != null && item.Type == "tool_invocation")
+        if (runId != null && CurrentConversation.Id != null && item.Type == ToolInvocationType)
         {
             var resolvedRequests = _runService.UpdateApprovalToolState(CurrentConversation.Id, runId, item, sequence, authoritative);
 
@@ -226,7 +229,7 @@ public partial class ChatPageViewModel
                 continue;
 
             // The HTTP ACK confirms this exact approval, but supplies no newer event sequence.
-            _toolInvocations.Merge(original.Value.Item, new MessageContentItem { Type = "tool_invocation", ToolInvocationId = saved.ToolInvocationId, ContentItemId = saved.ContentItemId, Status = status, }, context.RunId, null);
+            _toolInvocations.Merge(original.Value.Item, new MessageContentItem { Type = ToolInvocationType, ToolInvocationId = saved.ToolInvocationId, ContentItemId = saved.ContentItemId, Status = status, }, context.RunId, null);
             RememberApprovalToolState(original.Value.Item, context.RunId, null);
         }
     }
@@ -331,7 +334,7 @@ public partial class ChatPageViewModel
 
                 var pending = recovery.PendingApproval;
 
-                if (pending?.ApprovalRequestId == approval.Approval.ApprovalRequestId && pending.Status == "pending" && approval.IsPending)
+                if (pending?.ApprovalRequestId == approval.Approval.ApprovalRequestId && pending.Status == PendingStatus && approval.IsPending)
                 {
                     if (recovery.Status != "running" || recovery.StatusDetail != "waiting_for_approval" || _runService.GetApprovalSubmissionState(approval.RunId, pending.ApprovalRequestId) != RunApprovalSubmissionState.None)
                         throw new InvalidOperationException("The pending approval cannot yet be retried.");
@@ -350,7 +353,7 @@ public partial class ChatPageViewModel
                 else if (approval.IsPending)
                     approval.MarkDecisionResolved();
 
-                if (pending is { Status: "pending" } && pending.ApprovalRequestId != approval.Approval.ApprovalRequestId)
+                if (pending is { Status: PendingStatus } && pending.ApprovalRequestId != approval.Approval.ApprovalRequestId)
                     AddOrReplaceApprovalMessage(CreateToolApprovalMessage(approval.RunId, pending, recovery.LatestSequence));
             });
 
@@ -432,7 +435,7 @@ public partial class ChatPageViewModel
 
     private (ChatMessageViewModel Message, MessageContentItem Item)? FindOriginalToolInvocation(MessageContentItem update, string? runId, string? realtimeSessionId)
     {
-        if (update.Type != "tool_invocation")
+        if (update.Type != ToolInvocationType)
             return null;
 
         foreach (var message in Messages.Where(message => !message.IsUser && (string.IsNullOrEmpty(message.ConversationId) || message.ConversationId == CurrentConversation.Id) && (realtimeSessionId == null || message.RealtimeSessionId == realtimeSessionId)))
@@ -463,9 +466,9 @@ public partial class ChatPageViewModel
     {
         var originals = new List<MessageContentItem>();
 
-        foreach (var message in Messages.Where(message => !message.IsUser))
+        foreach (var content in Messages.Where(message => !message.IsUser).Select(message => message.Content))
         {
-            foreach (var item in message.Content.Where(item => item.Type == "tool_invocation").ToList())
+            foreach (var item in content.Where(item => item.Type == ToolInvocationType).ToList())
             {
                 var original = originals.FirstOrDefault(candidate => _toolInvocations.Matches(candidate, item, null));
 
@@ -474,7 +477,7 @@ public partial class ChatPageViewModel
                 else
                 {
                     _toolInvocations.Merge(original, item, null, null);
-                    message.Content.Remove(item);
+                    content.Remove(item);
                 }
             }
         }

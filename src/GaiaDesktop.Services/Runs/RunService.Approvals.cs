@@ -7,7 +7,7 @@ namespace GaiaDesktop.Services.Runs;
 
 public partial class RunService
 {
-    private readonly object _approvalContextLock = new();
+    private readonly System.Threading.Lock _approvalContextLock = new();
     private readonly Dictionary<(string RunId, string RequestId), RunApprovalRecoveryContext> _approvalContexts = new();
     private ToolInvocationReconciler _approvalTools = new();
 

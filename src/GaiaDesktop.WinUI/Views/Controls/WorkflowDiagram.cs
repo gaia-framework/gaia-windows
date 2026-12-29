@@ -17,7 +17,7 @@ using WrapPanel = CommunityToolkit.WinUI.Controls.WrapPanel;
 
 namespace GaiaDesktop.WinUI.Views.Controls;
 
-internal sealed class WorkflowDiagramRequest<T>(T value) : EventArgs
+internal sealed class WorkflowDiagramRequestEventArgs<T>(T value) : EventArgs
 {
     public T Value { get; } = value;
 }
@@ -59,9 +59,9 @@ public sealed partial class WorkflowDiagram : Grid
     private string? outcome;
     private Point origin;
 
-    internal event EventHandler<WorkflowDiagramRequest<string>>? InspectRequested;
-    internal event EventHandler<WorkflowDiagramRequest<(string Kind, string? Selected)>>? AddRequested;
-    internal event EventHandler<WorkflowDiagramRequest<string>>? RemoveRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<string>>? InspectRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<(string Kind, string? Selected)>>? AddRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<string>>? RemoveRequested;
 
     public WorkflowDiagram()
     {
@@ -301,7 +301,7 @@ public sealed partial class WorkflowDiagram : Grid
         {
             var entryCommand = new MenuFlyoutItem { Text = "Set as entry" };
             entryCommand.Click += (_, _) => model?.SetEntry(node.Id);
-            var remove = new MenuFlyoutItem { Text = "Remove step", IsEnabled = model?.Targets.Count > 1 };
+            var remove = new MenuFlyoutItem { Text = "Remove step", IsEnabled = model.Targets.Count > 1 };
             remove.Click += (_, _) => RemoveRequested?.Invoke(this, new(node.Id));
             menu.Items.Add(entryCommand);
             menu.Items.Add(remove);
@@ -386,8 +386,12 @@ public sealed partial class WorkflowDiagram : Grid
         AutomationProperties.SetName(wire, action);
         wire.IsEnabled = model?.CanEdit == true && (from is not null || node?.Outcomes.Length > 0);
         UpdateSummary();
-        status.Text = from is not null ? "Select the destination for “" + outcome + "”."
-            : node is not null ? "Selected · " + node.Name : "Select a step to inspect it.";
+        if (from is not null)
+            status.Text = "Select the destination for “" + outcome + "”.";
+        else if (node is not null)
+            status.Text = "Selected · " + node.Name;
+        else
+            status.Text = "Select a step to inspect it.";
     }
 
     private void CancelConnection()

@@ -76,7 +76,12 @@ public sealed class InsightBriefingRequest(int count, TimeProvider clock)
         caller = id;
         revision = version;
         transcript = next;
-        candidate = Approvals.Contains(next) ? true : Declines.Contains(next) ? false : null;
+        if (Approvals.Contains(next))
+            candidate = true;
+        else if (Declines.Contains(next))
+            candidate = false;
+        else
+            candidate = null;
         lastActivity = clock.GetTimestamp();
         return true;
     }

@@ -21,7 +21,6 @@ namespace GaiaDesktop.WinUI.Services.Voice
     public class VoiceCompanionWindowService : IVoiceCompanionWindowService
     {
         private readonly IDispatcherService _dispatcherService;
-        private readonly IEventAggregator _eventAggregator;
         private readonly INavigationService _navigationService;
         private readonly IVoiceSessionManager _voiceSessionManager;
         private readonly IWindowManagerService _windowManagerService;
@@ -39,12 +38,11 @@ namespace GaiaDesktop.WinUI.Services.Voice
             IWindowManagerService windowManagerService)
         {
             _dispatcherService = dispatcherService;
-            _eventAggregator = eventAggregator;
             _voiceSessionManager = voiceSessionManager;
             _navigationService = navigationService;
             _windowManagerService = windowManagerService;
 
-            _eventAggregator.LogoutRequested += EventAggregator_LogoutRequested;
+            eventAggregator.LogoutRequested += EventAggregator_LogoutRequested;
             _voiceSessionManager.PropertyChanged += VoiceSessionManager_PropertyChanged;
         }
 

@@ -53,7 +53,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
-        private void Grid_GotFocus(object sender, RoutedEventArgs e)
+        private static void Grid_GotFocus(object sender, RoutedEventArgs e)
         {
             var grid = sender as Grid;
             if (grid != null)

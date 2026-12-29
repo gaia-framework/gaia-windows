@@ -66,7 +66,10 @@ public sealed partial class WatchersPageViewModel(IWatchersService service) : Ob
         {
             await action(token);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The watcher view cancelled the operation.
+        }
         catch (Exception error)
         {
             if (!token.IsCancellationRequested) Feedback = error.Message;

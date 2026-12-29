@@ -4,6 +4,8 @@ namespace GaiaDesktop.Shared.Models.Integrations;
 
 public static class IntegrationApprovalPolicy
 {
+    private const string ProviderAccountIdKey = "providerAccountId";
+
     public static bool RequiresFullPreview(string toolName) => MailTrackingReview.Supports(toolName) || toolName is "gmail_send" or "outlook_send"
         or "google_calendar_create" or "google_calendar_update" or "google_calendar_cancel" or "google_calendar_respond"
         or "microsoft_calendar_create" or "microsoft_calendar_update" or "microsoft_calendar_cancel" or "microsoft_calendar_respond";
@@ -30,10 +32,10 @@ public static class IntegrationApprovalPolicy
     }
 
     private static bool CompleteSender(JsonElement value)
-        => HasText(value, "providerAccountId")
+        => HasText(value, ProviderAccountIdKey)
             && value.TryGetProperty("senderAccount", out var sender) && sender.ValueKind == JsonValueKind.Object
-            && HasText(sender, "email") && HasText(sender, "providerAccountId")
-            && sender.GetProperty("providerAccountId").GetString() == value.GetProperty("providerAccountId").GetString();
+            && HasText(sender, "email") && HasText(sender, ProviderAccountIdKey)
+            && sender.GetProperty(ProviderAccountIdKey).GetString() == value.GetProperty(ProviderAccountIdKey).GetString();
 
     private static bool Addresses(JsonElement value, string name, bool required = false)
         => value.TryGetProperty(name, out var addresses) && addresses.ValueKind == JsonValueKind.Array

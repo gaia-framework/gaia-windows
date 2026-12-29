@@ -7,6 +7,8 @@ namespace GaiaDesktop.Shared.Models.Tasks;
 
 public sealed class ScheduledTaskDraft
 {
+    private const string ModelKey = "model";
+
     public string Kind { get; set; } = "message";
     public string Text { get; set; } = string.Empty;
     public string Model { get; set; } = string.Empty;
@@ -26,7 +28,7 @@ public sealed class ScheduledTaskDraft
         {
             Kind = task.ExecutionMode,
             Text = task.Text,
-            Model = task.Payload["model"]?.GetValue<string>() ?? string.Empty,
+            Model = task.Payload[ModelKey]?.GetValue<string>() ?? string.Empty,
             Timezone = task.Schedule.Timezone,
             LocalDateTime = task.Schedule.DueAt is { } due
                 ? TimeZoneInfo.ConvertTime(due, TimeZoneInfo.FindSystemTimeZoneById(task.Schedule.Timezone)).DateTime
@@ -45,7 +47,7 @@ public sealed class ScheduledTaskDraft
             throw new InvalidOperationException("Choose an existing conversation.");
 
         var payload = new JsonObject { ["kind"] = Kind, ["content"] = Content() };
-        if (Kind == "run" && !string.IsNullOrWhiteSpace(Model)) payload["model"] = Model;
+        if (Kind == "run" && !string.IsNullOrWhiteSpace(Model)) payload[ModelKey] = Model;
 
         var request = new JsonObject
         {
@@ -76,7 +78,7 @@ public sealed class ScheduledTaskDraft
             throw new InvalidOperationException("The schedule changed elsewhere. Reopen Edit to review the latest task.");
 
         CheckConflict("text", initial.Text, current.Text, Text);
-        CheckConflict("model", initial.Model, current.Model, Model);
+        CheckConflict(ModelKey, initial.Model, current.Model, Model);
 
         if (changedSchedule) update["schedule"] = schedule;
         if (Text != initial.Text || Model != initial.Model)
@@ -90,8 +92,8 @@ public sealed class ScheduledTaskDraft
 
             if (Kind == "run" && Model != initial.Model)
             {
-                if (string.IsNullOrWhiteSpace(Model)) payload.Remove("model");
-                else payload["model"] = Model;
+                if (string.IsNullOrWhiteSpace(Model)) payload.Remove(ModelKey);
+                else payload[ModelKey] = Model;
             }
             update["payload"] = payload;
         }
@@ -117,12 +119,12 @@ public sealed class ScheduledTaskDraft
                 ["localDateTime"] = LocalDateTime.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
             };
 
-        var prefix = FormattableString.Invariant($"0 {LocalDateTime.Minute} {LocalDateTime.Hour}");
+        var prefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0 {LocalDateTime.Minute} {LocalDateTime.Hour}");
         var rule = Repeat switch
         {
             "daily" => $"{prefix} * * *",
             "weekdays" => $"{prefix} * * 1-5",
-            "weekly" => FormattableString.Invariant($"{prefix} * * {Weekday}"),
+            "weekly" => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{prefix} * * {Weekday}"),
             _ => Cron.Trim(),
         };
         if (string.IsNullOrWhiteSpace(rule)) throw new InvalidOperationException("Enter a cron schedule.");

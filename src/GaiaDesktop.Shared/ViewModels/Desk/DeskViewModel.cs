@@ -55,15 +55,15 @@ public sealed partial class DeskViewModel(
 
     private bool OriginalAvailable => !CheckingAccounts || Review?.Item.Input.Provider == "local";
 
-    public bool CanUseDraft => Review?.IsDraft == true && OriginalAvailable;
+    public bool CanUseDraft => (Review?.IsDraft ?? false) && OriginalAvailable;
 
-    public bool CanEdit => OriginalAvailable && Review is { IsPending: true, Operation: not null } review
-        && !review.Item.Input.HasUnrecognizedFields()
+    public bool CanEdit => OriginalAvailable && Review is { IsPending: true, Operation: not null } currentReview
+        && !currentReview.Item.Input.HasUnrecognizedFields()
         && CanCancel;
 
     public bool CanApprove => CanCancel && Review?.ApprovalError(time.GetUtcNow()) == null;
 
-    public bool CanCancel => Review?.CanDecide(time.GetUtcNow()) == true && !DecisionBlocked;
+    public bool CanCancel => (Review?.CanDecide(time.GetUtcNow()) ?? false) && !DecisionBlocked;
 
     private static readonly string[] Providers = ["google", "microsoft"];
 
@@ -211,7 +211,7 @@ public sealed partial class DeskViewModel(
     public Task OpenAsync(string id) => RunAsync(async token =>
     {
         // A failed status check must leave the previous preview visible but non-actionable.
-        if (Review?.IsPending == true)
+        if (Review?.IsPending ?? false)
             DecisionBlocked = true;
 
         var item = await client.GetItemAsync(id, token);
@@ -356,17 +356,17 @@ public sealed partial class DeskViewModel(
     [RelayCommand]
     public Task ExportAsync() => RunAsync(async token =>
     {
-        if (Review?.CanExport != true)
+        if (!(Review?.CanExport ?? false))
             return;
 
-        var review = Review;
-        var item = review.Item;
+        var currentReview = Review;
+        var item = currentReview.Item;
         var downloaded = await client.DownloadAsync(item.Id, token);
 
         try
         {
             EnsureCurrent(token);
-            if (review.Document?.Matches(downloaded.Bytes) != true)
+            if (!(currentReview.Document?.Matches(downloaded.Bytes) ?? false))
             {
                 Message = "The download does not match the reviewed document. No file was saved.";
                 return;
@@ -409,8 +409,8 @@ public sealed partial class DeskViewModel(
 
     public void CheckReviewExpiry()
     {
-        if (!CanInteract || DecisionBlocked || Review is not { IsPending: true } review
-            || review.Item.ExpiresAt > time.GetUtcNow())
+        if (!CanInteract || DecisionBlocked || Review is not { IsPending: true } currentReview
+            || currentReview.Item.ExpiresAt > time.GetUtcNow())
             return;
 
         DecisionBlocked = true;

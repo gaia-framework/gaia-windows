@@ -97,8 +97,12 @@ public sealed record ReleaseStep(string Kind, string Title, params ReleaseField[
 
         var args = string.Join(" ", Fields.Select(field => values[field]));
         var line = $"{Kind} {values[ReleaseField.Repository]}{(Kind == "merge" ? "#" : " ")}{args}";
-        error = line.Length > 240 ? "Shorten the step to 240 characters."
-            : previous.Contains(line) ? "This step is already in the plan." : "";
+        if (line.Length > 240)
+            error = "Shorten the step to 240 characters.";
+        else if (previous.Contains(line))
+            error = "This step is already in the plan.";
+        else
+            error = "";
         return error.Length == 0 ? line : null;
     }
 }
