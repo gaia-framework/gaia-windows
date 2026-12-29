@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Windows SDK pilot migration.** If you built against an earlier GAIA Code preview,
+  move per-turn settings into `CodeTurnOptions`. Use `CreateTurnAsync` for a new task
+  and `CreateLocalTurnAsync` with `expectedBase` for a local checkout. Both accept
+  optional `CodeAgentOptions`. For a follow-up, pass the turn options to
+  `SubmitTurnAsync` and supply the attempt when targeting a running turn.
+  Pass a `CodeHunkSelection` to `ChangeHunkAsync`. Replace property reads with
+  `GetModelChoices()` and `GetSavedRevisions()` to request a fresh collection.
+  These changes affect the unreleased pilot API.
+
 - The Code page now has searchable tasks with visible status, a compact view for narrow windows and clearer pairing instructions. Press Escape in search to clear the filter or return to the task.
 - The Code page frees inactive task history when you switch sessions and cancels tray status checks when you leave the page. The SDK reports empty intermediate turn pages and repeated voice history cursors instead of requesting the same page again.
 - Paired Code clients can discover interactive browser targets, view the current frame and hand control between the user and the task lead. Existing clients can ignore the optional capability and activity fields.
@@ -10,7 +19,7 @@
 
 - Code clients can select a server-supported delegation mode when starting a task and inspect each specialist's assignment, status, report and separate context snapshot.
 
-- Code clients can upload images, audio and video, include attachment IDs in new, local and queued turns, and read saved attachments from session history. Existing text-only overloads retain their original request format.
+- Code clients can upload images, audio and video, include attachment IDs in new, local and queued turns, and read saved attachments from session history. Text-only requests keep their existing wire format.
 
 - Code clients can steer a running task at its next model request and read the delivery status for each instruction. Queued follow-ups and permissions are unchanged.
 
@@ -24,7 +33,7 @@
 
 - The Code page shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.
 
-- Paired Code clients can review session debugger and tool grants, send them with manual turns and revoke both without submitting a prompt. Existing overloads and queued turns remain compatible.
+- Paired Code clients can review session debugger and tool grants, send them with manual turns and revoke both without submitting a prompt. Queued turns preserve the current session grants.
 
 - Code clients can inspect pending tool requests and approve or reject one request at a time. The SDK never replays a decision after an authentication challenge.
 
