@@ -19,7 +19,7 @@ public sealed partial class WorkflowsPage
 {
     private const string LabelKey = "label";
 
-    private async void EditGroup(object? sender, WorkflowDiagramRequest<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) => await Act(async token =>
+    private async void EditGroup(object? sender, WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) => await Act(async token =>
     {
         if (!model.CanEdit) return;
 
@@ -78,7 +78,7 @@ public sealed partial class WorkflowsPage
         e.Handled = true;
     }
 
-    private async void InspectNode(object? sender, WorkflowDiagramRequest<string> selection) => await Act(async token =>
+    private async void InspectNode(object? sender, WorkflowDiagramRequestEventArgs<string> selection) => await Act(async token =>
     {
         var id = selection.Value;
         var node = model.Node(id);
@@ -90,7 +90,7 @@ public sealed partial class WorkflowsPage
         if (await EditNodeFields(node, "Save step", token)) model.UpdateNode(id, node);
     });
 
-    private async void InsertNode(object? sender, WorkflowDiagramRequest<(string Kind, string? Selected)> request) => await Act(async token =>
+    private async void InsertNode(object? sender, WorkflowDiagramRequestEventArgs<(string Kind, string? Selected)> request) => await Act(async token =>
     {
         var node = WorkflowDraftEditor.NewStep(request.Value.Kind);
         var target = request.Value.Selected ?? (model.Targets.Count > 0 ? model.Targets[0] : null);
@@ -98,7 +98,7 @@ public sealed partial class WorkflowsPage
         if (await EditNodeFields(node, "Insert step", token, target)) model.Insert(node.ToJsonString(), target);
     });
 
-    private async void RemoveNode(object? sender, WorkflowDiagramRequest<string> selection) => await Act(async token =>
+    private async void RemoveNode(object? sender, WorkflowDiagramRequestEventArgs<string> selection) => await Act(async token =>
     {
         var id = selection.Value;
         if (await Show("Remove step?", ReadText("Remove " + id + " and its connections from this draft?"), "Remove step", null, token) == ContentDialogResult.Primary)

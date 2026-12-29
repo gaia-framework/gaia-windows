@@ -25,7 +25,12 @@ const require = createRequire(path.join(framework, 'package.json'));
 const sharp = require('sharp');
 const budget = async () => {
   const value = await readFile(path.join(output, 'budget.json'), 'utf8').then(JSON.parse)
-    .catch(error => { if (error.code !== 'ENOENT') throw error; return { requestLimit: 24, imageLimit: 10, requests: [] }; });
+    .catch(error => {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+      return { requestLimit: 24, imageLimit: 10, requests: [] };
+    });
   assert.equal(value.requestLimit, 24); assert.equal(value.imageLimit, 10);
   return value;
 };
@@ -87,7 +92,13 @@ const result = await api(`runs/${run.runId}/result`);
 const history = await api(`conversations/${conversationId}/messages`);
 const items = result.message?.content ?? [];
 const tools = items.filter(i => i.type === 'tool_invocation');
-const images = items.flatMap(i => i.type === 'image' ? [i] : i.type === 'tool_invocation' && i.status === 'completed' ? i.displayResult?.value?.images ?? [] : []);
+const images = items.flatMap(item => {
+  if (item.type === 'image') return [item];
+  if (item.type === 'tool_invocation' && item.status === 'completed') {
+    return item.displayResult?.value?.images ?? [];
+  }
+  return [];
+});
 const report = { at: new Date().toISOString(), label: args.label, conversationId, runId: run.runId,
   model: args.model, editor: args.editor, status: terminal.status, errorCode: terminal.errorCode, approvals,
   resultMessageId: result.message?.id, historyContainsResult: !!result.message?.id && JSON.stringify(history).includes(result.message.id),

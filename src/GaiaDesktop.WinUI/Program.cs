@@ -102,7 +102,7 @@ namespace GaiaDesktop.WinUI
 
         private static void OnActivated(object? sender, AppActivationArguments args)
         {
-            ExtendedActivationKind kind = args.Kind;
+            _ = args.Kind;
         }
     }
 }

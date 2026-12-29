@@ -59,7 +59,7 @@ namespace GaiaDesktop.Services.WinUI.Authentication
             _authStatePath = Path.Combine(Path.GetDirectoryName(BuildAuthStatePath())!, "SelfHosted",
                     (selection.Current?.Generation.ToString("N") ?? "unconfigured") + ".bin");
 
-            InitializeState();
+            LoadPersistedAuthState();
         }
 
         public void SaveToken(string token, DateTime expiresAt)
@@ -189,16 +189,11 @@ namespace GaiaDesktop.Services.WinUI.Authentication
             DeleteRefreshToken();
         }
 
-        private void InitializeState()
-        {
-            TryLoadPersistedAuthState();
-        }
-
-        private bool TryLoadPersistedAuthState()
+        private void LoadPersistedAuthState()
         {
             if (!File.Exists(_authStatePath))
             {
-                return false;
+                return;
             }
 
             try
@@ -210,7 +205,7 @@ namespace GaiaDesktop.Services.WinUI.Authentication
                 if (authState == null || string.IsNullOrWhiteSpace(authState.RefreshToken))
                 {
                     DeletePersistedAuthState();
-                    return false;
+                    return;
                 }
 
                 lock (_syncRoot)
@@ -219,13 +214,11 @@ namespace GaiaDesktop.Services.WinUI.Authentication
                 }
 
                 LogRefreshTokenLoaded(_logger);
-                return true;
             }
             catch (Exception ex)
             {
                 LogAuthStateLoadFailed(_logger, ex);
                 DeletePersistedAuthState();
-                return false;
             }
         }
 

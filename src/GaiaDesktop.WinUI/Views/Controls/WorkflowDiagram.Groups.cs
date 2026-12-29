@@ -8,7 +8,7 @@ namespace GaiaDesktop.WinUI.Views.Controls;
 
 public sealed partial class WorkflowDiagram
 {
-    internal event EventHandler<WorkflowDiagramRequest<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)>>? EditGroupRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)>>? EditGroupRequested;
 
     private void AddGroupCommands(MenuFlyout menu, IReadOnlyList<JsonObject> existing)
     {

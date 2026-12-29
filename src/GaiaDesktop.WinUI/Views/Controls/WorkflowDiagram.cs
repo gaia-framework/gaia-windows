@@ -17,7 +17,7 @@ using WrapPanel = CommunityToolkit.WinUI.Controls.WrapPanel;
 
 namespace GaiaDesktop.WinUI.Views.Controls;
 
-internal sealed class WorkflowDiagramRequest<T>(T value) : EventArgs
+internal sealed class WorkflowDiagramRequestEventArgs<T>(T value) : EventArgs
 {
     public T Value { get; } = value;
 }
@@ -59,9 +59,9 @@ public sealed partial class WorkflowDiagram : Grid
     private string? outcome;
     private Point origin;
 
-    internal event EventHandler<WorkflowDiagramRequest<string>>? InspectRequested;
-    internal event EventHandler<WorkflowDiagramRequest<(string Kind, string? Selected)>>? AddRequested;
-    internal event EventHandler<WorkflowDiagramRequest<string>>? RemoveRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<string>>? InspectRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<(string Kind, string? Selected)>>? AddRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<string>>? RemoveRequested;
 
     public WorkflowDiagram()
     {

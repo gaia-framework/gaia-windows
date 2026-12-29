@@ -99,9 +99,13 @@ internal sealed partial class IdentityPageSmoke
         async Task<Button> Find(DependencyObject parent, string label, Func<object, bool>? matches = null)
         {
             Button? target = null;
-            await Until(() => (target = Desc<Button>(parent).FirstOrDefault(button =>
-                button.Content as string == label && button.IsLoaded && button.IsEnabled && button.ActualHeight > 0 &&
-                button.Visibility == Visibility.Visible && (matches == null || matches(button.DataContext)))) != null);
+            await Until(() =>
+            {
+                target = Desc<Button>(parent).FirstOrDefault(button =>
+                    button.Content as string == label && button.IsLoaded && button.IsEnabled && button.ActualHeight > 0 &&
+                    button.Visibility == Visibility.Visible && (matches == null || matches(button.DataContext)));
+                return target != null;
+            });
             return target!;
         }
 
@@ -230,8 +234,12 @@ internal sealed partial class IdentityPageSmoke
             async Task<Button> FindExecution()
             {
                 Button? execution = null;
-                await Until(() => (execution = Desc<Button>(history).FirstOrDefault(button =>
-                    button.DataContext is RoutineExecutionRow item && item == recent && button.IsLoaded)) != null);
+                await Until(() =>
+                {
+                    execution = Desc<Button>(history).FirstOrDefault(button =>
+                        button.DataContext is RoutineExecutionRow item && item == recent && button.IsLoaded);
+                    return execution != null;
+                });
                 return execution!;
             }
         }
