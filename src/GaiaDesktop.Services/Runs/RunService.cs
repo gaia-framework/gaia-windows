@@ -1060,7 +1060,7 @@ namespace GaiaDesktop.Services.Runs
 
             if (visibleContent.Count > 0)
             {
-                PublishAuthoritativeContent(chatId, visibleContent, state.RunId, state.LastSequence, sources, conversationSources, messageId, persistedSequence);
+                PublishAuthoritativeContent(chatId, visibleContent, state, sources, conversationSources, messageId, persistedSequence);
             }
 
             state.AssistantText = MergeAuthoritativeText(state.AssistantText, finalText);
@@ -1280,7 +1280,7 @@ namespace GaiaDesktop.Services.Runs
         }
 
         private void PublishContentItems(string chatId, List<MessageContentItem> content, string? runId = null, int? sequence = null, MessageWebSourcesDto? sources = null,
-            ConversationSource[]? conversationSources = null, string? messageId = null, long? persistedSequence = null)
+            ConversationSource[]? conversationSources = null, string? messageId = null)
         {
             _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
             {
@@ -1293,14 +1293,13 @@ namespace GaiaDesktop.Services.Runs
                     WebSources = sources,
                     ConversationSources = conversationSources,
                     MessageId = messageId,
-                    Sequence = persistedSequence,
                     LatestSequence = sequence,
                     IsIntermediateMessageComplete = true,
                 }
             });
         }
 
-        private void PublishAuthoritativeContent(string chatId, List<MessageContentItem> content, string? runId, int? sequence, MessageWebSourcesDto? sources = null,
+        private void PublishAuthoritativeContent(string chatId, List<MessageContentItem> content, StreamRunState state, MessageWebSourcesDto? sources = null,
             ConversationSource[]? conversationSources = null, string? messageId = null, long? persistedSequence = null)
         {
             _eventAggregator.PublishMessageReceived(new MessageReceivedEvent
@@ -1310,8 +1309,8 @@ namespace GaiaDesktop.Services.Runs
                 {
                     Role = AssistantRole,
                     Content = content,
-                    RunId = runId,
-                    LatestSequence = sequence,
+                    RunId = state.RunId,
+                    LatestSequence = state.LastSequence,
                     IsIntermediateMessageComplete = true,
                     WebSources = sources,
                     ConversationSources = conversationSources,
