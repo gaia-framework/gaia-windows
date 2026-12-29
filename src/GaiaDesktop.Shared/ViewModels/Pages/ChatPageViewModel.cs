@@ -1644,6 +1644,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!accepted)
                 return;
 
+            await DispatchRealtimeVoiceMessageAsync(type, jsonData, session);
+        }
+
+        private async Task DispatchRealtimeVoiceMessageAsync(string? type, JsonElement jsonData, IRealtimeVoiceSession session)
+        {
             switch (type)
             {
                 case "realtime.configured":
