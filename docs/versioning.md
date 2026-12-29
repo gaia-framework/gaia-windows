@@ -18,7 +18,8 @@ The default branch is the stable release line. The release workflows support bot
 
 | Event | Overall Desktop | SDK |
 | --- | --- | --- |
-| Feature PR or push to `develop` | Branch CI. A develop push calculates the GitVersion alpha. | No release or registry publication. |
+| Push to `feature/**` or open a pull request | Test the branch head on push and the proposed merge on a pull request. Both builds skip the optional Local Agent download. | No release or registry publication. |
+| Push to `develop` | Branch CI and GitVersion alpha calculation. | No release or registry publication. |
 | Push to `release/X.Y.Z` or `hotfix/X.Y.Z` | Verify GitVersion's beta against the branch number. | If a new SDK version is pending, tag and test an RC. Additional package changes produce another RC. |
 | Merge that branch by PR into the stable branch | Claim `vX.Y.Z` on the exact merge and create one GitHub Release with both component versions. | Claim and test `sdk-v<VERSION>` if a stable package is due. |
 | Ordinary push or unrelated PR merge into the stable branch | No overall release. | No automatic SDK release. |
