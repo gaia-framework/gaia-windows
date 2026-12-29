@@ -69,6 +69,8 @@ public sealed class InsightNextCard(InsightNextAction data, InsightContinuityPan
 
     private readonly string selectedGoal = panel.Goals.FirstOrDefault(item => item.Data.Id == goalId)?.Title ?? "";
 
+    internal InsightNextCard ForPanel(InsightContinuityPanel current) => new(data, current, goalId);
+
     public string Focus
     {
         get
@@ -114,6 +116,9 @@ public sealed class InsightNextCard(InsightNextAction data, InsightContinuityPan
 public sealed class InsightComparisonCard(InsightComparison data, InsightGoalCard goal, TimeZoneInfo zone)
 {
     public InsightGoalCard Goal => goal;
+
+    internal InsightComparisonCard ForPanel(InsightContinuityPanel current) =>
+        new(data, current.Goals.First(card => card.Data.Id == goal.Data.Id), current.PlanningZone ?? TimeZoneInfo.Utc);
 
     public string Title => $"What if · {goal.Data.Title}";
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
 - Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
 - The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
 - Gaia.Sdk 4.11.1 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.

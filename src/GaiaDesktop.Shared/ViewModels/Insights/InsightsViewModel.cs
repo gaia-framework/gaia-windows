@@ -325,7 +325,7 @@ public sealed partial class InsightsViewModel(
         {
             var snapshot = await client.GetContinuityAsync(Scope, token);
             Check(token);
-            SetContinuity(snapshot);
+            SetContinuity(snapshot, Continuity);
             return;
         }
 
