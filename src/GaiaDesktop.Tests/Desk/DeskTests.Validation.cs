@@ -66,6 +66,23 @@ public sealed partial class DeskTests
     }
 
     [Fact]
+    public void SuggestedEmailAcceptsExactLimitsAndRejectsOversizedContentOrUnsafeSubjects()
+    {
+        const string error = "Check the suggested email subject and message length.";
+        var input = new DeskInput("document", "local", "Agenda")
+        {
+            Body = "Notes",
+            ReplySubject = new string('s', 200),
+            ReplyBody = new string('b', 32_000)
+        };
+
+        Assert.Null(DeskValidation.Error(input));
+        Assert.Equal(error, DeskValidation.Error(input with { ReplySubject = input.ReplySubject + "s" }));
+        Assert.Equal(error, DeskValidation.Error(input with { ReplyBody = input.ReplyBody + "b" }));
+        Assert.Equal(error, DeskValidation.Error(input with { ReplySubject = "Meeting\nUpdate" }));
+    }
+
+    [Fact]
     public async Task MissingRecipientSourceBlocksApprovalAndEditingButAllowsCancellation()
     {
         const string body = """
