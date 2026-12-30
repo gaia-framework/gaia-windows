@@ -11,13 +11,18 @@ public sealed partial class InsightsViewModel
     [ObservableProperty]
     public partial InsightContinuityPanel? Continuity { get; private set; }
 
-    private void SetContinuity(InsightContinuity data, InsightContinuityPanel? previous = null)
+    private void SetContinuity(InsightContinuity data, InsightContinuityPanel? writtenFrom = null)
     {
         var project = Projects.First(filter => filter.Id == Scope.ProjectId);
         var assistant = Assistants.First(filter => filter.Id == Scope.AssistantId);
         var voiceAvailable = status is { VoiceEnabled: not false, NotificationCeiling: not 0 };
         var panel = new InsightContinuityPanel(data, preferences!, $"{project.Label} · {assistant.Label}", voiceAvailable);
-        panel.RestorePreview(previous);
+
+        if (writtenFrom == null)
+            panel.RestorePreview(Continuity);
+        else
+            panel.RecordLocalWrite(writtenFrom);
+
         Continuity = panel;
         if (Selected != null && !Continuity.Contains(Selected.Data.Id))
             CloseDetail();
@@ -150,7 +155,8 @@ public sealed partial class InsightsViewModel
             if (reloadPreferences)
                 await ReloadAsync(token);
             else
-                SetContinuity(updated);
+                SetContinuity(updated, panel);
+
             Message = confirmation;
         }, token);
 }

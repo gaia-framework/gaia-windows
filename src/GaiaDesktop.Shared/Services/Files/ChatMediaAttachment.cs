@@ -52,19 +52,31 @@ public static class ChatMediaAttachment
             }
         }
 
+        if (MediaTypeIssue(limits, images, videos, audio) is { } issue)
+            return issue;
+
+        var total = limits?.MaxAttachments is > 0 ? limits.MaxAttachments : null;
+        if (videos + audio > 0)
+            total ??= LegacyClipCount;
+
+        if (!total.HasValue || images + videos + audio <= total)
+            return null;
+
+        return total == 1 ? "Select only one attachment for this model." : $"Select up to {total} attachments for this model.";
+    }
+
+    private static string? MediaTypeIssue(ModelInputLimits? limits, int images, int videos, int audio)
+    {
         if (limits?.MaxImages is > 0 and int maxImages && images > maxImages)
             return maxImages == 1 ? "Select only one image, including saved images." : $"Select up to {maxImages} images, including saved images.";
+
         if (limits?.MaxVideos is > 0 and int maxVideos && videos > maxVideos)
             return maxVideos == 1 ? "Select only one video." : $"Select up to {maxVideos} videos.";
+
         if (limits?.MaxAudioFiles is > 0 and int maxAudio && audio > maxAudio)
             return maxAudio == 1 ? "Select only one audio file." : $"Select up to {maxAudio} audio files.";
 
-        var total = limits?.MaxAttachments is > 0 ? limits.MaxAttachments : null;
-        if (videos + audio > 0) total ??= LegacyClipCount;
-
-        if (!total.HasValue || images + videos + audio <= total) return null;
-
-        return total == 1 ? "Select only one attachment for this model." : $"Select up to {total} attachments for this model.";
+        return null;
     }
 
     public static int? InlineBudget(ModelInputLimits? limits, bool hasClips)

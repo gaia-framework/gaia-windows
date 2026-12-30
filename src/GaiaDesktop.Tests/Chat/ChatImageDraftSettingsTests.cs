@@ -643,6 +643,18 @@ public sealed class ChatImageDraftSettingsTests
     }
 
     [Fact]
+    public void SavedImagesCountTowardIndividualLimitsBeforeTheCombinedLimit()
+    {
+        var limits = new ModelInputLimits { MaxAttachments = 1, MaxImages = 1, MaxVideos = 1, MaxAudioFiles = 1 };
+        string[] clips = ["audio", "audio", "video", "video"];
+
+        Assert.Equal("Select only one image, including saved images.", ChatMediaAttachment.CountIssue(limits, ["image", .. clips], savedImages: 1));
+        Assert.Equal("Select only one video.", ChatMediaAttachment.CountIssue(limits, clips, savedImages: 1));
+        Assert.Equal("Select only one audio file.", ChatMediaAttachment.CountIssue(limits, ["audio", "audio"], savedImages: 1));
+        Assert.Equal("Select only one attachment for this model.", ChatMediaAttachment.CountIssue(limits, ["audio"], savedImages: 1));
+    }
+
+    [Fact]
     public async Task ModelLimitsRevalidateMixedDraftWithoutLosingAnyFiles()
     {
         var next = "videos";

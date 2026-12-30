@@ -19,7 +19,8 @@ public sealed partial class InsightsTests
         private async Task<HttpResponseMessage> PlanAsync(string path, HttpRequestMessage request, CancellationToken token)
         {
             var data = await request.Content!.ReadFromJsonAsync<JsonElement>(token);
-            Assert.Equal(7, data.GetProperty("revision").GetInt32());
+            var revision = ContinuityRevision + ContinuityWrites.Count;
+            Assert.Equal(revision, data.GetProperty("revision").GetInt32());
             Assert.Equal("project", data.GetProperty("projectId").GetString());
             PlanningReads++;
             FocusGoalId = data.TryGetProperty("goalId", out var goal) ? goal.GetString() : null;
@@ -28,8 +29,8 @@ public sealed partial class InsightsTests
                 return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { error = "conflict" }) };
 
             object value = path == "next"
-                ? new InsightNextAction(7, Clock.GetUtcNow(), 12, "no_fit", null, ["No uninterrupted window"])
-                : new InsightComparison(7, Clock.GetUtcNow(), "Postpone", null, null, [], ["Unknown calendar"]);
+                ? new InsightNextAction(revision, Clock.GetUtcNow(), 12, "no_fit", null, ["No uninterrupted window"])
+                : new InsightComparison(revision, Clock.GetUtcNow(), "Postpone", null, null, [], ["Unknown calendar"]);
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
         }
     }
@@ -117,6 +118,79 @@ public sealed partial class InsightsTests
         Assert.False(vm.Continuity!.Planning!.HasResult);
         Assert.Equal(2, api.PlanningReads);
         Assert.Empty(api.ContinuityWrites);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstRefreshKeepsOnlyThePreviewRequestedAfterConsecutiveGoalEdits(bool compare)
+    {
+        using var api = new Fixture { ContinuityEnabled = true, Planning = true, ReviewEnabled = true, PreferencesRevision = 7 };
+        var vm = api.ViewModel();
+        var scope = new InsightScope("project");
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        await vm.RecommendAsync(vm.Continuity!, 20, null, null, default);
+
+        api.DuringWrite = () => api.PreferencesRevision++;
+        foreach (var title in new[] { "Review", "Publish" })
+        {
+            api.GoalTitle = title;
+            await vm.SaveGoalAsync(vm.Continuity!, new(title, "active", [new("Write notes", false)], Fixture.GoalId), default);
+            Assert.False(vm.Continuity!.Planning!.HasResult);
+        }
+
+        var saved = vm.Continuity!;
+        Assert.Equal(9, saved.Revision);
+        Assert.Equal(1, api.ContinuityReads);
+        if (compare)
+            await vm.CompareAsync(saved, Assert.Single(saved.Goals), new InsightScenario.Target(vm.Now.AddDays(1)), default);
+        else
+            await vm.RecommendAsync(saved, 20, null, Fixture.GoalId, default);
+
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        var refreshed = vm.Continuity!;
+        Assert.NotSame(saved, refreshed);
+        if (compare)
+            Assert.Same(Assert.Single(refreshed.Goals), refreshed.Planning!.Comparison?.Goal);
+        else
+            Assert.Equal("Publish", refreshed.Planning!.Next?.Focus);
+
+        api.PreferencesRevision++;
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        Assert.False(vm.Continuity!.Planning!.HasResult);
+        Assert.Equal(2, api.PlanningReads);
+        Assert.Equal(2, api.ContinuityWrites.Count);
+    }
+
+    [Theory]
+    [InlineData(7, 0, 8, true)]
+    [InlineData(7, 0, 7, true)]
+    [InlineData(6, 0, 8, false)]
+    [InlineData(7, 1, 9, false)]
+    [InlineData(7, 0, 9, false)]
+    public async Task PostSavePreviewRequiresUnchangedPreferencesOrTheConfirmedWriteRevision(
+        int initialPreferences, int additionalWrites, int refreshedPreferences, bool retained)
+    {
+        using var api = new Fixture
+        {
+            ContinuityEnabled = true, Planning = true, ReviewEnabled = true, PreferencesRevision = initialPreferences
+        };
+        var vm = api.ViewModel();
+        var scope = new InsightScope("project");
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        api.DuringWrite = () =>
+        {
+            api.ContinuityRevision += additionalWrites;
+            api.PreferencesRevision = refreshedPreferences;
+        };
+
+        await vm.CheckStepAsync(vm.Continuity!, Assert.Single(vm.Continuity!.Goals).Steps[0], default);
+        Assert.Single(api.ContinuityWrites);
+        await vm.RecommendAsync(vm.Continuity!, 20, null, null, default);
+        Assert.True(vm.Continuity!.Planning!.HasNext);
+        await vm.LoadAsync(InsightTab.Continuity, scope, default);
+        Assert.Equal(retained, vm.Continuity!.Planning!.HasNext);
+        Assert.Equal(1, api.PlanningReads);
     }
 
     [Fact]
@@ -298,9 +372,16 @@ public sealed partial class InsightsTests
         Assert.Empty(budget.Validate("minutes", 1440, null, null, now));
         Assert.Equal(1440, budget.Minutes);
         Assert.Empty(budget.Validate("until", 0, null, null, now));
+        Assert.Null(budget.Minutes);
         Assert.Equal(now.AddDays(1), budget.Until);
         budget.StartTime += TimeSpan.FromMinutes(1);
         Assert.Contains("24 hours", budget.Validate("until", 0, null, null, now));
+        Assert.Null(budget.Until);
+
+        budget.StartTime -= TimeSpan.FromMinutes(1);
+        Assert.Empty(budget.Validate("until", 0, null, null, now));
+        Assert.Equal(now.AddDays(1), budget.Until);
+        Assert.Empty(budget.Validate("schedule", 0, null, null, now));
         Assert.Null(budget.Until);
 
         var editor = new InsightPlanningEditor(panel, Assert.Single(panel.Goals), now)
@@ -312,6 +393,7 @@ public sealed partial class InsightsTests
         };
         Assert.Empty(editor.Validate("target", 0, null, null, now));
         Assert.Contains("six weeks", editor.Validate("busy", 0, null, null, now));
+        Assert.Null(editor.Scenario);
         editor.StartDate = now.AddDays(43);
         Assert.Contains("six weeks", editor.Validate("target", 0, null, null, now));
         Assert.Null(editor.Scenario);

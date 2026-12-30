@@ -141,6 +141,7 @@ public sealed record InsightSuggestionCard(InsightSuggestion Data)
 public sealed class InsightContinuityPanel
 {
     private readonly int preferencesRevision;
+    private bool awaitingPreferencesRefresh;
 
     public InsightContinuityPanel(InsightContinuity data, InsightPreferences saved, string destination,
         bool voiceAvailable = true)
@@ -297,6 +298,18 @@ public sealed class InsightContinuityPanel
         Groups.Any(group => group.Links.Any(link => link.Id == id)) ||
         Goals.Any(goal => goal.Links.Any(link => link.Id == id));
 
+    internal void RecordLocalWrite(InsightContinuityPanel previous)
+    {
+        // Each successful save advances the shared account revision once. A jump may include
+        // another writer's changes, so only follow consecutive saves from a synchronized panel.
+        awaitingPreferencesRefresh = Revision == previous.Revision + 1 &&
+            (previous.preferencesRevision == previous.Revision || previous.awaitingPreferencesRefresh);
+    }
+
+    private bool MatchesPreferences(InsightContinuityPanel previous) =>
+        preferencesRevision == previous.preferencesRevision ||
+        (previous.awaitingPreferencesRefresh && preferencesRevision == Revision);
+
     internal void RestorePreview(InsightContinuityPanel? previous)
     {
         if (Planning == null || previous?.Planning is not { HasResult: true } preview)
@@ -304,7 +317,7 @@ public sealed class InsightContinuityPanel
 
         // Milestones and authorized evidence can change without a new continuity revision.
         // Keep the original as-of result, but bind its commands to the refreshed cards.
-        if (Revision != previous.Revision || preferencesRevision != previous.preferencesRevision ||
+        if (Revision != previous.Revision || !MatchesPreferences(previous) ||
             PlanningZone?.Id != previous.PlanningZone?.Id || !(WorkSchedule ?? []).SequenceEqual(previous.WorkSchedule ?? []))
             return;
 

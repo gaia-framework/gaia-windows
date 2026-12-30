@@ -353,6 +353,20 @@ public sealed class NativeImageParityTests
     }
 
     [Fact]
+    public void UpscaleUsesOnlyAdvertisedSizesWhenAvailableAndDefaultsOtherwise()
+    {
+        var request = new ImageGenerationRequest { Operation = "upscale", Size = "2048x2048", Count = 2 };
+        var caps = new ImageModelCapabilities { UpscaleSizes = ["3072x3072"] };
+
+        Assert.Null(ImageGenerationOptionsPolicy.Validate(request, null));
+        Assert.Null(ImageGenerationOptionsPolicy.Validate(request, new ImageModelCapabilities()));
+        Assert.Equal("Choose an available upscale size.", ImageGenerationOptionsPolicy.Validate(request, caps));
+
+        request.Size = "3072x3072";
+        Assert.Null(ImageGenerationOptionsPolicy.Validate(request, caps));
+    }
+
+    [Fact]
     public void ValidatesOutputCombinationsAndCustomDimensionsFromCapabilities()
     {
         var caps = new ImageModelCapabilities
