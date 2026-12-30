@@ -214,19 +214,27 @@ public sealed partial class DeskEditor : ObservableObject
             || input.Format != (documentSource.Format ?? "text")))
             return "The copy must match the original document. Create a private revision to make changes.";
 
-        if (Operation.IsMail && Resource != null)
-        {
-            if (!SameRecipient(Resource.Email, input.To?.FirstOrDefault()))
-                return "Keep the original sender first or remove the reply source.";
-
-            if (ReplySubjectText(input.Title) != ReplySubjectText(Resource.Title))
-                return "Keep the original subject or remove the reply source.";
-        }
+        if (ReplySourceError(input) is { } error)
+            return error;
 
         if (Operation.IsOrganize && Selected.Any(entry => !CanUseMessage(entry)))
             return "Remove drafts or messages that already have this status before continuing.";
 
         return DeskValidation.Error(input);
+    }
+
+    private string? ReplySourceError(DeskInput input)
+    {
+        if (!Operation.IsMail || Resource is not { } source)
+            return null;
+
+        if (!SameRecipient(source.Email, input.To?.FirstOrDefault()))
+            return "Keep the original sender first or remove the reply source.";
+
+        if (ReplySubjectText(input.Title) != ReplySubjectText(source.Title))
+            return "Keep the original subject or remove the reply source.";
+
+        return null;
     }
 
     private static string ReplySubjectText(string title) => title.StartsWith("Re:", StringComparison.OrdinalIgnoreCase)

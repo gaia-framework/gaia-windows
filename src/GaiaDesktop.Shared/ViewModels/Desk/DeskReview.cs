@@ -191,6 +191,21 @@ public sealed class DeskReview(DeskItem item)
         if (input.Format != null)
             yield return new("Format", input.Format);
 
+        foreach (var field in ContactFields(input))
+            yield return field;
+
+        foreach (var field in RecipientFields(input, "To", input.To))
+            yield return field;
+
+        foreach (var field in RecipientFields(input, "Cc", input.Cc))
+            yield return field;
+
+        foreach (var field in RecipientFields(input, "Bcc · hidden recipient", input.Bcc))
+            yield return field;
+    }
+
+    private static IEnumerable<DeskField> ContactFields(DeskInput input)
+    {
         if (input.Email != null)
             yield return new("Email", input.Email);
 
@@ -218,15 +233,6 @@ public sealed class DeskReview(DeskItem item)
 
         if (input.Phone != null)
             yield return new("Phone", input.Phone);
-
-        foreach (var field in RecipientFields(input, "To", input.To))
-            yield return field;
-
-        foreach (var field in RecipientFields(input, "Cc", input.Cc))
-            yield return field;
-
-        foreach (var field in RecipientFields(input, "Bcc · hidden recipient", input.Bcc))
-            yield return field;
     }
 
     private static IEnumerable<DeskField> RecipientFields(DeskInput input, string field, string[]? addresses)
