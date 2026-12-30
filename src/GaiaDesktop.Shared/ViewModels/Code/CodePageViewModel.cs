@@ -312,15 +312,6 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         }, token);
     }
 
-    public Task<bool> SendAsync(string? targetId, string prompt, CancellationToken token)
-        => SendAsync(targetId, prompt, null, token);
-
-    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CancellationToken token)
-        => SendAsync(targetId, prompt, model, null, token);
-
-    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CodeEffortOption? effort, CancellationToken token)
-        => SendAsync(targetId, prompt, model, effort, null, token);
-
     public string? BranchError(CodeTarget? target, string? branch)
     {
         if (string.IsNullOrWhiteSpace(branch)) return null;
@@ -333,6 +324,15 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
         return null;
     }
+
+    public Task<bool> SendAsync(string? targetId, string prompt, CancellationToken token)
+        => SendAsync(targetId, prompt, null, token);
+
+    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CancellationToken token)
+        => SendAsync(targetId, prompt, model, null, token);
+
+    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CodeEffortOption? effort, CancellationToken token)
+        => SendAsync(targetId, prompt, model, effort, null, token);
 
     public Task<bool> SendAsync(string? targetId, string prompt, string? model, CodeEffortOption? effort,
         string? branch, CancellationToken token)

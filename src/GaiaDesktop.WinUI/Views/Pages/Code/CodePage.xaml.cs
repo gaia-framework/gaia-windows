@@ -65,7 +65,7 @@ public sealed partial class CodePage : Page, IDisposable
         ClearDraft();
     }
 
-    private bool HasDraft => !string.IsNullOrWhiteSpace(Prompt.Text) || !string.IsNullOrWhiteSpace(TaskBranch.Text);
+    private bool HasDraft => !string.IsNullOrWhiteSpace(this.Prompt.Text) || !string.IsNullOrWhiteSpace(this.TaskBranch.Text);
 
     private void ClearDraft()
     {
