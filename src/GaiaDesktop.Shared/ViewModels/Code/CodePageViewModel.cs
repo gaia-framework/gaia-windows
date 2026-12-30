@@ -16,7 +16,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 {
     private sealed record Mutation(string? SessionId, long? Version, string? TargetId, string? Prompt, bool Stop,
         string? Action = null, string? Revision = null, string? Path = null, int? Line = null,
-        string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default);
+        string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default, string? BranchName = null);
 
     private (Mutation Action, Guid Key)? retry;
     private readonly record struct RoutineDecision(string Id, string Revision, string? Cancel, int? Interval, int? Limit);
@@ -319,10 +319,28 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         => SendAsync(targetId, prompt, model, null, token);
 
     public Task<bool> SendAsync(string? targetId, string prompt, string? model, CodeEffortOption? effort, CancellationToken token)
+        => SendAsync(targetId, prompt, model, effort, null, token);
+
+    public string? BranchError(CodeTarget? target, string? branch)
+    {
+        if (string.IsNullOrWhiteSpace(branch)) return null;
+        if (Detail != null || Access?.CustomBranches != true)
+            return "Clear the task branch to use the server’s automatic name.";
+        if (string.Equals(branch, target?.Branch, StringComparison.OrdinalIgnoreCase))
+            return "Choose a task branch different from the base branch.";
+        if (branch.Length > 128 || branch.Any(char.IsWhiteSpace))
+            return "Use up to 128 characters without spaces, such as feature/calendar.";
+
+        return null;
+    }
+
+    public Task<bool> SendAsync(string? targetId, string prompt, string? model, CodeEffortOption? effort,
+        string? branch, CancellationToken token)
     {
         if (model != null && (Access?.CanChooseModel(Detail) != true || Access.SelectModel(model) != model)) return Task.FromResult(false);
-        if (!CanSend || Access == null || string.IsNullOrWhiteSpace(prompt) ||
-            (Detail == null && Access.Targets?.Any(target => target.Id == targetId) != true))
+        var target = Access?.Targets?.FirstOrDefault(item => item.Id == targetId);
+        if (!CanSend || Access == null || string.IsNullOrWhiteSpace(prompt) || (Detail == null && target == null) ||
+            BranchError(target, branch) != null)
             return Task.FromResult(false);
 
         CodeReasoning reasoning = default;
@@ -341,7 +359,8 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         }
 
         return SubmitAsync(new(Detail?.Id, Detail?.Version, Detail == null ? targetId : null, prompt.Trim(), false,
-            Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null, Reasoning: reasoning), token);
+            Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null, Reasoning: reasoning,
+            BranchName: string.IsNullOrWhiteSpace(branch) ? null : branch), token);
     }
 
     public Task<bool> StopAsync(CancellationToken token)
@@ -350,7 +369,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             : Task.FromResult(false);
 
     public bool Allows(string action) => !Busy && owner == Scope && Access?.Allows(Detail, action) == true
-        && (WorkspaceNotice == null || action is not ("commit" or "push" or "draft"));
+        && (WorkspaceNotice == null || action is not ("commit" or "push" or "draft" or "ready" or "merge"));
 
     public bool CanPair => !Busy && owner == Scope && Access?.CanPair == true;
 
@@ -373,7 +392,10 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public Task<bool> ActAsync(CodeSession reviewed, string action, string? body, string? path, int? line, CancellationToken token)
     {
-        if (!Allows(action) || reviewed != Detail) return Task.FromResult(false);
+        if (!Allows(action) || reviewed != Detail ||
+            (action == "merge" && body != reviewed.Branch) || (action == "ready" && body != null))
+            return Task.FromResult(false);
+
         return SubmitAsync(new(reviewed.Id, reviewed.Version, null, body, false, action,
             reviewed.RecoveryRevision(action) ?? reviewed.Review?.Revision, path, line), token);
     }
@@ -388,7 +410,8 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             {
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
                 { SessionId: null } => await client.CreateTurnAsync(key, action.TargetId!, action.Prompt!,
-                    action.Model, action.Reasoning, false, token),
+                    new CodeTurnOptions(action.Model, action.Reasoning),
+                    new CodeAgentOptions(null) { BranchName = action.BranchName }, token),
                 { Stop: true } => await client.StopAttemptAsync(action.SessionId, key, action.Version!.Value, action.Attempt, token),
                 _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
                     new CodeTurnOptions(action.Model, action.Reasoning), action.Attempt, token)

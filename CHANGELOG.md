@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
+- Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
+- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
+- Gaia.Sdk 4.12.0 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.
+
+- **GAIA Code SDK.** Clients can choose a starting branch, limit additional
+  repositories and select an advertised access mode when creating a task.
+  Clients can also discover current branches and preview the selected Local
+  Agent commit. Existing status calls keep using the default branch.
+  Session summaries can identify the parent conversation and access level.
+
+- **Code page.** Choose an optional task branch for either host and review the
+  exact commit, destination and pull request before each GitHub action. Merging
+  requires typing the task branch and a separate server grant.
+
+- **GAIA Code SDK.** New tasks can request a branch when the server advertises
+  custom branches. Paired clients can confirm GitHub actions granted for the
+  reviewed commit. Older servers keep the existing publication restrictions.
+
 - **Windows SDK pilot migration.** If you built against an earlier GAIA Code preview,
   move per-turn settings into `CodeTurnOptions`. Use `CreateTurnAsync` for a new task
   and `CreateLocalTurnAsync` with `expectedBase` for a local checkout. Both accept
@@ -51,7 +70,7 @@
 
 - The Windows Code SDK exposes the server's optional draft scope so editors can isolate recovery data by account. Existing servers can omit it.
 
-- The Code SDK rejects duplicate commits and stale pushes before sending a request. Paired clients can only push to local destinations. GitHub publication remains an Assistant action.
+- The Code SDK rejects duplicate commits and stale pushes before sending a request. Paired clients need an explicit server grant for each GitHub action.
 
 - Windows SDK debugger launches can specify a source file for initial breakpoints separately from the entry point.
 
@@ -72,11 +91,6 @@
 - Open **Code** on compatible servers to manage sessions, review changes, leave comments, rerun checks and approve individual Git actions. Pair the independent Windows workbench when permitted.
 - Gaia.Sdk adds typed session, pairing, per-target permissions and numbered Git review operations. Existing Assistant credentials remain separate from Code-only connections.
 - Select an approved Local Agent repository by name, host and branch. Added or deleted files now have one line-number column, while mixed edits keep both.
-
-- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
-- Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
-- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
-- Gaia.Sdk 4.12.0 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.
 
 ## v1.18.0 - 2026-12-23
 

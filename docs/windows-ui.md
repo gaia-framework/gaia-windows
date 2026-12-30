@@ -8,6 +8,19 @@ belong in the shared services and SDK.
 
 When the server grants access, open **Code** to find a task started on the web or in GAIA Code. Search by task, project, repository, host or branch. Pinned tasks appear first. In narrow windows, select **Tasks** to switch between the list and the task. Choose a task to review its latest patch and checks. A new edit clears previous check evidence. Run the checks again before approving a commit. Publishing requires its own confirmation.
 
+When starting a task on Managed Docker or Local Agent, choose an approved repository
+and host. If **Task branch** is available, leave it blank for `gaia/<task-id>` or
+enter a new branch such as `feature/calendar`. The last part of the repository
+selector shows the base branch. Follow-ups stay on the same task branch.
+
+On a complete review with passing checks, confirm **Commit** to save the changes
+in that workspace. On a GitHub target, the server can separately allow **Push**,
+**Draft PR**, **Mark ready** and **Merge PR**. Check the destination and commit
+before each step. Marking a draft ready allows reviews. Merging updates the
+base branch and requires typing the task branch exactly. The app rechecks the
+local worktree when the server offers that check. If the checkout changed,
+rerun checks and review the new revision first.
+
 **Routines** shows the approved prompt, repository and model. Open a recent run to inspect it without starting a new one. Assistant can schedule up to 30 runs spaced 60 to 10,080 minutes apart. Canceling a schedule stops future runs only.
 
 ### Transfer an existing device

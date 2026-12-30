@@ -215,6 +215,11 @@ public sealed partial class CodeSessionsClientTests
 
         Assert.False(RebaseAccess.CanRebase(Committed with { Pushed = "head" }));
         Assert.False(RebaseAccess.CanRebase(Committed with { Branch = "main" }));
+        var named = RebaseAccess with { CustomBranches = true };
+        Assert.True(named.CanRebase(Committed with { Branch = "feature/calendar" }));
+        Assert.False(named.CanRebase(Committed with { Branch = "main" }));
+        Assert.False(RebaseAccess.CanRebase(Committed with { Branch = "feature/calendar" }));
+        Assert.False(named.CanRebase(Committed with { Branch = "feature/calendar", Pushed = "head" }));
         Assert.False(RebaseAccess.CanRebase(Committed with { CommitRevision = "stale" }));
         Assert.False(Workspace.CanRebase(Committed));
         await Assert.ThrowsAsync<InvalidOperationException>(() => api.PreviewRebaseAsync(RebaseAccess, Managed));

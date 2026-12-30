@@ -1,4 +1,5 @@
 using Gaia.Sdk.Code;
+using GaiaDesktop.Shared.ViewModels.Code;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
@@ -146,45 +147,44 @@ public sealed partial class CodePage
 
     private async void DraftClick(object sender, RoutedEventArgs args) => await PublishAsync("draft");
 
+    private async void ReadyClick(object sender, RoutedEventArgs args) => await PublishAsync("ready");
+
+    private async void MergeClick(object sender, RoutedEventArgs args) => await PublishAsync("merge");
+
     private async Task PublishAsync(string action)
     {
-        if (model.Detail is not { } session || !model.Allows(action)) return;
-        if (model.LocalReview && (lifetime == null || !await model.VerifyWorkspaceAsync(lifetime.Token) ||
-            model.Detail != session || !model.Allows(action))) return;
         var visit = lifetime;
-        if (visit == null) return;
+        if (visit == null || model.Detail is not { } session || !model.Allows(action)) return;
+        if (model.LocalReview && (!await model.VerifyWorkspaceAsync(visit.Token) ||
+            visit != lifetime || model.Detail != session || !model.Allows(action))) return;
 
-        var (title, label) = action switch
-        {
-            "draft" => ("Open draft pull request?", "Open draft"),
-            "push" => ("Push commit", "Push"),
-            "commit" => ("Commit changes", "Commit"),
-            _ => throw new ArgumentOutOfRangeException(nameof(action))
-        };
-        bool push = action == "push";
-        var (content, message) = PublicationPrompt(session, push, action == "draft");
-        if (await ShowDecisionAsync(title, content, label, push) && visit == lifetime)
-            await model.ActAsync(session, action, push ? null : message.Text.Trim(), null, null, visit.Token);
-    }
-
-    private (StackPanel Content, TextBox Message) PublicationPrompt(CodeSession session, bool push, bool draft)
-    {
-        var message = new TextBox { Header = draft ? "Pull request title" : "Commit message", MaxLength = draft ? 200 : 500 };
+        var target = model.Access?.Targets?.FirstOrDefault(item => item.Id == session.TargetId);
+        var prompt = new CodePublication(session, action, target?.Branch);
+        var (title, label) = prompt.Decision;
         var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(Description(prompt.Details));
         content.Children.Add(Description(session.PublicationSummary));
-        if (push)
-            content.Children.Add(Description($"Push {session.CommitSha ?? "the reviewed commit"} to {session.Destination}?"));
-        else
+        TextBox? message = null;
+        if (prompt.InputLabel is { } header)
         {
-            content.Children.Add(Description(draft ? $"Open a GitHub draft for {session.Pushed}?\n{session.Destination}" : "Commit all reviewed files in this workspace. Pushing requires separate approval."));
+            message = new TextBox
+            {
+                Header = Description(header),
+                MaxLength = action == "draft" ? 200 : 500,
+                IsSpellCheckEnabled = action != "merge",
+                IsTextPredictionEnabled = action != "merge"
+            };
             content.Children.Add(message);
             message.TextChanged += (_, _) =>
             {
-                if (challenge != null) challenge.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(message.Text);
+                if (challenge != null) challenge.IsPrimaryButtonEnabled = prompt.CanConfirm(message.Text);
             };
         }
 
-        return (content, message);
+        if (!await ShowDecisionAsync(title, content, label, prompt.CanConfirm(null)) || visit != lifetime ||
+            !prompt.CanConfirm(message?.Text)) return;
+
+        await model.ActAsync(session, action, message?.Text.Trim(), null, null, visit.Token);
     }
 
     private async Task<bool> ShowDecisionAsync(string title, FrameworkElement content, string? label, bool enabled = true,

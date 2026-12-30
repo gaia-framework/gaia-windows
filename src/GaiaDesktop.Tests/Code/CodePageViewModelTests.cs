@@ -13,6 +13,118 @@ public sealed class CodePageViewModelTests
 
     private static readonly CodeSession Done = Running with { State = "review", Version = 3 };
 
+    private static CodeSession Draft => Done with
+    {
+        Branch = "feature/Calendar",
+        TargetId = "calendar",
+        Github = true,
+        GithubActions = ["ready"],
+        Destination = "owner/calendar",
+        PullRequest = "https://github.com/owner/calendar/pull/3",
+        PullRequestReady = false,
+        CommitSha = "abc123",
+        Pushed = "abc123",
+        CommitRevision = "r3",
+        Review = new CodeReview("r3", "", false, [new("Tests", "passed", "ok")])
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BranchChoiceOnlyAppliesToNewTasksAndChangesTheRetryKey(bool local)
+    {
+        using var peer = new Peer(new HttpRequestException(), new HttpRequestException(), Done)
+            { CustomBranches = true, Local = local };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+
+        Task<bool> Send(string branch) => vm.SendAsync("calendar", "Fix dates", null, null, branch, default);
+        Assert.False(await Send("Develop"));
+        Assert.False(await Send("feature/bad name"));
+        Assert.Empty(peer.Writes);
+        Assert.False(await Send("feature/first"));
+        Assert.False(await Send("feature/first"));
+        Assert.True(await Send("feature/second"));
+        Assert.False(await Send("feature/follow-up"));
+        Assert.Equal(3, peer.Writes.Count);
+        Assert.Equal(peer.Writes[0], peer.Writes[1]);
+        using var first = JsonDocument.Parse(peer.Writes[0]);
+        using var second = JsonDocument.Parse(peer.Writes[2]);
+        Assert.Equal("feature/second", second.RootElement.GetProperty("branchName").GetString());
+        Assert.NotEqual(first.RootElement.GetProperty("requestId").GetGuid(), second.RootElement.GetProperty("requestId").GetGuid());
+    }
+
+    [Fact]
+    public async Task OlderServerRequiresClearingAnExplicitBranch()
+    {
+        using var peer = new Peer(Done);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.False(await vm.SendAsync("calendar", "Fix dates", null, null, "feature/day", default));
+        Assert.True(await vm.SendAsync("calendar", "Fix dates", default));
+        using var write = JsonDocument.Parse(Assert.Single(peer.Writes));
+        Assert.False(write.RootElement.TryGetProperty("branchName", out _));
+    }
+
+    [Fact]
+    public async Task ReadyAndMergeRequireDistinctApprovalsForTheCurrentReview()
+    {
+        var ready = Draft with { Version = 4, PullRequestReady = true, GithubActions = ["merge"] };
+        using var peer = new Peer(Draft, ready, ready with { Version = 5, MergedSha = "abc456" })
+            { Actions = ["push", "draft", "ready", "merge"] };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        var draft = Assert.IsType<CodeSession>(vm.Detail);
+        Assert.False(vm.Allows("merge"));
+        Assert.True(vm.Allows("ready"));
+        Assert.False(await vm.ActAsync(draft, "ready", draft.Branch, null, null, default));
+        Assert.True(await vm.ActAsync(draft, "ready", null, null, null, default));
+        Assert.Single(peer.Writes);
+
+        var session = Assert.IsType<CodeSession>(vm.Detail);
+        var confirmation = new CodePublication(session, "merge", "develop");
+        Assert.Contains(session.CommitSha!, confirmation.Details);
+        Assert.Contains(session.Destination!, confirmation.Details);
+        Assert.Contains("develop", confirmation.Details);
+        Assert.Contains(session.PullRequest!, confirmation.Details);
+        Assert.Contains(session.Branch, confirmation.InputLabel);
+        Assert.False(confirmation.CanConfirm(null));
+        Assert.False(confirmation.CanConfirm("feature/calendar"));
+        Assert.True(confirmation.CanConfirm(session.Branch));
+        Assert.False(await vm.ActAsync(draft, "merge", session.Branch, null, null, default));
+        Assert.False(await vm.ActAsync(session, "merge", "feature/calendar", null, null, default));
+        Assert.True(await vm.ActAsync(session, "merge", session.Branch, null, null, default));
+        Assert.Equal(2, peer.Writes.Count);
+        Assert.False(vm.Allows("merge"));
+        using var sent = JsonDocument.Parse(peer.Writes[1]);
+        Assert.Equal("merge", sent.RootElement.GetProperty("action").GetString());
+        Assert.Equal(session.Branch, sent.RootElement.GetProperty("body").GetString());
+        Assert.Equal(4, sent.RootElement.GetProperty("version").GetInt64());
+        Assert.Equal("r3", sent.RootElement.GetProperty("revision").GetString());
+    }
+
+    [Fact]
+    public async Task ServerGrantAndCurrentLocalCheckoutAreBothRequired()
+    {
+        using var peer = new Peer(Draft with { GithubActions = [] }, Draft, new { current = false, version = 3 })
+            { Local = true, Actions = ["ready"] };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.False(vm.Allows("ready"));
+        Assert.True(await vm.OpenAsync("one", default));
+        Assert.True(vm.Allows("ready"));
+        Assert.True(await vm.VerifyWorkspaceAsync(default));
+        Assert.False(vm.Allows("ready"));
+        Assert.False(await vm.ActAsync(vm.Detail!, "ready", null, null, null, default));
+        Assert.Empty(peer.Writes);
+    }
+
     [Fact]
     public async Task FollowsLatestSnapshotAndTreatsUnknownStatesAsReadOnly()
     {
@@ -515,6 +627,10 @@ public sealed class CodePageViewModelTests
         public HttpStatusCode? Failure { get; set; }
         public bool Local { get; init; }
 
+        public bool CustomBranches { get; init; }
+
+        public string[]? Actions { get; init; }
+
         public bool Routines { get; init; }
 
         public bool TurnModels { get; init; }
@@ -543,9 +659,9 @@ public sealed class CodePageViewModelTests
                 "/code/capabilities" when Failure.HasValue => Failure.Value,
                 "/code/capabilities" => new CodeCapabilities(true, 1, true, true,
                     [new CodeTarget("calendar", "Calendar", "develop", "Local", Local: Local)],
-                    Local ? ["rerun", "commit"] : ["rerun"], CanPair: true, WorktreeStatus: Local,
+                    Actions ?? (Local ? ["rerun", "commit"] : ["rerun"]), CanPair: true, WorktreeStatus: Local,
                     Model: "default", Models: Models, TurnModels: TurnModels, Routines: Routines, Ci: Routines)
-                    { ReasoningEfforts = Efforts },
+                    { ReasoningEfforts = Efforts, CustomBranches = CustomBranches },
                 "/code/sessions" when request.Method == HttpMethod.Get => new CodeSessionList([Running]),
                 _ => replies.Dequeue()
             };

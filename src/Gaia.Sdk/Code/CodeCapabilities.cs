@@ -92,6 +92,9 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     public bool RenameSessions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CustomBranches { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Workflows { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -106,8 +109,13 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     public bool CanRebase(CodeSession? session)
         => Rebase && CanReview && CanUseTerminal(session) &&
             session is { Version: > 0, Pushed: null, PullRequest: null, Review: { Revision.Length: > 0 } review } &&
-            session.Branch == $"gaia/{session.Id}" && !string.IsNullOrWhiteSpace(session.CommitSha) &&
+            IsTaskBranch(session) && !string.IsNullOrWhiteSpace(session.CommitSha) &&
             session.CommitRevision == review.Revision;
+
+    private bool IsTaskBranch(CodeSession session)
+        => session.Branch == $"gaia/{session.Id}" ||
+            CustomBranches && !string.IsNullOrWhiteSpace(session.Branch) &&
+            Targets?.Any(target => target.Id == session.TargetId && target.Branch != session.Branch) == true;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CodeExtension[]? Extensions { get; init; }
@@ -143,7 +151,7 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
            (session == null || TurnModels && (session.CanContinue || session.CanQueue));
 
     public bool CanEdit(CodeSession? session)
-        => Available && Interactive && session is { State: "review" } &&
+        => Available && Interactive && session is { State: "review", AccessMode: not "read" } &&
            (session.TargetId == null || Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true);
 
     public bool CanStageHunks(CodeSession? session) =>
@@ -159,7 +167,7 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
            Targets?.Any(target => target.Id == id && !target.Local) == true;
 
     public bool Allows(CodeSession? session, string action)
-        => action is "snapshot" or "recover"
+        => session?.AccessMode != "read" && (action is "snapshot" or "recover"
             ? Available && CanReview && Interactive && session is { Version: > 0 } &&
               session.RecoveryRevision(action) != null && Actions?.Contains(action, StringComparer.Ordinal) == true &&
               Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true
@@ -167,14 +175,23 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
            !string.IsNullOrWhiteSpace(session.Review?.Revision) && Actions?.Contains(action, StringComparer.Ordinal) == true &&
            (action switch
            {
-               "commit" or "push" or "draft" => session.CanPublish(action, paired: false),
+               "commit" or "push" or "draft" or "ready" or "merge" => session.CanPublish(action, paired: false),
                _ => true
-           });
+           }));
 }
 
 public sealed record CodeTarget(string Id, string Name, string Branch, string Host, bool Shell = false,
     bool Interactive = false, bool Local = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AccessModes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? BaseBranches { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RelatedTargetIds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AgentDebug { get; init; }
 

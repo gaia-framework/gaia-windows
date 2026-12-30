@@ -62,7 +62,16 @@ public sealed partial class CodePage : Page, IDisposable
         Search.Text = string.Empty;
         model.Close();
         model.PropertyChanged -= Render;
+        ClearDraft();
+    }
+
+    private bool HasDraft => !string.IsNullOrWhiteSpace(Prompt.Text) || !string.IsNullOrWhiteSpace(TaskBranch.Text);
+
+    private void ClearDraft()
+    {
         Prompt.Text = string.Empty;
+        TaskBranch.Text = string.Empty;
+        if (model.Access?.CustomBranches != true) TaskBranch.Visibility = Visibility.Collapsed;
     }
 
     private async void Poll(object? sender, object args)
@@ -83,14 +92,14 @@ public sealed partial class CodePage : Page, IDisposable
     {
         var visit = lifetime;
         if (visit == null || model.Busy) return;
-        if (model.Detail != null && !string.IsNullOrWhiteSpace(Prompt.Text) &&
+        if (model.Detail != null && HasDraft &&
             !await ShowDecisionAsync("Discard your draft?", Description("Starting a new task clears the current draft."), "Discard")) return;
         if (visit != lifetime || model.Busy || !model.CanWrite) return;
 
         if (model.Detail != null)
         {
             model.NewSession();
-            Prompt.Text = string.Empty;
+            ClearDraft();
         }
 
         ShowTask();
@@ -114,7 +123,7 @@ public sealed partial class CodePage : Page, IDisposable
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(Prompt.Text) &&
+        if (HasDraft &&
             !await ShowDecisionAsync("Discard your draft?", Description("Switching tasks clears the current draft."), "Discard"))
         {
             Render(null, new PropertyChangedEventArgs(null));
@@ -122,7 +131,7 @@ public sealed partial class CodePage : Page, IDisposable
         }
         if (visit == lifetime && await model.OpenAsync(id, visit.Token) && visit == lifetime)
         {
-            Prompt.Text = string.Empty;
+            ClearDraft();
             ShowTask();
             if (lifetime != null && model.LocalReview) await model.VerifyWorkspaceAsync(lifetime.Token);
         }
@@ -131,9 +140,10 @@ public sealed partial class CodePage : Page, IDisposable
     private async void SendClick(object sender, RoutedEventArgs args)
     {
         var selection = model.Access?.CanChooseModel(model.Detail) == true ? ModelPicker.SelectedItem as string : null;
-        if (lifetime != null && await model.SendAsync((Target.SelectedItem as CodeTarget)?.Id,
-            Prompt.Text, selection, model.Reasoning.Selection, lifetime.Token))
-            Prompt.Text = string.Empty;
+        var visit = lifetime;
+        if (visit != null && await model.SendAsync((Target.SelectedItem as CodeTarget)?.Id,
+            Prompt.Text, selection, model.Reasoning.Selection, TaskBranch.Text, visit.Token) && visit == lifetime)
+            ClearDraft();
     }
 
     private async void StopClick(object sender, RoutedEventArgs args)
@@ -198,9 +208,13 @@ public sealed partial class CodePage : Page, IDisposable
 
     private void UpdateSend()
     {
-        if (Send != null)
-            Send.IsEnabled = model.CanSend && !string.IsNullOrWhiteSpace(Prompt.Text) &&
-                (model.Detail != null || Target.SelectedItem is CodeTarget);
+        if (Send == null) return;
+        var target = Target.SelectedItem as CodeTarget;
+        var error = model.Detail == null ? model.BranchError(target, TaskBranch.Text) : null;
+        BranchWarning.Text = error ?? "";
+        BranchWarning.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+        Send.IsEnabled = model.CanSend && error == null && !string.IsNullOrWhiteSpace(Prompt.Text) &&
+            (model.Detail != null || target != null);
     }
 
     private string? displaySession;
@@ -309,7 +323,7 @@ public sealed partial class CodePage : Page, IDisposable
     {
         bool creating = detail == null;
         Composer.Visibility = model.CanCompose ? Visibility.Visible : Visibility.Collapsed;
-        Prompt.IsEnabled = Target.IsEnabled = ModelPicker.IsEnabled = !model.Busy;
+        Prompt.IsEnabled = Target.IsEnabled = ModelPicker.IsEnabled = TaskBranch.IsEnabled = !model.Busy;
         var chosen = modelChoice.Resolve(model.Access, detail, ModelPicker.SelectedItem as string);
         var models = model.Access?.GetModelChoices() ?? [];
         ModelPicker.Visibility = model.Access?.CanChooseModel(detail) == true ? Visibility.Visible : Visibility.Collapsed;
@@ -325,10 +339,12 @@ public sealed partial class CodePage : Page, IDisposable
             _ => "Send follow-up"
         };
         Target.Visibility = creating ? Visibility.Visible : Visibility.Collapsed;
+        TaskBranch.Visibility = creating && (model.Access?.CustomBranches == true || TaskBranch.Text.Length > 0)
+            ? Visibility.Visible : Visibility.Collapsed;
         var previous = (Target.SelectedItem as CodeTarget)?.Id;
         Target.ItemsSource = model.Access?.Targets;
         var selectedTarget = model.Access?.Targets?.FirstOrDefault(target => target.Id == previous);
-        Target.SelectedItem = selectedTarget ?? (creating && !string.IsNullOrWhiteSpace(Prompt.Text)
+        Target.SelectedItem = selectedTarget ?? (creating && HasDraft
             ? null : model.Access?.Targets?.FirstOrDefault());
         UpdateTargetDetails();
         UpdateSend();
@@ -345,6 +361,9 @@ public sealed partial class CodePage : Page, IDisposable
         RenderActions(detail);
         PublicationStatus.Text = detail switch
         {
+            { MergedSha: { } merge } => $"Merged on GitHub · {merge}\n{detail.PullRequest}",
+            { PullRequest: { } ready, PullRequestReady: true } => $"Ready for review · {ready}",
+            { PullRequest: { } draft, PullRequestReady: false } => $"Draft pull request · {draft}",
             { PullRequest: { } pullRequest } => pullRequest,
             { Pushed: { } pushed } => "Pushed commit · " + pushed,
             { CommitSha: { } sha } => "Committed · " + sha,
@@ -373,6 +392,8 @@ public sealed partial class CodePage : Page, IDisposable
         SetAction(Commit, "commit");
         SetAction(Push, "push");
         SetAction(Draft, "draft");
+        SetAction(MarkReady, "ready");
+        SetAction(MergeRequest, "merge");
         ReviewActions.Visibility = ReviewActions.PrimaryCommands.OfType<AppBarButton>().Any(button => button.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
     }

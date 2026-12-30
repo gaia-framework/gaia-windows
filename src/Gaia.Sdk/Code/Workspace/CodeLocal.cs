@@ -11,12 +11,23 @@ public sealed partial class CodeConnection
     public Task<bool> IsWorktreeCurrentAsync(CodeSession session, CancellationToken token = default)
         => Sessions.IsWorktreeCurrentAsync(session, token);
 
-    public async Task<CodeRepositoryStatus> RepositoryStatusAsync(string targetId,
+    public Task<CodeRepositoryStatus> RepositoryStatusAsync(string targetId,
+        CancellationToken cancellationToken = default)
+        => RepositoryStatusForBranchAsync(targetId, null, cancellationToken);
+
+    /// <summary>Preview the actual starting commit for a local checkout before confirming a new worktree.</summary>
+    public async Task<CodeRepositoryStatus> RepositoryStatusForBranchAsync(string targetId, string? baseBranch,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetId);
-        var status = await Sessions.ReadWorkspaceAsync<CodeRepositoryStatus>(HttpMethod.Get,
-            "/code/repositories/status?target=" + Uri.EscapeDataString(targetId), null, cancellationToken);
+        var path = "/code/repositories/status?target=" + Uri.EscapeDataString(targetId);
+        if (baseBranch != null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(baseBranch);
+            path += "&baseBranch=" + Uri.EscapeDataString(baseBranch);
+        }
+
+        var status = await Sessions.ReadWorkspaceAsync<CodeRepositoryStatus>(HttpMethod.Get, path, null, cancellationToken);
         if (!ValidBase(status.Base) || status.Changed < 0 || status.Paths == null ||
             status.Paths.Length > status.Changed || status.Paths.Any(path => !Relative(path) || path.Any(char.IsControl)))
             throw new JsonException("Unexpected repository status.");

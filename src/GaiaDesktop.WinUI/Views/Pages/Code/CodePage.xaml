@@ -168,6 +168,12 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                             <TextBlock x:Name="TargetDetail" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBox x:Name="TaskBranch" Header="Task branch (optional)" Visibility="Collapsed"
+                                     IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" TextChanged="PromptChanged"
+                                     PlaceholderText="Automatic (gaia/…)" ToolTipService.ToolTip="Enter a new branch, such as feature/calendar."/>
+                            <TextBlock x:Name="BranchWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <TextBox x:Name="Prompt" Header="Task" AcceptsReturn="True" MinHeight="100" MaxHeight="220" TextWrapping="Wrap" TextChanged="PromptChanged"
                                      PlaceholderText="Describe what to change or verify…"/>
                             <Grid x:Name="OptionsRow" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" SizeChanged="ComposerSizeChanged">
@@ -196,6 +202,8 @@
                             <AppBarButton x:Name="Commit" Label="Commit…" Icon="Save" Click="CommitClick"/>
                             <AppBarButton x:Name="Push" Label="Push…" Icon="Upload" Click="PushClick"/>
                             <AppBarButton x:Name="Draft" Label="Draft PR…" Icon="NewWindow" Click="DraftClick"/>
+                            <AppBarButton x:Name="MarkReady" Label="Mark ready…" Icon="Accept" Click="ReadyClick"/>
+                            <AppBarButton x:Name="MergeRequest" Label="Merge PR…" Icon="Go" Click="MergeClick"/>
                         </CommandBar>
                         <TextBlock x:Name="PublicationStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         <TextBlock x:Name="Changes" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>

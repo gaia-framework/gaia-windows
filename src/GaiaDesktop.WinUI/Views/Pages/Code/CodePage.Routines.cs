@@ -160,10 +160,10 @@ public sealed partial class CodePage
         var confirm = selected.Name + "\n" + selected.Describe(access);
         if (once)
         {
-            if (!string.IsNullOrWhiteSpace(Prompt.Text))
+            if (HasDraft)
                 confirm += "\n\nOpening this session discards your unsent draft.";
             if (await ShowDecisionAsync("Start one run?", Description(confirm), "Run once") && visit == lifetime &&
-                await model.RunRoutineAsync(selected, visit.Token) && visit == lifetime) Prompt.Text = "";
+                await model.RunRoutineAsync(selected, visit.Token) && visit == lifetime) ClearDraft();
             return;
         }
 

@@ -95,6 +95,8 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
             ["prompt"] = prompt
         };
 
+        ApplyBranch(body, agents?.BranchName);
+        agents?.Checkout?.Apply(body, targetId);
         ApplyDelegation(body, agents?.Delegation, agents?.Workspace);
         ApplyTurnOptions(body, options);
         return body;
@@ -106,6 +108,16 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         options.Reasoning.Apply(body, options.Model);
         CodePermissions.Apply(body, options.AllowDebug, options.Permissions);
         ApplyAttachments(body, options.AttachmentIds);
+    }
+
+    internal static void ApplyBranch(Dictionary<string, object?> body, string? branch)
+    {
+        if (branch == null) return;
+        ArgumentException.ThrowIfNullOrWhiteSpace(branch);
+        if (branch.Length > 128 || branch.Any(char.IsControl))
+            throw new ArgumentException("Expected a task branch name of up to 128 characters.", nameof(branch));
+
+        body["branchName"] = branch;
     }
 
     internal static void ApplyDelegation(Dictionary<string, object?> body, string? delegation, string? agentWorkspace)
@@ -148,6 +160,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         var body = new Dictionary<string, object?> { ["requestId"] = requestId, ["version"] = version, ["prompt"] = prompt };
         ApplyTurnOptions(body, options);
         if (attempt != null) body["attempt"] = attempt;
+        else if (!string.IsNullOrWhiteSpace(options.GithubHead)) body["githubHead"] = options.GithubHead;
 
         return ReadSessionAsync(HttpMethod.Post, Path(id) + (attempt == null ? "/turns" : "/queue"), body, id, cancellationToken);
     }
@@ -184,9 +197,13 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         }
         if (session is not { State: "review", Version: > 0 } || string.IsNullOrWhiteSpace(session.Review?.Revision))
             throw new ArgumentException("Expected a reviewable session.", nameof(session));
-        if (action is not ("rerun" or "comment" or "commit" or "push" or "draft" or "stage" or "unstage") ||
-            (action is "commit" or "push" or "draft" && !session.CanPublish(action, Paired)))
+        if (action is not ("rerun" or "comment" or "stage" or "unstage") && !session.CanPublish(action, Paired))
             throw new ArgumentException("Unsupported review action.", nameof(action));
+        if (action == "merge" && (string.IsNullOrWhiteSpace(body) || body != session.Branch))
+            throw new ArgumentException("Confirm the exact task branch to merge.", nameof(body));
+        if (action == "ready" && body != null)
+            throw new ArgumentException("Marking a pull request ready does not accept a message.", nameof(body));
+
         ValidateReviewInput(session.Review, action, body, path, line);
         return ReadSessionAsync(HttpMethod.Post, Path(session.Id) + "/actions",
             new { requestId, session.Version, action, session.Review.Revision, body, path, line }, session.Id, cancellationToken);
