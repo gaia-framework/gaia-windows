@@ -251,6 +251,8 @@ internal static class MarkdownBlockParser
         }
     }
 
+    private readonly record struct TableBandContext(int FirstColumn, MarkdownTableBand Band, string?[] Headers);
+
     private static void RenderTable(Table table, List<MarkdownDisplayBlock> blocks,
         MarkdownListLayout? layout, int quoteDepth, CancellationToken cancellationToken)
     {
@@ -261,19 +263,19 @@ internal static class MarkdownBlockParser
         for (int first = 0; first < columnCount; first += maxColumnsPerBand)
         {
             int count = Math.Min(maxColumnsPerBand, columnCount - first);
-            var headers = new string?[count];
-            var band = new MarkdownTableBand(count);
+            var band = new TableBandContext(first, new MarkdownTableBand(count), new string?[count]);
             foreach (var row in table.OfType<TableRow>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                RenderTableRow(table, row, band, first, headers, layout, quoteDepth, blocks, cancellationToken);
+                RenderTableRow(table, row, band, layout, quoteDepth, blocks, cancellationToken);
             }
         }
     }
 
-    private static void RenderTableRow(Table table, TableRow row, MarkdownTableBand band, int first, string?[] headers, MarkdownListLayout? layout,
+    private static void RenderTableRow(Table table, TableRow row, TableBandContext context, MarkdownListLayout? layout,
         int quoteDepth, List<MarkdownDisplayBlock> blocks, CancellationToken cancellationToken)
     {
+        var (first, band, headers) = context;
         int count = headers.Length;
         var cells = new MarkdownTableCell[count];
         List<IReadOnlyList<MarkdownTextRun>>?[]? continuations = null;
@@ -288,28 +290,12 @@ internal static class MarkdownBlockParser
                 _ => MarkdownCellAlignment.Left
             };
 
-            IReadOnlyList<MarkdownTextRun> firstChunk = [];
-            if (column < row.Count && row[column] is TableCell { Count: > 0 } cell &&
-                cell[0] is LeafBlock { Inline: { } inline })
+            var (firstChunk, chunks) = ReadTableCell(row, column, cancellationToken);
+            if (chunks is { Count: > 1 })
             {
-                if (inline.FirstChild is LiteralInline { NextSibling: null } literal &&
-                    literal.Content.Length <= MarkdownRunChunks.MaxCharacters)
-                {
-                    firstChunk = new[] { new MarkdownTextRun(literal.Content.ToString()) };
-                }
-                else
-                {
-                    var runs = new MarkdownRunChunks(cancellationToken);
-                    ReadInlines(inline, runs, cancellationToken);
-                    var chunks = runs.Finish();
-                    firstChunk = chunks[0];
-                    if (chunks.Count > 1)
-                    {
-                        continuations ??= new List<IReadOnlyList<MarkdownTextRun>>?[count];
-                        continuations[i] = chunks;
-                        chunkCount = Math.Max(chunkCount, chunks.Count);
-                    }
-                }
+                continuations ??= new List<IReadOnlyList<MarkdownTextRun>>?[count];
+                continuations[i] = chunks;
+                chunkCount = Math.Max(chunkCount, chunks.Count);
             }
 
             if (row.IsHeader)
@@ -328,15 +314,44 @@ internal static class MarkdownBlockParser
             QuoteDepth = quoteDepth
         };
         blocks.Add(block);
+        if (continuations is not null)
+        {
+            AppendTableContinuations(block, continuations, chunkCount, blocks, cancellationToken);
+        }
+    }
+
+    private static (IReadOnlyList<MarkdownTextRun> FirstChunk, List<IReadOnlyList<MarkdownTextRun>>? Chunks)
+        ReadTableCell(TableRow row, int column, CancellationToken cancellationToken)
+    {
+        if (column >= row.Count || row[column] is not TableCell { Count: > 0 } cell ||
+            cell[0] is not LeafBlock { Inline: { } inline })
+        {
+            return ([], null);
+        }
+
+        if (inline.FirstChild is LiteralInline { NextSibling: null } literal &&
+            literal.Content.Length <= MarkdownRunChunks.MaxCharacters)
+        {
+            return (new[] { new MarkdownTextRun(literal.Content.ToString()) }, null);
+        }
+
+        var runs = new MarkdownRunChunks(cancellationToken);
+        ReadInlines(inline, runs, cancellationToken);
+        var chunks = runs.Finish();
+        return (chunks[0], chunks);
+    }
+
+    private static void AppendTableContinuations(MarkdownTableRowBlock block, List<IReadOnlyList<MarkdownTextRun>>?[] continuations,
+        int chunkCount, List<MarkdownDisplayBlock> blocks, CancellationToken cancellationToken)
+    {
         for (int chunk = 1; chunk < chunkCount; chunk++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var next = new MarkdownTableCell[count];
-            for (int column = 0; column < count; column++)
+            var next = new MarkdownTableCell[continuations.Length];
+            for (int column = 0; column < next.Length; column++)
             {
-                var parts = continuations![column];
-                next[column] = new MarkdownTableCell(parts is not null && chunk < parts.Count ? parts[chunk] : [],
-                    cells[column].Alignment, cells[column].Header);
+                var parts = continuations[column];
+                next[column] = block.Cells[column] with { Runs = parts is not null && chunk < parts.Count ? parts[chunk] : [] };
             }
 
             blocks.Add(block with { Cells = next, IsContinuation = true });
