@@ -13,7 +13,11 @@ internal static class DeskValidation
 
     internal const int TitleLimit = 200;
 
-    internal static string? Error(DeskInput input)
+    // Preparation and approval must report the same first error.
+    internal static string? Error(DeskInput input) =>
+        AccountError(input) ?? ContentError(input) ?? DocumentError(input) ?? SourceError(input) ?? ActionError(input);
+
+    private static string? AccountError(DeskInput input)
     {
         if (input.Provider == LocalProvider)
         {
@@ -25,6 +29,11 @@ internal static class DeskValidation
             return "Choose an account with the required permissions in Integrations.";
         }
 
+        return null;
+    }
+
+    private static string? ContentError(DeskInput input)
+    {
         if (Missing(input.Title) || input.Title.Length > TitleLimit || UnsafeLabel(input.Title))
         {
             var label = DeskOperation.Find(input.Kind)?.TitleLabel ?? "Title";
@@ -39,22 +48,32 @@ internal static class DeskValidation
         if (input.Kind != "contact" && (input.OtherEmails != null || input.Relationship != null || input.ImportantDate != null))
             return "Contact details require a contact review.";
 
+        return null;
+    }
+
+    private static string? DocumentError(DeskInput input)
+    {
         if (input.SourceDocumentId != null && (input.Kind != DocumentKind || !Guid.TryParseExact(input.SourceDocumentId, "D", out _)))
             return "Choose a private document to copy.";
 
-        if (input.ReplySubject != null || input.ReplyBody != null)
-        {
-            if (input.Kind != DocumentKind || input.Provider != LocalProvider)
-                return "Save the email suggestion with a private document only.";
+        if (input.ReplySubject == null && input.ReplyBody == null)
+            return null;
 
-            if (Missing(input.ReplySubject) || Missing(input.ReplyBody))
-                return "Include both a subject and message or clear the suggested email.";
+        if (input.Kind != DocumentKind || input.Provider != LocalProvider)
+            return "Save the email suggestion with a private document only.";
 
-            if (input.ReplySubject is { } subject && (subject.Length > TitleLimit || UnsafeLabel(subject))
-                || input.ReplyBody?.Length > 32000)
-                return "Check the suggested email subject and message length.";
-        }
+        if (Missing(input.ReplySubject) || Missing(input.ReplyBody))
+            return "Include both a subject and message or clear the suggested email.";
 
+        if (input.ReplySubject is { } subject && (subject.Length > TitleLimit || UnsafeLabel(subject))
+            || input.ReplyBody?.Length > 32000)
+            return "Check the suggested email subject and message length.";
+
+        return null;
+    }
+
+    private static string? SourceError(DeskInput input)
+    {
         if (input.Ids?.Length > 10)
             return "Select up to 10 items.";
 
@@ -64,7 +83,7 @@ internal static class DeskValidation
         if (input.Ids != null && (input.Ids.Any(Missing) || input.Ids.Distinct().Count() != input.Ids.Length))
             return "Select distinct sources.";
 
-        return ActionError(input);
+        return null;
     }
 
     private static string? ActionError(DeskInput input) => input.Kind switch
@@ -96,6 +115,11 @@ internal static class DeskValidation
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             return "Enter a valid date in YYYY-MM-DD format.";
 
+        return ContactDetailsError(input) ?? LinkedContactError(input);
+    }
+
+    private static string? ContactDetailsError(DeskInput input)
+    {
         if (input.OtherEmails is { Length: > 9 } || input.OtherEmails?.Length > 0 && Missing(input.Email))
             return "Enter a primary address and up to nine additional addresses.";
 
@@ -113,6 +137,11 @@ internal static class DeskValidation
         if (emails.Any(address => InvalidAddress(address) || !seen.Add(address)))
             return "Use complete, distinct email addresses.";
 
+        return null;
+    }
+
+    private static string? LinkedContactError(DeskInput input)
+    {
         if (input.RecipientSources != null && (input.RecipientSources is not [var source]
             || source.Provider is not (GoogleProvider or MicrosoftProvider) || Missing(source.ProviderAccountId)
             || Missing(source.Id) || Missing(source.Version) || source.Email != input.Email || Missing(input.Alias)
@@ -136,13 +165,26 @@ internal static class DeskValidation
         if (input.AttachmentId != null && !Guid.TryParseExact(input.AttachmentId, "D", out _))
             return "Choose a valid private document or remove the attachment.";
 
-        if (input.ResourceId != null && (input.Provider == LocalProvider || input.To is not { Length: > 0 }))
+        return ReplyError(input) ?? RecipientError(input);
+    }
+
+    private static string? ReplyError(DeskInput input)
+    {
+        if (input.ResourceId == null)
+            return null;
+
+        if (input.Provider == LocalProvider || input.To is not { Length: > 0 })
             return "Choose a mailbox and the original sender for a reply.";
 
-        if (input.Provider == MicrosoftProvider && input.ResourceId != null &&
+        if (input.Provider == MicrosoftProvider &&
             (input.To is not { Length: 1 } || input.Cc?.Length > 0 || input.Bcc?.Length > 0))
             return "Keep only the original sender for a threaded Outlook reply.";
 
+        return null;
+    }
+
+    private static string? RecipientError(DeskInput input)
+    {
         var addresses = (input.To ?? []).Concat(input.Cc ?? []).Concat(input.Bcc ?? []).ToArray();
 
         if (input.RecipientSources?.Any(row => Missing(row.Id) || Missing(row.Version) || InvalidAddress(row.Email)
