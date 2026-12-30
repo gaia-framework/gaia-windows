@@ -251,6 +251,8 @@ internal static class MarkdownBlockParser
         }
     }
 
+    private readonly record struct TableBandContext(int FirstColumn, MarkdownTableBand Band, string?[] Headers);
+
     private static void RenderTable(Table table, List<MarkdownDisplayBlock> blocks,
         MarkdownListLayout? layout, int quoteDepth, CancellationToken cancellationToken)
     {
@@ -261,19 +263,19 @@ internal static class MarkdownBlockParser
         for (int first = 0; first < columnCount; first += maxColumnsPerBand)
         {
             int count = Math.Min(maxColumnsPerBand, columnCount - first);
-            var headers = new string?[count];
-            var band = new MarkdownTableBand(count);
+            var band = new TableBandContext(first, new MarkdownTableBand(count), new string?[count]);
             foreach (var row in table.OfType<TableRow>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                RenderTableRow(table, row, band, first, headers, layout, quoteDepth, blocks, cancellationToken);
+                RenderTableRow(table, row, band, layout, quoteDepth, blocks, cancellationToken);
             }
         }
     }
 
-    private static void RenderTableRow(Table table, TableRow row, MarkdownTableBand band, int first, string?[] headers, MarkdownListLayout? layout,
+    private static void RenderTableRow(Table table, TableRow row, TableBandContext context, MarkdownListLayout? layout,
         int quoteDepth, List<MarkdownDisplayBlock> blocks, CancellationToken cancellationToken)
     {
+        var (first, band, headers) = context;
         int count = headers.Length;
         var cells = new MarkdownTableCell[count];
         List<IReadOnlyList<MarkdownTextRun>>?[]? continuations = null;

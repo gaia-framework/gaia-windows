@@ -103,6 +103,28 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public void PriorityValidationPrecedesReminderChecksAndIsSkippedWhenTurningOff()
+    {
+        var draft = Draft(false);
+        var editor = draft.Reliability!;
+        editor.AutoReminders = true;
+        editor.Priorities = " Release \r\nrelease ";
+
+        Assert.Equal("List each priority only once.", Assert.Throws<ArgumentException>(() => draft.ToRequest()).Message);
+        draft.Enabled = false;
+        var disabled = draft.ToRequest().Reliability!;
+        Assert.Empty(disabled.Priorities);
+        Assert.False(disabled.AutoReminders);
+
+        draft.Enabled = true;
+        editor.AutoReminders = false;
+        editor.Priorities = string.Join('\n', Enumerable.Range(1, 10).Select(i => $"Priority {i}"));
+        Assert.Equal(editor.Priorities.Split('\n'), draft.ToRequest().Reliability!.Priorities);
+        editor.Priorities += "\nOne too many";
+        Assert.Throws<ArgumentException>(() => draft.ToRequest());
+    }
+
+    [Fact]
     public void PredictiveAndBehaviorChoicesPreserveAbsentFieldsAndRequireSeparatePermissions()
     {
         var legacy = Draft().Reliability!;

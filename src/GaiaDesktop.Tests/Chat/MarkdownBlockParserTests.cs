@@ -111,6 +111,32 @@ public sealed class MarkdownBlockParserTests
     }
 
     [Fact]
+    public void QuotedListTableKeepsHeadersAndAlignmentOnSecondBandContinuations()
+    {
+        var prefix = string.Concat(Enumerable.Repeat("A|", 12));
+        var columns = string.Concat(Enumerable.Repeat("---|", 12));
+        var text = new string('界', MarkdownRunChunks.MaxCharacters + 1);
+        var rows = Parse($"> - |{prefix}**Part** 数|End|\n>   |{columns}:---:|---:|\n>   |{prefix}**{text}**|last|");
+
+        Assert.Equal(5, rows.Count);
+        var band = Assert.IsType<MarkdownTableRowBlock>(rows[2]).Band;
+        Assert.NotSame(Assert.IsType<MarkdownTableRowBlock>(rows[0]).Band, band);
+        Assert.All(rows.Skip(2), row =>
+        {
+            Assert.Same(band, Assert.IsType<MarkdownTableRowBlock>(row).Band);
+            Assert.Equal(1, row.ListDepth);
+            Assert.Equal(1, row.QuoteDepth);
+            Assert.Equal(MarkdownCellAlignment.Center, row.Cells[0].Alignment);
+            Assert.Equal(MarkdownCellAlignment.Right, row.Cells[1].Alignment);
+        });
+        Assert.True(rows[4].IsContinuation);
+        Assert.Equal("Part 数", rows[4].Cells[0].Header);
+        Assert.Equal("End", rows[4].Cells[1].Header);
+        Assert.Empty(rows[4].Cells[1].Runs);
+        Assert.Equal(text, string.Concat(rows.Skip(3).SelectMany(row => row.Cells[0].Runs).Select(run => run.Text)));
+    }
+
+    [Fact]
     public void OversizedCellFlowsAcrossMatchingColumnsAndOrdinaryTablesScaleByRow()
     {
         string source = new('x', 10000);
