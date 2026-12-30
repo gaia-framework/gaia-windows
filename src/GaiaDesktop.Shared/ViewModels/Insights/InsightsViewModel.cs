@@ -510,7 +510,13 @@ public sealed partial class InsightsViewModel(
         if (saved.Level == "minimal" && saved.BriefingTime == null)
             return "Inbox only at Minimal. You can schedule a briefing in Settings under Delivery.";
 
+        return DescribeChannels(service, saved, scope);
+    }
+
+    private static string DescribeChannels(InsightStatus service, InsightPreferences saved, InsightScope scope)
+    {
         var channels = new List<string>();
+
         if (service.NotificationsEnabled != false)
         {
             if (saved.Toast)

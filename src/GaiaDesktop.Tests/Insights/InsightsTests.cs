@@ -153,6 +153,20 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public async Task DisablingNotificationsKeepsVoiceOffersUntilTheServerRequiresInboxOnly()
+    {
+        using var api = new Fixture { PushEnabled = true, NotificationsEnabled = false, VoiceEnabled = true };
+        var vm = api.ViewModel();
+
+        await vm.LoadAsync(InsightTab.Inbox, new(), default);
+        Assert.Equal("Delivery preferences · voice offers", vm.DeliverySummary);
+
+        api.NotificationCeiling = 0;
+        await vm.LoadAsync(InsightTab.Inbox, new(), default);
+        Assert.Equal("Your server allows inbox updates only.", vm.DeliverySummary);
+    }
+
+    [Fact]
     public async Task DeliverySummaryUsesTheCurrentScopeAndClearsOnSignOut()
     {
         using var api = new Fixture { ReviewEnabled = true };

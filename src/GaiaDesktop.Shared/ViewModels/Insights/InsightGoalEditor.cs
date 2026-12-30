@@ -102,8 +102,15 @@ public sealed partial class InsightGoalEditor : ObservableObject
             return null;
 
         var update = new InsightGoalUpdate(Title.Trim(), state, Steps.Select(step => step.Build()).ToList(), id);
+
+        return ApplyTarget(update);
+    }
+
+    private InsightGoalUpdate? ApplyTarget(InsightGoalUpdate update)
+    {
         if (zone == null)
             return update;
+
         if (TargetDate == null)
             return originalTarget == null ? update : update with { TargetAt = null };
 

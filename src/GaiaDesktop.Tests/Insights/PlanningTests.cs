@@ -298,9 +298,16 @@ public sealed partial class InsightsTests
         Assert.Empty(budget.Validate("minutes", 1440, null, null, now));
         Assert.Equal(1440, budget.Minutes);
         Assert.Empty(budget.Validate("until", 0, null, null, now));
+        Assert.Null(budget.Minutes);
         Assert.Equal(now.AddDays(1), budget.Until);
         budget.StartTime += TimeSpan.FromMinutes(1);
         Assert.Contains("24 hours", budget.Validate("until", 0, null, null, now));
+        Assert.Null(budget.Until);
+
+        budget.StartTime -= TimeSpan.FromMinutes(1);
+        Assert.Empty(budget.Validate("until", 0, null, null, now));
+        Assert.Equal(now.AddDays(1), budget.Until);
+        Assert.Empty(budget.Validate("schedule", 0, null, null, now));
         Assert.Null(budget.Until);
 
         var editor = new InsightPlanningEditor(panel, Assert.Single(panel.Goals), now)
@@ -312,6 +319,7 @@ public sealed partial class InsightsTests
         };
         Assert.Empty(editor.Validate("target", 0, null, null, now));
         Assert.Contains("six weeks", editor.Validate("busy", 0, null, null, now));
+        Assert.Null(editor.Scenario);
         editor.StartDate = now.AddDays(43);
         Assert.Contains("six weeks", editor.Validate("target", 0, null, null, now));
         Assert.Null(editor.Scenario);
