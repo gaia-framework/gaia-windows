@@ -23,40 +23,59 @@ public static class ImageResultProjection
     {
         if (!supported || status != "completed" || !result.HasValue)
             return [];
-        var value = result.Value;
-        if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("value", out var wrapped)) value = wrapped;
-        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(kind == "audio" ? "audio" : kind + "s", out var images)
-            || images.ValueKind != JsonValueKind.Array) return [];
+
+        var value = Unwrap(result.Value);
+        var collection = kind == "audio" ? "audio" : kind + "s";
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(collection, out var items)
+            || items.ValueKind != JsonValueKind.Array)
+            return [];
+
         var layerDocumentId = preparedLayers ? String(value, "layerDocumentId") : null;
         if (preparedLayers && string.IsNullOrWhiteSpace(layerDocumentId))
             return [];
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var output = new List<MessageContentItem>();
-        foreach (var image in images.EnumerateArray())
+        foreach (var item in items.EnumerateArray())
         {
-            if (image.ValueKind != JsonValueKind.Object) continue;
-            var id = String(image, "mediaId");
-            var type = String(image, "type");
-            if (string.IsNullOrWhiteSpace(id) || (type != null && type != kind)) continue;
-            var mime = String(image, "mimeType");
-            if (mime != null && !mime.StartsWith(kind + "/", StringComparison.OrdinalIgnoreCase) || !seen.Add(id)) continue;
-            output.Add(new MessageContentItem
-            {
-                Type = kind,
-                MediaId = id,
-                LayerDocumentId = layerDocumentId,
-                GenerationModel = String(image, "generationModel"),
-                Url = String(image, "url"),
-                FileName = String(image, "fileName"),
-                MimeType = mime,
-                FileSize = image.TryGetProperty("fileSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var length) ? length : null,
-                UrlExpiresAt = DateTimeOffset.TryParse(String(image, "urlExpiresAt"), System.Globalization.CultureInfo.InvariantCulture, out var expiry) ? expiry : null,
-            });
+            var media = ReadItem(item, kind, layerDocumentId, seen);
+            if (media == null) continue;
+
+            output.Add(media);
             // Client rendering is bounded even when an older/malformed server exceeds its output limit.
             if (preparedLayers || output.Count == 4) break;
         }
+
         return output;
+    }
+
+    private static JsonElement Unwrap(JsonElement result) =>
+        result.ValueKind == JsonValueKind.Object && result.TryGetProperty("value", out var wrapped) ? wrapped : result;
+
+    private static MessageContentItem? ReadItem(JsonElement item, string kind, string? layerDocumentId, HashSet<string> seen)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return null;
+
+        var id = String(item, "mediaId");
+        var type = String(item, "type");
+        if (string.IsNullOrWhiteSpace(id) || (type != null && type != kind)) return null;
+
+        var mime = String(item, "mimeType");
+        if (mime != null && !mime.StartsWith(kind + "/", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!seen.Add(id)) return null;
+
+        return new MessageContentItem
+        {
+            Type = kind,
+            MediaId = id,
+            LayerDocumentId = layerDocumentId,
+            GenerationModel = String(item, "generationModel"),
+            Url = String(item, "url"),
+            FileName = String(item, "fileName"),
+            MimeType = mime,
+            FileSize = item.TryGetProperty("fileSize", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var length) ? length : null,
+            UrlExpiresAt = DateTimeOffset.TryParse(String(item, "urlExpiresAt"), System.Globalization.CultureInfo.InvariantCulture, out var expiry) ? expiry : null,
+        };
     }
 
     private static string? String(JsonElement value, string name)

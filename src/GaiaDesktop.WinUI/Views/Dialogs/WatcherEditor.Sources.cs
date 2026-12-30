@@ -198,45 +198,65 @@ public sealed partial class WatcherEditor
     private JsonObject ReadArguments(bool validate = true)
     {
         var schema = SelectedFunction?.Parameters;
+        var result = ArgumentFields.Visibility == Visibility.Visible && schema is not null
+            ? ReadArgumentFields(schema)
+            : JsonNode.Parse(Arguments.Text) as JsonObject ?? throw new FormatException("Enter a JSON object for function arguments.");
+
+        if (validate && schema is not null)
+            ValidateArguments(schema, result);
+
+        return result;
+    }
+
+    private JsonObject ReadArgumentFields(FunctionToolParameters schema)
+    {
         var result = new JsonObject();
-        if (ArgumentFields.Visibility != Visibility.Visible || schema is null)
-            result = JsonNode.Parse(Arguments.Text) as JsonObject ?? throw new FormatException("Enter a JSON object for function arguments.");
-        else foreach (var (key, read) in fieldValues)
+        foreach (var (key, read) in fieldValues)
         {
             var value = read();
-            if (value.Length == 0) continue;
-            if (schema.Properties[key].Type == "string") result[key] = value;
-            else
-            {
-                try { result[key] = JsonNode.Parse(value); }
-                catch (JsonException) { throw new FormatException($"Enter a valid {schema.Properties[key].Type} for {key}."); }
-            }
-        }
-        if (validate && schema is not null)
-        {
-            if (schema.Required.FirstOrDefault(key => !result.ContainsKey(key)) is string missing)
-                throw new FormatException($"Enter a value for {missing}.");
+            if (value.Length == 0)
+                continue;
 
-            foreach (var (key, value) in result)
+            var type = schema.Properties[key].Type;
+            try
             {
-                if (!schema.Properties.TryGetValue(key, out var field)) continue;
-                var kind = value?.GetValueKind() ?? JsonValueKind.Null;
-                var valid = field.Type switch
-                {
-                    "string" => kind == JsonValueKind.String,
-                    BooleanType => kind is JsonValueKind.True or JsonValueKind.False,
-                    "number" => kind == JsonValueKind.Number,
-                    "integer" => kind == JsonValueKind.Number && decimal.TryParse(value!.ToJsonString(),
-                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
-                        out var number) && decimal.Truncate(number) == number,
-                    "array" => kind == JsonValueKind.Array,
-                    "object" => kind == JsonValueKind.Object,
-                    _ => true
-                };
-                if (!valid) throw new FormatException($"Enter a valid {field.Type} for {key}.");
+                result[key] = type == "string" ? JsonValue.Create(value) : JsonNode.Parse(value);
+            }
+            catch (JsonException)
+            {
+                throw new FormatException($"Enter a valid {type} for {key}.");
             }
         }
+
         return result;
+    }
+
+    private static void ValidateArguments(FunctionToolParameters schema, JsonObject result)
+    {
+        if (schema.Required.FirstOrDefault(key => !result.ContainsKey(key)) is string missing)
+            throw new FormatException($"Enter a value for {missing}.");
+
+        foreach (var (key, value) in result)
+        {
+            if (!schema.Properties.TryGetValue(key, out var field))
+                continue;
+
+            var kind = value?.GetValueKind() ?? JsonValueKind.Null;
+            var valid = field.Type switch
+            {
+                "string" => kind == JsonValueKind.String,
+                BooleanType => kind is JsonValueKind.True or JsonValueKind.False,
+                "number" => kind == JsonValueKind.Number,
+                "integer" => kind == JsonValueKind.Number && decimal.TryParse(value!.ToJsonString(),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                    out var number) && decimal.Truncate(number) == number,
+                "array" => kind == JsonValueKind.Array,
+                "object" => kind == JsonValueKind.Object,
+                _ => true
+            };
+            if (!valid)
+                throw new FormatException($"Enter a valid {field.Type} for {key}.");
+        }
     }
 
     private void InsertRequiredClick(object sender, RoutedEventArgs args)

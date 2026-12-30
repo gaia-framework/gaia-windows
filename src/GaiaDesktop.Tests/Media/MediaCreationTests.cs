@@ -17,6 +17,37 @@ public sealed partial class MediaCreationTests
         true, new() { ["imageToVideo"] = new(3, 8, 5, [3, 5, 8]) }, 8, false, false, false, null, true, true,
         new(2, 1, 0, 15, false, false));
 
+    [Theory]
+    [InlineData("generate_image", "images", "image")]
+    [InlineData("generate_video", "videos", "video")]
+    [InlineData("generate_music", "audio", "audio")]
+    public void InvalidMediaCannotDisplaceValidDuplicatesOrCountTowardTheDisplayLimit(string function, string field, string kind)
+    {
+        var result = JsonSerializer.SerializeToElement(new Dictionary<string, object[]>
+        {
+            [field] =
+            [
+                new { mediaId = "first", mimeType = "text/plain" },
+                new { mediaId = "first", type = "other" },
+                new { mediaId = "first", type = kind, mimeType = kind + "/test", fileSize = 12 },
+                new { mediaId = "first" },
+                new { mediaId = "two" },
+                new { mediaId = "three" },
+                new { mediaId = "four" },
+                new { mediaId = "five" },
+            ],
+        });
+
+        foreach (var payload in new[] { result, JsonSerializer.SerializeToElement(new { value = result }) })
+        {
+            var tool = new MessageContentItem { Type = "tool_invocation", FunctionName = function, Status = "completed", DisplayResult = payload };
+            var items = tool.ToolImages.Concat(tool.ToolVideos).Concat(tool.ToolMusic).ToArray();
+            Assert.Equal(["first", "two", "three", "four"], items.Select(item => item.MediaId));
+            Assert.Equal(12, items[0].FileSize);
+            Assert.All(items, item => Assert.Equal(kind, item.Type));
+        }
+    }
+
     [Fact]
     public void FrameReferencesKeepOrderAndRejectDuplicateRoles()
     {

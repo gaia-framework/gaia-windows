@@ -83,17 +83,13 @@ public sealed class ConnectedDeviceFleetOverviewViewModel
             .Take(3)
             .Select(command => new ConnectedDeviceCommandHistoryItemViewModel(command))
             .ToArray();
-        if (commandsUnavailable)
+        CommandSnapshotStatus = (commandsUnavailable, commands is null) switch
         {
-            if (commands is null)
-                CommandSnapshotStatus = "Command history unavailable";
-            else
-                CommandSnapshotStatus = "Refresh failed. Showing the previous command snapshot.";
-        }
-        else if (commands is null)
-            CommandSnapshotStatus = "Command history not loaded";
-        else
-            CommandSnapshotStatus = string.Empty;
+            (true, true) => "Command history unavailable",
+            (true, false) => "Refresh failed. Showing the previous command snapshot.",
+            (false, true) => "Command history not loaded",
+            _ => string.Empty
+        };
     }
 
     public string DeviceSummary { get; }

@@ -393,6 +393,8 @@ public sealed partial class MediaCreationTests
         {
             Id = "notice",
             Type = type,
+            // A library result takes precedence over any conflicting action target.
+            Action = new NotificationAction { Type = "open_workflow_run", TargetId = "other-target" },
             SourceType = mediaId == null ? null : "media",
             SourceId = mediaId,
         }, replay, false, null);

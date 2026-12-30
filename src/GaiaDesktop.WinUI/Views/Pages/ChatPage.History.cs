@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Windows.Foundation;
+using ChatMessage = Gaia.Sdk.Contracts.Models.Chat.ChatMessage;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
 
@@ -275,21 +276,27 @@ public sealed partial class ChatPage
         }
     }
 
-    private static TextBlock? AddSourceMessages(StackPanel panel, IEnumerable<Gaia.Sdk.Contracts.Models.Chat.ChatMessage> messages,
-        ConversationSource source, bool expanded)
+    private static List<ChatMessage> SourceMessages(IEnumerable<ChatMessage> messages, ConversationSource source, bool expanded)
     {
         var turn = messages.Where(message => message.Role is "user" or "assistant").ToList();
         var citation = turn.FindIndex(message => message.Id == source.MessageId);
         if (citation < 0)
-            return null;
+            return [];
+
+        if (expanded)
+            return turn;
 
         // A confirmation can be meaningless without the request it answered.
         var start = citation > 0 && turn[citation].Role == "assistant" && turn[citation - 1].Role == "user"
             ? citation - 1
             : citation;
-        var shown = expanded ? turn : turn.GetRange(start, citation - start + 1);
+        return turn.GetRange(start, citation - start + 1);
+    }
+
+    private static TextBlock? AddSourceMessages(StackPanel panel, IEnumerable<ChatMessage> messages, ConversationSource source, bool expanded)
+    {
         TextBlock? anchor = null;
-        foreach (var message in shown)
+        foreach (var message in SourceMessages(messages, source, expanded))
         {
             var cited = message.Id == source.MessageId;
             var label = message.Role == "user" ? "You" : "GAIA";

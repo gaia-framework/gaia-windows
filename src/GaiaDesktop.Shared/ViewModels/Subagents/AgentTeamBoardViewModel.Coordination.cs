@@ -185,29 +185,44 @@ public sealed partial class AgentTeamBoardViewModel
             ?? task.ReadResources?.FirstOrDefault(exclusive.Contains);
     }
 
-    public string Requirements
+    public string Requirements => SelectedTask is { } task ? DescribeRequirements(task) : "";
+
+    private string DescribeRequirements(TeamTask task)
     {
-        get
+        List<string> lines = [];
+        AppendTaskRequirements(task, lines);
+
+        if (task.MaxAttempts != null)
+            lines.Add($"{task.Attempts.Count} of {task.MaxAttempts} attempts used");
+        if (AssignmentBlocker(task) is { } blocker)
+            lines.Add(blocker);
+        if (!AttemptsRemaining && task.State is "blocked" or "ready")
+            lines.Add("Attempt limit reached. This task cannot be reassigned.");
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static void AppendTaskRequirements(TeamTask task, List<string> lines)
+    {
+        if (task.ExpectedResult != null)
+            lines.Add("Expected result · " + task.ExpectedResult);
+        if (task.MaxRequests != null)
+            lines.Add($"Model request limit · {task.MaxRequests}");
+        if (task.ResultSchema is { } schema)
         {
-            if (SelectedTask is not { } task) return "";
-            List<string> lines = [];
-            if (task.ExpectedResult != null) lines.Add("Expected result · " + task.ExpectedResult);
-            if (task.MaxRequests != null) lines.Add($"Model request limit · {task.MaxRequests}");
-            if (task.ResultSchema is { } schema)
-            {
-                lines.Add("Structured result · " + string.Join(", ", schema.Properties.Select(pair =>
-                    $"{pair.Key} ({pair.Value.Type}{(schema.Required.Contains(pair.Key) ? ", required" : "")})")));
-            }
-            if (task.RequiredFindings is { Count: > 0 }) lines.Add("Required findings · " + string.Join(", ", task.RequiredFindings));
-            if (task.RequiredArtifacts is { Count: > 0 }) lines.Add("Required artifacts · " + string.Join(", ", task.RequiredArtifacts));
-            if (task.ReadResources is { Count: > 0 }) lines.Add("Read-only resources · " + string.Join(", ", task.ReadResources));
-            if (task.Resources is { Count: > 0 }) lines.Add("Exclusive resources · " + string.Join(", ", task.Resources));
-            if (task.IndependentReview == true) lines.Add("Requires a worker independent of the prerequisite tasks.");
-            if (task.MaxAttempts != null) lines.Add($"{task.Attempts.Count} of {task.MaxAttempts} attempts used");
-            if (AssignmentBlocker(task) is { } blocker) lines.Add(blocker);
-            if (!AttemptsRemaining && task.State is "blocked" or "ready") lines.Add("Attempt limit reached. This task cannot be reassigned.");
-            return string.Join(Environment.NewLine, lines);
+            lines.Add("Structured result · " + string.Join(", ", schema.Properties.Select(pair =>
+                $"{pair.Key} ({pair.Value.Type}{(schema.Required.Contains(pair.Key) ? ", required" : "")})")));
         }
+        if (task.RequiredFindings is { Count: > 0 })
+            lines.Add("Required findings · " + string.Join(", ", task.RequiredFindings));
+        if (task.RequiredArtifacts is { Count: > 0 })
+            lines.Add("Required artifacts · " + string.Join(", ", task.RequiredArtifacts));
+        if (task.ReadResources is { Count: > 0 })
+            lines.Add("Read-only resources · " + string.Join(", ", task.ReadResources));
+        if (task.Resources is { Count: > 0 })
+            lines.Add("Exclusive resources · " + string.Join(", ", task.Resources));
+        if (task.IndependentReview == true)
+            lines.Add("Requires a worker independent of the prerequisite tasks.");
     }
 
     private IEnumerable<TeamArtifact> AssignmentArtifacts() =>

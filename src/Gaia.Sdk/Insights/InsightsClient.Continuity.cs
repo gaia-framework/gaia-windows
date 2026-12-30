@@ -67,19 +67,7 @@ public sealed partial class InsightsClient
     public Task<InsightContinuity> SaveGoalAsync(int revision, InsightGoalUpdate goal,
         InsightScope? scope = null, CancellationToken token = default)
     {
-        ArgumentNullException.ThrowIfNull(goal);
-        if (goal.Id != null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(goal.Id);
-        if (goal.State is not ("active" or "paused" or "completed"))
-            throw new ArgumentException("Invalid goal state.", nameof(goal));
-        if (string.IsNullOrWhiteSpace(goal.Title) || goal.Title.Length > 100)
-            throw new ArgumentException("Use a title of 1 to 100 characters.", nameof(goal));
-        if (goal.Steps is not { Count: >= 1 and <= 10 } ||
-            goal.Steps.Any(step => string.IsNullOrWhiteSpace(step.Label) || step.Label.Length > 180))
-            throw new ArgumentException("Use 1 to 10 milestones of 1 to 180 characters each.", nameof(goal));
-
-        if (goal.Steps.Any(step => step.Minutes is < 1 or > 4800))
-            throw new ArgumentOutOfRangeException(nameof(goal), "Use 1 to 4800 minutes for each estimate.");
+        ValidateGoal(goal);
 
         var payload = JsonSerializer.SerializeToNode(new
         {
@@ -95,6 +83,23 @@ public sealed partial class InsightsClient
                 payload["steps"]![i]!["minutes"] = null;
 
         return SendJsonAsync<InsightContinuity>(HttpMethod.Post, ContinuityPath, payload, token);
+    }
+
+    private static void ValidateGoal(InsightGoalUpdate goal)
+    {
+        ArgumentNullException.ThrowIfNull(goal);
+        if (goal.Id != null)
+            ArgumentException.ThrowIfNullOrWhiteSpace(goal.Id);
+        if (goal.State is not ("active" or "paused" or "completed"))
+            throw new ArgumentException("Invalid goal state.", nameof(goal));
+        if (string.IsNullOrWhiteSpace(goal.Title) || goal.Title.Length > 100)
+            throw new ArgumentException("Use a title of 1 to 100 characters.", nameof(goal));
+        if (goal.Steps is not { Count: >= 1 and <= 10 } ||
+            goal.Steps.Any(step => string.IsNullOrWhiteSpace(step.Label) || step.Label.Length > 180))
+            throw new ArgumentException("Use 1 to 10 milestones of 1 to 180 characters each.", nameof(goal));
+
+        if (goal.Steps.Any(step => step.Minutes is < 1 or > 4800))
+            throw new ArgumentOutOfRangeException(nameof(goal), "Use 1 to 4800 minutes for each estimate.");
     }
 
     public Task<InsightContinuity> DeleteGoalAsync(int revision, string id, InsightScope? scope = null,

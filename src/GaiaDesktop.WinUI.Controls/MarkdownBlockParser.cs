@@ -401,30 +401,34 @@ internal static class MarkdownBlockParser
                 continue;
             }
 
-            switch (node)
-            {
-                case LiteralInline literal:
-                    runs.Append(literal.Content.AsSpan(), style, link);
-                    break;
-                case CodeInline code:
-                    runs.Append(code.Content, style | MarkdownTextStyle.Code, link);
-                    break;
-                case LineBreakInline lineBreak:
-                    runs.Append(lineBreak.IsHard ? "\n" : " ", style, link);
-                    break;
-                case HtmlEntityInline entity:
-                    runs.Append(entity.Transcoded.AsSpan(), style, link);
-                    break;
-                case AutolinkInline autoLink:
-                    var uri = GetLink(autoLink.IsEmail ? "mailto:" + autoLink.Url : autoLink.Url);
-                    runs.Append(autoLink.Url, style, uri);
-                    break;
-                case TaskList task:
-                    runs.Append(task.Checked ? "☑" : "☐", style, link);
-                    break;
-            }
-
+            AppendInline(node, runs, style, link);
             node = node.NextSibling;
+        }
+    }
+
+    private static void AppendInline(Inline node, MarkdownRunChunks runs, MarkdownTextStyle style, Uri? link)
+    {
+        switch (node)
+        {
+            case LiteralInline literal:
+                runs.Append(literal.Content.AsSpan(), style, link);
+                break;
+            case CodeInline code:
+                runs.Append(code.Content, style | MarkdownTextStyle.Code, link);
+                break;
+            case LineBreakInline lineBreak:
+                runs.Append(lineBreak.IsHard ? "\n" : " ", style, link);
+                break;
+            case HtmlEntityInline entity:
+                runs.Append(entity.Transcoded.AsSpan(), style, link);
+                break;
+            case AutolinkInline autoLink:
+                var uri = GetLink(autoLink.IsEmail ? "mailto:" + autoLink.Url : autoLink.Url);
+                runs.Append(autoLink.Url, style, uri);
+                break;
+            case TaskList task:
+                runs.Append(task.Checked ? "☑" : "☐", style, link);
+                break;
         }
     }
 

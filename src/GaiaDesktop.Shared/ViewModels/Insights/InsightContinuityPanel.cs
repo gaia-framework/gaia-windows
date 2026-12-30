@@ -176,24 +176,40 @@ public sealed class InsightContinuityPanel
             .Select(group => new InsightGroupCard(group, Links(group.ItemIds, group.Title))).ToList();
         Goals = data.Goals.Select(goal => GoalCard(goal, saved, data.BackgroundInvestigations)).ToList();
         Signals = data.Signals.Select(signal => new InsightSignalCard(signal)).ToList();
-        Suggestions = saved.Reliability is { } policy
-            ? data.Suggestions.Where(option => option.Effect switch
-            {
-                null => policy.LearnOutcomes,
-                "channels" or "briefing" => policy.LearnOutcomes || policy.LearnBehavior == true,
-                _ => false
-            }).Select(suggestion => new InsightSuggestionCard(suggestion)).ToList() : [];
+        Suggestions = SuggestionCards(data, saved.Reliability);
         Reflections = data.Reflections.Where(text => !string.IsNullOrWhiteSpace(text)).ToList();
-        if (Groups.Count > 0 || HasSituations)
-            CatchUpNote = "";
-        else if (data.SmartCatchUp)
-            CatchUpNote = "No related updates to group right now.";
-        else
-            CatchUpNote = "Turn on Smart catch up to see related updates together.";
+        CatchUpNote = EmptyCatchUpNote(data.SmartCatchUp);
+        Choices = LearningChoices(data, saved);
+    }
 
+    private static List<InsightSuggestionCard> SuggestionCards(InsightContinuity data, InsightReliability? policy)
+    {
+        if (policy == null)
+            return [];
+
+        return data.Suggestions.Where(option => option.Effect switch
+        {
+            null => policy.LearnOutcomes,
+            "channels" or "briefing" => policy.LearnOutcomes || policy.LearnBehavior == true,
+            _ => false
+        }).Select(suggestion => new InsightSuggestionCard(suggestion)).ToList();
+    }
+
+    private string EmptyCatchUpNote(bool smartCatchUp)
+    {
+        if (Groups.Count > 0 || HasSituations)
+            return "";
+
+        return smartCatchUp
+            ? "No related updates to group right now."
+            : "Turn on Smart catch up to see related updates together.";
+    }
+
+    private static IReadOnlyList<InsightLearningChoice> LearningChoices(InsightContinuity data, InsightPreferences saved)
+    {
         var canReview = saved.ReflectOnFeedback == true && saved.Personalize &&
             saved.Sources.Contains("identity") && saved.Sources.Contains("learned");
-        Choices =
+        return
         [
             new("Smart catch up", "Group related changes and items on hold into short briefings.",
                 data.SmartCatchUp, true, new(SmartCatchUp: !data.SmartCatchUp)),

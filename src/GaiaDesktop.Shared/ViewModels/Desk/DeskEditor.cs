@@ -523,21 +523,25 @@ public sealed partial class DeskEditor : ObservableObject
                     Selected = [.. Selected, entry];
                 break;
             case "source":
-                Resource = entry;
-                Title = entry.Title;
-
-                if (Operation.IsContact)
-                    SelectContact(entry);
-
-                if (Operation.IsMail)
-                {
-                    SetReplyRecipient(entry.Email != null && !DeskValidation.InvalidAddress(entry.Email) ? entry.Email : null);
-                    const string prefix = "Re: ";
-                    if (entry.Title.Length + prefix.Length <= DeskValidation.TitleLimit && ReplySubjectText(entry.Title) == entry.Title)
-                        Title = prefix + entry.Title;
-                }
-
+                SelectSource(entry);
                 break;
+        }
+    }
+
+    private void SelectSource(DeskEntry entry)
+    {
+        Resource = entry;
+        Title = entry.Title;
+
+        if (Operation.IsContact)
+            SelectContact(entry);
+
+        if (Operation.IsMail)
+        {
+            SetReplyRecipient(entry.Email != null && !DeskValidation.InvalidAddress(entry.Email) ? entry.Email : null);
+            const string prefix = "Re: ";
+            if (entry.Title.Length + prefix.Length <= DeskValidation.TitleLimit && ReplySubjectText(entry.Title) == entry.Title)
+                Title = prefix + entry.Title;
         }
     }
 
@@ -592,12 +596,10 @@ public sealed partial class DeskEditor : ObservableObject
 
     public DeskInput Build()
     {
-        var contact = Operation.IsContact;
         var toRecipients = Recipients(To);
         var ccRecipients = Recipients(Cc);
         var bccRecipients = Recipients(Bcc);
-        var recipients = (toRecipients ?? []).Concat(ccRecipients ?? []).Concat(bccRecipients ?? []).ToHashSet(StringComparer.Ordinal);
-        var selectedSources = recipientSources.Where(source => Linked || recipients.Contains(source.Email)).ToArray();
+        var selectedSources = SelectedRecipientSources(toRecipients, ccRecipients, bccRecipients);
 
         var currentAccount = Account != null && Accounts.Contains(Account) ? Account : null;
 
@@ -605,14 +607,14 @@ public sealed partial class DeskEditor : ObservableObject
         {
             ProviderAccountId = currentAccount?.Id,
             Body = Operation.HasBody ? Body : null,
-            Email = contact ? Optional(Email) : null,
-            OtherEmails = contact ? Split(OtherEmails) : null,
-            ImportantDate = ShowAlias ? Optional(ImportantDate) : null,
-            Relationship = ShowAlias ? Optional(Relationship) : null,
-            Alias = ShowAlias ? Optional(Alias) : null,
-            Phone = contact ? Optional(Phone) : null,
+            Email = ContactField(Email),
+            OtherEmails = Operation.IsContact ? Split(OtherEmails) : null,
+            ImportantDate = PrivateContactField(ImportantDate),
+            Relationship = PrivateContactField(Relationship),
+            Alias = PrivateContactField(Alias),
+            Phone = ContactField(Phone),
             To = toRecipients,
-            RecipientSources = selectedSources.Length == 0 ? null : selectedSources,
+            RecipientSources = selectedSources,
             Cc = ccRecipients,
             Bcc = bccRecipients,
             AttachmentId = Operation.IsMail && !MissingAttachment ? Optional(Attachment?.Value) : null,
@@ -629,6 +631,17 @@ public sealed partial class DeskEditor : ObservableObject
             Revision = original?.Revision
         };
     }
+
+    private DeskRecipientSource[]? SelectedRecipientSources(string[]? to, string[]? cc, string[]? bcc)
+    {
+        var recipients = (to ?? []).Concat(cc ?? []).Concat(bcc ?? []).ToHashSet(StringComparer.Ordinal);
+        var sources = recipientSources.Where(source => Linked || recipients.Contains(source.Email)).ToArray();
+        return sources.Length == 0 ? null : sources;
+    }
+
+    private string? ContactField(string value) => Operation.IsContact ? Optional(value) : null;
+
+    private string? PrivateContactField(string value) => ShowAlias ? Optional(value) : null;
 
     private static string? Optional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 

@@ -309,6 +309,45 @@ public sealed class ConversationHistoryLoadingTests
         Assert.True(fixture.Page.IsTyping);
     }
 
+    [Theory]
+    [InlineData("prior", 3, "child", "first", 1, 3)]
+    [InlineData("missing", 3, "child", "first", 1, 2)]
+    [InlineData(null, 4, "child", "first", 1, 0)]
+    [InlineData(null, null, "other", "first", 1, 1)]
+    [InlineData(null, null, null, "first", 1, 2)]
+    [InlineData(null, null, null, null, 2, 3)]
+    [InlineData(null, null, null, null, null, 3)]
+    public void RealtimeMessagesPreferPreviousEntryThenSessionIndexThenTimelineThenSequence(
+        string? previousEntryId, int? entryIndex, string? timelineItemId, string? previousItemId,
+        int? receivedSequence, int expectedIndex)
+    {
+        using var fixture = new Fixture();
+        var page = fixture.Page;
+        page.Messages.Add(new()
+        {
+            RealtimeTimelineItemId = "first", RealtimePreviousItemId = "child",
+            RealtimeSessionId = "other-session", RealtimeEntryIndex = 9, RealtimeReceivedSequence = 9,
+        });
+        page.Messages.Add(new() { RealtimeSessionId = "session", RealtimeEntryIndex = 3, RealtimeReceivedSequence = 1 });
+        page.Messages.Add(new()
+        {
+            RealtimeSessionId = "session", RealtimeEntryId = "prior", RealtimeEntryIndex = 4, RealtimeReceivedSequence = 2,
+        });
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(new
+        {
+            sessionId = "session", entryId = "new", previousEntryId, entryIndex, timelineItemId, previousItemId, receivedSequence,
+        });
+        var metadata = typeof(ChatPageViewModel).GetMethod("GetRealtimeTimelineMetadata", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [payload]);
+        var message = new ChatMessageDto { Id = "result", Role = "assistant", ConversationId = "conversation" };
+
+        typeof(ChatPageViewModel).GetMethod("CompleteRealtimeMessage", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(page, [message, metadata]);
+
+        Assert.Equal(4, page.Messages.Count);
+        Assert.Equal("result", page.Messages[expectedIndex].Id);
+    }
+
     [Fact]
     public void LiveLaunchersStayWithTheirParentRepliesAcrossLaterTurns()
     {
