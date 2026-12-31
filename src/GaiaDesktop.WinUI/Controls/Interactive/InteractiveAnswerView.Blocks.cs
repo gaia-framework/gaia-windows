@@ -36,77 +36,95 @@ public sealed partial class InteractiveAnswerView
         }
 
         if (node.Kind == "tabs" && sections.Count > 0)
-        {
-            var tabs = Row();
-            var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            var controls = new List<RadioButton>();
-            var pages = sections.Select(Render).ToArray();
-            var group = Guid.NewGuid().ToString();
-            for (int i = 0; i < pages.Length; i++)
-            {
-                int index = i;
-                var tab = new RadioButton { GroupName = group };
-                Watch(sections[i], section =>
-                {
-                    var label = section.Label.Length > 0 ? section.Label : $"Section {index + 1}";
-                    tab.Content = Text(label);
-                    AutomationProperties.SetName(tab, label);
-                });
-                tab.Checked += (_, _) => content.Content = pages[index];
-                controls.Add(tab);
-                tabs.Children.Add(tab);
-            }
+            AddTabs(root, sections);
+        else if (node.Kind is "row" or "grid" && sections.Count > 1)
+            root.Children.Add(SectionGrid(node, sections));
+        else
+            AddSections(root, sections, node.Kind == "accordion");
 
-            controls[0].IsChecked = true;
-            root.Children.Add(tabs);
-            root.Children.Add(content);
-            return root;
+        return root;
+    }
+
+    private void AddTabs(StackPanel root, List<AnswerNode> sections)
+    {
+        var tabs = Row();
+        var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var controls = new List<RadioButton>();
+        var pages = sections.Select(Render).ToArray();
+        var group = Guid.NewGuid().ToString();
+        for (int i = 0; i < pages.Length; i++)
+        {
+            int index = i;
+            var tab = new RadioButton { GroupName = group };
+            Watch(sections[i], section =>
+            {
+                var label = section.Label.Length > 0 ? section.Label : $"Section {index + 1}";
+                tab.Content = Text(label);
+                AutomationProperties.SetName(tab, label);
+            });
+            tab.Checked += (_, _) => content.Content = pages[index];
+            controls.Add(tab);
+            tabs.Children.Add(tab);
         }
 
-        if (node.Kind is "row" or "grid" && sections.Count > 1)
+        controls[0].IsChecked = true;
+        root.Children.Add(tabs);
+        root.Children.Add(content);
+    }
+
+    private Grid SectionGrid(AnswerNode node, List<AnswerNode> sections)
+    {
+        var grid = new Grid { RowSpacing = 10, ColumnSpacing = 10 };
+        foreach (var section in sections)
+            grid.Children.Add(Render(section));
+
+        int columns;
+        if (int.TryParse(node.Value, out var requested))
+            columns = Math.Clamp(requested, 1, 4);
+        else if (node.Kind == "row")
+            columns = Math.Min(sections.Count, 4);
+        else
+            columns = 2;
+
+        ArrangeColumns(grid, columns);
+        grid.SizeChanged += (_, e) => ArrangeColumns(grid, Math.Clamp((int)(e.NewSize.Width / 155), 1, columns));
+        return grid;
+    }
+
+    private static void ArrangeColumns(Grid grid, int count)
+    {
+        if (grid.ColumnDefinitions.Count == count)
+            return;
+
+        grid.ColumnDefinitions.Clear();
+        grid.RowDefinitions.Clear();
+        for (int i = 0; i < count; i++)
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+
+        for (int i = 0; i < grid.Children.Count; i++)
         {
-            var grid = new Grid { RowSpacing = 10, ColumnSpacing = 10 };
-            foreach (var section in sections) grid.Children.Add(Render(section));
-            int columns;
-            if (int.TryParse(node.Value, out var requested))
-                columns = Math.Clamp(requested, 1, 4);
-            else if (node.Kind == "row")
-                columns = Math.Min(sections.Count, 4);
-            else
-                columns = 2;
-            void ArrangeColumns(int count)
-            {
-                if (grid.ColumnDefinitions.Count == count) return;
-                grid.ColumnDefinitions.Clear();
-                grid.RowDefinitions.Clear();
-                for (int i = 0; i < count; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
-                for (int i = 0; i < sections.Count; i++)
-                {
-                    if (i % count == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    Grid.SetRow((FrameworkElement)grid.Children[i], i / count);
-                    Grid.SetColumn((FrameworkElement)grid.Children[i], i % count);
-                }
-            }
+            if (i % count == 0)
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            ArrangeColumns(columns);
-            grid.SizeChanged += (_, e) => ArrangeColumns(Math.Clamp((int)(e.NewSize.Width / 155), 1, columns));
-            root.Children.Add(grid);
-            return root;
+            Grid.SetRow((FrameworkElement)grid.Children[i], i / count);
+            Grid.SetColumn((FrameworkElement)grid.Children[i], i % count);
         }
+    }
 
+    private void AddSections(StackPanel root, List<AnswerNode> sections, bool accordion)
+    {
         foreach (var section in sections)
         {
             var child = Render(section);
-            if (node.Kind == "accordion")
+            if (accordion)
             {
                 var expander = new Expander { Content = child, HorizontalAlignment = HorizontalAlignment.Stretch };
                 Watch(section, n => expander.Header = Text(n.Label.Length > 0 ? n.Label : "Details", 14, true));
                 root.Children.Add(expander);
             }
-            else root.Children.Add(child);
+            else
+                root.Children.Add(child);
         }
-
-        return root;
     }
 
     private StackPanel Control(AnswerNode node)
@@ -235,41 +253,53 @@ public sealed partial class InteractiveAnswerView
 
     private UIElement Display(AnswerNode node)
     {
-        if (node.Kind == "divider") return new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] };
+        if (node.Kind == "divider")
+            return new Border { Height = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] };
+
         var root = Stack();
-        var value = Text("", node.Kind switch { "metric" or "progress" => 24, "heading" => 18, _ => 14 },
+        var value = Text("", node.Kind switch { "metric" or ProgressKind => 24, "heading" => 18, _ => 14 },
             node.Kind is "metric" or ProgressKind or "heading");
         var progress = new ProgressBar { Maximum = 100 };
         root.Children.Add(value);
-        if (node.Kind == ProgressKind) root.Children.Add(progress);
-        Watch(node, n =>
-        {
-            var body = string.Join("\n", new[] { n.Value }.Concat(n.Items.Select(ItemText)).Where(t => t.Length != 0));
-            if (n.Kind == "markdown")
-            {
-                FormatMarkdown(value, body.Replace("\\n", "\n", StringComparison.Ordinal));
-                return;
-            }
+        if (node.Kind == ProgressKind)
+            root.Children.Add(progress);
 
-            value.Text = n.Kind switch
-            {
-                "badge" => Join(n.Label, body),
-                "icon" => Join(n.Value.ToLowerInvariant() switch
-                {
-                    "star" => "★", "check" => "✓", "heart" => "♥", "music" => "♫", "sun" => "☀",
-                    "clock" => "◷", "trending-up" => "↗", "calendar" => "▦", "zap" => "⚡", _ => "ⓘ"
-                }, n.Label),
-                _ => body
-            };
-            if (n.Kind != ProgressKind) return;
-            bool valid = TryNumber(body, out double amount);
-            progress.Visibility = Show(valid);
-            if (!valid) return;
-            progress.Value = Math.Clamp(amount, 0, 100);
-            value.Text += "%";
-        });
+        Watch(node, n => UpdateDisplay(n, value, progress));
         return node.Kind == "badge" ? Card(root) : root;
     }
+
+    private static void UpdateDisplay(AnswerNode node, TextBlock value, ProgressBar progress)
+    {
+        var body = string.Join("\n", new[] { node.Value }.Concat(node.Items.Select(ItemText)).Where(t => t.Length != 0));
+        if (node.Kind == "markdown")
+        {
+            FormatMarkdown(value, body.Replace("\\n", "\n", StringComparison.Ordinal));
+            return;
+        }
+
+        value.Text = node.Kind switch
+        {
+            "badge" => Join(node.Label, body),
+            "icon" => Join(IconGlyph(node.Value), node.Label),
+            _ => body
+        };
+        if (node.Kind != ProgressKind)
+            return;
+
+        bool valid = TryNumber(body, out double amount);
+        progress.Visibility = Show(valid);
+        if (!valid)
+            return;
+
+        progress.Value = Math.Clamp(amount, 0, 100);
+        value.Text += "%";
+    }
+
+    private static string IconGlyph(string value) => value.ToLowerInvariant() switch
+    {
+        "star" => "★", "check" => "✓", "heart" => "♥", "music" => "♫", "sun" => "☀",
+        "clock" => "◷", "trending-up" => "↗", "calendar" => "▦", "zap" => "⚡", _ => "ⓘ"
+    };
 
     // Render only text and emphasis. Links, raw HTML, images and embedded media never create active elements.
     private static void FormatMarkdown(TextBlock text, string source)

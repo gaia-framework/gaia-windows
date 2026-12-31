@@ -257,10 +257,7 @@ public sealed partial class InteractiveAnswerView : UserControl
         if (node.Kind == "heading" || node.Container)
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
         Watch(node, n => heading.Text = n.Label);
-        bool redundant = node.Container && (node.Label == Document.Title ||
-            Document.Nodes.Any(parent => parent.Id == node.Parent && parent.Kind is "tabs" or "accordion"));
-        bool tableColumns = node.Kind == "table" && node.Value.Length == 0 && node.Label.Contains('|');
-        if (!redundant && !tableColumns && node.Label.Length != 0 && node.Kind is not ("checkbox" or "badge" or "icon" or "divider"))
+        if (ShowHeading(node))
             panel.Children.Add(heading);
 
         var content = node.Kind switch
@@ -277,5 +274,14 @@ public sealed partial class InteractiveAnswerView : UserControl
         };
         panel.Children.Add(content);
         return node.Kind is "card" or "metric" or "progress" or "quiz" or "line" or "pie" or "bars" ? Card(panel) : panel;
+    }
+
+    private bool ShowHeading(AnswerNode node)
+    {
+        bool redundant = node.Container && (node.Label == Document.Title ||
+            Document.Nodes.Any(parent => parent.Id == node.Parent && parent.Kind is "tabs" or "accordion"));
+        bool tableColumns = node.Kind == "table" && node.Value.Length == 0 && node.Label.Contains('|');
+        return !redundant && !tableColumns && node.Label.Length != 0 &&
+            node.Kind is not ("checkbox" or "badge" or "icon" or "divider");
     }
 }

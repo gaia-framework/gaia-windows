@@ -265,6 +265,41 @@ public sealed class ProjectChatNamingTests
     }
 
     [Fact]
+    public void PartialUpdatesPreserveNewerSequencesAndNotifyReadChangesInOrder()
+    {
+        var time = new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
+        var row = GaiaDesktop.Shared.ViewModels.ConversationViewModel.FromDto(new()
+        {
+            Title = "Notes", ProjectId = "project", Delegation = new() { Enabled = true },
+            PinRevision = 4, PinnedAt = time, LastActivityAt = time.UtcDateTime, SummaryVersion = 7,
+            LastReadMessageSequence = 5, LatestMessageSequence = 8, HasUnread = true,
+        });
+        var changes = new List<string?>();
+        row.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
+
+        row.UpdateFromDto(new()
+        {
+            Title = " ", PinRevision = 3, LastActivityAt = time.AddMinutes(-1).UtcDateTime, SummaryVersion = 6,
+            LastReadMessageSequence = 3, LatestMessageSequence = 4, HasUnread = false,
+        });
+        Assert.Empty(changes);
+        Assert.True(row.IsPinned);
+        Assert.True(row.DelegationEnabled);
+        Assert.Equal("project", row.ProjectId);
+        Assert.True(row.HasUnread);
+
+        row.UpdateFromDto(new() { LastReadMessageSequence = 9, LatestMessageSequence = 9, HasUnread = true });
+        Assert.Equal(new[] { nameof(row.LastReadMessageSequence), nameof(row.LatestMessageSequence), nameof(row.HasUnread) }, changes);
+        Assert.False(row.HasUnread);
+
+        row.UpdateFromDto(new() { ProjectId = null, Delegation = null, PinRevision = 5, LatestMessageSequence = 10 });
+        Assert.False(row.IsPinned);
+        Assert.Null(row.ProjectId);
+        Assert.Null(row.Delegation);
+        Assert.True(row.HasUnread);
+    }
+
+    [Fact]
     public void PartialConversationSummariesDistinguishMembershipChangesFromOmission()
     {
         var row = new GaiaDesktop.Shared.ViewModels.ConversationViewModel();

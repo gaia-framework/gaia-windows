@@ -148,45 +148,54 @@ public sealed partial class InteractiveAnswerView
     {
         var stack = Stack();
         for (int i = 0; i < node.Items.Length; i++)
-        {
-            int index = i;
-            var expander = new Expander { HorizontalAlignment = HorizontalAlignment.Stretch };
-            var heading = Text("", 14, true);
-            var body = Text("");
-            expander.Header = heading;
-            var details = Stack();
-            details.Children.Add(body);
-            expander.Content = details;
-            Watch(node, n =>
-            {
-                var item = n.Items[index];
-                heading.Text = Join($"{index + 1}. {item.Label}", node.Kind == "timeline" ? item.Value : "");
-                if (details.Children.Count > 1) details.Children.RemoveAt(1);
-                int target;
-                if (n.Kind != "diagram")
-                    target = -1;
-                else if (item.Value.Trim().Length == 0)
-                    target = index + 1;
-                else
-                    target = Array.FindIndex(n.Items, i => i.Label == item.Value.Trim());
-                bool linked = target >= 0 && target < n.Items.Length;
-                body.Text = Join(item.Detail, !linked && n.Kind == "diagram" ? item.Value : "");
-                if (linked)
-                {
-                    details.Children.Add(Button("→ " + n.Items[target].Label, () =>
-                    {
-                        var next = (Expander)stack.Children[target];
-                        next.IsExpanded = true;
-                        next.Focus(FocusState.Programmatic);
-                        next.StartBringIntoView();
-                    }));
-                }
+            stack.Children.Add(Step(node, i, stack));
 
-                expander.IsEnabled = body.Text.Length > 0 || linked;
-            });
-            stack.Children.Add(expander);
-        }
         return stack;
+    }
+
+    private Expander Step(AnswerNode node, int index, StackPanel stack)
+    {
+        var expander = new Expander { HorizontalAlignment = HorizontalAlignment.Stretch };
+        var heading = Text("", 14, true);
+        var body = Text("");
+        expander.Header = heading;
+        var details = Stack();
+        details.Children.Add(body);
+        expander.Content = details;
+
+        Watch(node, n =>
+        {
+            var item = n.Items[index];
+            heading.Text = Join($"{index + 1}. {item.Label}", node.Kind == "timeline" ? item.Value : "");
+            if (details.Children.Count > 1)
+                details.Children.RemoveAt(1);
+
+            int target = StepTarget(n, index);
+            bool linked = target >= 0 && target < n.Items.Length;
+            body.Text = Join(item.Detail, !linked && n.Kind == "diagram" ? item.Value : "");
+            if (linked)
+            {
+                details.Children.Add(Button("→ " + n.Items[target].Label, () =>
+                {
+                    var next = (Expander)stack.Children[target];
+                    next.IsExpanded = true;
+                    next.Focus(FocusState.Programmatic);
+                    next.StartBringIntoView();
+                }));
+            }
+
+            expander.IsEnabled = body.Text.Length > 0 || linked;
+        });
+        return expander;
+    }
+
+    private static int StepTarget(AnswerNode node, int index)
+    {
+        if (node.Kind != "diagram")
+            return -1;
+
+        var label = node.Items[index].Value.Trim();
+        return label.Length == 0 ? index + 1 : Array.FindIndex(node.Items, item => item.Label == label);
     }
 
     private StackPanel Table(AnswerNode node)
