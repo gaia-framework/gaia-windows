@@ -50,7 +50,9 @@ public sealed partial class WorkflowsPage
             .Select(item => new WorkflowChoice(item.Id, item.Label ?? item.DeviceName ?? item.Id)).ToArray();
     }
 
-    private async void ResourceSlotsClick(object sender, RoutedEventArgs args) => await Act(async token =>
+    private async void ResourceSlotsClick(object sender, RoutedEventArgs args) => await Act(EditResourceSlotAsync);
+
+    private async Task EditResourceSlotAsync(CancellationToken token)
     {
         var bindings = WorkflowDraftEditor.Parse(model.ResourceBindings);
         var slot = new TextBox { Header = "Slot name", PlaceholderText = "review_account" };
@@ -85,7 +87,12 @@ public sealed partial class WorkflowsPage
         var result = await Show("Resource slots", new ScrollViewer { Content = panel, MaxHeight = 440 },
             "Save slot", bindings.Count > 0 ? "Remove slot" : null, token);
         if (result == ContentDialogResult.None) return;
-        var name = slot.Text.Trim();
+        UpdateSlot(bindings, slot.Text.Trim(), result, resource, kind);
+        model.ResourceBindings = WorkflowDraftEditor.Show(bindings);
+    }
+
+    private static void UpdateSlot(JsonObject bindings, string name, ContentDialogResult result, TextBox resource, ComboBox kind)
+    {
         if (result == ContentDialogResult.Secondary)
         {
             if (!bindings.Remove(name)) throw new FormatException("Choose an existing slot to remove.");
@@ -97,8 +104,7 @@ public sealed partial class WorkflowsPage
             if (string.IsNullOrWhiteSpace(resource.Text)) throw new FormatException("Choose a connected resource or enter its ID.");
             bindings[name] = new JsonObject { ["kind"] = (string)kind.SelectedItem, ["resourceId"] = resource.Text.Trim() };
         }
-        model.ResourceBindings = WorkflowDraftEditor.Show(bindings);
-    });
+    }
 
     private static async Task<IReadOnlyList<WorkflowChoice>> DiscoverAccounts(string source, CancellationToken token)
     {
@@ -126,48 +132,7 @@ public sealed partial class WorkflowsPage
     private void AddDiscovery(StackPanel panel, JsonObject source, Dictionary<string, TextBox> fields, CancellationToken token)
     {
         var kind = source["kind"]?.ToString();
-        if (kind is DeviceKind or "device_event")
-        {
-            var key = kind == DeviceKind ? "deviceId" : "id";
-            var descriptor = kind == DeviceKind ? "action" : "event";
-            void PickDevice(string value)
-            {
-                if (fields[key].Text == value) return;
-                fields[key].Text = value;
-                fields[descriptor].Text = "";
-            }
-
-            panel.Children.Add(new WorkflowChoicePicker("Choose trusted device", () => TrustedDevices(token, kind == "device_event"), PickDevice));
-            if (kind == DeviceKind)
-            {
-                var slots = WorkflowDraftEditor.Parse(model.ResourceBindings);
-                WorkflowChoicePicker.AddSlots(panel, slots, DeviceKind, PickDevice);
-            }
-
-            var descriptorPicker = new WorkflowChoicePicker("Choose advertised " + descriptor, async () =>
-            {
-                var devices = await Services.GetRequiredService<IConnectedDevicesClient>().ListDevicesAsync(token);
-                var id = fields[key].Text;
-                if (id.StartsWith("slot:", StringComparison.Ordinal))
-                    id = WorkflowDraftEditor.Parse(model.ResourceBindings)[id[5..]]?["resourceId"]?.ToString() ?? "";
-                var device = devices.FirstOrDefault(item => item.Id == id);
-                if (device is null) return [];
-                var events = descriptor == "event";
-                string? Label(string option) => events
-                    ? device.EventDescriptors?.Find(item => item.Event == option)?.Label
-                        ?? device.LatestConnection?.EventDescriptors?.Find(item => item.Event == option)?.Label
-                    : device.ActionDescriptors?.Find(item => item.Action == option)?.Label
-                        ?? device.LatestConnection?.ActionDescriptors?.Find(item => item.Action == option)?.Label;
-                return WorkflowSourceCatalog.Advertised(device, events)
-                    .Select(option => new WorkflowChoice(option, Label(option) is { Length: > 0 } label ? label : option)).ToArray();
-            }, value => fields[descriptor].Text = value);
-            fields[key].TextChanged += (_, _) =>
-            {
-                descriptorPicker.InvalidateChoices();
-                fields[descriptor].Text = "";
-            };
-            panel.Children.Add(descriptorPicker);
-        }
+        if (kind is DeviceKind or "device_event") AddDeviceDiscovery(panel, kind, fields, token);
         if (kind == "watcher")
             panel.Children.Add(new WorkflowChoicePicker("Choose watcher", async () =>
                 (await Services.GetRequiredService<IWatchersService>().ListAsync(token))
@@ -182,30 +147,77 @@ public sealed partial class WorkflowsPage
                 (await Services.GetRequiredService<IAssistantsClient>().GetAssistantsAsync(token))
                 .Select(item => new WorkflowChoice(item.Id, item.Name)).ToArray(), value => fields["assistantId"].Text = value));
         }
-        if (kind == "github_webhook")
+        if (kind == "github_webhook") AddRepositoryDiscovery(panel, fields, token);
+    }
+
+    private void AddDeviceDiscovery(StackPanel panel, string kind, Dictionary<string, TextBox> fields, CancellationToken token)
+    {
+        var key = kind == DeviceKind ? "deviceId" : "id";
+        var descriptor = kind == DeviceKind ? "action" : "event";
+        void PickDevice(string value)
         {
-            panel.Children.Add(new WorkflowChoicePicker("Choose GitHub installation",
-                () => DiscoverAccounts("github-installation", token), value => fields[InstallationIdKey].Text = value));
-            var names = new Dictionary<string, string>();
-            var repositoriesPicker = new WorkflowChoicePicker("Choose repository", async () =>
-            {
-                var installation = fields[InstallationIdKey].Text;
-                if (installation.Length == 0) throw new InvalidOperationException("Choose a GitHub installation first.");
-                var repositories = await Services.GetRequiredService<IIntegrationsClient>().GetGithubAppRepositoriesAsync(installation, token);
-                names = repositories.ToDictionary(repo => repo.Id, repo => repo.FullName);
-                return repositories.Select(repo => new WorkflowChoice(repo.Id, repo.FullName)).ToArray();
-            }, id =>
-            {
-                fields["repositoryId"].Text = id;
-                fields["repository"].Text = names[id];
-            });
-            fields[InstallationIdKey].TextChanged += (_, _) =>
-            {
-                repositoriesPicker.InvalidateChoices();
-                fields["repositoryId"].Text = "";
-                fields["repository"].Text = "";
-            };
-            panel.Children.Add(repositoriesPicker);
+            if (fields[key].Text == value) return;
+            fields[key].Text = value;
+            fields[descriptor].Text = "";
         }
+
+        panel.Children.Add(new WorkflowChoicePicker("Choose trusted device", () => TrustedDevices(token, kind == "device_event"), PickDevice));
+        if (kind == DeviceKind)
+        {
+            var slots = WorkflowDraftEditor.Parse(model.ResourceBindings);
+            WorkflowChoicePicker.AddSlots(panel, slots, DeviceKind, PickDevice);
+        }
+
+        var descriptorPicker = new WorkflowChoicePicker("Choose advertised " + descriptor,
+            () => DiscoverDescriptors(fields[key], descriptor == "event", token), value => fields[descriptor].Text = value);
+        fields[key].TextChanged += (_, _) =>
+        {
+            descriptorPicker.InvalidateChoices();
+            fields[descriptor].Text = "";
+        };
+        panel.Children.Add(descriptorPicker);
+    }
+
+    private async Task<IReadOnlyList<WorkflowChoice>> DiscoverDescriptors(TextBox deviceId, bool events, CancellationToken token)
+    {
+        var devices = await Services.GetRequiredService<IConnectedDevicesClient>().ListDevicesAsync(token);
+        var id = deviceId.Text;
+        if (id.StartsWith("slot:", StringComparison.Ordinal))
+            id = WorkflowDraftEditor.Parse(model.ResourceBindings)[id[5..]]?["resourceId"]?.ToString() ?? "";
+        var device = devices.FirstOrDefault(item => item.Id == id);
+        if (device is null) return [];
+        string? Label(string option) => events
+            ? device.EventDescriptors?.Find(item => item.Event == option)?.Label
+                ?? device.LatestConnection?.EventDescriptors?.Find(item => item.Event == option)?.Label
+            : device.ActionDescriptors?.Find(item => item.Action == option)?.Label
+                ?? device.LatestConnection?.ActionDescriptors?.Find(item => item.Action == option)?.Label;
+        return WorkflowSourceCatalog.Advertised(device, events)
+            .Select(option => new WorkflowChoice(option, Label(option) is { Length: > 0 } label ? label : option)).ToArray();
+    }
+
+    private static void AddRepositoryDiscovery(StackPanel panel, Dictionary<string, TextBox> fields, CancellationToken token)
+    {
+        panel.Children.Add(new WorkflowChoicePicker("Choose GitHub installation",
+            () => DiscoverAccounts("github-installation", token), value => fields[InstallationIdKey].Text = value));
+        var names = new Dictionary<string, string>();
+        var repositoriesPicker = new WorkflowChoicePicker("Choose repository", async () =>
+        {
+            var installation = fields[InstallationIdKey].Text;
+            if (installation.Length == 0) throw new InvalidOperationException("Choose a GitHub installation first.");
+            var repositories = await Services.GetRequiredService<IIntegrationsClient>().GetGithubAppRepositoriesAsync(installation, token);
+            names = repositories.ToDictionary(repo => repo.Id, repo => repo.FullName);
+            return repositories.Select(repo => new WorkflowChoice(repo.Id, repo.FullName)).ToArray();
+        }, id =>
+        {
+            fields["repositoryId"].Text = id;
+            fields["repository"].Text = names[id];
+        });
+        fields[InstallationIdKey].TextChanged += (_, _) =>
+        {
+            repositoriesPicker.InvalidateChoices();
+            fields["repositoryId"].Text = "";
+            fields["repository"].Text = "";
+        };
+        panel.Children.Add(repositoriesPicker);
     }
 }

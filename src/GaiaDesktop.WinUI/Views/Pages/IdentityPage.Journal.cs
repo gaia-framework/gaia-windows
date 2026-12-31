@@ -283,14 +283,19 @@ public sealed partial class IdentityPage
         }
         else if (section == IdentityDetailSection.Revisions && History.ItemsSource is null)
         {
-            await ViewModel.LoadRevisionsAsync(row.Entry, _token);
-            if (_token.IsCancellationRequested || _selected != row) return;
-            var revisions = ViewModel.Revisions.Where(item => item.Entry.Id == row.Entry.Id).OrderByDescending(item => item.Entry.Revision).ToList();
-            if (revisions.Count > 0)
-                History.ItemsSource = revisions.Select((item, index) =>
-                    new IdentityRevisionRow(item, index == 0, revisions.ElementAtOrDefault(index + 1)?.Entry)).ToArray();
-            else DetailProblem.IsOpen = CurrentDetailSection == section;
+            await LoadHistoryAsync(row, section);
         }
+    }
+
+    private async Task LoadHistoryAsync(IdentityJournalRow row, IdentityDetailSection section)
+    {
+        await ViewModel.LoadRevisionsAsync(row.Entry, _token);
+        if (_token.IsCancellationRequested || _selected != row) return;
+        var revisions = ViewModel.Revisions.Where(item => item.Entry.Id == row.Entry.Id).OrderByDescending(item => item.Entry.Revision).ToList();
+        if (revisions.Count > 0)
+            History.ItemsSource = revisions.Select((item, index) =>
+                new IdentityRevisionRow(item, index == 0, revisions.ElementAtOrDefault(index + 1)?.Entry)).ToArray();
+        else DetailProblem.IsOpen = CurrentDetailSection == section;
     }
 
     private async void OnRelatedEntry(object sender, RoutedEventArgs e)

@@ -115,7 +115,22 @@ public sealed partial class DeskViewModel
     }
 
     [RelayCommand]
-    public Task SearchAsync() => RunAsync(async token =>
+    public Task SearchAsync() => RunAsync(SearchAccountAsync);
+
+    private bool IsCurrentSearch(DeskAccount selected, string queryText)
+    {
+        return this.Source == selected && queryText == this.Query.Trim() && this.Choosing;
+    }
+
+    private DeskEntry[] MatchingDocuments(string queryText)
+    {
+        return this.Reviews.Where(review => review.CanExport)
+            .Select(review => new DeskEntry(review.Item.Id, review.Title,
+                $"{review.Item.Input.Format} · {review.Item.CreatedAt.LocalDateTime:g}", Kind: "document"))
+            .Where(entry => this.Allowed(entry) && Matches(entry, queryText)).ToArray();
+    }
+
+    private async Task SearchAccountAsync(CancellationToken token)
     {
         if (!Choosing || Source == null || !Sources.Contains(Source) || Editor == null)
             return;
@@ -137,17 +152,14 @@ public sealed partial class DeskViewModel
         }
         else if (selected == DeskAccount.Private && name == "files" && Editor.Operation.Kind == "compare")
         {
-            Results = Reviews.Where(review => review.CanExport)
-                .Select(review => new DeskEntry(review.Item.Id, review.Title,
-                    $"{review.Item.Input.Format} · {review.Item.CreatedAt.LocalDateTime:g}", Kind: "document"))
-                .Where(entry => Allowed(entry) && Matches(entry, queryText)).ToArray();
+            Results = MatchingDocuments(queryText);
         }
         else if (selected.CanSearch(name))
         {
             var matches = await client.SearchAsync(name, selected.Provider, selected.Id!, queryText, token);
             EnsureCurrent(token);
 
-            if (Source != selected || queryText != Query.Trim() || !Choosing)
+            if (!IsCurrentSearch(selected, queryText))
                 return;
 
             Results = SearchResults(matches.Entries);
@@ -158,7 +170,7 @@ public sealed partial class DeskViewModel
 
         if (Results.Length == 0 && Message.Length == 0)
             Message = "No matching items in this account.";
-    });
+    }
 
     [RelayCommand]
     public void Pick(DeskEntry entry)

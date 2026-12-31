@@ -116,25 +116,13 @@ public sealed partial class ProjectsPage : Page, IDisposable
         ct.ThrowIfCancellationRequested();
         _projects = projects;
         var project = projects.Find(p => p.Id == id);
-        if (_project?.Id != project?.Id) { Section.SelectedItem = ChatTab; ProjectSearch.Text = ""; }
+        if (_project?.Id != project?.Id)
+        {
+            Section.SelectedItem = ChatTab;
+            ProjectSearch.Text = "";
+        }
         _project = project;
-        Heading.Text = project?.Name ?? "Projects";
-        if (project is null)
-            Description.Text = "Keep related chats, knowledge and memories together.";
-        else if (project.MemoryMode == ProjectOnlyScope)
-            Description.Text = "Project-only context";
-        else
-            Description.Text = "Default context";
-        Description.Visibility = Visibility.Visible;
-        Instructions.Visibility = string.IsNullOrWhiteSpace(project?.Instructions) ? Visibility.Collapsed : Visibility.Visible;
-
-        NewProject.Visibility = Refresh.Visibility = project is null ? Visibility.Visible : Visibility.Collapsed;
-        SearchBar.Visibility = project is null || Section.SelectedItem == ChatTab ? Visibility.Visible : Visibility.Collapsed;
-        ProjectSearch.PlaceholderText = project is null ? "Search projects" : "Search chats in this project";
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ProjectSearch, ProjectSearch.PlaceholderText);
-        SectionBar.Visibility = Back.Visibility = ProjectMenu.Visibility = project is null ? Visibility.Collapsed : Visibility.Visible;
-        Pin.Text = project?.Pinned == true ? "Unpin project" : "Pin project";
-        UpdateSectionCommands(project);
+        UpdateProjectHeading(project);
         Rows.Items.Clear();
         SetEmpty("");
         if (project is null)
@@ -161,6 +149,27 @@ public sealed partial class ProjectsPage : Page, IDisposable
                     () => Run(token => ManageEntry(project, entry, false, token)), entry.Status));
             if (entries.Count == 0) SetEmpty("No saved memories in this project.");
         }
+    }
+
+    private void UpdateProjectHeading(GaiaProject? project)
+    {
+        Heading.Text = project?.Name ?? "Projects";
+        if (project is null)
+            Description.Text = "Keep related chats, knowledge and memories together.";
+        else if (project.MemoryMode == ProjectOnlyScope)
+            Description.Text = "Project-only context";
+        else
+            Description.Text = "Default context";
+        Description.Visibility = Visibility.Visible;
+        Instructions.Visibility = string.IsNullOrWhiteSpace(project?.Instructions) ? Visibility.Collapsed : Visibility.Visible;
+
+        NewProject.Visibility = Refresh.Visibility = project is null ? Visibility.Visible : Visibility.Collapsed;
+        SearchBar.Visibility = project is null || Section.SelectedItem == ChatTab ? Visibility.Visible : Visibility.Collapsed;
+        ProjectSearch.PlaceholderText = project is null ? "Search projects" : "Search chats in this project";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ProjectSearch, ProjectSearch.PlaceholderText);
+        SectionBar.Visibility = Back.Visibility = ProjectMenu.Visibility = project is null ? Visibility.Collapsed : Visibility.Visible;
+        Pin.Text = project?.Pinned == true ? "Unpin project" : "Pin project";
+        UpdateSectionCommands(project);
     }
 
     private async Task ShowDocuments(GaiaProject? project, CancellationToken ct)
@@ -225,14 +234,7 @@ public sealed partial class ProjectsPage : Page, IDisposable
     private async Task ManageEntry(GaiaProject? project, ProjectEntry entry, bool document, CancellationToken ct)
     {
         var projects = await Api.ListAsync(ct);
-        var actions = new List<Option> { new("move", "Move"), new("delete", DeleteLabel) };
-        if (document && entry.OriginalAvailable) actions.Insert(0, new("download", "Save original"));
-        if (document && KnowledgeImportStatus.CanRetry(entry)) actions.Insert(0, new("retry", "Retry processing"));
-        var ownerId = document ? entry.ProjectId ?? project?.Id : project?.Id;
-        var destinations = projects.Where(p => p.Id != ownerId).Select(p => new Option(p.Id, p.Name)).ToList();
-        if (ownerId is not null) destinations.Insert(0, new Option(null, "Personal"));
-        if (destinations.Count == 0 || document && entry.Status is not ("ready" or "failed"))
-            actions.RemoveAll(option => option.Id == "move");
+        var (actions, destinations) = EntryOptions(project, entry, document, projects);
         var action = Picker("Action", actions);
         var destination = Picker("Move to", destinations);
         void Update() => destination.Visibility = (action.SelectedItem as Option)?.Id == "move" ? Visibility.Visible : Visibility.Collapsed;
@@ -252,15 +254,7 @@ public sealed partial class ProjectsPage : Page, IDisposable
                 await Api.DeleteEntryAsync(entry.Id, document, ct);
                 break;
             case "download":
-                var bytes = await Api.DownloadAsync(entry.Id, ct);
-                ct.ThrowIfCancellationRequested();
-                var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(entry.Title) };
-                var ext = Path.GetExtension(entry.Title);
-                picker.FileTypeChoices.Add("Original document", [string.IsNullOrEmpty(ext) ? ".txt" : ext]);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
-                var file = await picker.PickSaveFileAsync();
-                if (file is not null)
-                    await SaveOriginalAsync(file, bytes, ct);
+                await SaveEntryAsync(entry, ct);
                 break;
             case "retry":
                 if (entry.Provider == "azure" && !await Confirm("Retry Azure analysis?", "Retrying may start another billable Azure analysis.", "Retry")) return;
@@ -268,6 +262,34 @@ public sealed partial class ProjectsPage : Page, IDisposable
                 break;
         }
         await Load(project?.Id, ct);
+    }
+
+    private async Task SaveEntryAsync(ProjectEntry entry, CancellationToken ct)
+    {
+        var bytes = await Api.DownloadAsync(entry.Id, ct);
+        ct.ThrowIfCancellationRequested();
+        var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(entry.Title) };
+        var ext = Path.GetExtension(entry.Title);
+        picker.FileTypeChoices.Add("Original document", [string.IsNullOrEmpty(ext) ? ".txt" : ext]);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
+        var file = await picker.PickSaveFileAsync();
+        if (file is not null)
+            await SaveOriginalAsync(file, bytes, ct);
+    }
+
+    private static (List<Option> Actions, List<Option> Destinations) EntryOptions(GaiaProject? project, ProjectEntry entry,
+        bool document, List<GaiaProject> projects)
+    {
+        var actions = new List<Option> { new("move", "Move"), new("delete", DeleteLabel) };
+        if (document && entry.OriginalAvailable) actions.Insert(0, new("download", "Save original"));
+        if (document && KnowledgeImportStatus.CanRetry(entry)) actions.Insert(0, new("retry", "Retry processing"));
+        var ownerId = document ? entry.ProjectId ?? project?.Id : project?.Id;
+        var destinations = projects.Where(p => p.Id != ownerId).Select(p => new Option(p.Id, p.Name)).ToList();
+        if (ownerId is not null) destinations.Insert(0, new Option(null, "Personal"));
+        if (destinations.Count == 0 || document && entry.Status is not ("ready" or "failed"))
+            actions.RemoveAll(option => option.Id == "move");
+
+        return (actions, destinations);
     }
 
     internal static async Task SaveOriginalAsync(Windows.Storage.StorageFile file, byte[] bytes, CancellationToken ct)

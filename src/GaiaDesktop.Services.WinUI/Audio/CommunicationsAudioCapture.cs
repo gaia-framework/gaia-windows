@@ -168,20 +168,7 @@ public sealed class CommunicationsAudioCapture : IAudioCommunicationsCapture
 
                 var samples = new ReadOnlySpan<float>(bytes, checked((int)buffer.Length / 4));
 
-                foreach (var sample in samples)
-                {
-                    var normalized = muted || !float.IsFinite(sample) ? 0 : Math.Clamp(sample, -1, 1);
-                    var pcm = (short)Math.Clamp((int)MathF.Round(normalized * 32768), short.MinValue, short.MaxValue);
-                    chunk[chunkBytes++] = (byte)pcm;
-                    chunk[chunkBytes++] = (byte)(pcm >> 8);
-
-                    if (chunkBytes == chunk.Length)
-                    {
-                        completed.Add(chunk);
-                        chunk = new byte[1920];
-                        chunkBytes = 0;
-                    }
-                }
+                AppendSamples(samples, completed);
             }
 
             foreach (var pcm in completed)
@@ -202,6 +189,24 @@ public sealed class CommunicationsAudioCapture : IAudioCommunicationsCapture
         catch (Exception exception)
         {
             ReportGraphFailure(sender, exception);
+        }
+    }
+
+    private void AppendSamples(ReadOnlySpan<float> samples, List<byte[]> completed)
+    {
+        foreach (var sample in samples)
+        {
+            var normalized = muted || !float.IsFinite(sample) ? 0 : Math.Clamp(sample, -1, 1);
+            var pcm = (short)Math.Clamp((int)MathF.Round(normalized * 32768), short.MinValue, short.MaxValue);
+            chunk[chunkBytes++] = (byte)pcm;
+            chunk[chunkBytes++] = (byte)(pcm >> 8);
+
+            if (chunkBytes == chunk.Length)
+            {
+                completed.Add(chunk);
+                chunk = new byte[1920];
+                chunkBytes = 0;
+            }
         }
     }
 

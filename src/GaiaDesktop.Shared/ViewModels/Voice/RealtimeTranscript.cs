@@ -52,11 +52,9 @@ internal sealed class RealtimeTranscript
         var id = Read(data, "entryId") ?? part ?? Read(data, "messageId") ?? Read(message, "id");
         if (string.IsNullOrWhiteSpace(id)) return false;
 
-        if (!entries.TryGetValue(id, out var parts))
-        {
-            if (role is not ("assistant" or "user")) return false;
-            parts = [];
-        }
+        var parts = GetParts(id, role);
+        if (parts == null)
+            return false;
 
         switch (Read(data, "type"))
         {
@@ -76,20 +74,9 @@ internal sealed class RealtimeTranscript
 
             case "conversation.entry.completed":
             case "conversation.message.persisted":
-                if (!data.TryGetProperty("content", out var content)
-                    && (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("content", out content)))
+                var complete = CompletedParts(data, message, id);
+                if (complete == null)
                     return false;
-
-                if (content.ValueKind != JsonValueKind.Array) return false;
-
-                var complete = new Dictionary<string, string>();
-                foreach (var value in content.EnumerateArray())
-                {
-                    if (Read(value, "type") == "text" && Read(value, "text") is { } finalText)
-                        complete[Read(value, "contentItemId") ?? $"{id}/{complete.Count}"] = finalText;
-                }
-
-                if (complete.Count == 0) return false;
                 parts = complete;
                 break;
 
@@ -105,5 +92,31 @@ internal sealed class RealtimeTranscript
 
         entries[id] = parts;
         return true;
+    }
+
+    private Dictionary<string, string>? GetParts(string id, string? role)
+    {
+        if (entries.TryGetValue(id, out var parts))
+            return parts;
+
+        return role is "assistant" or "user" ? [] : null;
+    }
+
+    private static Dictionary<string, string>? CompletedParts(JsonElement data, JsonElement message, string id)
+    {
+        if (!data.TryGetProperty("content", out var content)
+            && (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("content", out content)))
+            return null;
+
+        if (content.ValueKind != JsonValueKind.Array) return null;
+
+        var complete = new Dictionary<string, string>();
+        foreach (var value in content.EnumerateArray())
+        {
+            if (Read(value, "type") == "text" && Read(value, "text") is { } finalText)
+                complete[Read(value, "contentItemId") ?? $"{id}/{complete.Count}"] = finalText;
+        }
+
+        return complete.Count == 0 ? null : complete;
     }
 }

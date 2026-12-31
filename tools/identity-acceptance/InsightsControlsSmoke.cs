@@ -108,6 +108,21 @@ internal sealed partial class IdentityPageSmoke
         Invoke(Desc<Button>(picker).First(b => b.Content as string == "Preview reminder"));
         await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Confirm");
         var preview = OpenDialog(frame)!;
+        await VerifyReminderPreviewAsync(preview, vm);
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONFIRM") == "true")
+        {
+            Invoke(Desc<Button>(preview).First(b => b.Content as string == "Confirm"));
+            await Until(() => !vm.Busy);
+            Require(vm.Receipt is { ConversationId.Length: > 0 } && ReferenceEquals(frame.Content, page),
+                "Expected a linked reminder chat and no navigation away from Insights.");
+            Trace("Confirmed one test reminder. A chat was linked and the current page stayed open.");
+        }
+        else
+            preview.Hide();
+    }
+
+    private static async Task VerifyReminderPreviewAsync(ContentDialog preview, InsightsViewModel vm)
+    {
         await Shot(preview, "reminder-preview.png");
         Require(preview.DefaultButton == ContentDialogButton.Close && vm.Receipt == null, "Preview scheduled a reminder.");
         var details = Desc<Expander>(preview).Single(box => box.Header as string == "Exact parameters (JSON)");
@@ -122,15 +137,5 @@ internal sealed partial class IdentityPageSmoke
         await Shot(preview, "reminder-parameters.png");
         details.IsExpanded = false;
         Require(vm.Receipt == null, "Inspecting parameters must never approve the action.");
-        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONFIRM") == "true")
-        {
-            Invoke(Desc<Button>(preview).First(b => b.Content as string == "Confirm"));
-            await Until(() => !vm.Busy);
-            Require(vm.Receipt is { ConversationId.Length: > 0 } && ReferenceEquals(frame.Content, page),
-                "Expected a linked reminder chat and no navigation away from Insights.");
-            Trace("Confirmed one test reminder. A chat was linked and the current page stayed open.");
-        }
-        else
-            preview.Hide();
     }
 }

@@ -82,25 +82,29 @@ internal sealed class RealtimePlayback(TimeSpan? timeout = null)
             if (type == "response.done")
                 return FinishResponse(id, nested, out clearOutput);
 
-            if (type == "response.created" || id != null && response != null && id != response)
-            {
-                if (response != id || id == null)
-                    Retire();
-                interrupted = false;
-            }
-
-            // Some providers send audio without response.created. Keep their native playback
-            // behavior, but never confirm an interrupted, unidentified turn as complete.
-            response ??= id;
-            if (id != null)
-                interrupted = false;
-            if (type == "response.output_audio.delta" && !string.IsNullOrWhiteSpace(Read(data, "delta")))
-            {
-                receivedAudio = true;
-                queuedAudio = true;
-            }
-
+            TrackResponse(type, data, id);
             return true;
+        }
+    }
+
+    private void TrackResponse(string type, JsonElement data, string? id)
+    {
+        if (type == "response.created" || id != null && response != null && id != response)
+        {
+            if (response != id || id == null)
+                Retire();
+            interrupted = false;
+        }
+
+        // Some providers send audio without response.created. Keep their native playback
+        // behavior, but never confirm an interrupted, unidentified turn as complete.
+        response ??= id;
+        if (id != null)
+            interrupted = false;
+        if (type == "response.output_audio.delta" && !string.IsNullOrWhiteSpace(Read(data, "delta")))
+        {
+            receivedAudio = true;
+            queuedAudio = true;
         }
     }
 

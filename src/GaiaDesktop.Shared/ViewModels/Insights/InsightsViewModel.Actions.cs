@@ -10,22 +10,27 @@ public sealed partial class InsightsViewModel
             if (!CanRevokeAll || preferences is not { } existing)
                 return;
 
-            var revoked = existing with
-            {
-                Enabled = false, Sources = [], Voice = false, Toast = false, Push = false, BriefingTime = null,
-                PreserveTimeZone = true,
-                ClarifyDates = existing.ClarifyDates.HasValue ? false : null,
-                Shadow = existing.Shadow.HasValue ? false : null,
-                RespectAvailability = existing.RespectAvailability.HasValue ? false : null,
-                ReflectOnFeedback = existing.ReflectOnFeedback.HasValue ? false : null,
-                Reliability = existing.Reliability == null ? null : new(),
-                Model = false, Investigate = false, Personalize = false, Semantic = existing.Semantic.HasValue ? false : null
-            };
+            var revoked = RevokedPreferences(existing);
             await client.SavePreferencesAsync(existing.HasFocusUntil ? revoked with { FocusUntil = null } : revoked, token);
             Check(token);
             await ReloadAsync(token);
             Message = "Insight permissions removed.";
         }, token);
+
+    private static InsightPreferences RevokedPreferences(InsightPreferences existing)
+    {
+        return existing with
+        {
+            Enabled = false, Sources = [], Voice = false, Toast = false, Push = false, BriefingTime = null,
+            PreserveTimeZone = true,
+            ClarifyDates = existing.ClarifyDates.HasValue ? false : null,
+            Shadow = existing.Shadow.HasValue ? false : null,
+            RespectAvailability = existing.RespectAvailability.HasValue ? false : null,
+            ReflectOnFeedback = existing.ReflectOnFeedback.HasValue ? false : null,
+            Reliability = existing.Reliability == null ? null : new(),
+            Model = false, Investigate = false, Personalize = false, Semantic = existing.Semantic.HasValue ? false : null
+        };
+    }
 
     public Task SaveAsync(CancellationToken token) =>
         RunAsync(async () =>
@@ -46,36 +51,10 @@ public sealed partial class InsightsViewModel
 
             var latest = await client.GetStatusAsync(token);
             Check(token);
-            var remindersUnavailable = !latest.ActionsEnabled || latest.AutomaticRemindersEnabled == false;
-            if (latest.ReliabilityEnabled != status?.ReliabilityEnabled ||
-                (change.Reliability?.AutoReminders == true && remindersUnavailable && preferences?.Reliability?.AutoReminders != true))
+            if (PreferenceConflict(latest, change) is { } conflict)
             {
                 await ReloadAsync(token);
-                Message = "Alert options changed on the server. Review your settings before saving.";
-                return;
-            }
-
-            if (latest.NotificationCeiling != status?.NotificationCeiling)
-            {
-                await ReloadAsync(token);
-                Message = "The server’s daily interruption limit changed. Review Delivery before saving.";
-                return;
-            }
-
-            if (change.DailyModelLimit.HasValue && latest.ModelRequestCeiling != status?.ModelRequestCeiling)
-            {
-                await ReloadAsync(token);
-                Message = "The server’s model limit changed. Review Background activity before saving.";
-                return;
-            }
-
-            if (!latest.Available || preferences == null ||
-                ((latest.Shadow || latest.VoiceEnabled == false) && change.Voice && !preferences.Voice) ||
-                ((latest.Shadow || latest.NotificationsEnabled == false) &&
-                    ((change.Toast && !preferences.Toast) || (change.Push && !preferences.Push))))
-            {
-                await ReloadAsync(token);
-                Message = "Delivery availability changed. Review your settings before saving.";
+                Message = conflict;
                 return;
             }
 
@@ -96,6 +75,33 @@ public sealed partial class InsightsViewModel
                 }
             }
         }, token);
+
+    private bool DeliveryUnavailable(InsightStatus latest, InsightPreferences change)
+    {
+        return !latest.Available || preferences == null ||
+            ((latest.Shadow || latest.VoiceEnabled == false) && change.Voice && !preferences.Voice) ||
+            ((latest.Shadow || latest.NotificationsEnabled == false) &&
+                ((change.Toast && !preferences.Toast) || (change.Push && !preferences.Push)));
+    }
+
+    private string? PreferenceConflict(InsightStatus latest, InsightPreferences change)
+    {
+        var remindersUnavailable = !latest.ActionsEnabled || latest.AutomaticRemindersEnabled == false;
+        if (latest.ReliabilityEnabled != status?.ReliabilityEnabled ||
+            (change.Reliability?.AutoReminders == true && remindersUnavailable && preferences?.Reliability?.AutoReminders != true))
+            return "Alert options changed on the server. Review your settings before saving.";
+
+        if (latest.NotificationCeiling != status?.NotificationCeiling)
+            return "The server’s daily interruption limit changed. Review Delivery before saving.";
+
+        if (change.DailyModelLimit.HasValue && latest.ModelRequestCeiling != status?.ModelRequestCeiling)
+            return "The server’s model limit changed. Review Background activity before saving.";
+
+        if (DeliveryUnavailable(latest, change))
+            return "Delivery availability changed. Review your settings before saving.";
+
+        return null;
+    }
 
     public Task RequestCheckAsync(CancellationToken token) =>
         RunAsync(async () =>
@@ -176,83 +182,111 @@ public sealed partial class InsightsViewModel
             if (Selected == null)
                 return;
 
-            Message = action switch
-            {
-                "snooze" => "Snoozed. Open History to undo.",
-                "resolve" or "dismiss" => "Moved to History.",
-                "undo" => "Feedback undone.",
-                "mute" => "Similar suggestions muted.",
-                "read" => "Marked as read.",
-                _ => "Feedback saved."
-            };
+            Message = FeedbackMessage(action);
         }, token);
+
+    private static string FeedbackMessage(string action)
+    {
+        return action switch
+        {
+            "snooze" => "Snoozed. Open History to undo.",
+            "resolve" or "dismiss" => "Moved to History.",
+            "undo" => "Feedback undone.",
+            "mute" => "Similar suggestions muted.",
+            "read" => "Marked as read.",
+            _ => "Feedback saved."
+        };
+    }
 
     public Task ReviewAsync(string action, Func<InsightPreview, Task<bool>> review, CancellationToken token,
         Func<InsightReminderSchedule, Task<InsightReminderChoice?>>? chooseTime = null) =>
-        RunAsync(async () =>
+        RunAsync(() => ReviewActionAsync(action, review, chooseTime, token), token);
+
+    private bool IsReminderCurrent(InsightReminderChoice? choice, Insight item)
+    {
+        if (choice == null || Selected?.Data != item || !ShowActions)
+            return false;
+
+        if (item.ExpiresAt <= Now || choice.At <= Now || choice.At > item.ConfirmedDueAt)
         {
-            if (!ShowActions || Selected?.Data is not { } item || !item.Actions.Contains(action) || !InScope(item))
+            Message = "This time is no longer available. Choose a new reminder time.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task<InsightReminderChoice?> ChooseReminderAsync(Insight item,
+        Func<InsightReminderSchedule, Task<InsightReminderChoice?>>? chooseTime, CancellationToken token)
+    {
+        if (chooseTime == null || preferences == null || InsightTimeZoneEditor.Resolve(preferences.TimeZone) is not { } zone)
+        {
+            Message = "Check your Insights time zone in Delivery before choosing a reminder time.";
+            return null;
+        }
+
+        var schedule = new InsightReminderSchedule(item.ConfirmedDueAt, zone, () => Now);
+        if (!schedule.Options.Any(option => option.Available))
+        {
+            Message = "The deadline has passed. Refresh to see current items.";
+            return null;
+        }
+
+        var choice = await chooseTime(schedule);
+        Check(token);
+        return choice;
+    }
+
+    private bool IsStalePreview(Insight item, InsightPreview preview, InsightReminderChoice? choice)
+    {
+        return item.ExpiresAt <= Now || preview.ExpiresAt <= Now || choice?.At <= Now || Selected?.Data != item || !ShowActions;
+    }
+
+    private async Task ReviewActionAsync(string action, Func<InsightPreview, Task<bool>> review,
+        Func<InsightReminderSchedule, Task<InsightReminderChoice?>>? chooseTime, CancellationToken token)
+    {
+        if (!ShowActions || Selected?.Data is not { } item || !item.Actions.Contains(action) || !InScope(item))
+            return;
+
+        if (item.ExpiresAt <= Now)
+        {
+            Message = "This insight expired. Refresh to see current items.";
+            return;
+        }
+
+        InsightReminderChoice? choice = null;
+        if (action == "create_reminder" && status?.TimedReminders == true)
+        {
+            choice = await ChooseReminderAsync(item, chooseTime, token);
+            if (!IsReminderCurrent(choice, item))
                 return;
+        }
 
-            if (item.ExpiresAt <= Now)
-            {
-                Message = "This insight expired. Refresh to see current items.";
-                return;
-            }
+        InsightPreview preview;
+        if (choice == null)
+            preview = await client.PreviewAsync(item.Id, item.Revision, action, token);
+        else
+            preview = await client.PreviewReminderAsync(item.Id, item.Revision, choice.Timing,
+                choice.Timing == "custom" ? choice.At : null, token);
+        Check(token);
+        if (preview.ExpiresAt <= Now)
+        {
+            Message = "The preview expired. Review the action again.";
+            return;
+        }
 
-            InsightReminderChoice? choice = null;
-            if (action == "create_reminder" && status?.TimedReminders == true)
-            {
-                if (chooseTime == null || preferences == null || InsightTimeZoneEditor.Resolve(preferences.TimeZone) is not { } zone)
-                {
-                    Message = "Check your Insights time zone in Delivery before choosing a reminder time.";
-                    return;
-                }
+        if (!await review(preview))
+            return;
 
-                var schedule = new InsightReminderSchedule(item.ConfirmedDueAt, zone, () => Now);
-                if (!schedule.Options.Any(option => option.Available))
-                {
-                    Message = "The deadline has passed. Refresh to see current items.";
-                    return;
-                }
+        Check(token);
+        if (IsStalePreview(item, preview, choice))
+        {
+            Message = "This preview is outdated. Review the action again.";
+            return;
+        }
 
-                choice = await chooseTime(schedule);
-                Check(token);
-                if (choice == null || Selected?.Data != item || !ShowActions)
-                    return;
-
-                if (item.ExpiresAt <= Now || choice.At <= Now || choice.At > item.ConfirmedDueAt)
-                {
-                    Message = "This time is no longer available. Choose a new reminder time.";
-                    return;
-                }
-            }
-
-            InsightPreview preview;
-            if (choice == null)
-                preview = await client.PreviewAsync(item.Id, item.Revision, action, token);
-            else
-                preview = await client.PreviewReminderAsync(item.Id, item.Revision, choice.Timing,
-                    choice.Timing == "custom" ? choice.At : null, token);
-            Check(token);
-            if (preview.ExpiresAt <= Now)
-            {
-                Message = "The preview expired. Review the action again.";
-                return;
-            }
-
-            if (!await review(preview))
-                return;
-
-            Check(token);
-            if (item.ExpiresAt <= Now || preview.ExpiresAt <= Now || choice?.At <= Now || Selected?.Data != item || !ShowActions)
-            {
-                Message = "This preview is outdated. Review the action again.";
-                return;
-            }
-
-            await DispatchAsync(item, preview, token);
-        }, token);
+        await DispatchAsync(item, preview, token);
+    }
 
     private async Task DispatchAsync(Insight item, InsightPreview preview, CancellationToken token)
     {

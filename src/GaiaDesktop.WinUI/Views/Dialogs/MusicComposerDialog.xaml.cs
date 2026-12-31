@@ -244,42 +244,7 @@ public sealed partial class MusicComposerDialog : ContentDialog, IDisposable
             var file = await picker.PickSingleFileAsync();
             if (_closed || file == null) return;
 
-            var caps = _composer.Model.Capabilities;
-            var mime = file.FileType.ToLowerInvariant() switch
-            {
-                ".mp3" => "audio/mpeg",
-                ".wav" => "audio/wav",
-                _ => throw new InvalidDataException("Choose an instrumental MP3 or WAV."),
-            };
-
-            var token = _lifetime.Token;
-            var size = (await file.GetBasicPropertiesAsync()).Size;
-            if (size == 0 || size > (ulong)caps.MaxReferenceBytes)
-                throw new InvalidDataException($"Choose a nonempty recording up to {ChatMediaAttachment.DisplayBytes(caps.MaxReferenceBytes)}.");
-
-            var properties = await file.Properties.GetMusicPropertiesAsync();
-            if (!_composer.ValidDuration(properties.Duration.TotalSeconds))
-                throw new InvalidDataException($"Choose a track between {caps.MinReferenceSeconds} and {caps.MaxReferenceSeconds} seconds.");
-
-            using var stream = await file.OpenStreamForReadAsync();
-            if (_closed) return;
-            SetBusy("Uploading instrumental…");
-            var progress = new Progress<MediaUploadProgress>(step =>
-            {
-                if (_closed || Fields.IsEnabled) return;
-                Status.Text = step.Stage switch
-                {
-                    MediaUploadStage.Hashing => "Preparing instrumental…",
-                    MediaUploadStage.Finalizing => "Saving instrumental…",
-                    _ => $"Uploading instrumental… {step.ProcessedBytes * 100 / step.Size}%",
-                };
-            });
-
-            var uploaded = await _client.UploadClipAsync(stream, file.Name, mime, caps.MaxReferenceBytes, caps.UploadPartBytes, progress, token);
-            if (_closed) return;
-            if (!_composer.Accepts(uploaded)) throw new InvalidDataException("This recording does not meet the reference requirements.");
-
-            PickTrack(uploaded);
+            await UploadReferenceAsync(file);
         }
         catch (Exception ex)
         {
@@ -293,6 +258,47 @@ public sealed partial class MusicComposerDialog : ContentDialog, IDisposable
         {
             if (!_closed) SetBusy(null);
         }
+    }
+
+    private async Task UploadReferenceAsync(Windows.Storage.StorageFile file)
+    {
+        var caps = _composer.Model.Capabilities;
+        var mime = file.FileType.ToLowerInvariant() switch
+        {
+            ".mp3" => "audio/mpeg",
+            ".wav" => "audio/wav",
+            _ => throw new InvalidDataException("Choose an instrumental MP3 or WAV."),
+        };
+
+        var token = _lifetime.Token;
+        var size = (await file.GetBasicPropertiesAsync()).Size;
+        if (size == 0 || size > (ulong)caps.MaxReferenceBytes)
+            throw new InvalidDataException($"Choose a nonempty recording up to {ChatMediaAttachment.DisplayBytes(caps.MaxReferenceBytes)}.");
+
+        var properties = await file.Properties.GetMusicPropertiesAsync();
+        if (!_composer.ValidDuration(properties.Duration.TotalSeconds))
+            throw new InvalidDataException($"Choose a track between {caps.MinReferenceSeconds} and {caps.MaxReferenceSeconds} seconds.");
+
+        using var stream = await file.OpenStreamForReadAsync();
+        if (_closed) return;
+        SetBusy("Uploading instrumental…");
+        var progress = new Progress<MediaUploadProgress>(ReportUpload);
+        var uploaded = await _client.UploadClipAsync(stream, file.Name, mime, caps.MaxReferenceBytes, caps.UploadPartBytes, progress, token);
+        if (_closed) return;
+        if (!_composer.Accepts(uploaded)) throw new InvalidDataException("This recording does not meet the reference requirements.");
+
+        PickTrack(uploaded);
+    }
+
+    private void ReportUpload(MediaUploadProgress step)
+    {
+        if (_closed || Fields.IsEnabled) return;
+        Status.Text = step.Stage switch
+        {
+            MediaUploadStage.Hashing => "Preparing instrumental…",
+            MediaUploadStage.Finalizing => "Saving instrumental…",
+            _ => $"Uploading instrumental… {step.ProcessedBytes * 100 / step.Size}%",
+        };
     }
 
     private void RememberTrack(MediaDto track)
@@ -321,24 +327,7 @@ public sealed partial class MusicComposerDialog : ContentDialog, IDisposable
             var track = await _renders.RenderAsync(_composer.Build(), () => _closed);
             if (_closed) return;
 
-            _saved = track;
-            RememberTrack(track);
-            Fields.Visibility = Visibility.Collapsed;
-            Result.Visibility = Visibility.Visible;
-            Title = "Music details";
-            PrimaryButtonText = "Done";
-            CloseButtonText = "";
-            Revise.Visibility = Show(track.IsEditableMusic && track.GenerationModel == _composer.Model.Id && _composer.Model.Capabilities.Editing);
-            Details.Show(track);
-            if (Uri.TryCreate(track.SignedUrl, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0)
-            {
-                _preview = MediaSource.CreateFromUri(uri);
-                Preview.Source = _preview;
-            }
-            else
-            {
-                ReportError("The track was saved. Open Details in the library to play it.");
-            }
+            DisplayTrack(track);
         }
         catch (Exception ex)
         {
@@ -352,6 +341,28 @@ public sealed partial class MusicComposerDialog : ContentDialog, IDisposable
                 if (_saved == null) CloseButtonText = "Cancel";
                 SetBusy(null);
             }
+        }
+    }
+
+    private void DisplayTrack(MediaDto track)
+    {
+        _saved = track;
+        RememberTrack(track);
+        Fields.Visibility = Visibility.Collapsed;
+        Result.Visibility = Visibility.Visible;
+        Title = "Music details";
+        PrimaryButtonText = "Done";
+        CloseButtonText = "";
+        Revise.Visibility = Show(track.IsEditableMusic && track.GenerationModel == _composer.Model.Id && _composer.Model.Capabilities.Editing);
+        Details.Show(track);
+        if (Uri.TryCreate(track.SignedUrl, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0)
+        {
+            _preview = MediaSource.CreateFromUri(uri);
+            Preview.Source = _preview;
+        }
+        else
+        {
+            ReportError("The track was saved. Open Details in the library to play it.");
         }
     }
 

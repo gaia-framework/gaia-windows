@@ -77,16 +77,8 @@ public sealed partial class ActivityPage
             if (lines.Distinct(StringComparer.Ordinal).Count() != lines.Length)
                 return Valid(error, "Give each milestone a distinct name.");
 
-            if (date.Date is { } chosen)
-            {
-                var local = chosen.Date.Add(clock.Time);
-                if (TimeZoneInfo.Local.IsInvalidTime(local) || TimeZoneInfo.Local.IsAmbiguousTime(local))
-                    return Valid(error, "This time is skipped or repeated when clocks change. Choose another time.");
-
-                target = new DateTimeOffset(local);
-                if (target <= vm.Now)
-                    return Valid(error, "Choose a future date and time.");
-            }
+            if (!TrySetTarget(date, clock, error, out target))
+                return false;
 
             return Valid(error, ActivityPlanEditor.ValidateLines(milestones.Text, 50));
         }
@@ -101,6 +93,23 @@ public sealed partial class ActivityPage
 
         if (await ChangeAsync(reviewed, change))
             ShowLibrarySection(Objectives);
+    }
+
+    private bool TrySetTarget(CalendarDatePicker date, TimePicker clock, TextBlock error, out DateTimeOffset? target)
+    {
+        target = null;
+        if (date.Date is { } chosen)
+        {
+            var local = chosen.Date.Add(clock.Time);
+            if (TimeZoneInfo.Local.IsInvalidTime(local) || TimeZoneInfo.Local.IsAmbiguousTime(local))
+                return Valid(error, "This time is skipped or repeated when clocks change. Choose another time.");
+
+            target = new DateTimeOffset(local);
+            if (target <= vm.Now)
+                return Valid(error, "Choose a future date and time.");
+        }
+
+        return true;
     }
 
     private async void PlanNext(object sender, RoutedEventArgs args)

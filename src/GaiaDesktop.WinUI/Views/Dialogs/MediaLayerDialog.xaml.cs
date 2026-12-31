@@ -203,14 +203,7 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
                     await SaveEditsAsync();
                     break;
                 case "save":
-                    var svg = message.GetProperty("svg").GetString();
-                    if (svg == null || svg.Length > MaxSvgChars) throw new InvalidDataException("Unsupported layer document.");
-                    var draftJson = JsonSerializer.Serialize(new { svg, edits = message.GetProperty("edits") });
-                    await SaveDraft(draftJson);
-                    if (_closed) return;
-                    await Editor.ExecuteScriptAsync("window.gaiaLayers.saved()");
-                    _saving = false;
-                    if (!_closed) UpdateDraftStatus();
+                    await SaveMessageAsync(message);
                     break;
                 case "original":
                     ShowOriginal(true);
@@ -235,6 +228,18 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
                 await Editor.ExecuteScriptAsync("window.gaiaLayers.saveFailed()");
             }
         }
+    }
+
+    private async Task SaveMessageAsync(JsonElement message)
+    {
+        var svg = message.GetProperty("svg").GetString();
+        if (svg == null || svg.Length > MaxSvgChars) throw new InvalidDataException("Unsupported layer document.");
+        var draftJson = JsonSerializer.Serialize(new { svg, edits = message.GetProperty("edits") });
+        await SaveDraft(draftJson);
+        if (_closed) return;
+        await Editor.ExecuteScriptAsync("window.gaiaLayers.saved()");
+        _saving = false;
+        if (!_closed) UpdateDraftStatus();
     }
 
     private async Task SaveDraft(string json)
@@ -325,18 +330,7 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
                 return;
             }
 
-            // Never turn a missing or expired chat document into a new billable extraction.
-            LayerDocumentRequest request;
-
-            if (_documentId != null)
-                request = new(_media.Id) { LayerDocumentId = _documentId };
-            else if (!_draftAvailable && ModelPicker.SelectedItem is LayerSource source)
-            {
-                SetStatus("Preparing editable layers…");
-                request = source.Request(_media.Id, Prompt.Text, EditableText.IsChecked ?? false);
-            }
-            else
-                throw new InvalidDataException("Saved edits are unavailable. Reopen the editor to prepare layers.");
+            var request = LayerRequest();
 
             var client = App.Current.ServiceHost.Services.GetRequiredService<MediaCreationClient>();
             var svg = await client.PrepareLayerDocumentAsync(request, _lifetime.Token);
@@ -360,6 +354,19 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
                 else IsPrimaryButtonEnabled = true;
             }
         }
+    }
+
+    private LayerDocumentRequest LayerRequest()
+    {
+        // Never turn a missing or expired chat document into a new billable extraction.
+        if (_documentId != null) return new(_media.Id) { LayerDocumentId = _documentId };
+        if (!_draftAvailable && ModelPicker.SelectedItem is LayerSource source)
+        {
+            SetStatus("Preparing editable layers…");
+            return source.Request(_media.Id, Prompt.Text, EditableText.IsChecked ?? false);
+        }
+
+        throw new InvalidDataException("Saved edits are unavailable. Reopen the editor to prepare layers.");
     }
 
     private async void PrimaryClicked(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -439,17 +446,19 @@ public sealed partial class MediaLayerDialog : ContentDialog, IDisposable
         }
 
         // A modal Windows picker must run after WebView2 finishes dispatching its callback.
-        if (!DispatcherQueue.TryEnqueue(async () =>
-        {
-            if (_closed) return;
-            try
-            {
-                var saved = await PickAndExportAsync(format, data);
-                FinishExport(saved ? $"Exported {format.ToUpperInvariant()}." : "");
-            }
-            catch (Exception ex) { FinishExport(ex.Message); }
-        }))
+        if (!DispatcherQueue.TryEnqueue(async () => await ExportAsync(format, data)))
             FinishExport("Could not open the save dialog. Try again.");
+    }
+
+    private async Task ExportAsync(string format, string data)
+    {
+        if (_closed) return;
+        try
+        {
+            var saved = await PickAndExportAsync(format, data);
+            FinishExport(saved ? $"Exported {format.ToUpperInvariant()}." : "");
+        }
+        catch (Exception ex) { FinishExport(ex.Message); }
     }
 
     private void FinishExport(string status)

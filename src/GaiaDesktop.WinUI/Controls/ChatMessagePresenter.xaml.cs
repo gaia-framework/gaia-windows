@@ -298,14 +298,7 @@ namespace GaiaDesktop.WinUI.Controls
 
             var canShowActions = Message?.CanShowTextActions == true;
             var canInspect = IsAssistant && _inspector?.Valid == true && !string.IsNullOrWhiteSpace(Message?.SourceRunId);
-            ActionBar.Visibility = IsAssistant && (canShowActions || canInspect) ? Visibility.Visible : Visibility.Collapsed;
-            CopyButton.Visibility = UseAsPromptButton.Visibility = ContextCopy.Visibility = ContextPrompt.Visibility =
-                canShowActions ? Visibility.Visible : Visibility.Collapsed;
-            UserActionsButton.Visibility = !IsAssistant && canShowActions ? Visibility.Visible : Visibility.Collapsed;
-            // This is the user row's keyboard entry point. GotFocus bubbles to the item container
-            // and reveals it synchronously; gating TabStop on hover would make it unreachable.
-            UserActionsButton.IsTabStop = !IsAssistant && canShowActions;
-            InspectButton.Visibility = ContextInspect.Visibility = canInspect ? Visibility.Visible : Visibility.Collapsed;
+            UpdateActionVisibility(canShowActions, canInspect);
 
             ContextSources.Visibility = IsAssistant && Message?.HasWebSources == true ? Visibility.Visible : Visibility.Collapsed;
             ContextReadAloudButton.Visibility = IsAssistant && Message?.CanReadAloud == true
@@ -315,6 +308,18 @@ namespace GaiaDesktop.WinUI.Controls
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
+            UpdateActionFocus();
+
+            if (_itemContainer != null)
+            {
+                _itemContainer.ContextFlyout = canShowActions || canInspect ? MessageCommandsFlyout : null;
+            }
+
+            UpdateReadAloudPresentation();
+        }
+
+        private void UpdateActionFocus()
+        {
             var actionsRevealed = IsAssistant || _isPointerInside || _hasKeyboardFocus || _isTouchRevealed;
             // Opacity affects only this same-row affordance; it never reserves vertical space.
             UserActionsButton.Opacity = actionsRevealed ? 1 : 0;
@@ -324,13 +329,18 @@ namespace GaiaDesktop.WinUI.Controls
             CopyButton.IsTabStop = actionsRevealed;
             ReadAloudButton.IsTabStop = actionsRevealed && IsAssistant;
             UseAsPromptButton.IsTabStop = actionsRevealed;
+        }
 
-            if (_itemContainer != null)
-            {
-                _itemContainer.ContextFlyout = canShowActions || canInspect ? MessageCommandsFlyout : null;
-            }
-
-            UpdateReadAloudPresentation();
+        private void UpdateActionVisibility(bool canShowActions, bool canInspect)
+        {
+            ActionBar.Visibility = IsAssistant && (canShowActions || canInspect) ? Visibility.Visible : Visibility.Collapsed;
+            CopyButton.Visibility = UseAsPromptButton.Visibility = ContextCopy.Visibility = ContextPrompt.Visibility =
+                canShowActions ? Visibility.Visible : Visibility.Collapsed;
+            UserActionsButton.Visibility = !IsAssistant && canShowActions ? Visibility.Visible : Visibility.Collapsed;
+            // This is the user row's keyboard entry point. GotFocus bubbles to the item container
+            // and reveals it synchronously; gating TabStop on hover would make it unreachable.
+            UserActionsButton.IsTabStop = !IsAssistant && canShowActions;
+            InspectButton.Visibility = ContextInspect.Visibility = canInspect ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void UpdateReadAloudPresentation()

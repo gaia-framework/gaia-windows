@@ -92,30 +92,7 @@ internal sealed partial class IdentityPageSmoke
                 revised.Goals.Single(g => g.Id == id).TargetAt == goal.TargetAt, "Goal did not replan after checkoff.");
             Trace("Checking off the first milestone moved the latest safe start forward and preserved the target.");
 
-            if (vm.Continuity!.Evaluation is { } report)
-            {
-                var feedback = Desc<TextBlock>(pane).First(text => text.Text == report.Label);
-                feedback.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1 });
-                await Shot(surface, "feedback.png");
-                Trace("Rendered the live feedback summary.");
-            }
-
-            var choice = (ComboBox)pane.FindName("BriefingChoice");
-            var save = (Button)pane.FindName("SaveBriefing");
-            if (vm.Continuity.Briefings?.CanEnable ?? false)
-            {
-                previous = vm.Continuity;
-                choice.SelectedIndex = choice.SelectedIndex == 2 ? 1 : 2;
-                await Until(() => save.IsEnabled);
-                choice.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5 });
-                await Shot(surface, "briefings.png");
-                Invoke(save);
-                await Until(() => !vm.Busy && vm.Continuity != previous);
-                var updated = await client.GetContinuityAsync();
-                Require((updated.SpokenBriefings ?? false) && updated.BriefingLength == (choice.SelectedIndex == 2 ? "detailed" : "brief"),
-                    "Spoken briefing settings were not saved.");
-                Trace("Verified a spoken briefing preference through WinUI and the SDK.");
-            }
+            await VerifyBriefingPreferencesAsync(vm, pane, surface, client);
 
             if (initial.TimeZone != null)
             {
@@ -132,24 +109,59 @@ internal sealed partial class IdentityPageSmoke
         }
         finally
         {
-            var state = await client.GetContinuityAsync();
-            var temporary = state.Goals.FirstOrDefault(g => g.Title == title);
-            if (temporary != null)
-                state = await client.DeleteGoalAsync(state.Revision, temporary.Id);
-            if (initial.WorkSchedule != null && (!initial.WorkSchedule.SequenceEqual(state.WorkSchedule!) ||
-                initial.TimeZone != state.TimeZone))
-                state = await client.UpdateLearningAsync(state.Revision, new()
-                {
-                    WorkSchedule = initial.WorkSchedule,
-                    TimeZone = initial.TimeZone
-                });
-            if (state.SpokenBriefings != initial.SpokenBriefings || state.BriefingLength != initial.BriefingLength)
-                await client.UpdateLearningAsync(state.Revision, new()
-                {
-                    SpokenBriefings = initial.SpokenBriefings,
-                    BriefingLength = initial.BriefingLength
-                });
-            Trace("Removed the rehearsal goal and restored working hours and spoken briefing options.");
+            await RestorePlanningSettingsAsync(client, initial, title);
+        }
+    }
+
+    private static async Task RestorePlanningSettingsAsync(InsightsClient client, InsightContinuity initial, string title)
+    {
+        var state = await client.GetContinuityAsync();
+        var temporary = state.Goals.FirstOrDefault(g => g.Title == title);
+        if (temporary != null)
+            state = await client.DeleteGoalAsync(state.Revision, temporary.Id);
+        if (initial.WorkSchedule != null && (!initial.WorkSchedule.SequenceEqual(state.WorkSchedule!) ||
+            initial.TimeZone != state.TimeZone))
+            state = await client.UpdateLearningAsync(state.Revision, new()
+            {
+                WorkSchedule = initial.WorkSchedule,
+                TimeZone = initial.TimeZone
+            });
+        if (state.SpokenBriefings != initial.SpokenBriefings || state.BriefingLength != initial.BriefingLength)
+            await client.UpdateLearningAsync(state.Revision, new()
+            {
+                SpokenBriefings = initial.SpokenBriefings,
+                BriefingLength = initial.BriefingLength
+            });
+        Trace("Removed the rehearsal goal and restored working hours and spoken briefing options.");
+    }
+
+    private static async Task VerifyBriefingPreferencesAsync(InsightsViewModel vm, InsightContinuityView pane, Grid surface,
+        InsightsClient client)
+    {
+        var continuity = vm.Continuity ?? throw new InvalidOperationException("Briefing context is missing.");
+        if (continuity.Evaluation is { } report)
+        {
+            var feedback = Desc<TextBlock>(pane).First(text => text.Text == report.Label);
+            feedback.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1 });
+            await Shot(surface, "feedback.png");
+            Trace("Rendered the live feedback summary.");
+        }
+
+        var choice = (ComboBox)pane.FindName("BriefingChoice");
+        var save = (Button)pane.FindName("SaveBriefing");
+        if (vm.Continuity?.Briefings?.CanEnable ?? false)
+        {
+            var previous = vm.Continuity;
+            choice.SelectedIndex = choice.SelectedIndex == 2 ? 1 : 2;
+            await Until(() => save.IsEnabled);
+            choice.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5 });
+            await Shot(surface, "briefings.png");
+            Invoke(save);
+            await Until(() => !vm.Busy && vm.Continuity != previous);
+            var updated = await client.GetContinuityAsync();
+            Require((updated.SpokenBriefings ?? false) && updated.BriefingLength == (choice.SelectedIndex == 2 ? "detailed" : "brief"),
+                "Spoken briefing settings were not saved.");
+            Trace("Verified a spoken briefing preference through WinUI and the SDK.");
         }
     }
 

@@ -107,27 +107,9 @@ public sealed partial class MarkdownRenderer
             }
             else if (ReferenceEquals(Blocks.ItemsSource, _preview.Chunks) && _preview.Chunks.Count > 1)
             {
-                var previous = _streamFit;
-                if (previous.Revision != _preview.Revision || (limit > _measuredLimit && previous.Width >= _measuredLimit))
-                    previous = default;
-                if (previous.MeasuredLength == _preview.Snapshot.Length ||
-                    (previous.CompletedChunks > 0 && previous.CompletedWidth >= limit))
+                measuredPreview = await UpdatePreviewWidthAsync(font, limit, request.Token);
+                if (!measuredPreview)
                     return;
-
-                // Completed chunks never change during an append. The open tail may grow or split.
-                var suffix = new string[_preview.Chunks.Count - previous.CompletedChunks];
-                for (int index = 0; index < suffix.Length; index++)
-                    suffix[index] = _preview.Chunks[previous.CompletedChunks + index];
-                int revision = _preview.Revision;
-                int length = _preview.Snapshot.Length;
-                var fit = await Task.Run(() => MeasureStream(suffix, previous, revision, length, font, limit, request.Token), request.Token);
-                if (request.IsCancellationRequested || !ReferenceEquals(Blocks.ItemsSource, _preview.Chunks) ||
-                    revision != _preview.Revision)
-                    return;
-
-                _streamFit = fit;
-                _measuredLimit = limit;
-                measuredPreview = true;
             }
             else
             {
@@ -146,15 +128,44 @@ public sealed partial class MarkdownRenderer
         }
         finally
         {
-            if (ReferenceEquals(_widthRequest, request))
-            {
-                _widthRequest = null;
-                // Finish newer snapshots that arrived while measuring an earlier suffix.
-                if (measuredPreview && _streamFit.MeasuredLength < _preview.Snapshot.Length &&
-                    _streamFit.CompletedWidth < _availableWidth)
-                    QueueContentWidth();
-            }
+            FinishWidthRequest(request, measuredPreview);
         }
+    }
+
+    private void FinishWidthRequest(CancellationTokenSource request, bool measuredPreview)
+    {
+        if (!ReferenceEquals(_widthRequest, request)) return;
+
+        _widthRequest = null;
+        // Finish newer snapshots that arrived while measuring an earlier suffix.
+        if (measuredPreview && _streamFit.MeasuredLength < _preview.Snapshot.Length &&
+            _streamFit.CompletedWidth < _availableWidth)
+            QueueContentWidth();
+    }
+
+    private async Task<bool> UpdatePreviewWidthAsync(MarkdownWidthFont font, double limit, CancellationToken token)
+    {
+        var previous = _streamFit;
+        if (previous.Revision != _preview.Revision || (limit > _measuredLimit && previous.Width >= _measuredLimit))
+            previous = default;
+        if (previous.MeasuredLength == _preview.Snapshot.Length ||
+            (previous.CompletedChunks > 0 && previous.CompletedWidth >= limit))
+            return false;
+
+        // Completed chunks never change during an append. The open tail may grow or split.
+        var suffix = new string[_preview.Chunks.Count - previous.CompletedChunks];
+        for (int index = 0; index < suffix.Length; index++)
+            suffix[index] = _preview.Chunks[previous.CompletedChunks + index];
+        int revision = _preview.Revision;
+        int length = _preview.Snapshot.Length;
+        var fit = await Task.Run(() => MeasureStream(suffix, previous, revision, length, font, limit, token), token);
+        if (token.IsCancellationRequested || !ReferenceEquals(Blocks.ItemsSource, _preview.Chunks) ||
+            revision != _preview.Revision)
+            return false;
+
+        _streamFit = fit;
+        _measuredLimit = limit;
+        return true;
     }
 
     private static MarkdownIntrinsicWidth? MeasureDocument(IReadOnlyList<MarkdownDisplayBlock> blocks,

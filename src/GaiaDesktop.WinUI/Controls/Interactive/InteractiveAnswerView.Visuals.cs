@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using GaiaDesktop.Shared.Models.Chat.Interactive;
@@ -24,30 +25,56 @@ public sealed partial class InteractiveAnswerView
     private static bool TryNumber(string text, out double number) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && double.IsFinite(number);
 
-    private StackPanel Chart(AnswerNode node)
-    {
-        var chart = Stack(8);
-        var plot = new Canvas { Width = node.Kind == "pie" ? 180 : 384, Height = 180 };
-        var frame = new Viewbox { Child = plot, MaxHeight = 192, Stretch = Stretch.Uniform };
-        var note = Text("", 13);
-        var caption = Text("", 13);
-        chart.Children.Add(caption);
-        var legend = Row();
-        var detail = Feedback();
-        chart.Children.Add(frame);
-        chart.Children.Add(note);
-        chart.Children.Add(legend);
-        chart.Children.Add(detail);
-        int selected = -1;
-        var current = node;
+    private StackPanel Chart(AnswerNode node) => new AnswerChart(node).Build(this);
 
-        void Draw()
+    private sealed class AnswerChart(AnswerNode node)
+    {
+        private readonly Canvas plot = new() { Width = node.Kind == "pie" ? 180 : 384, Height = 180 };
+        private readonly Viewbox frame = new() { MaxHeight = 192, Stretch = Stretch.Uniform };
+        private readonly TextBlock note = Text("", 13);
+        private readonly TextBlock caption = Text("", 13);
+        private readonly Panel legend = Row();
+        private readonly TextBlock detail = Feedback();
+        private int selected = -1;
+        private AnswerNode current = node;
+
+        public StackPanel Build(InteractiveAnswerView owner)
+        {
+            var chart = Stack(8);
+            frame.Child = plot;
+            chart.Children.Add(caption);
+            chart.Children.Add(frame);
+            chart.Children.Add(note);
+            chart.Children.Add(legend);
+            chart.Children.Add(detail);
+
+            for (int i = 0; i < current.Items.Length; i++)
+            {
+                int index = i;
+                legend.Children.Add(Button("", () => Pick(index)));
+            }
+
+            owner.Watch(current, n =>
+            {
+                current = n;
+                Draw();
+            });
+            return chart;
+        }
+
+        private void Pick(int index)
+        {
+            selected = selected == index ? -1 : index;
+            Draw();
+        }
+
+        private void Draw()
         {
             plot.Children.Clear();
             caption.Visibility = Show(current.Value.Length > 16);
             caption.Text = current.Value;
             var amounts = current.Items.Select(i => TryNumber(i.Value, out double value) ? value : double.NaN).ToArray();
-            bool pie = node.Kind == "pie";
+            bool pie = current.Kind == "pie";
             bool valid = amounts.All(double.IsFinite) && (!pie || amounts.All(v => v >= 0) && amounts.Any(v => v > 0));
             note.Text = valid ? "" : "Chart unavailable for these values.";
             frame.Visibility = Show(valid);
@@ -55,68 +82,27 @@ public sealed partial class InteractiveAnswerView
             detail.Visibility = Show(selected >= 0);
             var scale = Math.Max(amounts.Max(Math.Abs), double.Epsilon);
             var values = amounts.Select(v => v / scale).ToArray();
-            double peak = Math.Max(0, values.Max());
-            double floor = Math.Min(0, values.Min());
-            double total = values.Sum();
+            var scaleData = new ChartScale(values);
+            if (valid && !pie) DrawAxes(scaleData);
+            DrawMarks(values, scaleData, pie, valid);
+        }
+
+        private void DrawMarks(double[] values, ChartScale scaleData, bool pie, bool valid)
+        {
             double angle = -Math.PI / 2;
-            double step = 360.0 / amounts.Length;
-            double Y(double amount) => 12 + (peak - amount) * 152 / Math.Max(double.Epsilon, peak - floor);
-            Point PointAt(int i) => new(12 + (i + 0.5) * step, Y(values[i]));
-
-            if (valid && !pie)
-            {
-                plot.Children.Add(new Line { X1 = 8, X2 = 376, Y1 = Y(0), Y2 = Y(0), Stroke = new SolidColorBrush(Colors.Gray) });
-                if (node.Kind == "line")
-                {
-                    var path = new Polyline { Stroke = new SolidColorBrush(Palette[0]), StrokeThickness = 2.5 };
-                    for (int i = 0; i < values.Length; i++) path.Points.Add(PointAt(i));
-                    plot.Children.Add(path);
-                }
-            }
-
             for (int i = 0; i < values.Length; i++)
             {
-                int index = i;
-                var item = current.Items[i];
                 var color = new SolidColorBrush(Palette[i % Palette.Length]);
-                string unit = current.Value.Length is > 0 and <= 16 ? current.Value : "";
-                var label = Join(item.Label, $"{item.Value} {unit}".Trim());
-                if (pie && valid) label += $" ({values[i] / total:P1})";
-                var legendItem = (Button)legend.Children[i];
-                legendItem.Content = Text(label, 13, selected == i);
-                AutomationProperties.SetName(legendItem, label);
-                AutomationProperties.SetHelpText(legendItem, selected == i ? "Hide details" : "Show details");
-                legendItem.BorderBrush = color;
-                legendItem.BorderThickness = new Thickness(4, 1, 1, 1);
-                if (selected == i) detail.Text = Join(label, item.Detail);
-                if (!valid) continue;
-                Shape mark;
-                if (pie)
-                {
-                    if (values[i] <= 0) continue;
-                    var sweep = 2 * Math.PI * values[i] / total;
-                    var sector = new Polygon { Fill = color };
-                    static Point Arc(double a, double radius) => new(90 + radius * Math.Cos(a), 90 + radius * Math.Sin(a));
-                    int steps = Math.Max(2, (int)Math.Ceiling(70 * sweep));
-                    for (int p = 0; p <= steps; p++) sector.Points.Add(Arc(angle + p * sweep / steps, selected == i ? 90 : 84));
-                    for (int p = steps; p >= 0; p--) sector.Points.Add(Arc(angle + p * sweep / steps, 50));
-                    mark = sector;
-                    angle += sweep;
-                }
-                else if (node.Kind == "bars")
-                {
-                    mark = new Rectangle { Fill = color, Width = step * .76, Height = Math.Abs(Y(0) - Y(values[i])), RadiusX = 3, RadiusY = 3 };
-                    Canvas.SetLeft(mark, PointAt(i).X - mark.Width / 2);
-                    Canvas.SetTop(mark, Math.Min(Y(0), Y(values[i])));
-                }
-                else
-                {
-                    double size = selected == i ? 16 : 10;
-                    mark = new Ellipse { Fill = color, Width = size, Height = size };
-                    Canvas.SetLeft(mark, PointAt(i).X - size / 2);
-                    Canvas.SetTop(mark, Y(values[i]) - size / 2);
-                }
+                string label = UpdateLegend(i, color, pie && valid ? values[i] / scaleData.Total : null);
+                if (!valid || (pie && values[i] <= 0)) continue;
 
+                Shape mark = current.Kind switch
+                {
+                    "pie" => Sector(i, color, 2 * Math.PI * values[i] / scaleData.Total, ref angle),
+                    "bars" => Bar(i, color, scaleData),
+                    _ => Dot(i, color, scaleData)
+                };
+                int index = i;
                 mark.Opacity = selected == -1 || selected == i ? 1 : .55;
                 ToolTipService.SetToolTip(mark, label);
                 mark.Tapped += (_, _) => Pick(index);
@@ -124,24 +110,76 @@ public sealed partial class InteractiveAnswerView
             }
         }
 
-        void Pick(int index)
+        private string UpdateLegend(int i, SolidColorBrush color, double? fraction)
         {
-            selected = selected == index ? -1 : index;
-            Draw();
+            var item = current.Items[i];
+            string unit = current.Value.Length is > 0 and <= 16 ? current.Value : "";
+            var label = Join(item.Label, $"{item.Value} {unit}".Trim());
+            if (fraction.HasValue) label += $" ({fraction.Value:P1})";
+            var legendItem = (Button)legend.Children[i];
+            legendItem.Content = Text(label, 13, selected == i);
+            AutomationProperties.SetName(legendItem, label);
+            AutomationProperties.SetHelpText(legendItem, selected == i ? "Hide details" : "Show details");
+            legendItem.BorderBrush = color;
+            legendItem.BorderThickness = new Thickness(4, 1, 1, 1);
+            if (selected == i) detail.Text = Join(label, item.Detail);
+            return label;
         }
 
-        for (int i = 0; i < node.Items.Length; i++)
+        private sealed class ChartScale(double[] values)
         {
-            int index = i;
-            legend.Children.Add(Button("", () => Pick(index)));
+            private readonly double peak = Math.Max(0, values.Max());
+            private readonly double floor = Math.Min(0, values.Min());
+            public double Total { get; } = values.Sum();
+            public double Step { get; } = 360.0 / values.Length;
+            public double Y(double amount) => 12 + (peak - amount) * 152 / Math.Max(double.Epsilon, peak - floor);
+            public double YAt(int i) => Y(values[i]);
+            public Point PointAt(int i) => new(12 + (i + 0.5) * Step, YAt(i));
         }
 
-        Watch(node, n =>
+        private void DrawAxes(ChartScale scale)
         {
-            current = n;
-            Draw();
-        });
-        return chart;
+            plot.Children.Add(new Line { X1 = 8, X2 = 376, Y1 = scale.Y(0), Y2 = scale.Y(0), Stroke = new SolidColorBrush(Colors.Gray) });
+            if (current.Kind == "line")
+            {
+                var path = new Polyline { Stroke = new SolidColorBrush(Palette[0]), StrokeThickness = 2.5 };
+                for (int i = 0; i < current.Items.Length; i++) path.Points.Add(scale.PointAt(i));
+                plot.Children.Add(path);
+            }
+        }
+
+        private Polygon Sector(int i, SolidColorBrush color, double sweep, ref double angle)
+        {
+            var sector = new Polygon { Fill = color };
+            static Point Arc(double a, double radius) => new(90 + radius * Math.Cos(a), 90 + radius * Math.Sin(a));
+            int steps = Math.Max(2, (int)Math.Ceiling(70 * sweep));
+            for (int p = 0; p <= steps; p++) sector.Points.Add(Arc(angle + p * sweep / steps, selected == i ? 90 : 84));
+            for (int p = steps; p >= 0; p--) sector.Points.Add(Arc(angle + p * sweep / steps, 50));
+            angle += sweep;
+            return sector;
+        }
+
+        private static Rectangle Bar(int i, SolidColorBrush color, ChartScale scale)
+        {
+            var y = scale.YAt(i);
+            var mark = new Rectangle
+            {
+                Fill = color, Width = scale.Step * .76, Height = Math.Abs(scale.Y(0) - y), RadiusX = 3, RadiusY = 3
+            };
+            Canvas.SetLeft(mark, scale.PointAt(i).X - mark.Width / 2);
+            Canvas.SetTop(mark, Math.Min(scale.Y(0), y));
+            return mark;
+        }
+
+        private Ellipse Dot(int i, SolidColorBrush color, ChartScale scale)
+        {
+            double size = selected == i ? 16 : 10;
+            var mark = new Ellipse { Fill = color, Width = size, Height = size };
+            var y = scale.YAt(i);
+            Canvas.SetLeft(mark, scale.PointAt(i).X - size / 2);
+            Canvas.SetTop(mark, y - size / 2);
+            return mark;
+        }
     }
 
     private StackPanel Steps(AnswerNode node)
@@ -198,17 +236,40 @@ public sealed partial class InteractiveAnswerView
         return label.Length == 0 ? index + 1 : Array.FindIndex(node.Items, item => item.Label == label);
     }
 
-    private StackPanel Table(AnswerNode node)
-    {
-        var stack = Stack();
-        var filter = new TextBox { PlaceholderText = "Filter rows", MaxLength = 180 };
-        var results = Feedback();
-        var grid = new Grid { RowSpacing = 7, ColumnSpacing = 10 };
-        var current = node;
-        int sort = -1;
-        bool descending = false;
+    private StackPanel Table(AnswerNode node) => new AnswerTable(node).Build(this);
 
-        void Draw()
+    private sealed class AnswerTable(AnswerNode node)
+    {
+        private readonly TextBox filter = new() { PlaceholderText = "Filter rows", MaxLength = 180 };
+        private readonly TextBlock results = Feedback();
+        private readonly Grid grid = new() { RowSpacing = 7, ColumnSpacing = 10 };
+        private AnswerNode current = node;
+        private int sort = -1;
+        private bool descending;
+
+        public StackPanel Build(InteractiveAnswerView owner)
+        {
+            var stack = Stack();
+            owner.Watch(current, n =>
+            {
+                current = n;
+                AutomationProperties.SetName(filter, Join("Filter rows", n.Label.Contains('|') ? owner.Document.Title : n.Label));
+                Draw();
+            });
+            filter.TextChanged += (_, _) => Draw();
+            stack.Children.Add(filter);
+            stack.Children.Add(results);
+            var scroll = new ScrollViewer
+            {
+                Content = grid, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            scroll.SizeChanged += (_, args) => grid.Width = Math.Max(args.NewSize.Width, grid.ColumnDefinitions.Count * 100 - 10);
+            stack.Children.Add(scroll);
+            return stack;
+        }
+
+        private void Draw()
         {
             var custom = (current.Value.Length == 0 && current.Label.Contains('|') ? current.Label : current.Value).Split('|');
             bool extended = custom.Length is > 3 and <= 8 && current.Items.All(i => i.Detail.Split('|').Length == custom.Length - 2);
@@ -219,22 +280,38 @@ public sealed partial class InteractiveAnswerView
                 width = 3;
             else
                 width = 2;
-            string[] defaults = ["Item", "Value", "Details"];
-            var rows = current.Items.Select(i => extended ? new[] { i.Label, i.Value }.Concat(i.Detail.Split('|')).ToArray()
+            var rows = FilterRows(extended);
+            if (sort >= width) sort = -1;
+            if (sort >= 0) SortRows(rows);
+            EnsureHeaders(width);
+            var labels = UpdateHeaders(width, custom, rows.Count);
+            DisplayRows(rows, labels);
+
+            results.Text = rows.Count == 0 ? "No matching rows. Clear the filter to see all rows." :
+                $"{rows.Count} of {current.Items.Length} rows";
+            results.Visibility = Show(filter.Text.Trim().Length > 0);
+        }
+
+        private List<string[]> FilterRows(bool extended)
+        {
+            return current.Items.Select(i => extended ? new[] { i.Label, i.Value }.Concat(i.Detail.Split('|')).ToArray()
                 : [i.Label, i.Value, i.Detail]).Where(row => row.Any(cell =>
                     cell.Contains(filter.Text.Trim(), StringComparison.CurrentCultureIgnoreCase))).ToList();
-            if (sort >= width) sort = -1;
-            if (sort >= 0)
-            {
-                bool numeric = rows.All(row => TryNumber(row[sort], out _));
-                rows.Sort((a, b) =>
-                {
-                    int order = numeric && TryNumber(a[sort], out double x) && TryNumber(b[sort], out double y)
-                        ? x.CompareTo(y) : StringComparer.CurrentCultureIgnoreCase.Compare(a[sort], b[sort]);
-                    return descending ? -order : order;
-                });
-            }
+        }
 
+        private void SortRows(List<string[]> rows)
+        {
+            bool numeric = rows.All(row => TryNumber(row[sort], out _));
+            rows.Sort((a, b) =>
+            {
+                int order = numeric && TryNumber(a[sort], out double x) && TryNumber(b[sort], out double y)
+                    ? x.CompareTo(y) : StringComparer.CurrentCultureIgnoreCase.Compare(a[sort], b[sort]);
+                return descending ? -order : order;
+            });
+        }
+
+        private void EnsureHeaders(int width)
+        {
             // Keep the actual header buttons mounted so keyboard focus survives sorting.
             if (grid.ColumnDefinitions.Count != width)
             {
@@ -254,27 +331,40 @@ public sealed partial class InteractiveAnswerView
                     grid.Children.Add(header);
                 }
             }
+        }
 
+        private string[] UpdateHeaders(int width, string[] custom, int rowCount)
+        {
+            string[] defaults = ["Item", "Value", "Details"];
             while (grid.Children.Count > width) grid.Children.RemoveAt(grid.Children.Count - 1);
             grid.RowDefinitions.Clear();
-            for (int r = 0; r <= rows.Count; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int r = 0; r <= rowCount; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var labels = new string[width];
             for (int c = 0; c < width; c++)
             {
                 var label = labels[c] = c < custom.Length && custom[c].Trim().Length > 0 ? custom[c].Trim() : defaults[Math.Min(c, 2)];
                 var header = (Button)grid.Children[c];
-                var sortArrow = descending ? " ↓" : " ↑";
-                header.Content = Text(label + (sort != c ? "" : sortArrow));
-                var action = sort == c && !descending ? "Sort descending" : "Sort ascending";
-                var sortDirection = descending ? "Sorted descending" : "Sorted ascending";
-                AutomationProperties.SetName(header, Join(label, sort != c ? "" : sortDirection));
-                AutomationProperties.SetHelpText(header, action);
-                ToolTipService.SetToolTip(header, action);
+                LabelHeader(header, label, c);
             }
+            return labels;
+        }
 
+        private void LabelHeader(Button header, string label, int c)
+        {
+            var sortArrow = descending ? " ↓" : " ↑";
+            header.Content = Text(label + (sort != c ? "" : sortArrow));
+            var action = sort == c && !descending ? "Sort descending" : "Sort ascending";
+            var sortDirection = descending ? "Sorted descending" : "Sorted ascending";
+            AutomationProperties.SetName(header, Join(label, sort != c ? "" : sortDirection));
+            AutomationProperties.SetHelpText(header, action);
+            ToolTipService.SetToolTip(header, action);
+        }
+
+        private void DisplayRows(List<string[]> rows, string[] labels)
+        {
             for (int r = 0; r < rows.Count; r++)
             {
-                for (int c = 0; c < width; c++)
+                for (int c = 0; c < labels.Length; c++)
                 {
                     var cell = Text(rows[r][c], 14, c == 0);
                     AutomationProperties.SetName(cell, Join(labels[c], rows[r][c]));
@@ -283,28 +373,6 @@ public sealed partial class InteractiveAnswerView
                     grid.Children.Add(cell);
                 }
             }
-
-            results.Text = rows.Count == 0 ? "No matching rows. Clear the filter to see all rows." :
-                $"{rows.Count} of {current.Items.Length} rows";
-            results.Visibility = Show(filter.Text.Trim().Length > 0);
         }
-
-        Watch(node, n =>
-        {
-            current = n;
-            AutomationProperties.SetName(filter, Join("Filter rows", n.Label.Contains('|') ? Document.Title : n.Label));
-            Draw();
-        });
-        filter.TextChanged += (_, _) => Draw();
-        stack.Children.Add(filter);
-        stack.Children.Add(results);
-        var scroll = new ScrollViewer
-        {
-            Content = grid, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
-        scroll.SizeChanged += (_, args) => grid.Width = Math.Max(args.NewSize.Width, grid.ColumnDefinitions.Count * 100 - 10);
-        stack.Children.Add(scroll);
-        return stack;
     }
 }

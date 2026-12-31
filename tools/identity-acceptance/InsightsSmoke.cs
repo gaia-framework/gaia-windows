@@ -92,6 +92,12 @@ internal sealed partial class IdentityPageSmoke
             await VerifyControlsAsync(window, frame, page, vm, client, saved);
             return;
         }
+        await VerifyInboxAsync(window, frame, surface, page, vm, client, saved);
+    }
+
+    private async Task VerifyInboxAsync(Window window, Frame frame, Grid surface, InsightsPage page,
+        InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         Require(Desc<TextBlock>(page).Any(text => text.Text == vm.DeliverySummary && text.ActualHeight > 0),
             "Inbox is missing the current delivery channels.");
         var personal = (StackPanel)page.FindName("PersonalScope");
@@ -137,6 +143,20 @@ internal sealed partial class IdentityPageSmoke
         await Shot(page, "compact-catch-up.png");
         Require(compact.Visibility == Visibility.Visible, "Missing compact selector.");
         await SelectAsync(InsightTab.Quiet);
+        await VerifyDeliverySimulationAsync(window, page, surface, vm, client, saved);
+        await VerifyDeliveryEditorAsync(window, page, surface, vm, client, saved);
+
+        await SelectAsync(InsightTab.CatchUp);
+        Require(vm.CanAcknowledge, "Opening the batch should not acknowledge it.");
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_REVIEW") == "true")
+            await VerifyReviewEventAsync(page, vm, client);
+        else
+            await VerifyDiscussionAsync(frame, page, vm);
+    }
+
+    private static async Task VerifyDeliverySimulationAsync(Window window, InsightsPage page, Grid surface,
+        InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         Require(vm.Quiet != null, "Quiet view failed.");
         await Shot(page, "compact-quiet.png");
         var limit = (NumberBox)page.FindName("PreviewLimit");
@@ -155,45 +175,16 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => vm.Settings != null);
         Require(vm.Settings!.DailyLimit == saved.DailyLimit && (await client.GetPreferencesAsync()).Revision == saved.Revision,
             "The simulation changed saved preferences.");
+    }
+
+    private static async Task VerifyDeliveryEditorAsync(Window window, InsightsPage page, Grid surface,
+        InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         var settingsTabs = (ListView)page.FindName("SettingsTabs");
         var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
         await Shot(page, "general-settings.png");
-        var dateQuestions = (StackPanel)editor.FindName("DateQuestions");
-        var clarify = (CheckBox)editor.FindName("ClarifyDates");
-        var saveDates = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_DATES") == "true";
-        if (saveDates)
-            Require(saved.ClarifyDates.HasValue && saved.Enabled && saved.Sources.Contains("learned") &&
-                saved.Categories.Contains("commitment") && clarify.IsEnabled, "Date questions need both grants.");
-        Require((dateQuestions.Visibility == Visibility.Visible) == saved.ClarifyDates.HasValue,
-            "Inline date questions must follow server support.");
-        if (saved.ClarifyDates is { } prior)
-        {
-            Require(clarify.IsChecked == prior, "Incorrect date question preference.");
-            await Shot(page, "date-questions-desktop.png");
-            if (clarify.IsEnabled)
-            {
-                clarify.IsChecked = !prior;
-                await Until(() => vm.Settings!.ClarifyDates != prior);
-                var draft = vm.Settings!.ToRequest();
-                Require(draft.ClarifyDates == !prior && draft.Voice == saved.Voice &&
-                    draft.Push == saved.Push && draft.Toast == saved.Toast, "Date questions changed other channels.");
-                window.AppWindow.Resize(new(460, 900));
-                surface.RequestedTheme = ElementTheme.Light;
-                await Shot(page, "date-questions-compact.png");
-                if (saveDates)
-                {
-                    saved = await SaveDateQuestionsAsync(page, vm, client, saved, !prior);
-                    await Shot(page, "date-questions-saved.png");
-                }
-                clarify.IsChecked = prior;
-                if (saveDates)
-                    saved = await SaveDateQuestionsAsync(page, vm, client, saved, prior);
-                window.AppWindow.Resize(new(1280, 900));
-                surface.RequestedTheme = ElementTheme.Dark;
-            }
-            Trace(saveDates ? "Saved, reloaded and restored inline date questions with other permissions unchanged."
-                : "Checked inline date questions without saving or enabling alerts.");
-        }
+        saved = await VerifyDateQuestionsAsync(window, page, surface, editor, vm, client, saved);
+
         var pause = (ToggleSwitch)editor.FindName("Pause");
         await ToggleSettingAsync(pause, vm);
         await Until(() => vm.Settings!.Paused);
@@ -230,13 +221,49 @@ internal sealed partial class IdentityPageSmoke
         Invoke(Desc<Button>(page).First(button => button.Content as string == "Cancel"));
         await Until(() => !vm.Busy && vm.Tab == InsightTab.Quiet);
         Trace("Compact and desktop delivery previews left settings unchanged.");
+    }
 
-        await SelectAsync(InsightTab.CatchUp);
-        Require(vm.CanAcknowledge, "Opening the batch should not acknowledge it.");
-        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_REVIEW") == "true")
-            await VerifyReviewEventAsync(page, vm, client);
-        else
-            await VerifyDiscussionAsync(frame, page, vm);
+    private static async Task<InsightPreferences> VerifyDateQuestionsAsync(Window window, InsightsPage page, Grid surface,
+        InsightPreferencesView editor, InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
+        var dateQuestions = (StackPanel)editor.FindName("DateQuestions");
+        var clarify = (CheckBox)editor.FindName("ClarifyDates");
+        var saveDates = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_DATES") == "true";
+        if (saveDates)
+            Require(saved.ClarifyDates.HasValue && saved.Enabled && saved.Sources.Contains("learned") &&
+                saved.Categories.Contains("commitment") && clarify.IsEnabled, "Date questions need both grants.");
+        Require((dateQuestions.Visibility == Visibility.Visible) == saved.ClarifyDates.HasValue,
+            "Inline date questions must follow server support.");
+        if (saved.ClarifyDates is { } prior)
+        {
+            Require(clarify.IsChecked == prior, "Incorrect date question preference.");
+            await Shot(page, "date-questions-desktop.png");
+            if (clarify.IsEnabled)
+            {
+                clarify.IsChecked = !prior;
+                await Until(() => vm.Settings is { } settings && settings.ClarifyDates != prior);
+                var draft = vm.Settings?.ToRequest() ?? throw new InvalidOperationException("Date preferences are missing.");
+                Require(draft.ClarifyDates == !prior && draft.Voice == saved.Voice &&
+                    draft.Push == saved.Push && draft.Toast == saved.Toast, "Date questions changed other channels.");
+                window.AppWindow.Resize(new(460, 900));
+                surface.RequestedTheme = ElementTheme.Light;
+                await Shot(page, "date-questions-compact.png");
+                if (saveDates)
+                {
+                    saved = await SaveDateQuestionsAsync(page, vm, client, saved, !prior);
+                    await Shot(page, "date-questions-saved.png");
+                }
+                clarify.IsChecked = prior;
+                if (saveDates)
+                    saved = await SaveDateQuestionsAsync(page, vm, client, saved, prior);
+                window.AppWindow.Resize(new(1280, 900));
+                surface.RequestedTheme = ElementTheme.Dark;
+            }
+            Trace(saveDates ? "Saved, reloaded and restored inline date questions with other permissions unchanged."
+                : "Checked inline date questions without saving or enabling alerts.");
+        }
+
+        return saved;
     }
 
     private static async Task ToggleSettingAsync(ToggleSwitch control, InsightsViewModel vm)

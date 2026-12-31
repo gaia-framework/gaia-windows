@@ -66,7 +66,7 @@ public sealed class ConnectedDeviceNavigationTests
         var model = fixture.Model;
         await model.LoadConnectedDevicesAsync();
         model.EventFilterType = "sensor.motion";
-        model.EventFilterSeverity = "warning";
+        model.EventFilterSeverity = "warn";
         model.EventFilterHasMedia = true;
         model.CommandFilterStatus = "failed";
         model.CommandFilterAction = "capture";

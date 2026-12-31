@@ -260,8 +260,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             Text = value["teamId"] == null ? "Single agent" : $"Saved team · Revision {value["teamRevision"]}",
             TextWrapping = TextWrapping.Wrap
         };
-        const string revisionHint = "This step requires the selected revision. If the team changes, select its new revision before running.";
-        var notice = new TextBlock { Text = revisionHint, TextWrapping = TextWrapping.Wrap };
+        var notice = new TextBlock { Text = TeamRevisionHint, TextWrapping = TextWrapping.Wrap };
         var expander = new Expander
         {
             Header = "Agent Teams",
@@ -279,32 +278,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
                 var teams = Services.GetRequiredService<Gaia.Sdk.Subagents.IAgentTeamsClient>();
                 var options = WorkflowTeamSelection.Options(await teams.GetCapabilitiesAsync(token), model.Current?.ProjectId);
                 if (token.IsCancellationRequested) return;
-                var savedId = value["teamId"]?.ToString() ?? "";
-                if (options.Count == 0 && savedId.Length == 0)
-                {
-                    choices.Visibility = Visibility.Collapsed;
-                    notice.Text = "Team assignment is unavailable on this deployment.";
-                    return;
-                }
-
-                // An unavailable revision stays pinned until the owner explicitly selects a replacement.
-                if (options.Count == 0) options = new[] { WorkflowTeamSelection.None };
-                var revision = int.TryParse(value["teamRevision"]?.ToString(), out var current) ? current : 0;
-                var match = options.FirstOrDefault(item => item.Id == savedId && item.Revision == revision);
-                choices.ItemsSource = options;
-                choices.SelectedItem = match;
-                selected.Text = match?.Label ?? selected.Text;
-                notice.Text = match == null
-                    ? "This revision is unavailable. Choose a current team or Single agent before running."
-                    : revisionHint;
-                choices.SelectionChanged += (_, _) =>
-                {
-                    var team = choices.SelectedItem as WorkflowTeamSelection;
-                    select(team);
-                    if (team == null) return;
-                    selected.Text = team.Label;
-                    notice.Text = team == WorkflowTeamSelection.None ? "This step runs without a team." : revisionHint;
-                };
+                BindTeamOptions(value, options, choices, selected, notice, select);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -317,6 +291,39 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             }
         };
         return expander;
+    }
+
+    private const string TeamRevisionHint = "This step requires the selected revision. If the team changes, select its new revision before running.";
+
+    private static void BindTeamOptions(JsonObject value, IReadOnlyList<WorkflowTeamSelection> options, ComboBox choices,
+        TextBlock selected, TextBlock notice, Action<WorkflowTeamSelection?> select)
+    {
+        var savedId = value["teamId"]?.ToString() ?? "";
+        if (options.Count == 0 && savedId.Length == 0)
+        {
+            choices.Visibility = Visibility.Collapsed;
+            notice.Text = "Team assignment is unavailable on this deployment.";
+            return;
+        }
+
+        // An unavailable revision stays pinned until the owner explicitly selects a replacement.
+        if (options.Count == 0) options = new[] { WorkflowTeamSelection.None };
+        var revision = int.TryParse(value["teamRevision"]?.ToString(), out var current) ? current : 0;
+        var match = options.FirstOrDefault(item => item.Id == savedId && item.Revision == revision);
+        choices.ItemsSource = options;
+        choices.SelectedItem = match;
+        selected.Text = match?.Label ?? selected.Text;
+        notice.Text = match == null
+            ? "This revision is unavailable. Choose a current team or Single agent before running."
+            : TeamRevisionHint;
+        choices.SelectionChanged += (_, _) =>
+        {
+            var team = choices.SelectedItem as WorkflowTeamSelection;
+            select(team);
+            if (team == null) return;
+            selected.Text = team.Label;
+            notice.Text = team == WorkflowTeamSelection.None ? "This step runs without a team." : TeamRevisionHint;
+        };
     }
 
     private async Task<bool> EditFields(string title, JsonObject value, string verb, CancellationToken token,
@@ -335,23 +342,7 @@ public sealed partial class WorkflowsPage : Page, IDisposable
         WorkflowTeamSelection? team = null;
         if (child is not null) panel.Children.Add(child);
         if (branches is not null) panel.Children.Add(branches);
-        foreach (var (name, property) in value)
-        {
-            if (name == "kind" || (child is not null && name is "workflowId" or "version") ||
-                (branches is not null && name == "branches") || (functions is not null && name is ToolsKey or "teamId" or "teamRevision")) continue;
-            if (prior != null && WorkflowDraftEditor.ExpressionFieldType(value["kind"]?.ToString(), name) is { } type)
-            {
-                var expression = new WorkflowExpressionForm(name, new JsonObject { ["type"] = type },
-                    property, prior, true, inputSchema);
-                expressions.Add(name, expression);
-                panel.Children.Add(expression);
-                continue;
-            }
-            var input = EditorField(name, property, prior is not null);
-            inputs[name] = input;
-            var target = HasCatalogPicker(kind, name) || (prior is not null && name == "id") ? identifiers : panel;
-            target.Children.Add(input);
-        }
+        AddEditorFields(value, panel, identifiers, inputs, expressions, prior, inputSchema);
         AddDiscovery(panel, value, inputs, token);
         if (functions is not null)
         {
@@ -379,6 +370,40 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             var allowed = functions.Value();
             if (value.ContainsKey(ToolsKey) || allowed.Count > 0) value[ToolsKey] = allowed;
         }
+        ApplyInputs(value, inputs);
+        foreach (var (name, field) in expressions) value[name] = field.Value();
+        return true;
+    }
+
+    private static bool HasDedicatedField(string? kind, string name) =>
+        name == "kind" || (kind is "subworkflow" or "forEach" && name is "workflowId" or "version") ||
+        (kind == "parallel" && name == "branches") || (kind == "agent" && name is ToolsKey or "teamId" or "teamRevision");
+
+    private static void AddEditorFields(JsonObject value, StackPanel panel, StackPanel identifiers,
+        Dictionary<string, TextBox> inputs, Dictionary<string, WorkflowExpressionForm> expressions,
+        IReadOnlyList<WorkflowValueSource>? prior, JsonObject? inputSchema)
+    {
+        var kind = value["kind"]?.ToString();
+        foreach (var (name, property) in value)
+        {
+            if (HasDedicatedField(kind, name)) continue;
+            if (prior != null && WorkflowDraftEditor.ExpressionFieldType(kind, name) is { } type)
+            {
+                var expression = new WorkflowExpressionForm(name, new JsonObject { ["type"] = type },
+                    property, prior, true, inputSchema);
+                expressions.Add(name, expression);
+                panel.Children.Add(expression);
+                continue;
+            }
+            var input = EditorField(name, property, prior is not null);
+            inputs[name] = input;
+            var target = HasCatalogPicker(kind, name) || (prior is not null && name == "id") ? identifiers : panel;
+            target.Children.Add(input);
+        }
+    }
+
+    private static void ApplyInputs(JsonObject value, Dictionary<string, TextBox> inputs)
+    {
         foreach (var (name, input) in inputs)
         {
             var original = value[name];
@@ -392,8 +417,6 @@ public sealed partial class WorkflowsPage : Page, IDisposable
             else
                 value[name] = JsonNode.Parse(input.Text);
         }
-        foreach (var (name, field) in expressions) value[name] = field.Value();
-        return true;
     }
 
     private async void BindClick(object sender, RoutedEventArgs e)
@@ -557,43 +580,55 @@ public sealed partial class WorkflowsPage : Page, IDisposable
     private async void ReviewClick(object sender, RoutedEventArgs e)
     {
         if (!model.CanReviewStep || model.SelectedStep is not { } step) return;
-        await Act(async token =>
+        await Act(token => ReviewStepAsync(step, token));
+    }
+
+    private async Task ReviewStepAsync(WorkflowStep step, CancellationToken token)
+    {
+        if (step.Kind == "agent" && (step.Reference ?? (step.Output as JsonObject)?["runId"]?.ToString()) is { } childId)
         {
-            if (step.Kind == "agent" && (step.Reference ?? (step.Output as JsonObject)?["runId"]?.ToString()) is { } childId)
-            {
-                var services = App.Current.ServiceHost.Services;
-                var child = await services.GetRequiredService<IRunsClient>().GetRunAsync(childId, token);
-                var conversation = await services.GetRequiredService<IConversationService>().GetConversationByIdAsync(child.ConversationId);
-                token.ThrowIfCancellationRequested();
-                if (conversation is null) throw new InvalidOperationException("The agent conversation is unavailable.");
-                services.GetRequiredService<INavigationService>().NavigateTo(NavigationPageKeys.ChatPage, ConversationDto.FromConversation(conversation));
-                return;
-            }
-            if (model.CanRepeatStep)
-            {
-                var proof = new TextBox { Header = "Evidence of the verified outcome", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
-                var resolution = await Show("Resolve step", proof, "Mark completed", "Mark failed", token);
-                if (resolution != ContentDialogResult.None) await model.ResolveAsync(step, proof.Text, resolution == ContentDialogResult.Primary ? "completed" : "failed", token);
-                return;
-            }
-            if (step.Status != "waiting" || (step.Kind != "decision" && step.Kind != "tool" && step.Kind != "device"))
-            {
-                var details = $"Occurrence {step.Id}\nMapped input\n{WorkflowDraftEditor.Show(step.MappedInput)}\nOutput\n{WorkflowDraftEditor.Show(step.Output)}";
-                if (step.SupersedesOccurrenceId is { } prior) details += "\nRepeats occurrence " + prior;
-                if (step.SupersededByOccurrenceId is { } next) details += "\nRepeated by " + next;
-                if (step.Kind is "tool" or "device" && step.Reference is not null)
-                {
-                    var receipt = await model.ApprovalAsync(step, token);
-                    details += Environment.NewLine + DescribeApproval(receipt);
-                }
-                await Show(model.SelectedStepRow?.Title ?? step.NodeId, ReadText(details), null, null, token);
-                return;
-            }
-            var preview = step.Kind == "decision" ? null : await model.ApprovalAsync(step, token);
-            var text = preview is null ? await model.DecisionPromptAsync(step, token) : DescribeApproval(preview);
-            var choice = await Show(model.SelectedStepRow?.Title ?? "Review step", new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "Approve", "Reject", token);
-            if (choice != ContentDialogResult.None) await model.DecideAsync(step, choice == ContentDialogResult.Primary, preview, token);
-        });
+            await OpenAgentConversationAsync(childId, token);
+            return;
+        }
+        if (model.CanRepeatStep)
+        {
+            var proof = new TextBox { Header = "Evidence of the verified outcome", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+            var resolution = await Show("Resolve step", proof, "Mark completed", "Mark failed", token);
+            if (resolution != ContentDialogResult.None) await model.ResolveAsync(step, proof.Text, resolution == ContentDialogResult.Primary ? "completed" : "failed", token);
+            return;
+        }
+        if (step.Status != "waiting" || (step.Kind != "decision" && step.Kind != "tool" && step.Kind != "device"))
+        {
+            await ShowReceiptAsync(step, token);
+            return;
+        }
+        var preview = step.Kind == "decision" ? null : await model.ApprovalAsync(step, token);
+        var text = preview is null ? await model.DecisionPromptAsync(step, token) : DescribeApproval(preview);
+        var choice = await Show(model.SelectedStepRow?.Title ?? "Review step", new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, "Approve", "Reject", token);
+        if (choice != ContentDialogResult.None) await model.DecideAsync(step, choice == ContentDialogResult.Primary, preview, token);
+    }
+
+    private static async Task OpenAgentConversationAsync(string childId, CancellationToken token)
+    {
+        var services = App.Current.ServiceHost.Services;
+        var child = await services.GetRequiredService<IRunsClient>().GetRunAsync(childId, token);
+        var conversation = await services.GetRequiredService<IConversationService>().GetConversationByIdAsync(child.ConversationId);
+        token.ThrowIfCancellationRequested();
+        if (conversation is null) throw new InvalidOperationException("The agent conversation is unavailable.");
+        services.GetRequiredService<INavigationService>().NavigateTo(NavigationPageKeys.ChatPage, ConversationDto.FromConversation(conversation));
+    }
+
+    private async Task ShowReceiptAsync(WorkflowStep step, CancellationToken token)
+    {
+        var details = $"Occurrence {step.Id}\nMapped input\n{WorkflowDraftEditor.Show(step.MappedInput)}\nOutput\n{WorkflowDraftEditor.Show(step.Output)}";
+        if (step.SupersedesOccurrenceId is { } prior) details += "\nRepeats occurrence " + prior;
+        if (step.SupersededByOccurrenceId is { } next) details += "\nRepeated by " + next;
+        if (step.Kind is "tool" or "device" && step.Reference is not null)
+        {
+            var receipt = await model.ApprovalAsync(step, token);
+            details += Environment.NewLine + DescribeApproval(receipt);
+        }
+        await Show(model.SelectedStepRow?.Title ?? step.NodeId, ReadText(details), null, null, token);
     }
 
     private static string DescribeApproval(WorkflowApproval approval)

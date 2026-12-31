@@ -17,29 +17,11 @@ public sealed record CalendarApprovalReview(string Text, string? Error)
             || parts[2] is not ("create" or "update" or "cancel" or "respond"))
             return null;
 
-        string? Read(string key) => preview is { ValueKind: JsonValueKind.Object } value
-            && value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
-        var error = preview is not { ValueKind: JsonValueKind.Object }
-            || Read("provider") != parts[0] || Read("operation") != parts[2]
-            || !CalendarApprovalPreviewPolicy.IsComplete(preview.Value, parts[2])
-            ? "Calendar preview is incomplete or does not match this tool's provider, action or identity. Reject this request and ask for a new preview."
-            : null;
+        var error = PreviewError(preview, parts);
         var hasScope = preview is { ValueKind: JsonValueKind.Object } scoped && scoped.TryGetProperty("occurrenceScope", out _);
 
-        if (HasUnsupportedScope(parts[0], parts[2], preview))
-            error = "Calendar preview has an unsupported scope for the original event. Recurring instances require occurrence and recurring series require series. Single Microsoft appointments and creation must omit scope. Reject this request and ask for a new preview.";
-
-        if (preview is { ValueKind: JsonValueKind.Object } checkedPayload && checkedPayload.TryGetProperty(BeforeKey, out var before)
-            && before.ValueKind == JsonValueKind.Object && before.TryGetProperty("truncatedFields", out var truncated)
-            && (truncated.ValueKind != JsonValueKind.Array || truncated.GetArrayLength() > 0))
-            error = "Calendar preview omits original event fields. Reject this request and ask for a complete preview.";
-
-        var meeting = preview is { ValueKind: JsonValueKind.Object } eventPayload && eventPayload.TryGetProperty(BeforeKey, out var existing)
-            && existing.ValueKind == JsonValueKind.Object && existing.TryGetProperty("attendees", out var attendees)
-            && attendees.ValueKind == JsonValueKind.Array && attendees.GetArrayLength() > 0;
-
-        if (parts[2] == "cancel" && meeting && preview!.Value.GetProperty(BeforeKey).TryGetProperty("organizer", out var organizer)
-            && (organizer.ValueKind != JsonValueKind.Object || !organizer.TryGetProperty("self", out var self) || self.ValueKind != JsonValueKind.True))
+        var meeting = HasAttendees(preview);
+        if (parts[2] == "cancel" && meeting && !IsOrganizer(preview!.Value.GetProperty(BeforeKey)))
             error = "Only the organizer can cancel a meeting. Reject this request and use an invitation response to decline instead.";
 
         var text = new StringBuilder();
@@ -52,8 +34,8 @@ public sealed record CalendarApprovalReview(string Text, string? Error)
         if (parts[2] == "cancel")
             text.AppendLine(meeting ? "Action: Cancel meeting" : "Action: Delete appointment");
 
-        text.AppendLine(CultureInfo.InvariantCulture, $"Account: {Safe(Read("accountEmail"))} (ID: {Safe(Read("providerAccountId"))})");
-        text.AppendLine(CultureInfo.InvariantCulture, $"Calendar: {Safe(Read("calendarName"))} (ID: {Safe(Read("calendarId"))})");
+        text.AppendLine(CultureInfo.InvariantCulture, $"Account: {Safe(Read(preview, "accountEmail"))} (ID: {Safe(Read(preview, "providerAccountId"))})");
+        text.AppendLine(CultureInfo.InvariantCulture, $"Calendar: {Safe(Read(preview, "calendarName"))} (ID: {Safe(Read(preview, "calendarId"))})");
         text.AppendLine("Dates: timed values retain their offset and provider time zone; all-day end dates are exclusive.");
 
         if (parts[2] == "create")
@@ -61,12 +43,53 @@ public sealed record CalendarApprovalReview(string Text, string? Error)
         else if (!hasScope && error == null)
             text.AppendLine("Scope: single appointment before this change.");
 
+        AppendEventFields(text, preview);
+
+        return new(text.ToString().TrimEnd(), error);
+    }
+
+    private static void AppendEventFields(StringBuilder text, JsonElement? preview)
+    {
         if (preview is { ValueKind: JsonValueKind.Object } payload)
             foreach (var field in payload.EnumerateObject().Where(field =>
                 field.Name is not ("accountEmail" or "providerAccountId" or "calendarName" or "calendarId" or "provider" or "operation")))
                 Append(text, field.Name, field.Value);
+    }
 
-        return new(text.ToString().TrimEnd(), error);
+    private static string? Read(JsonElement? preview, string key) => preview is { ValueKind: JsonValueKind.Object } value
+        && value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+
+    private static bool HasAttendees(JsonElement? preview)
+    {
+        return preview is { ValueKind: JsonValueKind.Object } eventPayload && eventPayload.TryGetProperty(BeforeKey, out var existing)
+            && existing.ValueKind == JsonValueKind.Object && existing.TryGetProperty("attendees", out var attendees)
+            && attendees.ValueKind == JsonValueKind.Array && attendees.GetArrayLength() > 0;
+    }
+
+    private static bool IsOrganizer(JsonElement before)
+    {
+        return !before.TryGetProperty("organizer", out var organizer) ||
+            (organizer.ValueKind == JsonValueKind.Object && organizer.TryGetProperty("self", out var self) &&
+             self.ValueKind == JsonValueKind.True);
+    }
+
+    private static string? PreviewError(JsonElement? preview, string[] parts)
+    {
+        var error = preview is not { ValueKind: JsonValueKind.Object }
+            || Read(preview, "provider") != parts[0] || Read(preview, "operation") != parts[2]
+            || !CalendarApprovalPreviewPolicy.IsComplete(preview.Value, parts[2])
+            ? "Calendar preview is incomplete or does not match this tool's provider, action or identity. Reject this request and ask for a new preview."
+            : null;
+
+        if (HasUnsupportedScope(parts[0], parts[2], preview))
+            error = "Calendar preview has an unsupported scope for the original event. Recurring instances require occurrence and recurring series require series. Single Microsoft appointments and creation must omit scope. Reject this request and ask for a new preview.";
+
+        if (preview is { ValueKind: JsonValueKind.Object } checkedPayload && checkedPayload.TryGetProperty(BeforeKey, out var before)
+            && before.ValueKind == JsonValueKind.Object && before.TryGetProperty("truncatedFields", out var truncated)
+            && (truncated.ValueKind != JsonValueKind.Array || truncated.GetArrayLength() > 0))
+            error = "Calendar preview omits original event fields. Reject this request and ask for a complete preview.";
+
+        return error;
     }
 
     private static bool HasUnsupportedScope(string provider, string operation, JsonElement? preview)
@@ -91,6 +114,11 @@ public sealed record CalendarApprovalReview(string Text, string? Error)
         if (!payload.TryGetProperty(BeforeKey, out var before) || before.ValueKind != JsonValueKind.Object)
             return true;
 
+        return ConflictsWithOriginal(before, provider, hasScope, scope);
+    }
+
+    private static bool ConflictsWithOriginal(JsonElement before, string provider, bool hasScope, string? scope)
+    {
         var hasInstanceId = before.TryGetProperty("recurringEventId", out var instanceId);
         var hasRecurrence = before.TryGetProperty("recurrence", out var recurrence);
 

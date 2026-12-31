@@ -49,8 +49,7 @@ public partial class NotificationService
                 return;
 
             var state = await _activity.GetContinuityAsync(new(assignment.ProjectId), timeout.Token);
-            if (state.Alerts is not ("important" or "all") || state.Since >= assignment.Events[0].At ||
-                state.Alerts == "important" && assignment is { Status: "completed", NeedsYou: false })
+            if (ShouldSkipAssignment(state, assignment))
                 return;
 
             await _dispatcher.RunOnUIThreadAsync(() =>
@@ -70,6 +69,12 @@ public partial class NotificationService
         {
             _loggerService.Warn("A Windows assignment alert could not be verified. Refresh Activity.");
         }
+    }
+
+    private static bool ShouldSkipAssignment(ActivityContinuity state, Assignment assignment)
+    {
+        return state.Alerts is not ("important" or "all") || state.Since >= assignment.Events[0].At ||
+            state.Alerts == "important" && assignment is { Status: "completed", NeedsYou: false };
     }
 
     private static bool AllowsAssignment(NotificationItem notice, InsightStatus status, InsightPreferences settings) =>

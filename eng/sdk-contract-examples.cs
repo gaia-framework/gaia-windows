@@ -29,22 +29,30 @@ internal static class ContractExamples
                 var operation = id.GetString()!;
                 var method = methods[operation + "Async"].First();
                 operations++;
-                var body = method.GetParameters().SingleOrDefault(p => p.Name == "body");
-                if (body != null)
-                    examples += VerifyExamples(verb.Value.GetProperty("requestBody"), body.ParameterType, operation);
-
-                var result = method.ReturnType.GenericTypeArguments.SingleOrDefault();
-                if (result is { IsGenericType: true } && result.GetGenericTypeDefinition() == typeof(RedirectOrJson<>))
-                    result = result.GenericTypeArguments[0];
-                if (result != null && result != typeof(HttpResponseMessage))
-                    foreach (var response in verb.Value.GetProperty("responses").EnumerateObject())
-                        if (response.Name.StartsWith('2'))
-                            examples += VerifyExamples(response.Value, result, operation);
+                examples += VerifyOperation(verb.Value, method, operation);
             }
         }
         if (operations == 0 || examples == 0 || operations != methods.Count)
             throw new InvalidOperationException("The supplied contract does not match the packaged client.");
         Console.WriteLine($"{operations} operations and {examples} request/response examples verified.");
+    }
+
+    private static int VerifyOperation(JsonElement spec, System.Reflection.MethodInfo method, string operation)
+    {
+        var examples = 0;
+        var body = method.GetParameters().SingleOrDefault(p => p.Name == "body");
+        if (body != null)
+            examples += VerifyExamples(spec.GetProperty("requestBody"), body.ParameterType, operation);
+
+        var result = method.ReturnType.GenericTypeArguments.SingleOrDefault();
+        if (result is { IsGenericType: true } && result.GetGenericTypeDefinition() == typeof(RedirectOrJson<>))
+            result = result.GenericTypeArguments[0];
+        if (result != null && result != typeof(HttpResponseMessage))
+            foreach (var response in spec.GetProperty("responses").EnumerateObject())
+                if (response.Name.StartsWith('2'))
+                    examples += VerifyExamples(response.Value, result, operation);
+
+        return examples;
     }
 
     private static int VerifyExamples(JsonElement payload, Type type, string operation)

@@ -228,54 +228,12 @@ internal sealed partial class IdentityPageSmoke
         var vm = chats.ViewModel;
         var earlier = vm.Chats.Single(chat => chat.Id == pinnedId);
         var later = vm.Chats.Single(chat => chat.Id == recentId);
-        Require(earlier.Title == "Release" && later.Title == earlier.Title && vm.Chats.IndexOf(later) < vm.Chats.IndexOf(earlier),
-            "The two release chats should keep their activity order.");
         var reconnect = Environment.GetEnvironmentVariable("GAIA_WINDOWS_RECONNECTED") == "true";
-        Require(vm.PinnedChats.Contains(earlier) == !reconnect && vm.RecentChats.Contains(earlier) == reconnect &&
-            vm.RecentChats.Contains(later) && !vm.PinnedChats.Contains(later), "Unexpected shared pin state.");
-        Trace($"WinUI matched both Release conversations. Older pinned {earlier.IsPinned}, revision {earlier.PinRevision}, newer first by activity.");
-
-        var content = (Frame)chats.FindName(ContentFrameName);
-        vm.SelectedChat = later;
-        content.Navigate(typeof(ChatPage), later.ToDto());
-        await Until(() => content.Content is ChatPage { IsLoaded: true } page && page.ChatViewModel.Messages.Count > 0);
-        await Shot(surface, reconnect ? "shared-reconnected.png" : "shared-pins.png");
+        var content = await OpenSharedChatAsync(chats, surface, earlier, later, reconnect);
 
         if (reconnect && Environment.GetEnvironmentVariable("GAIA_WINDOWS_VERIFY_PIN") == "true")
         {
-            Require(later.PinRevision == 0 && later.LatestMessageSequence == 50000, "Unexpected shared pin fixture.");
-            var page = (ChatPage)content.Content;
-            page.ChatViewModel.UserInput = "Can we run the emulator smoke test?";
-            var recentList = (ListView)chats.FindName("ChatsListView");
-            recentList.ScrollIntoView(later);
-            await Until(() => recentList.ContainerFromItem(later) is ListViewItem);
-            var row = (ListViewItem)recentList.ContainerFromItem(later);
-            Require(row.Focus(FocusState.Keyboard) && await InvokePinShortcutAsync(chats), "Native keyboard pin rejected.");
-            await Until(() => later.IsPinned && !later.PinPending);
-
-            try
-            {
-                var pinned = await client.GetConversationByIdAsync(recentId);
-                Require(pinned?.PinnedAt != null && pinned.PinRevision == 1 && vm.PinnedChats.Single() == later &&
-                    !vm.RecentChats.Contains(later) && vm.RecentChats.Contains(earlier), "Shared pin was not saved exactly once.");
-                Require(earlier.ActivityHint != later.ActivityHint && earlier.ActivityHint.Length > 0 && later.ActivityHint.Length > 0,
-                    "Duplicate titles lack activity labels.");
-                Trace($"Keyboard pinned 50,000-message release at {pinned!.PinnedAt:O}, revision {pinned.PinRevision}.");
-                await Shot(surface, "shared-keyboard-pin.png");
-                surface.RequestedTheme = ElementTheme.Light;
-                await Shot(surface, "shared-keyboard-pin-light.png");
-            }
-            finally
-            {
-                if (later.IsPinned && later.PinRevision == 1)
-                    await vm.TogglePinAsync(later);
-            }
-
-            var final = await client.GetConversationByIdAsync(recentId);
-            Require(final is { PinnedAt: null, PinRevision: 2 } && vm.SelectedChat == later && vm.RecentChats.Contains(later) &&
-                page.ChatViewModel.UserInput == "Can we run the emulator smoke test?", "Shared unpin lost selection or draft.");
-            Trace("Refetched unpinned state at revision 2 with the selection and draft preserved.");
-            await Shot(surface, "shared-restored.png");
+            await VerifySharedPinAsync(chats, content, surface, client, earlier, later, recentId);
         }
 
         if (Environment.GetEnvironmentVariable("GAIA_WINDOWS_SEND_RELEASE") == "true")
@@ -310,6 +268,63 @@ internal sealed partial class IdentityPageSmoke
         }
     }
 
+    private static async Task VerifySharedPinAsync(ChatsPage chats, Frame content, Grid surface,
+        IConversationsClient client, ConversationViewModel earlier, ConversationViewModel later, string recentId)
+    {
+        var vm = chats.ViewModel;
+        Require(later.PinRevision == 0 && later.LatestMessageSequence == 50000, "Unexpected shared pin fixture.");
+        var page = (ChatPage)content.Content;
+        page.ChatViewModel.UserInput = "Can we run the emulator smoke test?";
+        var recentList = (ListView)chats.FindName("ChatsListView");
+        recentList.ScrollIntoView(later);
+        await Until(() => recentList.ContainerFromItem(later) is ListViewItem);
+        var row = (ListViewItem)recentList.ContainerFromItem(later);
+        Require(row.Focus(FocusState.Keyboard) && await InvokePinShortcutAsync(chats), "Native keyboard pin rejected.");
+        await Until(() => later.IsPinned && !later.PinPending);
+
+        try
+        {
+            var pinned = await client.GetConversationByIdAsync(recentId);
+            Require(pinned?.PinnedAt != null && pinned.PinRevision == 1 && vm.PinnedChats.Single() == later &&
+                !vm.RecentChats.Contains(later) && vm.RecentChats.Contains(earlier), "Shared pin was not saved exactly once.");
+            Require(earlier.ActivityHint != later.ActivityHint && earlier.ActivityHint.Length > 0 && later.ActivityHint.Length > 0,
+                "Duplicate titles lack activity labels.");
+            Trace($"Keyboard pinned 50,000-message release at {pinned!.PinnedAt:O}, revision {pinned.PinRevision}.");
+            await Shot(surface, "shared-keyboard-pin.png");
+            surface.RequestedTheme = ElementTheme.Light;
+            await Shot(surface, "shared-keyboard-pin-light.png");
+        }
+        finally
+        {
+            if (later.IsPinned && later.PinRevision == 1)
+                await vm.TogglePinAsync(later);
+        }
+
+        var final = await client.GetConversationByIdAsync(recentId);
+        Require(final is { PinnedAt: null, PinRevision: 2 } && vm.SelectedChat == later && vm.RecentChats.Contains(later) &&
+            page.ChatViewModel.UserInput == "Can we run the emulator smoke test?", "Shared unpin lost selection or draft.");
+        Trace("Refetched unpinned state at revision 2 with the selection and draft preserved.");
+        await Shot(surface, "shared-restored.png");
+    }
+
+    private static async Task<Frame> OpenSharedChatAsync(ChatsPage chats, Grid surface, ConversationViewModel earlier,
+        ConversationViewModel later, bool reconnect)
+    {
+        var vm = chats.ViewModel;
+        Require(earlier.Title == "Release" && later.Title == earlier.Title && vm.Chats.IndexOf(later) < vm.Chats.IndexOf(earlier),
+            "The two release chats should keep their activity order.");
+        Require(vm.PinnedChats.Contains(earlier) == !reconnect && vm.RecentChats.Contains(earlier) == reconnect &&
+            vm.RecentChats.Contains(later) && !vm.PinnedChats.Contains(later), "Unexpected shared pin state.");
+        Trace($"WinUI matched both Release conversations. Older pinned {earlier.IsPinned}, revision {earlier.PinRevision}, newer first by activity.");
+
+        var content = (Frame)chats.FindName(ContentFrameName);
+        vm.SelectedChat = later;
+        content.Navigate(typeof(ChatPage), later.ToDto());
+        await Until(() => content.Content is ChatPage { IsLoaded: true } page && page.ChatViewModel.Messages.Count > 0);
+        await Shot(surface, reconnect ? "shared-reconnected.png" : "shared-pins.png");
+        return content;
+    }
+
     private async Task VerifyLiveConversationsAsync(INavigationService navigation)
     {
         var frame = new Frame();
@@ -342,25 +357,7 @@ internal sealed partial class IdentityPageSmoke
         Require(atlas.LatestMessageSequence == 100000 && desktop.LatestMessageSequence == 6 &&
             desktop.PinRevision.HasValue && desktop.PinnedAt == null, "Unexpected fixture.");
         Trace($"Loopback signed-in Windows SDK. Atlas pin revision {atlas.PinRevision}, pinned {atlas.PinnedAt.HasValue}.");
-        var timings = new long[9];
-        for (var index = 0; index < timings.Length; index++)
-        {
-            var timer = Stopwatch.StartNew();
-            var tail = await client.GetMessagePageAsync(atlas.Id, new(IncludeIntermediate: true));
-            timings[index] = timer.ElapsedMilliseconds;
-            Require(tail.AtLatest && tail.Messages.Count == 50 && tail.Messages[^1].Sequence == 100000 &&
-                tail.Messages[0].Sequence == 99951 && tail.OlderCursor != null, "Unexpected tail.");
-            if (index == 0)
-            {
-                var prior = await client.GetMessagePageAsync(atlas.Id, new(Before: tail.OlderCursor, IncludeIntermediate: true));
-                var next = await client.GetMessagePageAsync(atlas.Id, new(After: prior.NewerCursor, IncludeIntermediate: true));
-                Require(prior.Messages[0].Sequence == 99901 && prior.Messages[^1].Sequence == 99950 && prior.NewerCursor != null &&
-                    next.Messages.Select(row => row.Id).SequenceEqual(tail.Messages.Select(row => row.Id)), "Forward/backward mismatch.");
-            }
-        }
-
-        Array.Sort(timings);
-        Trace($"Atlas 100,000 rows, verified sequences 99901–100000 and forward/backward parity. Nine tail SDK reads p50 {timings[4]}ms, p95 {timings[^1]}ms.");
+        await VerifyAtlasTimingAsync(client, atlas.Id);
         var initial = await client.GetMessagePageAsync(atlas.Id, new(Limit: 100, IncludeIntermediate: true));
         // The fixture UUID is supplied by the caller, never inferred from a sequence.
         var anchor = Environment.GetEnvironmentVariable("GAIA_WINDOWS_ANCHOR") ?? throw new InvalidOperationException("Specify the fixture citation.");
@@ -429,6 +426,29 @@ internal sealed partial class IdentityPageSmoke
         await Shot(surface, "desktop-unpinned.png");
     }
 
+    private static async Task VerifyAtlasTimingAsync(IConversationsClient client, string atlasId)
+    {
+        var timings = new long[9];
+        for (var index = 0; index < timings.Length; index++)
+        {
+            var timer = Stopwatch.StartNew();
+            var tail = await client.GetMessagePageAsync(atlasId, new(IncludeIntermediate: true));
+            timings[index] = timer.ElapsedMilliseconds;
+            Require(tail.AtLatest && tail.Messages.Count == 50 && tail.Messages[^1].Sequence == 100000 &&
+                tail.Messages[0].Sequence == 99951 && tail.OlderCursor != null, "Unexpected tail.");
+            if (index == 0)
+            {
+                var prior = await client.GetMessagePageAsync(atlasId, new(Before: tail.OlderCursor, IncludeIntermediate: true));
+                var next = await client.GetMessagePageAsync(atlasId, new(After: prior.NewerCursor, IncludeIntermediate: true));
+                Require(prior.Messages[0].Sequence == 99901 && prior.Messages[^1].Sequence == 99950 && prior.NewerCursor != null &&
+                    next.Messages.Select(row => row.Id).SequenceEqual(tail.Messages.Select(row => row.Id)), "Forward/backward mismatch.");
+            }
+        }
+
+        Array.Sort(timings);
+        Trace($"Atlas 100,000 rows, verified sequences 99901–100000 and forward/backward parity. Nine tail SDK reads p50 {timings[4]}ms, p95 {timings[^1]}ms.");
+    }
+
     private async Task VerifyConversationsAsync(INavigationService navigation)
     {
         var frame = new Frame();
@@ -447,27 +467,7 @@ internal sealed partial class IdentityPageSmoke
         var chats = (ChatsPage)frame.Content;
         var vm = chats.ViewModel;
         var pinned = vm.PinnedChats.Single();
-        Require(pinned.HasUnread && vm.RecentChats.Count == 3 && vm.RecentChats[0].Id == TodayChatId, "Incorrect grouping.");
-        Require(vm.RecentChats[0].DisplayTitle == "Release planning (2)" && vm.RecentChats[^1].DisplayTitle == "Release planning (1)",
-            "Duplicate titles did not retain creation order.");
-        var pinnedList = (ListView)chats.FindName("PinnedListView");
-        await Until(() => pinnedList.ContainerFromItem(pinned) is ListViewItem);
-        var actions = Desc<Button>((ListViewItem)pinnedList.ContainerFromItem(pinned)).First(b => b.Flyout is MenuFlyout);
-        var menu = (MenuFlyout)actions.Flyout;
-        var unpin = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "Unpin chat");
-        Require(AutomationProperties.GetName(unpin) == "Unpin chat" && unpin.KeyboardAcceleratorTextOverride == "Ctrl+Shift+P", "Missing pin command.");
-        vm.SelectedChat = pinned;
-        Require(((ListViewItem)pinnedList.ContainerFromItem(pinned)).Focus(FocusState.Keyboard), "Keyboard focus unavailable.");
-        Require(await InvokePinShortcutAsync(chats), "Keyboard command failed.");
-        await Until(() => !pinned.IsPinned && !pinned.PinPending);
-        Require(!vm.HasPins && vm.RecentChats[^1] == pinned && vm.SelectedChat == pinned && !pinned.PinPending, "Unpin lost selection.");
-        var recentList = (ListView)chats.FindName("ChatsListView");
-        await Until(() => recentList.ContainerFromItem(pinned) is ListViewItem { FocusState: FocusState.Keyboard });
-        Require(await InvokePinShortcutAsync(chats), "The moved chat could not be pinned again from the keyboard.");
-        await Until(() => pinned.IsPinned && !pinned.PinPending);
-        await Until(() => pinnedList.ContainerFromItem(pinned) is ListViewItem { FocusState: FocusState.Keyboard });
-        Require(vm.PinnedChats.Single() == pinned && pinned.HasUnread && !pinned.PinPending, "Pin changed receipt.");
-        Trace("Pin and unpin preserved selection, unread and recent order.");
+        var recentList = await VerifyKeyboardPinAsync(chats, pinned);
         var selected = vm.SelectedChat = vm.RecentChats[0];
         var content = (Frame)chats.FindName(ContentFrameName);
         content.Navigate(typeof(ChatPage), selected.ToDto());
@@ -508,6 +508,30 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => OpenDialog(frame) == null);
         Require(model.UserInput == ConversationDraft && pinned.HasUnread && server.Receipts == 0, "Preview changed draft or read state.");
         Trace("Read-only source m250 opened from m100000, draft retained and zero receipts.");
+        await VerifyPageWindowAsync(page, list, answer, surface, server);
+
+        window.AppWindow.MoveAndResize(new(-3500, 40, 600, 610));
+        var split = (SplitView)chats.FindName("splitView");
+        await Until(() => split.DisplayMode == SplitViewDisplayMode.Overlay && !split.IsPaneOpen);
+        vm.IsChatsPaneOpen = true;
+        await Until(() => split.IsPaneOpen);
+        await Shot(surface, "compact-pins.png");
+
+        var group = (Expander)chats.FindName("PinnedGroup");
+        group.IsExpanded = false;
+        await Shot(surface, "compact-recent.png");
+        Require(recentList.ActualHeight > 0 && vm.SelectedChat == selected &&
+            model.UserInput == ConversationDraft, "Compact sidebar affected the current chat.");
+        group.IsExpanded = true;
+        vm.IsChatsPaneOpen = false;
+        await Shot(surface, "compact-chat.png");
+        Trace("Narrow overlay, collapsed pins and restored chat preserved the selected row and draft.");
+    }
+
+    private static async Task VerifyPageWindowAsync(ChatPage page, ListView list, ChatMessageViewModel answer,
+        Grid surface, ConversationServer server)
+    {
+        var model = page.ChatViewModel;
         list.ScrollIntoView(model.Messages[0], ScrollIntoViewAlignment.Leading);
         await Task.Delay(300);
         Invoke((Button)page.FindName("LoadEarlier"));
@@ -527,22 +551,32 @@ internal sealed partial class IdentityPageSmoke
         Trace("Bounded at 200 saved rows after four prepends. Jump to latest restored the draft and m100000 without the revoked source.");
         Require(server.LegacyReads == 0 && server.Receipts == 0, "Unexpected full read or receipt.");
         Trace("Paged history with 100,000 synthetic messages, 50 initial rows, 100 after prepend. No legacy reads.");
+    }
 
-        window.AppWindow.MoveAndResize(new(-3500, 40, 600, 610));
-        var split = (SplitView)chats.FindName("splitView");
-        await Until(() => split.DisplayMode == SplitViewDisplayMode.Overlay && !split.IsPaneOpen);
-        vm.IsChatsPaneOpen = true;
-        await Until(() => split.IsPaneOpen);
-        await Shot(surface, "compact-pins.png");
-
-        var group = (Expander)chats.FindName("PinnedGroup");
-        group.IsExpanded = false;
-        await Shot(surface, "compact-recent.png");
-        Require(recentList.ActualHeight > 0 && vm.SelectedChat == selected &&
-            model.UserInput == ConversationDraft, "Compact sidebar affected the current chat.");
-        group.IsExpanded = true;
-        vm.IsChatsPaneOpen = false;
-        await Shot(surface, "compact-chat.png");
-        Trace("Narrow overlay, collapsed pins and restored chat preserved the selected row and draft.");
+    private static async Task<ListView> VerifyKeyboardPinAsync(ChatsPage chats, ConversationViewModel pinned)
+    {
+        var vm = chats.ViewModel;
+        Require(pinned.HasUnread && vm.RecentChats.Count == 3 && vm.RecentChats[0].Id == TodayChatId, "Incorrect grouping.");
+        Require(vm.RecentChats[0].DisplayTitle == "Release planning (2)" && vm.RecentChats[^1].DisplayTitle == "Release planning (1)",
+            "Duplicate titles did not retain creation order.");
+        var pinnedList = (ListView)chats.FindName("PinnedListView");
+        await Until(() => pinnedList.ContainerFromItem(pinned) is ListViewItem);
+        var actions = Desc<Button>((ListViewItem)pinnedList.ContainerFromItem(pinned)).First(b => b.Flyout is MenuFlyout);
+        var menu = (MenuFlyout)actions.Flyout;
+        var unpin = menu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == "Unpin chat");
+        Require(AutomationProperties.GetName(unpin) == "Unpin chat" && unpin.KeyboardAcceleratorTextOverride == "Ctrl+Shift+P", "Missing pin command.");
+        vm.SelectedChat = pinned;
+        Require(((ListViewItem)pinnedList.ContainerFromItem(pinned)).Focus(FocusState.Keyboard), "Keyboard focus unavailable.");
+        Require(await InvokePinShortcutAsync(chats), "Keyboard command failed.");
+        await Until(() => !pinned.IsPinned && !pinned.PinPending);
+        Require(!vm.HasPins && vm.RecentChats[^1] == pinned && vm.SelectedChat == pinned && !pinned.PinPending, "Unpin lost selection.");
+        var recentList = (ListView)chats.FindName("ChatsListView");
+        await Until(() => recentList.ContainerFromItem(pinned) is ListViewItem { FocusState: FocusState.Keyboard });
+        Require(await InvokePinShortcutAsync(chats), "The moved chat could not be pinned again from the keyboard.");
+        await Until(() => pinned.IsPinned && !pinned.PinPending);
+        await Until(() => pinnedList.ContainerFromItem(pinned) is ListViewItem { FocusState: FocusState.Keyboard });
+        Require(vm.PinnedChats.Single() == pinned && pinned.HasUnread && !pinned.PinPending, "Pin changed receipt.");
+        Trace("Pin and unpin preserved selection, unread and recent order.");
+        return recentList;
     }
 }

@@ -92,14 +92,19 @@ public sealed partial class WatcherEditor : ContentDialog
         if (original is null && !string.IsNullOrWhiteSpace(Conversation.Text)) patch["conversationId"] = Conversation.Text.Trim();
         if (!int.TryParse(Cooldown.Text, out var cooldown) || cooldown < 0) throw new FormatException("Enter a non-negative cooldown in seconds.");
         if (cooldown != (original?.CooldownSeconds ?? 0)) patch["cooldownSeconds"] = cooldown;
+        AddModelAndComparison(patch);
+        SetFunctions(patch, "lookupTools", Lookups.Text, original?.LookupTools);
+        SetFunctions(patch, "actionTools", followUp ? Actions.Text : "", original?.ActionTools);
+    }
+
+    private void AddModelAndComparison(JsonObject patch)
+    {
         if (!string.IsNullOrEmpty(original?.Model) && string.IsNullOrWhiteSpace(ModelName.Text))
             throw new FormatException("Enter a model ID to replace the existing override.");
         if (ModelName.Text.Trim() is { Length: > 0 } model && original?.Model != model) patch["model"] = model;
         var comparison = string.IsNullOrWhiteSpace(Comparison.Text) ? null :
             JsonNode.Parse(Comparison.Text) as JsonObject ?? throw new FormatException("Enter a comparison object.");
         if (!JsonNode.DeepEquals(original?.Comparison, comparison)) patch["comparison"] = comparison;
-        SetFunctions(patch, "lookupTools", Lookups.Text, original?.LookupTools);
-        SetFunctions(patch, "actionTools", followUp ? Actions.Text : "", original?.ActionTools);
     }
 
     private static void SetFunctions(JsonObject patch, string key, string value, string[]? previous)
@@ -147,6 +152,26 @@ public sealed partial class WatcherEditor : ContentDialog
             throw new FormatException("Enter the condition and an observation source.");
 
         var isEvent = Kind.SelectedIndex == 1;
+        var observation = ReadObservation(isEvent);
+
+        var before = original?.Observe.DeepClone().AsObject();
+        before?.Remove("toolId");
+        var patch = new JsonObject();
+        if (!JsonNode.DeepEquals(before, observation)) patch["observe"] = observation;
+        if (!string.IsNullOrEmpty(original?.Name) && string.IsNullOrWhiteSpace(WatcherName.Text))
+            throw new FormatException("Enter a name to replace the current watcher name.");
+        if (WatcherName.Text.Trim() is { Length: > 0 } name && original?.Name != name) patch["name"] = name;
+        if (original?.Instruction != Instruction.Text.Trim()) patch["instruction"] = Instruction.Text.Trim();
+        var repeat = Ongoing.IsChecked ?? false ? "ongoing" : "once";
+        if (original?.Repeat != repeat) patch["repeat"] = repeat;
+
+        AddSchedule(patch, observation, isEvent);
+        AddMatchSettings(patch);
+        return patch;
+    }
+
+    private JsonObject ReadObservation(bool isEvent)
+    {
         var observation = new JsonObject { ["kind"] = isEvent ? "device_event" : "tool" };
         if (isEvent)
         {
@@ -165,18 +190,11 @@ public sealed partial class WatcherEditor : ContentDialog
             observation["function"] = selectedName;
             observation["arguments"] = ReadArguments();
         }
+        return observation;
+    }
 
-        var before = original?.Observe.DeepClone().AsObject();
-        before?.Remove("toolId");
-        var patch = new JsonObject();
-        if (!JsonNode.DeepEquals(before, observation)) patch["observe"] = observation;
-        if (!string.IsNullOrEmpty(original?.Name) && string.IsNullOrWhiteSpace(WatcherName.Text))
-            throw new FormatException("Enter a name to replace the current watcher name.");
-        if (WatcherName.Text.Trim() is { Length: > 0 } name && original?.Name != name) patch["name"] = name;
-        if (original?.Instruction != Instruction.Text.Trim()) patch["instruction"] = Instruction.Text.Trim();
-        var repeat = Ongoing.IsChecked ?? false ? "ongoing" : "once";
-        if (original?.Repeat != repeat) patch["repeat"] = repeat;
-
+    private void AddSchedule(JsonObject patch, JsonObject observation, bool isEvent)
+    {
         if (!string.IsNullOrWhiteSpace(Calendar.Text))
         {
             var schedule = new JsonObject { ["recurrenceRule"] = Calendar.Text.Trim(), ["timezone"] = Zone.Text.Trim() };
@@ -193,7 +211,5 @@ public sealed partial class WatcherEditor : ContentDialog
             }
             else throw new FormatException("Enter a positive interval in seconds.");
         }
-        AddMatchSettings(patch);
-        return patch;
     }
 }

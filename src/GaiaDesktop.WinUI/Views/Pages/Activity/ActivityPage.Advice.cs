@@ -73,6 +73,21 @@ public sealed partial class ActivityPage
         if (steps != null)
             steps.TextChanged += (_, _) => Reset();
 
+        void OnDismissed(bool success)
+        {
+            Reset();
+            if (success && vm.Briefing is { } next && CanReuseAdvice(next, reviewed, steps, routine))
+            {
+                reviewed = next;
+                changed(next);
+                request.Visibility = Visibility.Collapsed;
+                result.Children.Add(Note("Suggestion dismissed."));
+                return;
+            }
+
+            ReportStaleAdvice(result, reviewed);
+        }
+
         async Task LoadAsync()
         {
             Reset();
@@ -82,17 +97,13 @@ public sealed partial class ActivityPage
             var draft = steps?.Text;
             var response = await ReviewInDialogAsync(() => vm.ReviewAdviceAsync(reviewed, draft, routine, token));
             request.IsEnabled = true;
-            if (disposed || !vm.Current || !result.IsLoaded || version != generation)
+            if (!AdviceVisible(result) || version != generation)
                 return;
 
             result.Children.Clear();
             if (response?.Advice is not { } advice)
             {
-                var adviceMessage = "There isn’t enough comparable evidence to suggest a change.";
-                if (response == null)
-                    adviceMessage = vm.Message.Length > 0 ? vm.Message : "Refresh Activity before reviewing this draft.";
-
-                result.Children.Add(Note(adviceMessage));
+                result.Children.Add(Note(NoAdviceMessage(response)));
                 return;
             }
 
@@ -104,62 +115,82 @@ public sealed partial class ActivityPage
             AddEvidence(result, reviewed, advice);
             var actions = new WrapPanel { HorizontalSpacing = 8, VerticalSpacing = 6 };
 
-            if (steps != null && draft != null && vm.SuggestedCheck(reviewed, advice, draft) is { } check)
-            {
-                var preview = Note(check);
-                preview.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas");
-                result.Children.Add(preview);
-                var add = new Button { Content = "Add check to draft" };
-                AutomationProperties.SetHelpText(add, "Adds the check to the editable steps. No work starts.");
-                actions.Children.Add(add);
-                add.Click += (_, _) =>
-                {
-                    if (version != generation || steps.Text != draft || vm.SuggestedCheck(reviewed, advice, draft) != check)
-                        return;
-
-                    steps.Text = draft.TrimEnd('\r', '\n') + Environment.NewLine + check;
-                    steps.SelectionStart = steps.Text.Length;
-                    steps.Focus(FocusState.Programmatic);
-                };
-            }
+            AddSuggestedCheck(result, actions, reviewed, advice, steps, draft, () => version == generation);
 
             var dismiss = new Button { Content = "Dismiss suggestion" };
             actions.Children.Add(dismiss);
             result.Children.Add(actions);
             FrameworkElementAutomationPeer.FromElement(result)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            dismiss.Click += async (_, _) =>
-            {
-                if (version != generation || !vm.CanAct)
-                    return;
-
-                dismiss.IsEnabled = false;
-                var success = await ReviewInDialogAsync(() => ChangeAsync(reviewed, ActivityChange.DismissAdvice(advice.Id)));
-                if (disposed || !vm.Current || !result.IsLoaded)
-                    return;
-
-                Reset();
-                if (success && vm.Briefing is { } next &&
-                    (steps == null || ReferenceEquals(next.Editor, reviewed.Editor)) &&
-                    (routine == null || next.Routines.Any(row => row.Routine.Id == routine.Id && row.Routine.Version == routine.Version)))
-                {
-                    reviewed = next;
-                    changed(next);
-                    request.Visibility = Visibility.Collapsed;
-                    result.Children.Add(Note("Suggestion dismissed."));
-                }
-                else
-                {
-                    result.Children.Add(Note("Activity changed. Close this view and refresh before continuing."));
-                    if (dialog != null && vm.Briefing != reviewed)
-                        dialog.IsPrimaryButtonEnabled = false;
-                }
-            };
+            dismiss.Click += async (_, _) => await DismissAdviceAsync(
+                dismiss, result, reviewed, advice, () => version == generation, OnDismissed);
         }
 
         if (assignment)
             result.Loaded += async (_, _) => await LoadAsync();
         else
             request.Click += async (_, _) => await LoadAsync();
+    }
+
+    private void ReportStaleAdvice(StackPanel result, ActivityBriefing reviewed)
+    {
+        result.Children.Add(Note("Activity changed. Close this view and refresh before continuing."));
+        if (dialog != null && vm.Briefing != reviewed)
+            dialog.IsPrimaryButtonEnabled = false;
+    }
+
+    private async Task DismissAdviceAsync(Button dismiss, StackPanel result, ActivityBriefing reviewed,
+        ActivityAdvice advice, Func<bool> current, Action<bool> onDismissed)
+    {
+        if (!current() || !vm.CanAct)
+            return;
+
+        dismiss.IsEnabled = false;
+        var success = await ReviewInDialogAsync(() => ChangeAsync(reviewed, ActivityChange.DismissAdvice(advice.Id)));
+        if (AdviceVisible(result))
+            onDismissed(success);
+    }
+
+    private bool AdviceVisible(StackPanel result)
+    {
+        return !disposed && vm.Current && result.IsLoaded;
+    }
+
+    private static bool CanReuseAdvice(ActivityBriefing next, ActivityBriefing reviewed, TextBox? steps, ActivityRoutine? routine)
+    {
+        return (steps == null || ReferenceEquals(next.Editor, reviewed.Editor)) &&
+            (routine == null || next.Routines.Any(row => row.Routine.Id == routine.Id && row.Routine.Version == routine.Version));
+    }
+
+    private void AddSuggestedCheck(StackPanel result, WrapPanel actions, ActivityBriefing reviewed,
+        ActivityAdvice advice, TextBox? steps, string? draft, Func<bool> current)
+    {
+        if (steps != null && draft != null && vm.SuggestedCheck(reviewed, advice, draft) is { } check)
+        {
+            var preview = Note(check);
+            preview.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas");
+            result.Children.Add(preview);
+            var add = new Button { Content = "Add check to draft" };
+            AutomationProperties.SetHelpText(add, "Adds the check to the editable steps. No work starts.");
+            actions.Children.Add(add);
+            add.Click += (_, _) =>
+            {
+                if (!current() || steps.Text != draft || vm.SuggestedCheck(reviewed, advice, draft) != check)
+                    return;
+
+                steps.Text = draft.TrimEnd('\r', '\n') + Environment.NewLine + check;
+                steps.SelectionStart = steps.Text.Length;
+                steps.Focus(FocusState.Programmatic);
+            };
+        }
+    }
+
+    private string NoAdviceMessage(ActivityAdviceResult? response)
+    {
+        var adviceMessage = "There isn’t enough comparable evidence to suggest a change.";
+        if (response == null)
+            adviceMessage = vm.Message.Length > 0 ? vm.Message : "Refresh Activity before reviewing this draft.";
+
+        return adviceMessage;
     }
 
     private void AddEvidence(StackPanel panel, ActivityBriefing reviewed, ActivityAdvice advice)

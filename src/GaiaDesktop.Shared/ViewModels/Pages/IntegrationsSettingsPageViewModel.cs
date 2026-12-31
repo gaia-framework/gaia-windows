@@ -261,59 +261,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var hasGoogleConnections = connected.Any(item => item.Provider == GoogleProvider);
                 var microsoftAvailable = available.FirstOrDefault(item => item.Provider == MicrosoftProvider);
                 var hasMicrosoftConnections = connected.Any(item => item.Provider == MicrosoftProvider);
-                var googleTask = LoadAccountsAsync(GoogleProvider, googleAvailable?.Enabled == true || hasGoogleConnections);
-                var microsoftTask = LoadAccountsAsync(MicrosoftProvider, microsoftAvailable?.Enabled == true || hasMicrosoftConnections);
+                var googleTask = LoadProviderAccountsAsync(GoogleProvider, googleAvailable, hasGoogleConnections);
+                var microsoftTask = LoadProviderAccountsAsync(MicrosoftProvider, microsoftAvailable, hasMicrosoftConnections);
 
                 var (google, googleLoadError) = await googleTask;
                 var (microsoft, microsoftLoadError) = await microsoftTask;
-
                 var connectedByProvider = connected
                     .GroupBy(item => item.Provider, StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
 
-                var providers = available
-                    .Where(integration => integration.Enabled || integration.Provider == GoogleProvider && hasGoogleConnections || integration.Provider == MicrosoftProvider && hasMicrosoftConnections)
-                    .OrderBy(integration => IntegrationProviderCatalog.Get(integration.Provider).DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                    .Select(integration => BuildProvider(integration, connectedByProvider))
-                    .ToList();
+                var providers = VisibleProviders(available, connectedByProvider, hasGoogleConnections, hasMicrosoftConnections);
 
-                if (google != null || !string.IsNullOrEmpty(googleLoadError))
-                {
-                    if (googleAvailable == null)
-                        providers.Add(BuildProvider(new Integration { Provider = GoogleProvider }, connectedByProvider));
-
-                    var provider = providers.Single(item => item.ProviderKey == GoogleProvider);
-
-                    provider.AccountLoadError = googleLoadError;
-                    provider.RetryAccountsCommand = LoadCommand;
-                    provider.Accounts.Clear();
-
-                    if (google != null)
-                    {
-                        foreach (var account in google.Accounts)
-                            provider.Accounts.Add(BuildGoogleAccount(account, googleAvailable?.Capabilities ?? [], google.Defaults, googleAvailable?.Enabled == true));
-                    }
-
-                    provider.RaiseComputed();
-                }
-
-                if (microsoft != null || !string.IsNullOrEmpty(microsoftLoadError))
-                {
-                    if (microsoftAvailable == null)
-                        providers.Add(BuildProvider(new Integration { Provider = MicrosoftProvider }, connectedByProvider));
-
-                    var provider = providers.Single(item => item.ProviderKey == MicrosoftProvider);
-
-                    provider.AccountLoadError = microsoftLoadError;
-                    provider.RetryAccountsCommand = LoadCommand;
-                    provider.Accounts.Clear();
-
-                    if (microsoft != null)
-                        foreach (var account in microsoft.Accounts)
-                            provider.Accounts.Add(BuildGoogleAccount(account, microsoftAvailable?.Capabilities ?? [], microsoft.Defaults, microsoftAvailable?.Enabled == true, MicrosoftProvider));
-
-                    provider.RaiseComputed();
-                }
+                ApplyProviderAccounts(providers, connectedByProvider, GoogleProvider, googleAvailable, google, googleLoadError);
+                ApplyProviderAccounts(providers, connectedByProvider, MicrosoftProvider, microsoftAvailable, microsoft, microsoftLoadError);
 
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
@@ -352,6 +312,46 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             return refreshed && IsLatestLoad(generation);
+        }
+
+        private Task<(GoogleIntegrationAccountsResponse? Accounts, string Error)> LoadProviderAccountsAsync(
+            string provider, Integration? available, bool connected)
+        {
+            return LoadAccountsAsync(provider, available?.Enabled == true || connected);
+        }
+
+        private List<IntegrationProviderViewModel> VisibleProviders(IEnumerable<Integration> available,
+            Dictionary<string, List<Integration>> connectedByProvider, bool hasGoogleConnections, bool hasMicrosoftConnections)
+        {
+            return available
+                .Where(integration => integration.Enabled || integration.Provider == GoogleProvider && hasGoogleConnections || integration.Provider == MicrosoftProvider && hasMicrosoftConnections)
+                .OrderBy(integration => IntegrationProviderCatalog.Get(integration.Provider).DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .Select(integration => BuildProvider(integration, connectedByProvider))
+                .ToList();
+        }
+
+        private void ApplyProviderAccounts(List<IntegrationProviderViewModel> providers,
+            Dictionary<string, List<Integration>> connections, string key, Integration? available,
+            GoogleIntegrationAccountsResponse? accounts, string error)
+        {
+            if (accounts == null && string.IsNullOrEmpty(error))
+                return;
+
+            if (available == null)
+                providers.Add(BuildProvider(new Integration { Provider = key }, connections));
+
+            var provider = providers.Single(item => item.ProviderKey == key);
+            provider.AccountLoadError = error;
+            provider.RetryAccountsCommand = LoadCommand;
+            provider.Accounts.Clear();
+
+            if (accounts != null)
+            {
+                foreach (var account in accounts.Accounts)
+                    provider.Accounts.Add(BuildGoogleAccount(account, available?.Capabilities ?? [], accounts.Defaults, available?.Enabled == true, key));
+            }
+
+            provider.RaiseComputed();
         }
 
         private void CapturePermissionDrafts()

@@ -107,13 +107,7 @@ public sealed partial class ChatPage
 
         if (args.PropertyName == nameof(inspector.IsOpen))
         {
-            if (inspector.IsOpen)
-                InspectionContent.Content ??= new RunInspectorPane { DataContext = inspector };
-
-            InspectionHost.Visibility = inspector.IsOpen ? Visibility.Visible : Visibility.Collapsed;
-            ArrangeInspection();
-            if (!inspector.IsOpen)
-                ChatListView.Focus(FocusState.Programmatic);
+            UpdateInspectionVisibility(inspector);
         }
 
         if (inspector.IsOpen && InspectionContent.Content is RunInspectorPane pane &&
@@ -126,6 +120,17 @@ public sealed partial class ChatPage
                 if (inspector.IsOpen && pane.IsLoaded)
                     pane.FocusHeader();
             });
+    }
+
+    private void UpdateInspectionVisibility(RunInspectorViewModel inspector)
+    {
+        if (inspector.IsOpen)
+            InspectionContent.Content ??= new RunInspectorPane { DataContext = inspector };
+
+        InspectionHost.Visibility = inspector.IsOpen ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeInspection();
+        if (!inspector.IsOpen)
+            ChatListView.Focus(FocusState.Programmatic);
     }
 
     private void InspectorHostResized(object sender, SizeChangedEventArgs args) => ArrangeInspection();
@@ -186,27 +191,33 @@ public sealed partial class ChatPage
                 { ActualHeight: > 0, IsLoaded: true, Content: ChatMessageViewModel message } container)
                 continue;
 
-            if (!message.HasCompanion && message.RunStatus is { } status)
-                timings.Rendered(status.RunId, false, false, null);
-
-            if (message is ToolApprovalMessageViewModel { CanSubmitDecision: true } approval)
-            {
-                timings.Rendered(approval.RunId, false, false, approval.Approval.ApprovalRequestId);
-                continue;
-            }
-
-            if (timings.RunId == null || message.SourceRunId != timings.RunId || message.IsUser ||
-                !message.HasMessageBody || message.IsIncomplete || message.IsErrorMessage)
-                continue;
-
-            // Markdown parsing can finish on a later layout than the container or text delta.
-            var text = message.HasTextContent && FindDescendant<MarkdownRenderer>(container) is
-                { ActualHeight: > 0, ActualWidth: > 0, IsLoaded: true };
-            var final = (text || message.HasMedia) && !message.IsTransientRunMessage &&
-                !message.IsAwaitingResponse && !message.IsStreamingText;
-
-            if (text || message.HasMedia || message.ShowTyping)
-                timings.Rendered(message.SourceRunId, text, final, null, message);
+            ObserveRenderedRow(timings, message, container);
         }
+    }
+
+    private static void ObserveRenderedRow(GaiaDesktop.Shared.Services.Runs.RunRenderTimings timings,
+        ChatMessageViewModel message, ListViewItem container)
+    {
+        if (!message.HasCompanion && message.RunStatus is { } status)
+            timings.Rendered(status.RunId, false, false, null);
+
+        if (message is ToolApprovalMessageViewModel { CanSubmitDecision: true } approval)
+        {
+            timings.Rendered(approval.RunId, false, false, approval.Approval.ApprovalRequestId);
+            return;
+        }
+
+        if (timings.RunId == null || message.SourceRunId != timings.RunId || message.IsUser ||
+            !message.HasMessageBody || message.IsIncomplete || message.IsErrorMessage)
+            return;
+
+        // Markdown parsing can finish on a later layout than the container or text delta.
+        var text = message.HasTextContent && FindDescendant<MarkdownRenderer>(container) is
+            { ActualHeight: > 0, ActualWidth: > 0, IsLoaded: true };
+        var final = (text || message.HasMedia) && !message.IsTransientRunMessage &&
+            !message.IsAwaitingResponse && !message.IsStreamingText;
+
+        if (text || message.HasMedia || message.ShowTyping)
+            timings.Rendered(message.SourceRunId, text, final, null, message);
     }
 }

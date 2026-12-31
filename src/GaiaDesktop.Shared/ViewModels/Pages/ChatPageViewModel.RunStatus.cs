@@ -51,27 +51,31 @@ public partial class ChatPageViewModel
         var finishing = run?.IsCompleted == true && Environment.TickCount64 < _finishUntil;
         var visible = _inlineCompanion && !_isDisposed && !IsRealtimeCallActive &&
             (finishing || HasCompanionWork && (run == null || run.IsActive));
-        ChatMessageViewModel? next = null;
-        if (visible)
-        {
-            if (run != null)
-            {
-                next = Messages.FirstOrDefault(message => message.IsTimelineVisible && message.RunStatus?.RunId == run.RunId)
-                    ?? Messages.FirstOrDefault(message => message.IsTimelineVisible && !message.IsUser &&
-                        message.SourceRunId == run.RunId && message.Voice == null && string.IsNullOrEmpty(message.RealtimeSessionId));
-            }
-
-            if (next == null && _activeRunAssistantMessage is { IsTimelineVisible: true } active && Messages.Contains(active))
-                next = active;
-
-            if (next == null && run != null)
-                _pendingStatusMessages.TryGetValue(run.RunId, out next);
-        }
+        var next = visible ? FindCompanionAnchor(run) : null;
 
         if (ReferenceEquals(next, _companionAnchor)) return;
         if (_companionAnchor != null) _companionAnchor.HasCompanion = false;
         _companionAnchor = next;
         if (next != null) next.HasCompanion = true;
+    }
+
+    private ChatMessageViewModel? FindCompanionAnchor(RunStatusViewModel? run)
+    {
+        ChatMessageViewModel? next = null;
+        if (run != null)
+        {
+            next = Messages.FirstOrDefault(message => message.IsTimelineVisible && message.RunStatus?.RunId == run.RunId)
+                ?? Messages.FirstOrDefault(message => message.IsTimelineVisible && !message.IsUser &&
+                    message.SourceRunId == run.RunId && message.Voice == null && string.IsNullOrEmpty(message.RealtimeSessionId));
+        }
+
+        if (next == null && _activeRunAssistantMessage is { IsTimelineVisible: true } active && Messages.Contains(active))
+            next = active;
+
+        if (next == null && run != null)
+            _pendingStatusMessages.TryGetValue(run.RunId, out next);
+
+        return next;
     }
 
     private async Task FinishInlineAsync(RunStatusViewModel status)
@@ -155,16 +159,7 @@ public partial class ChatPageViewModel
             SetTyping(true, resuming: true);
         }
 
-        if (_trackCompanion && !IsRealtimeCallActive && (RunStatusViewModel.IsActiveRun(run) || CompanionStatus?.RunId == run.Id)
-            && string.IsNullOrEmpty(run.ParentRunId))
-        {
-            if (CompanionStatus?.RunId != run.Id) CompanionStatus = new(run);
-            var wasActive = CompanionStatus.IsActive;
-            CompanionStatus.Update(run, DateTimeOffset.UtcNow, IsCompanionWaiting, update.IsReconnecting == true);
-            if (wasActive && CompanionStatus.IsCompleted && _companionAnchor != null)
-                _ = FinishInlineAsync(CompanionStatus);
-            OnPropertyChanged(nameof(CompanionStatus));
-        }
+        UpdateCompanionStatus(run, update);
         UpdateRunStatusActivity();
 
         if (update.IsReconnecting == true)
@@ -186,6 +181,20 @@ public partial class ChatPageViewModel
 
         _runMetadata?.Observe(run);
         RefreshRunStatusRows();
+    }
+
+    private void UpdateCompanionStatus(RunDto run, RunMetadataUpdate update)
+    {
+        if (_trackCompanion && !IsRealtimeCallActive && (RunStatusViewModel.IsActiveRun(run) || CompanionStatus?.RunId == run.Id)
+            && string.IsNullOrEmpty(run.ParentRunId))
+        {
+            if (CompanionStatus?.RunId != run.Id) CompanionStatus = new(run);
+            var wasActive = CompanionStatus.IsActive;
+            CompanionStatus.Update(run, DateTimeOffset.UtcNow, IsCompanionWaiting, update.IsReconnecting == true);
+            if (wasActive && CompanionStatus.IsCompleted && _companionAnchor != null)
+                _ = FinishInlineAsync(CompanionStatus);
+            OnPropertyChanged(nameof(CompanionStatus));
+        }
     }
 
     private async void OnRunMetadataChanged(object? sender, RunMetadataUpdate update)
@@ -238,20 +247,7 @@ public partial class ChatPageViewModel
         var showInspection = Inspector?.Valid == true;
         var now = DateTimeOffset.UtcNow;
 
-        foreach (var run in runs)
-        {
-            if (!_runStatusRows.TryGetValue(run.Id, out var row))
-            {
-                row = new RunStatusViewModel(run);
-                _runStatusRows[run.Id] = row;
-            }
-
-            var pendingApproval = Messages.OfType<ToolApprovalMessageViewModel>()
-                .Any(approval => approval.RunId == run.Id && approval.IsPending);
-
-            row.ShowInspection = showInspection;
-            row.Update(run, now, pendingApproval, _reconnectingRunIds.Contains(run.Id));
-        }
+        UpdateRunStatusRows(runs, now, showInspection);
 
         var anchors = RunStatusAnchors.Find(Messages, runs);
 
@@ -279,6 +275,11 @@ public partial class ChatPageViewModel
         }
         UpdateVisibleTimeline();
 
+        UpdateRunStatusClock(pending);
+    }
+
+    private void UpdateRunStatusClock(List<RunStatusViewModel> pending)
+    {
         if (Messages.Any(message => message.RunStatus?.NeedsTick == true) || pending.Any(row => row.NeedsTick))
         {
             if (_runStatusClock == null)
@@ -291,6 +292,24 @@ public partial class ChatPageViewModel
         else
         {
             StopRunStatusClock();
+        }
+    }
+
+    private void UpdateRunStatusRows(IReadOnlyList<RunDto> runs, DateTimeOffset now, bool showInspection)
+    {
+        foreach (var run in runs)
+        {
+            if (!_runStatusRows.TryGetValue(run.Id, out var row))
+            {
+                row = new RunStatusViewModel(run);
+                _runStatusRows[run.Id] = row;
+            }
+
+            var pendingApproval = Messages.OfType<ToolApprovalMessageViewModel>()
+                .Any(approval => approval.RunId == run.Id && approval.IsPending);
+
+            row.ShowInspection = showInspection;
+            row.Update(run, now, pendingApproval, _reconnectingRunIds.Contains(run.Id));
         }
     }
 

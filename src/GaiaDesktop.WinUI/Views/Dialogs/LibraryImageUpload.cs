@@ -123,45 +123,9 @@ internal sealed class LibraryImageUpload
             dialog.DispatcherQueue.TryEnqueue(dialog.Hide);
         }
 
-        var saved = false;
+        var initialCount = entries.Count;
         var saving = false;
-        void Populate()
-        {
-            form.Children.Clear();
-            foreach (var entry in entries)
-            {
-                var name = new TextBox { Header = "Library filename", Text = entry.Name, MaxLength = 160, MinWidth = 0 };
-                var fields = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-                fields.Children.Add(name);
-                fields.Children.Add(new TextBlock { Text = entry._file?.Name ?? "Clipboard image", TextTrimming = TextTrimming.CharacterEllipsis,
-                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
-                name.TextChanged += (_, _) => entry.Name = name.Text;
-                var row = new Grid { ColumnSpacing = 12 };
-                row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-                var preview = new Image { Width = 72, Height = 64, Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
-                var thumbnail = new Border { Child = preview, Width = 72, Height = 64, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(4) };
-                preview.Loaded += async (_, _) =>
-                {
-                    try
-                    {
-                        if (entry._file == null) return;
-                        using var thumb = await entry._file.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 96);
-                        if (thumb == null) return;
-                        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
-                        await bitmap.SetSourceAsync(thumb);
-                        preview.Source = bitmap;
-                    }
-                    catch (Exception) { /* Some formats have no Windows thumbnail handler. */ }
-                };
-                Grid.SetColumn(fields, 1);
-                row.Children.Add(thumbnail);
-                row.Children.Add(fields);
-                form.Children.Add(row);
-            }
-            form.Children.Add(errors);
-        }
-        Populate();
+        Populate(form, entries, errors);
         dialog.Closing += (_, args) => args.Cancel = saving && !token.IsCancellationRequested;
         dialog.PrimaryButtonClick += async (_, args) =>
         {
@@ -169,27 +133,20 @@ internal sealed class LibraryImageUpload
             if (saving) return;
             saving = true;
             dialog.IsPrimaryButtonEnabled = scroller.IsEnabled = false;
-            var failures = new List<string>();
-            var batch = entries.ToArray();
-            var position = 0;
-            foreach (var entry in batch)
+            List<string> failures;
+            try
             {
-                try
-                {
-                    token.ThrowIfCancellationRequested();
-                    dialog.PrimaryButtonText = $"Saving {++position} of {batch.Length}…";
-                    await entry.UploadAsync(client, token);
-                    entries.Remove(entry);
-                    saved = true;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-                catch (Exception ex) { failures.Add($"{entry.Name}: {ex.Message}"); }
+                failures = await SaveBatchAsync(entries, client, dialog, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return;
             }
             saving = false;
             if (entries.Count == 0) dialog.Hide();
             else
             {
-                Populate();
+                Populate(form, entries, errors);
                 errors.Text = string.Join(Environment.NewLine, failures);
                 errors.Visibility = Visibility.Visible;
                 dialog.PrimaryButtonText = "Retry remaining";
@@ -200,12 +157,70 @@ internal sealed class LibraryImageUpload
         try
         {
             await dialog.ShowAsync();
-            return saved && !token.IsCancellationRequested;
+            return entries.Count < initialCount && !token.IsCancellationRequested;
         }
         finally
         {
             events.LogoutRequested -= Logout;
             await lifetime.CancelAsync();
         }
+    }
+
+    private static async Task<List<string>> SaveBatchAsync(List<LibraryImageUpload> entries, MediaCreationClient client,
+        ContentDialog dialog, CancellationToken token)
+    {
+        var failures = new List<string>();
+        var batch = entries.ToArray();
+        var position = 0;
+        foreach (var entry in batch)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                dialog.PrimaryButtonText = $"Saving {++position} of {batch.Length}…";
+                await entry.UploadAsync(client, token);
+                entries.Remove(entry);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { failures.Add($"{entry.Name}: {ex.Message}"); }
+        }
+        return failures;
+    }
+
+    private static void Populate(StackPanel form, List<LibraryImageUpload> entries, TextBlock errors)
+    {
+        form.Children.Clear();
+        foreach (var entry in entries)
+        {
+            var name = new TextBox { Header = "Library filename", Text = entry.Name, MaxLength = 160, MinWidth = 0 };
+            var fields = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            fields.Children.Add(name);
+            fields.Children.Add(new TextBlock { Text = entry._file?.Name ?? "Clipboard image", TextTrimming = TextTrimming.CharacterEllipsis,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+            name.TextChanged += (_, _) => entry.Name = name.Text;
+            var row = new Grid { ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+            var preview = new Image { Width = 72, Height = 64, Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
+            var thumbnail = new Border { Child = preview, Width = 72, Height = 64, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(4) };
+            preview.Loaded += async (_, _) =>
+            {
+                try
+                {
+                    if (entry._file == null) return;
+                    using var thumb = await entry._file.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 96);
+                    if (thumb == null) return;
+                    var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                    await bitmap.SetSourceAsync(thumb);
+                    preview.Source = bitmap;
+                }
+                catch (Exception) { /* Some formats have no Windows thumbnail handler. */ }
+            };
+            Grid.SetColumn(fields, 1);
+            row.Children.Add(thumbnail);
+            row.Children.Add(fields);
+            form.Children.Add(row);
+        }
+        form.Children.Add(errors);
     }
 }

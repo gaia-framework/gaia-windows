@@ -310,12 +310,7 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         try
         {
             var template = delete ? previous : Template(previous, ReadRoles());
-            var signature = System.Text.Json.JsonSerializer.Serialize(new { delete, template });
-            if (operation != signature)
-            {
-                operation = signature;
-                operationKey = Guid.NewGuid().ToString();
-            }
+            EnsureOperationKey(delete, template);
 
             if (delete)
             {
@@ -352,6 +347,16 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         finally
         {
             Saving = false;
+        }
+    }
+
+    private void EnsureOperationKey(bool delete, TeamPreset template)
+    {
+        var signature = System.Text.Json.JsonSerializer.Serialize(new { delete, template });
+        if (operation != signature)
+        {
+            operation = signature;
+            operationKey = Guid.NewGuid().ToString();
         }
     }
 }

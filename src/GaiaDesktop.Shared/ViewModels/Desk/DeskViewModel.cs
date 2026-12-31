@@ -301,7 +301,31 @@ public sealed partial class DeskViewModel(
 
     public Task CancelAsync() => DecideAsync(false);
 
-    private Task DecideAsync(bool approve) => RunAsync(async token =>
+    private Task DecideAsync(bool approve) => RunAsync(token => SubmitDecisionAsync(approve, token), uncertain: true);
+
+    private async Task<bool> CanSubmitDocumentAsync(DeskItem item, DeskReview displayed, CancellationToken token)
+    {
+        var copyId = item.Input.Provider == "local" ? null : item.Input.SourceDocumentId;
+        if ((item.Input.AttachmentId ?? copyId) is { } id)
+        {
+            var file = new DeskReview(await client.GetItemAsync(id, token));
+            EnsureCurrent(token);
+
+            if (file.Item.Id != id || !file.CanExport || file.Document != displayed.Document
+                || copyId != null && !file.MatchesCopy(item.Input)
+                || !displayed.CanDecide(time.GetUtcNow()))
+            {
+                Message = copyId == null
+                    ? "The attachment or review changed. Check its status before trying again."
+                    : "The original document or review changed. Check its status before trying again.";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private async Task SubmitDecisionAsync(bool approve, CancellationToken token)
     {
         var displayed = Review;
 
@@ -327,22 +351,8 @@ public sealed partial class DeskViewModel(
             return;
         }
 
-        var copyId = item.Input.Provider == "local" ? null : item.Input.SourceDocumentId;
-        if (approve && (item.Input.AttachmentId ?? copyId) is { } id)
-        {
-            var file = new DeskReview(await client.GetItemAsync(id, token));
-            EnsureCurrent(token);
-
-            if (file.Item.Id != id || !file.CanExport || file.Document != displayed.Document
-                || copyId != null && !file.MatchesCopy(item.Input)
-                || !displayed.CanDecide(time.GetUtcNow()))
-            {
-                Message = copyId == null
-                    ? "The attachment or review changed. Check its status before trying again."
-                    : "The original document or review changed. Check its status before trying again.";
-                return;
-            }
-        }
+        if (approve && !await CanSubmitDocumentAsync(item, displayed, token))
+            return;
 
         var receipt = await client.DecideAsync(item.Id, item.Revision, item.Digest, approve ? "approve" : "cancel", token);
         EnsureCurrent(token);
@@ -351,7 +361,7 @@ public sealed partial class DeskViewModel(
             throw new InvalidDataException();
 
         ShowReview(receipt);
-    }, uncertain: true);
+    }
 
     [RelayCommand]
     public Task ExportAsync() => RunAsync(async token =>

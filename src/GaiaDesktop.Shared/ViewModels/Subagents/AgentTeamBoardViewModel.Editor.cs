@@ -264,27 +264,10 @@ public sealed partial class AgentTeamBoardViewModel
     [RelayCommand]
     private Task SaveTaskAsync() => ExecuteAsync(async (id, token) =>
     {
-        if (!Active || string.IsNullOrWhiteSpace(Objective) || string.IsNullOrWhiteSpace(Instructions)
-            || string.IsNullOrWhiteSpace(Acceptance))
-            throw new InvalidOperationException("Enter an objective, instructions and acceptance criteria.");
-        var key = TaskKey.Trim();
-        if (!TeamRoleEditor.ValidKey(key)) throw new InvalidOperationException(
-            "Start the task key with a letter. Use letters, numbers, underscores or hyphens.");
-        if (editing is { } draft && (draft.Key != key || draft.Revision != board?.Revision))
-            throw new InvalidOperationException("The plan changed. Reopen the task before editing it.");
-        if (Adding && !CanAdd) throw new InvalidOperationException("This plan reached the task limit.");
-        if (Adding && Tasks.Any(item => item.Key == key))
-            throw new InvalidOperationException("That key is in use. Choose another key or select Edit task.");
+        var key = ValidateTaskKey();
         var existing = Role?.Role;
-        if (board?.StrictRoles == true && existing == null)
-            throw new InvalidOperationException("Choose a role from the saved team.");
-        var binding = existing ?? new TeamRole(freshKey, string.IsNullOrWhiteSpace(RoleName) ? key : RoleName.Trim(),
-            CanChooseAssistant ? Assistant?.Id : null, Assignment?.Worker?.Id);
-        var task = new TeamTaskSpec(key, binding.Key, Instructions.Trim(), Acceptance.Trim(),
-            ReadDependencies(key), AllowMessages && Messaging);
-        if (Coordination) task = Rules.Apply(task, EffectiveLimits);
-        if (task.IndependentReview == true && Tasks.Any(item => task.DependsOn.Contains(item.Key) && item.Role == task.Role))
-            throw new InvalidOperationException("Choose a different role from the prerequisites for independent review.");
+        var binding = ResolveTaskRole(existing, key);
+        var task = BuildTask(key, binding);
         if (board == null)
         {
             var plan = new TeamPlan(Objective.Trim(), [binding], [task]) { Strategy = Coordination ? Strategy?.Key : null };
@@ -298,6 +281,42 @@ public sealed partial class AgentTeamBoardViewModel
         ClearEditor();
         await ReadAsync(id, token, key);
     });
+
+    private TeamRole ResolveTaskRole(TeamRole? existing, string key)
+    {
+        if (board?.StrictRoles == true && existing == null)
+            throw new InvalidOperationException("Choose a role from the saved team.");
+        return existing ?? new TeamRole(freshKey, string.IsNullOrWhiteSpace(RoleName) ? key : RoleName.Trim(),
+            CanChooseAssistant ? Assistant?.Id : null, Assignment?.Worker?.Id);
+    }
+
+    private TeamTaskSpec BuildTask(string key, TeamRole binding)
+    {
+        var task = new TeamTaskSpec(key, binding.Key, Instructions.Trim(), Acceptance.Trim(),
+            ReadDependencies(key), AllowMessages && Messaging);
+        if (Coordination) task = Rules.Apply(task, EffectiveLimits);
+        if (task.IndependentReview == true && Tasks.Any(item => task.DependsOn.Contains(item.Key) && item.Role == task.Role))
+            throw new InvalidOperationException("Choose a different role from the prerequisites for independent review.");
+
+        return task;
+    }
+
+    private string ValidateTaskKey()
+    {
+        if (!Active || string.IsNullOrWhiteSpace(Objective) || string.IsNullOrWhiteSpace(Instructions)
+            || string.IsNullOrWhiteSpace(Acceptance))
+            throw new InvalidOperationException("Enter an objective, instructions and acceptance criteria.");
+        var key = TaskKey.Trim();
+        if (!TeamRoleEditor.ValidKey(key)) throw new InvalidOperationException(
+            "Start the task key with a letter. Use letters, numbers, underscores or hyphens.");
+        if (editing is { } draft && (draft.Key != key || draft.Revision != board?.Revision))
+            throw new InvalidOperationException("The plan changed. Reopen the task before editing it.");
+        if (Adding && !CanAdd) throw new InvalidOperationException("This plan reached the task limit.");
+        if (Adding && Tasks.Any(item => item.Key == key))
+            throw new InvalidOperationException("That key is in use. Choose another key or select Edit task.");
+
+        return key;
+    }
 
     [RelayCommand]
     private void AddFinding()

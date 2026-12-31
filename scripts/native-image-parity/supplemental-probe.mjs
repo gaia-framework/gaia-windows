@@ -133,6 +133,15 @@ const after = await budget();
 report.budget = { requests: after.requests.length, images: after.requests.reduce((n, r) => n + r.images, 0) };
 await writeFile(path.join(output, `${args.label}.json`), JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report));
-assert.equal(terminal.status, 'completed'); assert(report.historyContainsResult); assert.equal(images.length, 1);
-if (args.editor) assert.deepEqual(report.toolFunctions, ['edit_image']);
-else assert.deepEqual(report.toolFunctions, [], 'Native image models must not execute editing tools');
+// Let Windows drain the evidence output before exiting on an invalid result.
+try {
+  assert.equal(terminal.status, 'completed');
+  assert(report.historyContainsResult);
+  assert.equal(images.length, 1, 'Expected exactly one generated image in the completed run');
+  if (args.editor) assert.deepEqual(report.toolFunctions, ['edit_image']);
+  else assert.deepEqual(report.toolFunctions, [], 'Native image models must not execute editing tools');
+} catch (error) {
+  if (!import.meta.main || !(error instanceof assert.AssertionError)) throw error;
+  console.error(error);
+  process.exitCode = 1;
+}

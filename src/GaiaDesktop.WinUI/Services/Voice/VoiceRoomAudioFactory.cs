@@ -80,25 +80,7 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
                         throw new OperationCanceledException();
 
                     var core = view.CoreWebView2;
-                    core.Settings.AreDevToolsEnabled = false;
-                    core.Settings.AreDefaultContextMenusEnabled = false;
-                    core.Settings.AreHostObjectsAllowed = false;
-                    core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-                    core.Settings.IsStatusBarEnabled = false;
-                    core.Settings.IsBuiltInErrorPageEnabled = false;
-                    core.NavigationStarting += (_, args) =>
-                    {
-                        if (!Allowed(args.Uri))
-                            args.Cancel = true;
-                    };
-                    core.NewWindowRequested += (_, args) => args.Handled = true;
-                    core.DownloadStarting += (_, args) => args.Cancel = true;
-                    core.PermissionRequested += (_, args) =>
-                    {
-                        // Native call controls start playback; the packaged bridge has no browser gesture.
-                        args.SavesInProfile = false;
-                        args.State = !disposed && started && Allowed(args.Uri) && args.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Autoplay ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
-                    };
+                    RestrictBridge(core);
                     await core.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Autoplay, Origin, CoreWebView2PermissionState.Allow);
 
                     if (disposed)
@@ -128,6 +110,29 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
                 logger.Warn($"Live RTC startup failed: stage={startupStage}; exception={error.GetType().Name}; hresult={error.HResult}");
                 throw;
             }
+        }
+
+        private void RestrictBridge(CoreWebView2 core)
+        {
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsBuiltInErrorPageEnabled = false;
+            core.NavigationStarting += (_, args) =>
+            {
+                if (!Allowed(args.Uri))
+                    args.Cancel = true;
+            };
+            core.NewWindowRequested += (_, args) => args.Handled = true;
+            core.DownloadStarting += (_, args) => args.Cancel = true;
+            core.PermissionRequested += (_, args) =>
+            {
+                // Native call controls start playback; the packaged bridge has no browser gesture.
+                args.SavesInProfile = false;
+                args.State = !disposed && started && Allowed(args.Uri) && args.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Autoplay ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+            };
         }
 
         private static string AudioCacheDirectory()
@@ -180,48 +185,63 @@ public sealed class VoiceRoomAudioFactory(ILoggerService logger) : IVoiceRoomAud
                 if (!root.TryGetProperty("generation", out var identity) || identity.GetInt32() != generation)
                     return;
 
-                switch (type)
-                {
-                    case "connected":
-                        connected.TrySetResult();
-                        ConnectionChanged?.Invoke(true);
-                        break;
-                    case "reconnecting":
-                        ConnectionChanged?.Invoke(false);
-                        break;
-                    case "failed":
-                        var stage = root.TryGetProperty("stage", out var failureStage) ? failureStage.GetString() : null;
-                        Fail(stage is "room" or "room-connect" or "room-identity" or "microphone" or "publish" or "track-identity" or "playback" or "playback-permission" or "playback-interrupted" or "playback-format" or "subscription" or "statistics" or "controls" ? stage : "bridge");
-                        break;
-                    case "controls-applied":
-                        var outcome = controlReceipts.Accept(root, out var request);
-                        if (outcome == VoiceRoomControlReceipt.Outcome.Invalid)
-                        {
-                            Fail("controls-receipt");
-
-                            return;
-                        }
-
-                        if (outcome == VoiceRoomControlReceipt.Outcome.Applied && request != null)
-                            logger.Info($"Live RTC controls applied: generation={request.Generation}; revision={request.Revision}; active={request.Active}; microphoneMuted={request.MicrophoneMuted}; outputMuted={request.OutputMuted}; microphoneEnabled={root.GetProperty("microphoneEnabled").GetBoolean()}; microphoneTrackMuted={root.GetProperty("microphoneTrackMuted").GetBoolean()}");
-                        break;
-                    case "playback":
-                        var report = root.GetProperty("report").Deserialize<VoiceRtcPlaybackReport>(Json);
-                        if (report == null || report.MediaGeneration != generation || report.Provenance != "rtc_track_statistics" || !double.IsFinite(report.PlaybackSeconds) || report.PlaybackSeconds < 0 || string.IsNullOrEmpty(report.AssistantTrackId) || string.IsNullOrEmpty(report.MicrophoneTrackId))
-                        {
-                            Fail();
-
-                            return;
-                        }
-
-                        Playback = report;
-                        break;
-                }
+                HandleRoomEvent(type, root);
             }
             catch
             {
                 Fail();
             }
+        }
+
+        private void HandleRoomEvent(string? type, JsonElement root)
+        {
+            switch (type)
+            {
+                case "connected":
+                    connected.TrySetResult();
+                    ConnectionChanged?.Invoke(true);
+                    break;
+                case "reconnecting":
+                    ConnectionChanged?.Invoke(false);
+                    break;
+                case "failed":
+                    var stage = root.TryGetProperty("stage", out var failureStage) ? failureStage.GetString() : null;
+                    Fail(stage is "room" or "room-connect" or "room-identity" or "microphone" or "publish" or "track-identity" or "playback" or "playback-permission" or "playback-interrupted" or "playback-format" or "subscription" or "statistics" or "controls" ? stage : "bridge");
+                    break;
+                case "controls-applied":
+                    ApplyReceipt(root);
+                    break;
+                case "playback":
+                    ApplyPlayback(root);
+                    break;
+            }
+        }
+
+        private void ApplyReceipt(JsonElement root)
+        {
+            var outcome = controlReceipts.Accept(root, out var request);
+            if (outcome == VoiceRoomControlReceipt.Outcome.Invalid)
+            {
+                Fail("controls-receipt");
+
+                return;
+            }
+
+            if (outcome == VoiceRoomControlReceipt.Outcome.Applied && request != null)
+                logger.Info($"Live RTC controls applied: generation={request.Generation}; revision={request.Revision}; active={request.Active}; microphoneMuted={request.MicrophoneMuted}; outputMuted={request.OutputMuted}; microphoneEnabled={root.GetProperty("microphoneEnabled").GetBoolean()}; microphoneTrackMuted={root.GetProperty("microphoneTrackMuted").GetBoolean()}");
+        }
+
+        private void ApplyPlayback(JsonElement root)
+        {
+            var report = root.GetProperty("report").Deserialize<VoiceRtcPlaybackReport>(Json);
+            if (report == null || report.MediaGeneration != generation || report.Provenance != "rtc_track_statistics" || !double.IsFinite(report.PlaybackSeconds) || report.PlaybackSeconds < 0 || string.IsNullOrEmpty(report.AssistantTrackId) || string.IsNullOrEmpty(report.MicrophoneTrackId))
+            {
+                Fail();
+
+                return;
+            }
+
+            Playback = report;
         }
 
         private void Fail(string stage = "bridge-message")

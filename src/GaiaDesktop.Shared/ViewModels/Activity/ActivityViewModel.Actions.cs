@@ -154,9 +154,7 @@ public sealed partial class ActivityViewModel
 
         var start = command == "start";
         var proposal = ReferenceEquals(reviewed, Proposal);
-        if (!(proposal || ReferenceEquals(reviewed, Selected?.Assignment)) ||
-            !reviewed.Actions.Contains(command) || ActivityDecision.For(command) == null ||
-            !Allows(reviewed, command) || start && reviewed.Status != "proposed")
+        if (!IsDecisionCurrent(reviewed, command, proposal, start))
         {
             Message = "This decision has changed. Refresh and review it again.";
             return Task.CompletedTask;
@@ -176,19 +174,31 @@ public sealed partial class ActivityViewModel
             if (proposal)
                 DiscardDraft();
 
-            Section = result.Status switch
-            {
-                "completed" when result.NeedsYou => ActivitySection.Now,
-                "completed" when result.NextCheckAt != null => ActivitySection.Monitoring,
-                "completed" or "stopped" or "failed" or "expired" => ActivitySection.History,
-                "monitoring" or "paused" => ActivitySection.Monitoring,
-                "waiting" when !result.NeedsYou => ActivitySection.Monitoring,
-                _ => ActivitySection.Now
-            };
+            Section = SectionForDecision(result);
 
             SelectAssignment(result, start ? null : id);
             await ReadAsync(token, result.SourceId);
         }, token, decision: true);
+    }
+
+    private bool IsDecisionCurrent(Assignment reviewed, string command, bool proposal, bool start)
+    {
+        return (proposal || ReferenceEquals(reviewed, Selected?.Assignment)) &&
+            reviewed.Actions.Contains(command) && ActivityDecision.For(command) != null &&
+            Allows(reviewed, command) && (!start || reviewed.Status == "proposed");
+    }
+
+    private static ActivitySection SectionForDecision(Assignment result)
+    {
+        return result.Status switch
+        {
+            "completed" when result.NeedsYou => ActivitySection.Now,
+            "completed" when result.NextCheckAt != null => ActivitySection.Monitoring,
+            "completed" or "stopped" or "failed" or "expired" => ActivitySection.History,
+            "monitoring" or "paused" => ActivitySection.Monitoring,
+            "waiting" when !result.NeedsYou => ActivitySection.Monitoring,
+            _ => ActivitySection.Now
+        };
     }
 
     public Task ShareAsync(Assignment selected, CancellationToken token)

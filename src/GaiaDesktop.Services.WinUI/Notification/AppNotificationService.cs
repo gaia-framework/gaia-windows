@@ -72,24 +72,48 @@ namespace GaiaDesktop.Services.WinUI.Notification
         public async Task ActivateAsync(string arguments)
         {
             var server = _endpoint.ApiBaseUrl;
-            if (_tokens.IsTokenExpired())
-            {
-                var refreshed = false;
-                try { refreshed = !string.IsNullOrEmpty(await _auth.RefreshTokenAsync()); }
-                catch (Exception) { /* A failed refresh requires sign-in. */ }
-                if (!refreshed)
-                {
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
-                    {
-                        _windowManagerService.BringToForeground();
-                        _navigationService.NavigateTo(NavigationPageKeys.LoginPage);
-                    });
-                    return;
-                }
-            }
+            if (!await EnsureAuthenticatedAsync())
+                return;
             var target = AppNotificationTarget.Parse(arguments);
             var token = _tokens.GetToken();
             var generation = _authorization?.AuthorizationGeneration;
+            var (page, parameter) = await ResolveDestinationAsync(target);
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                _windowManagerService.BringToForeground();
+                if (target.Kind is "insights" or "insight" or "activity" &&
+                    (server != _endpoint.ApiBaseUrl || token != _tokens.GetToken() || _tokens.IsTokenExpired() ||
+                     generation != _authorization?.AuthorizationGeneration))
+                    return;
+
+                if (parameter == null)
+                {
+                    _navigationService.NavigateTo(page);
+                }
+                else
+                {
+                    _navigationService.NavigateTo(page, parameter);
+                }
+            });
+        }
+
+        private async Task<ConversationDto?> LoadNotificationConversationAsync(string conversationId)
+        {
+            try
+            {
+                var conversation = await _conversationService.GetConversationByIdAsync(conversationId);
+                return conversation == null ? null : ConversationDto.FromConversation(conversation);
+            }
+            catch
+            {
+                // A deleted or inaccessible chat falls back to the notifications page.
+                return null;
+            }
+        }
+
+        private async Task<(NavigationPageKeys Page, object? Parameter)> ResolveDestinationAsync(AppNotificationTarget target)
+        {
             object? parameter = null;
             var page = NavigationPageKeys.NotificationsPage;
 
@@ -124,38 +148,33 @@ namespace GaiaDesktop.Services.WinUI.Notification
             else if (string.Equals(target.Kind, "conversation", StringComparison.OrdinalIgnoreCase)
                 && !string.IsNullOrWhiteSpace(target.TargetId))
             {
-                try
+                parameter = await LoadNotificationConversationAsync(target.TargetId);
+                if (parameter != null)
+                    page = NavigationPageKeys.ChatPage;
+            }
+
+            return (page, parameter);
+        }
+
+        private async Task<bool> EnsureAuthenticatedAsync()
+        {
+            if (_tokens.IsTokenExpired())
+            {
+                var refreshed = false;
+                try { refreshed = !string.IsNullOrEmpty(await _auth.RefreshTokenAsync()); }
+                catch (Exception) { /* A failed refresh requires sign-in. */ }
+                if (!refreshed)
                 {
-                    var conversation = await _conversationService.GetConversationByIdAsync(target.TargetId);
-                    if (conversation != null)
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
                     {
-                        parameter = ConversationDto.FromConversation(conversation);
-                        page = NavigationPageKeys.ChatPage;
-                    }
-                }
-                catch
-                {
-                    parameter = null;
+                        _windowManagerService.BringToForeground();
+                        _navigationService.NavigateTo(NavigationPageKeys.LoginPage);
+                    });
+                    return false;
                 }
             }
 
-            await _dispatcherService.RunOnUIThreadAsync(() =>
-            {
-                _windowManagerService.BringToForeground();
-                if (target.Kind is "insights" or "insight" or "activity" &&
-                    (server != _endpoint.ApiBaseUrl || token != _tokens.GetToken() || _tokens.IsTokenExpired() ||
-                     generation != _authorization?.AuthorizationGeneration))
-                    return;
-
-                if (parameter == null)
-                {
-                    _navigationService.NavigateTo(page);
-                }
-                else
-                {
-                    _navigationService.NavigateTo(page, parameter);
-                }
-            });
+            return true;
         }
 
         private async Task<bool> VerifyActivityAsync(AppNotificationTarget target)

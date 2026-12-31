@@ -42,12 +42,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             };
             AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
 
-            void SetStatus(string message)
-            {
-                status.Text = message;
-                status.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-                FrameworkElementAutomationPeer.FromElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-            }
+            void SetStatus(string message) => UpdateStatus(status, message);
 
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(address);
@@ -90,19 +85,15 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     if (reviewed == null)
                     {
-                        SetStatus("Looking up your GAIA server…");
-                        reviewed = await DesktopServerSelection.ReviewAsync(address.Text, lifetime.Token);
-                        var issuer = reviewed.Website == reviewed.Issuer ? "" : $"Account server\n{reviewed.Issuer}\n\n";
-                        SetStatus($"Website\n{reviewed.Website}\n\n{issuer}API\n{reviewed.ApiBase}");
+                        reviewed = await ReviewServerAsync(address, SetStatus, lifetime.Token);
                         dialog.PrimaryButtonText = "Connect";
+                        return;
                     }
-                    else
-                    {
-                        SetStatus("Confirming the account server…");
-                        await servers.SaveAsync(reviewed, lifetime.Token);
-                        saved = true;
-                        dialog.Hide();
-                    }
+
+                    SetStatus("Confirming the account server…");
+                    await servers.SaveAsync(reviewed, lifetime.Token);
+                    saved = true;
+                    dialog.Hide();
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
                 {
@@ -116,7 +107,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 {
                     reviewed = null;
                     dialog.PrimaryButtonText = "Review server";
-                    SetStatus(ex is InvalidDataException ? ex.Message : "Could not verify this server. Check the HTTPS address and try again.");
+                    SetStatus(ReviewFailure(ex));
                 }
                 finally
                 {
@@ -143,6 +134,32 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 Unloaded -= OnUnloaded;
                 ChangeServerButton.IsEnabled = ConnectButton.IsEnabled = LoginButton.IsEnabled = !saved;
             }
+        }
+
+        private static async System.Threading.Tasks.Task<ServerProfile> ReviewServerAsync(TextBox address, Action<string> report, CancellationToken token)
+        {
+            report("Looking up your GAIA server…");
+            var reviewed = await DesktopServerSelection.ReviewAsync(address.Text, token);
+            report(DescribeServer(reviewed));
+            return reviewed;
+        }
+
+        private static void UpdateStatus(TextBlock status, string message)
+        {
+            status.Text = message;
+            status.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            FrameworkElementAutomationPeer.FromElement(status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+
+        private static string ReviewFailure(Exception ex)
+        {
+            return ex is InvalidDataException ? ex.Message : "Could not verify this server. Check the HTTPS address and try again.";
+        }
+
+        private static string DescribeServer(ServerProfile reviewed)
+        {
+            var issuer = reviewed.Website == reviewed.Issuer ? "" : $"Account server\n{reviewed.Issuer}\n\n";
+            return $"Website\n{reviewed.Website}\n\n{issuer}API\n{reviewed.ApiBase}";
         }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)
