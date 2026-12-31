@@ -14,6 +14,37 @@ public sealed class CodePageViewModelTests
     private static readonly CodeSession Done = Running with { State = "review", Version = 3 };
 
     [Fact]
+    public void TaskLabelsIdentifyPendingInputAcrossChatListAndDetail()
+    {
+        var question = Running with { Question = new("q", "Which branch?", []) };
+        var approval = Running with { Approval = new("a", "Read file", Running.UpdatedAt, []) };
+        Assert.Equal("Question to answer", CodeSessionChoice.Status(question));
+        Assert.Equal("Approval needed", CodeSessionChoice.Status(approval));
+        Assert.Equal("Ready for review", CodeSessionChoice.Status(Done));
+        Assert.Equal("", CodeSessionChoice.Status(null));
+        var item = new CodeSessionChoice(Done, "Calendar", Done.StateLabel);
+        Assert.Equal($"{Done.UpdatedAt.ToLocalTime():g}", item.Updated);
+        Assert.Contains(item.Updated, item.Description);
+    }
+
+    [Fact]
+    public void ReviewHeadingDistinguishesPartialResultsAndUnreportedChecks()
+    {
+        var review = new CodeReview("revision", null, false, null);
+        Assert.Equal("", CodePageViewModel.ReviewHeading(null));
+        Assert.Equal("Review changes", CodePageViewModel.ReviewHeading(review));
+        review = review with { Files = [new("one", "added")], Checks = [new("lint", "passed", null)] };
+        Assert.Equal("1 changed file · 1 check passed", CodePageViewModel.ReviewHeading(review));
+        review = review with
+        {
+            Files = [new("one", "added"), new("two", "modified")],
+            Checks = [new("lint", "passed", null), new("build", "failed", null), new("tests", "skipped", null)],
+            Truncated = true
+        };
+        Assert.Equal("2 changed files · 1 of 3 checks passed · Partial", CodePageViewModel.ReviewHeading(review));
+    }
+
+    [Fact]
     public async Task ChatRemainsUnboundUntilAnExplicitChoice()
     {
         var chat = Done with { ChatOnly = true, TargetId = "@chat", SuggestedTargetId = "calendar" };

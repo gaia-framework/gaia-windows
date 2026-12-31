@@ -29,10 +29,16 @@
         </DataTemplate>
     </Page.Resources>
     <Grid x:Name="LayoutRoot" Padding="24,16" RowDefinitions="Auto,Auto,*" SizeChanged="LayoutChanged">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,0,0,16">
-            <TextBlock Text="Code" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center"
-                       AutomationProperties.HeadingLevel="Level1"/>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button x:Name="ReturnToChat" Click="BackToChat" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Return to chat" AutomationProperties.Name="Return to chat">
+                    <FontIcon Glyph="&#xE72B;" FontSize="16"/>
+                </Button>
+                <TextBlock Text="Code" Style="{StaticResource PageTitleStyle}" VerticalAlignment="Center"
+                           AutomationProperties.HeadingLevel="Level1"/>
+            </StackPanel>
+            <StackPanel x:Name="PageActions" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                 <Button x:Name="Pair" Visibility="Collapsed" Click="PairClick" Padding="10,7"
                         AutomationProperties.Name="Pair GAIA Code" ToolTipService.ToolTip="Pair GAIA Code">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -65,7 +71,7 @@
             <Grid x:Name="TaskNav" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
                 <TextBlock x:Name="TasksHeading" Text="Tasks" Style="{StaticResource BodyStrongTextBlockStyle}"
                            VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
-                <Button x:Name="TaskPicker" Click="ToggleTasks" Visibility="Collapsed">
+                <Button x:Name="TaskPicker" Click="ToggleTasks" Visibility="Collapsed" AutomationProperties.Name="Show tasks">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon x:Name="TaskPickerIcon" Glyph="&#xE8FD;" FontSize="14"/>
                         <TextBlock x:Name="TaskPickerLabel" Text="Tasks"/>
@@ -78,7 +84,8 @@
                     </StackPanel>
                 </Button>
             </Grid>
-            <Grid x:Name="TaskPane" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="8">
+            <Grid x:Name="TaskPane" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="8"
+                  BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                 <TextBox x:Name="Search" PlaceholderText="Search tasks" TextChanged="SearchChanged" KeyDown="SearchKeyDown"
                          AutomationProperties.Name="Search tasks" ToolTipService.ToolTip="Search by task, project, repository, host or branch"/>
                 <ListView Grid.Row="1" x:Name="SessionList" AutomationProperties.Name="Tasks"
@@ -91,15 +98,17 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="vm:CodeSessionChoice">
-                            <StackPanel Spacing="4" ToolTipService.ToolTip="{x:Bind Description}"
+                            <StackPanel Spacing="3" ToolTipService.ToolTip="{x:Bind Description}"
                                         AutomationProperties.Name="{x:Bind Description}">
                                 <TextBlock Text="{x:Bind Session.Title}" FontWeight="SemiBold" MaxLines="2"
                                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{x:Bind TaskLocation}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"/>
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                    <TextBlock Text="{x:Bind TaskLocation}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}"/>
-                                    <TextBlock Grid.Column="1" Text="{x:Bind TaskStatus}" TextWrapping="Wrap" MaxWidth="132"
+                                    <TextBlock Text="{x:Bind TaskStatus}" TextWrapping="Wrap" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                                Style="{StaticResource CaptionTextBlockStyle}"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Updated}" Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                 </Grid>
                             </StackPanel>
                         </DataTemplate>
@@ -114,6 +123,10 @@
                         <TextBlock x:Name="StartHeading" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap"
                                    AutomationProperties.HeadingLevel="Level2"/>
                         <TextBlock x:Name="StartDescription" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <StackPanel x:Name="RepositoryActions" Spacing="8" Margin="0,8,0,0" Orientation="Horizontal">
+                            <Button x:Name="AddRepository" Visibility="Collapsed" Click="AddRepositoryClick" Content="Add from GitHub"/>
+                            <Button x:Name="Github" Click="GithubClick" Content="Manage GitHub" Style="{StaticResource SubtleButtonStyle}"/>
+                        </StackPanel>
                     </StackPanel>
                     <ProgressRing x:Name="TaskLoading" Visibility="Collapsed" AutomationProperties.Name="Loading tasks"/>
                     <StackPanel x:Name="Details" Visibility="Collapsed" Spacing="10">
@@ -128,8 +141,18 @@
                             </StackPanel>
                             <Button x:Name="Stop" Grid.Column="1" Content="Stop task" Click="StopClick"/>
                         </Grid>
-                        <Button x:Name="OpenCode" Content="Open in GAIA Code ↗" Click="OpenCodeClick"/>
-                        <ProgressBar x:Name="Running" IsIndeterminate="True" Visibility="Collapsed"/>
+                        <StackPanel x:Name="TaskActions" Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="OpenCode" Click="OpenCodeClick" AutomationProperties.Name="Open this task in GAIA Code"
+                                    ToolTipService.ToolTip="Open the same task in the GAIA Code app">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Open in GAIA Code"/>
+                                    <FontIcon Glyph="&#xE8A7;" FontSize="13" AutomationProperties.AccessibilityView="Raw"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="FollowUp" Content="Follow up" Click="FocusFollowUp"
+                                    AutomationProperties.Name="Jump to the follow-up box" ToolTipService.ToolTip="Jump to the follow-up box"/>
+                        </StackPanel>
+                        <ProgressBar x:Name="Running" IsIndeterminate="True" Visibility="Collapsed" AutomationProperties.Name="Task in progress"/>
                         <Expander x:Name="HistoryPanel" Visibility="Collapsed" Header="Previous turns" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <ItemsControl x:Name="History">
                                 <ItemsControl.ItemTemplate>
@@ -156,10 +179,61 @@
                         <TextBlock x:Name="Message" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
                         <Button x:Name="HostedChecks" Visibility="Collapsed" Click="HostedChecksClick" Content="View GitHub checks" ToolTipService.ToolTip="Read hosted CI for the pushed commit"/>
                     </StackPanel>
-                    <Border x:Name="Composer" Visibility="Collapsed" CornerRadius="8" Padding="16"
+                    <StackPanel x:Name="Review" Visibility="Collapsed" Spacing="8" Padding="0,12,0,0"
+                                BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="ChangeHeading" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap"
+                                       AutomationProperties.HeadingLevel="Level3" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="Revision" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True"/>
+                        </Grid>
+                        <CommandBar x:Name="ReviewActions" Background="Transparent" HorizontalContentAlignment="Left" DefaultLabelPosition="Right"
+                                    IsOpen="False" AutomationProperties.Name="Review and publish changes">
+                            <AppBarButton x:Name="Rerun" Label="Rerun checks" Icon="Refresh" Click="RerunClick"/>
+                            <AppBarButton x:Name="Comment" Label="Comment" Icon="Comment" Click="CommentClick"/>
+                            <AppBarButton x:Name="Commit" Label="Commit…" Icon="Save" Click="CommitClick"/>
+                            <AppBarButton x:Name="Push" Label="Push…" Icon="Upload" Click="PushClick"/>
+                            <AppBarButton x:Name="Draft" Label="Draft PR…" Icon="NewWindow" Click="DraftClick"/>
+                            <AppBarButton x:Name="MarkReady" Label="Mark ready…" Icon="Accept" Click="ReadyClick"/>
+                            <AppBarButton x:Name="MergeRequest" Label="Merge PR…" Icon="Go" Click="MergeClick"/>
+                        </CommandBar>
+                        <TextBlock x:Name="PublicationStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        <TextBlock x:Name="Changes" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                        <ItemsControl x:Name="Checks">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Expander HorizontalAlignment="Stretch" Margin="0,0,0,6">
+                                        <Expander.Header>
+                                            <StackPanel Orientation="Vertical">
+                                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Status}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </Expander.Header>
+                                        <TextBlock FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="{Binding Output}"/>
+                                    </Expander>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border x:Name="DiffPanel" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="12">
+                            <ScrollViewer x:Name="DiffScroll" MaxHeight="420" HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled"
+                                          VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Code changes">
+                                <TextBlock x:Name="Diff" FontFamily="Consolas" IsTextSelectionEnabled="True" Padding="0,0,12,12"/>
+                            </ScrollViewer>
+                        </Border>
+                        <ItemsControl x:Name="Discussion">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="4" Margin="0,6">
+                                        <TextBlock Text="{Binding Path}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Body}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <Border x:Name="Composer" Visibility="Collapsed" CornerRadius="8" Padding="14"
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                        <StackPanel Spacing="12">
+                        <StackPanel Spacing="10">
                             <ToggleButton x:Name="UseRepository" Content="Choose repository" Click="ChooseRepository" Visibility="Collapsed"/>
                             <ComboBox x:Name="Target" Header="Repository and host" PlaceholderText="Choose repository" HorizontalAlignment="Stretch"
                                       HorizontalContentAlignment="Stretch" SelectionChanged="TargetSelected">
@@ -193,53 +267,6 @@
                             </Grid>
                         </StackPanel>
                     </Border>
-                    <StackPanel x:Name="Review" Visibility="Collapsed" Spacing="10">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <TextBlock x:Name="ChangeHeading" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="Revision" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True"/>
-                        </Grid>
-                        <CommandBar x:Name="ReviewActions" Background="Transparent" HorizontalContentAlignment="Left" DefaultLabelPosition="Right" IsOpen="False">
-                            <AppBarButton x:Name="Rerun" Label="Rerun checks" Icon="Refresh" Click="RerunClick"/>
-                            <AppBarButton x:Name="Comment" Label="Comment" Icon="Comment" Click="CommentClick"/>
-                            <AppBarButton x:Name="Commit" Label="Commit…" Icon="Save" Click="CommitClick"/>
-                            <AppBarButton x:Name="Push" Label="Push…" Icon="Upload" Click="PushClick"/>
-                            <AppBarButton x:Name="Draft" Label="Draft PR…" Icon="NewWindow" Click="DraftClick"/>
-                            <AppBarButton x:Name="MarkReady" Label="Mark ready…" Icon="Accept" Click="ReadyClick"/>
-                            <AppBarButton x:Name="MergeRequest" Label="Merge PR…" Icon="Go" Click="MergeClick"/>
-                        </CommandBar>
-                        <TextBlock x:Name="PublicationStatus" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                        <TextBlock x:Name="Changes" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                        <ItemsControl x:Name="Checks">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Expander HorizontalAlignment="Stretch" Margin="0,0,0,6">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Vertical">
-                                                <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding Status}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                            </StackPanel>
-                                        </Expander.Header>
-                                        <TextBlock FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" Text="{Binding Output}"/>
-                                    </Expander>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Border x:Name="DiffPanel" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="12">
-                            <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-                                <TextBlock x:Name="Diff" FontFamily="Consolas" IsTextSelectionEnabled="True" Padding="0,0,0,12" AutomationProperties.Name="Changes"/>
-                            </ScrollViewer>
-                        </Border>
-                        <ItemsControl x:Name="Discussion">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <StackPanel Spacing="4" Margin="0,6">
-                                        <TextBlock Text="{Binding Path}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                        <TextBlock Text="{Binding Body}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

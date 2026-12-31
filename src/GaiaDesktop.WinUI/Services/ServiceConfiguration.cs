@@ -228,6 +228,7 @@ namespace GaiaDesktop.WinUI.Services
             services.AddSingleton<TrayIconViewModel>();
             services.AddSingleton<ShellPageViewModel>();
             services.AddTransient<CodePageViewModel>();
+            services.AddTransient<ChatCodeViewModel>();
             services.AddTransient<AssistantDialogViewModel>();
             services.AddTransient<AssistantsPageViewModel>();
             services.AddTransient<ChatsPageViewModel>();

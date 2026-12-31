@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Start and follow a Code task from a saved personal chat. Review suggested
+  instructions, choose the repository and model, and open the task for changes,
+  checks, follow-ups or Stop. Code uses Assistant’s existing GitHub connection.
+- Code shows changed files and check results before the follow-up form. A
+  shortcut jumps to the form, and the task list highlights pending input.
+- Gaia.Sdk adds conversation-scoped Code listing and task creation, optional
+  chat capabilities and task bindings without changing existing callers.
+
 - Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
 - Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
 - The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.

@@ -35,7 +35,17 @@ public sealed partial class CodePage : Page, IDisposable
         if (auth != null) auth.AuthorizationChanged += AccountChanged;
         model.PropertyChanged += Render;
         timer.Tick += Poll;
-        await model.RefreshAsync(lifetime.Token);
+        var visit = lifetime;
+        ReturnToChat.Visibility = source is { Current: true } ? Visibility.Visible : Visibility.Collapsed;
+        if (!await model.RefreshAsync(visit.Token) || visit != lifetime || source is not { Current: true }) return;
+        if (source.TaskId is { } id && model.Sessions.Any(row => row.Id == id && row.Origin == source.Conversation.Id))
+            await OpenFromListAsync(id);
+
+        if (visit == lifetime && source is { Current: true, Manage: true })
+        {
+            source.Manage = false;
+            OpenGithub();
+        }
     }
 
     private void AccountChanged() => DispatcherQueue.TryEnqueue(() =>
@@ -143,7 +153,10 @@ public sealed partial class CodePage : Page, IDisposable
         if (lifetime is not { } visit || !Send.IsEnabled) return;
         if (await model.SendAsync(SelectedRepository?.Id,
             Prompt.Text, selection, model.Reasoning.Selection, TaskBranch.Text, visit.Token) && visit == lifetime)
+        {
             ClearDraft();
+            if (model.Detail?.InProgress == true) TaskBody.ChangeView(null, 0, null, true);
+        }
     }
 
     private async void StopClick(object sender, RoutedEventArgs args)
@@ -207,6 +220,13 @@ public sealed partial class CodePage : Page, IDisposable
 
     private void PromptChanged(object sender, TextChangedEventArgs args) => UpdateSend();
 
+    private void FocusFollowUp(object sender, RoutedEventArgs args)
+    {
+        if (!model.CanCompose || model.Busy || model.Detail == null) return;
+        Prompt.Focus(FocusState.Programmatic);
+        Composer.StartBringIntoView();
+    }
+
     private void UpdateSend()
     {
         if (Send == null) return;
@@ -225,6 +245,7 @@ public sealed partial class CodePage : Page, IDisposable
         if (displaySession != sessionId)
         {
             TaskBody.ChangeView(null, 0, null, true);
+            DiffScroll.ChangeView(0, 0, null, true);
             HistoryPanel.IsExpanded = false;
             History.ItemsSource = null;
             LastReasoning.Content = null;
@@ -303,7 +324,9 @@ public sealed partial class CodePage : Page, IDisposable
         ToolTipService.SetToolTip(TitleText, TitleText.Text);
         OpenCode.IsEnabled = !model.Busy && CodeSessionLinks.ValidId(detail?.Id);
         Location.Text = detail == null ? "" : SessionLocation(detail);
-        Status.Text = detail?.StateLabel ?? "";
+        Status.Text = CodeSessionChoice.Status(detail);
+        if (detail?.Approval != null || detail?.Question != null)
+            Status.Text += " · Open in GAIA Code to respond";
         var turns = (detail?.History ?? []).OfType<CodeTurn>().ToArray();
         DisplayHistory(detail?.Id, turns);
         LastQuestion.Text = turns.LastOrDefault()?.Prompt ?? detail?.Title ?? "";
@@ -324,6 +347,9 @@ public sealed partial class CodePage : Page, IDisposable
     {
         bool creating = detail == null;
         Composer.Visibility = model.CanCompose ? Visibility.Visible : Visibility.Collapsed;
+        FollowUp.Visibility = !creating && model.CanCompose ? Visibility.Visible : Visibility.Collapsed;
+        FollowUp.IsEnabled = !model.Busy;
+        Prompt.MinHeight = creating ? 96 : 58;
         Prompt.IsEnabled = Target.IsEnabled = ModelPicker.IsEnabled = TaskBranch.IsEnabled = !model.Busy;
         var chosen = modelChoice.Resolve(model.Access, detail, ModelPicker.SelectedItem as string);
         var models = model.Access?.GetModelChoices() ?? [];
@@ -348,8 +374,7 @@ public sealed partial class CodePage : Page, IDisposable
     {
         var review = detail?.Review;
         Review.Visibility = review == null ? Visibility.Collapsed : Visibility.Visible;
-        ChangeHeading.Text = review == null ? "" : $"Review changes · {review.Files?.Length ?? 0}";
-        if (review?.Truncated == true) ChangeHeading.Text += " · Partial";
+        ChangeHeading.Text = CodePageViewModel.ReviewHeading(review);
         Revision.Text = review?.Revision is { Length: > 0 } revision ? revision[..Math.Min(12, revision.Length)] : "";
         ToolTipService.SetToolTip(Revision, review?.Revision ?? "");
         RenderActions(detail);

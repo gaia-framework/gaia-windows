@@ -165,6 +165,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public RunInspectorViewModel? Inspector { get; }
 
+        public Code.ChatCodeViewModel? Coding { get; }
+
         public RunRenderTimings? RenderTimings => Inspector?.Timings;
 
         public bool CanInspectConversation => Inspector is { Valid: true, ConversationAvailable: true } &&
@@ -211,8 +213,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null,
             Gaia.Sdk.Runs.IRunsClient? inspectionClient = null,
             RunExperienceService? experience = null,
-            MailScheduleLookup? mailSchedules = null)
+            MailScheduleLookup? mailSchedules = null,
+            Code.ChatCodeViewModel? coding = null)
         {
+            Coding = coding;
             Inspector = inspectionClient != null && experience != null ? new(inspectionClient, experience) : null;
             Interactive = interactive;
             _mailSchedules = mailSchedules?.Bind();
@@ -314,6 +318,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _isDisposed = true;
+            Coding?.Close();
             Inspector?.Dispose();
             _paintedLifetime.Cancel();
             _paintedLifetime.Dispose();
@@ -1299,6 +1304,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // while preferences load or change. A later opt-in applies to the next send.
             var consent = _expressiveConsent;
             var interactive = UseInteractive;
+            var codeTools = Coding?.ToolsFor(CurrentConversation) ?? [];
             var message = UserInput;
             var attachedImageUris = AttachedImages.ToList();
             var savedImages = SavedImageReferences.ToList();
@@ -1368,7 +1374,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!retainUntilAccepted) ClearSubmittedDraft();
             CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
                 && !string.IsNullOrWhiteSpace(message);
-            await SendChatRequest(message, videoOptions, audioOptions, fastMode, interactive, attachedImageUris, savedImages, selection,
+            await SendChatRequest(message, videoOptions, audioOptions, fastMode, interactive, codeTools, attachedImageUris, savedImages, selection,
                 !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
         }
 
@@ -2358,6 +2364,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             conversation.Id = newConversation.Id;
             conversation.UpdateFromDto(ConversationDto.FromConversation(newConversation));
+            Coding?.BindSavedConversation(conversation);
             OnPropertyChanged(nameof(CanInspectConversation));
             OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
@@ -2485,7 +2492,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         private async Task SendChatRequest(string message, VideoUnderstandingOptions? videoOptions,
-            AudioUnderstandingOptions? audioOptions, bool fastMode, bool interactive,
+            AudioUnderstandingOptions? audioOptions, bool fastMode, bool interactive, string[] codeTools,
             List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
             ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
         {
@@ -2540,6 +2547,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
                     nativeRequest.Interactive = interactive && UseInteractive;
+                    nativeRequest.CodeTools = Coding?.ConfirmTools(CurrentConversation, codeTools) ?? [];
                     nativeRequest.ImageEditSelection = selection;
                     nativeRequest.VideoUnderstanding = videoOptions;
                     nativeRequest.AudioUnderstanding = audioOptions;

@@ -20,6 +20,12 @@ Resolve `Gaia.Sdk.Code.CodeSessionsClient` through `AddGaiaSdk`. Discover capabi
 
 Use `ListAsync` for summaries and `GetAsync` for an individual session. Keep the newest version and clear private content on account changes. Reuse the same caller-generated request ID for a retry of an identical mutation. A conflict requires a new read and an explicit decision by the user. The methods do not expose local filesystem or terminal access.
 
+For personal Assistant chats, `ListConversationAsync(origin)` returns only rows for that conversation across all pages. Pass the saved conversation ID, selected target and reviewed instructions to `CreateConversationTaskAsync`. A validated `prepare_code_task` result can supply the optional draft ID. This uses the shared `draft-<id>` request key and a single repository. A manual start uses the caller's GUID. After a start, refresh the scoped list to restore the binding. Paired clients cannot use these methods.
+
+Offer draft suggestions only with `ChatDelegation` and a separate task control opt-in only with `ChatTasks`. Show whether `ChatTaskPolicy` requires confirmation or allows automatic execution before enabling the controls. These capabilities do not authorize publication.
+
+Select `start_code_task`, `continue_code_task` and `stop_code_task` for confirmation. Only an explicit opt-in under the `automatic` policy should select `start_code_task_automatic`, `continue_code_task_automatic` and `stop_code_task_automatic` instead. The read tools keep their names. Clear the action opt-in if the policy changes and never translate a pending request to a different policy.
+
 When the server advertises `Questions`, a running task can expose an optional `CodeSession.Question`. Preserve the reply draft only while both the session ID and the question ID match. Call `AnswerQuestionAsync` with that session snapshot and up to 4,000 characters, or `SkipQuestionAsync` to dismiss it. An answer after the task finishes can start a follow-up. Skipping does not. Read the session again after an uncertain response and never resubmit automatically. `CodeSession.Compaction` contains the latest reported state and time when available.
 
 Session detail history can include `CodeTurn.Clarifications`. Each entry holds the question and user answer. A missing answer indicates that the user skipped the question.

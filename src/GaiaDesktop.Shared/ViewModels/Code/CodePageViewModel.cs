@@ -8,7 +8,16 @@ namespace GaiaDesktop.Shared.ViewModels.Code;
 
 public sealed record CodeSessionChoice(CodeSession Session, string TaskLocation, string TaskStatus)
 {
-    public string Description => $"{Session.Title}\n{TaskLocation} · {Session.Branch}\n{TaskStatus} · {Session.UpdatedAt.ToLocalTime():g}";
+    public string Updated => $"{Session.UpdatedAt.ToLocalTime():g}";
+
+    public string Description => $"{Session.Title}\n{TaskLocation} · {Session.Branch}\n{TaskStatus} · {Updated}";
+
+    public static string Status(CodeSession? task) => task switch
+    {
+        { Approval: not null } => "Approval needed",
+        { Question: not null } => "Question to answer",
+        _ => task?.StateLabel ?? ""
+    };
 }
 
 public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
@@ -25,6 +34,29 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     public CodeRoutine[] Routines { get; private set; } = [];
 
     public bool CanLoadRoutines => !Busy && owner == Scope && Access?.CanRunRoutines == true;
+
+    public async Task<CodeRepositoryCatalog?> ListGithubAsync(int page, CancellationToken token)
+    {
+        if (Access is not { CanManageRepositories: true } access || owner != Scope) return null;
+        CodeRepositoryCatalog? result = null;
+        await ExecuteAsync(async () =>
+        {
+            var catalog = await client.GitHubRepositoriesAsync(access, page: page, token: token);
+            return () => result = catalog;
+        }, token);
+        return result;
+    }
+
+    public async Task<bool> ImportGithubAsync(CodeGitHubRepository repository, CancellationToken token)
+    {
+        if (Access is not { CanManageRepositories: true } access || owner != Scope) return false;
+        var imported = await ExecuteAsync(async () =>
+        {
+            await client.ImportRepositoryAsync(access, repository, token);
+            return () => Notice = null;
+        }, token);
+        return imported && !token.IsCancellationRequested && owner == Scope && await RefreshAsync(token);
+    }
 
     public Task<bool> LoadRoutinesAsync(CancellationToken token)
     {
@@ -111,7 +143,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             {
                 var entry = assignments.GetValueOrDefault(item.Id);
                 var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
-                var state = entry?.ArchivedVersion == item.Version ? "Archived" : item.StateLabel;
+                var state = entry?.ArchivedVersion == item.Version ? "Archived" : CodeSessionChoice.Status(item);
                 var location = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host}";
                 return new CodeSessionChoice(item, location, state);
             })
@@ -124,6 +156,25 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     }
 
     public CodeSession? Detail { get; private set; }
+
+    public static string ReviewHeading(CodeReview? review)
+    {
+        if (review == null) return "";
+        var heading = review.Files?.Length switch
+        {
+            1 => "1 changed file",
+            > 1 => $"{review.Files.Length} changed files",
+            _ => "Review changes"
+        };
+        if (review.Checks is { Length: > 0 } checks)
+        {
+            var passed = checks.Count(check => check?.Status == "passed");
+            heading += checks.Length == 1 && passed == 1
+                ? " · 1 check passed" : $" · {passed} of {checks.Length} checks passed";
+        }
+
+        return review.Truncated ? $"{heading} · Partial" : heading;
+    }
 
     public bool Busy { get; private set; }
 

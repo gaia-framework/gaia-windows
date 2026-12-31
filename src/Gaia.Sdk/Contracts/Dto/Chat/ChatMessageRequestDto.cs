@@ -294,6 +294,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
                 _functionName = value;
                 ReconcileToolImages();
+                OnPropertyChanged(nameof(ToolDisplayName));
                 OnPropertyChanged(nameof(DeskReviewId));
             }
         }
@@ -383,7 +384,21 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
             get
             {
                 if (!string.IsNullOrWhiteSpace(FunctionName))
-                    return FunctionName;
+                    return FunctionName switch
+                    {
+                        "prepare_code_task" => "Draft coding task",
+                        "list_code_targets" => "Find approved repositories",
+                        "list_code_tasks" => "Find tasks in this chat",
+                        "get_code_task_status" => "Check task status",
+                        "get_code_task_results" => "Read task results",
+                        "start_code_task" => "Start coding task",
+                        "continue_code_task" => "Continue coding task",
+                        "stop_code_task" => "Stop coding task",
+                        "start_code_task_automatic" => "Start coding task · Automatic",
+                        "continue_code_task_automatic" => "Continue coding task · Automatic",
+                        "stop_code_task_automatic" => "Stop coding task · Automatic",
+                        _ => FunctionName
+                    };
 
                 return (!string.IsNullOrWhiteSpace(ToolId) ? ToolId : "Tool");
             }

@@ -64,7 +64,7 @@ public sealed class ToolInvocationReconciler
         original.Status = update.Status ?? original.Status;
         original.DisplayArguments = MergeDetails(original.DisplayArguments, update.DisplayArguments);
         // A completion must not promote an earlier partial display payload into a live surface.
-        if (Interactive.AnswerDocument.Completed(original))
+        if (Interactive.AnswerDocument.Completed(original) || ViewModels.Code.ChatCodeDraft.Completed(original))
         {
             if (update.Status == CompletedStatus)
                 original.DisplayResult = update.DisplayResult;

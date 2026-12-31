@@ -1,5 +1,6 @@
 using GaiaDesktop.Shared.ViewModels.Code;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Linq;
@@ -19,12 +20,20 @@ public sealed partial class CodePage
         bool narrow = args.NewSize.Width < 540;
         LayoutRoot.Padding = narrow ? new Thickness(12) : new Thickness(24, 16, 24, 16);
         PairLabel.Visibility = RoutinesLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        bool stacked = args.NewSize.Width < 350;
+        Grid.SetRow(PageActions, stacked ? 1 : 0);
+        Grid.SetColumn(PageActions, stacked ? 0 : 1);
+        Grid.SetColumnSpan(PageActions, stacked ? 2 : 1);
+        TaskActions.Orientation = RepositoryActions.Orientation = stacked ? Orientation.Vertical : Orientation.Horizontal;
         Grid.SetColumnSpan(TaskNav, compact ? 2 : 1);
         Grid.SetColumnSpan(TaskPane, compact ? 2 : 1);
         Grid.SetRow(TaskBody, compact ? 1 : 0);
         Grid.SetRowSpan(TaskBody, compact ? 1 : 2);
-        TaskPane.Width = compact ? double.NaN : Math.Clamp(args.NewSize.Width * 0.28, 270, 320);
-        TaskBody.Margin = compact ? new Thickness(0) : new Thickness(24, 0, 0, 0);
+        TaskPane.Width = compact ? double.NaN : Math.Clamp(args.NewSize.Width * 0.30, 284, 344);
+        TaskPane.BorderThickness = compact ? new Thickness(0) : new Thickness(0, 0, 1, 0);
+        TaskPane.Padding = compact ? new Thickness(0) : new Thickness(0, 0, 14, 0);
+        TaskNav.Margin = new Thickness(0, 0, compact ? 0 : 14, 12);
+        TaskBody.Margin = compact ? new Thickness(0) : new Thickness(18, 0, 0, 0);
         UpdateTaskNavigation();
     }
 
@@ -37,6 +46,7 @@ public sealed partial class CodePage
         TaskPicker.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
         TaskPickerIcon.Glyph = listOnly ? "\uE72B" : "\uE8FD";
         TaskPickerLabel.Text = listOnly ? "Back" : "Tasks";
+        AutomationProperties.SetName(TaskPicker, listOnly ? "Return to task" : "Show tasks");
         New.IsEnabled = !model.Busy;
         New.Visibility = model.Detail != null && model.CanWrite && model.Access?.CanStartSession == true
             ? Visibility.Visible : Visibility.Collapsed;
@@ -76,6 +86,8 @@ public sealed partial class CodePage
     private void UpdateTasks()
     {
         var choices = model.Choices(Search.Text);
+        TasksHeading.Text = $"Tasks · {choices.Length}";
+        AutomationProperties.SetItemStatus(SessionList, choices.Length == 1 ? "1 task" : $"{choices.Length} tasks");
         if (SessionList.ItemsSource is not CodeSessionChoice[] previous || !previous.SequenceEqual(choices))
             SessionList.ItemsSource = choices;
 
@@ -93,8 +105,16 @@ public sealed partial class CodePage
         TaskLoading.IsActive = loading;
         StartPanel.Visibility = model.Detail == null && model.Access != null ? Visibility.Visible : Visibility.Collapsed;
         StartHeading.Text = model.CanCompose ? "New task" : "Review tasks";
+        Github.IsEnabled = AddRepository.IsEnabled = !model.Busy;
+        AddRepository.Visibility = model.Access?.CanManageRepositories == true ? Visibility.Visible : Visibility.Collapsed;
         StartDescription.Text = (model.CanCompose, model.Sessions.Length) switch
         {
+            (true, _) when model.Access is { Targets.Length: 0, CanManageRepositories: true } =>
+                "Add a repository from your linked GitHub account or start a chat without a checkout.",
+            (true, _) when model.Access is { Targets.Length: 0 } =>
+                "Ask your administrator to approve a repository or start a chat without a checkout.",
+            (true, _) when model.Access?.RepositoryOptional == true =>
+                "Start a chat or choose a repository to work on code.",
             (true, _) => "Choose an approved repository and describe the change or check.",
             (_, > 0) => "Select a task to see its conversation, changes and checks.",
             _ => "No tasks or approved repositories are available for this account."

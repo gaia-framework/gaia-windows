@@ -31,12 +31,23 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         return capabilities.Available ? capabilities : null;
     }
 
-    public async Task<CodeSession[]> ListAsync(CancellationToken cancellationToken = default)
+    public Task<CodeSession[]> ListAsync(CancellationToken cancellationToken = default)
+        => ListSessionsAsync(null, cancellationToken);
+
+    /// <summary>Assistant only. Keep the conversation filter across every page and reject unrelated rows.</summary>
+    public Task<CodeSession[]> ListConversationAsync(string origin, CancellationToken cancellationToken = default)
+    {
+        RequireConversation(origin);
+        return ListSessionsAsync(origin, cancellationToken);
+    }
+
+    private async Task<CodeSession[]> ListSessionsAsync(string? origin, CancellationToken cancellationToken)
     {
         var scope = CurrentScope;
         var tasks = new Dictionary<string, CodeSession>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        string route = Sessions;
+        var start = origin == null ? Sessions : Sessions + "?origin=" + Uri.EscapeDataString(origin);
+        string route = start;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -45,13 +56,43 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
                 throw new JsonException("Invalid Code session list.");
 
             foreach (var item in page.Sessions)
+            {
+                if (origin != null && item.Origin != origin) continue;
                 if (!tasks.TryGetValue(item.Id, out var previous) || previous.Version < item.Version)
                     tasks[item.Id] = item;
+            }
 
             if (string.IsNullOrEmpty(page.Next)) return [.. tasks.Values];
             if (!seen.Add(page.Next)) throw new JsonException("Repeated Code session cursor.");
-            route = Sessions + "?cursor=" + Uri.EscapeDataString(page.Next);
+            route = start + (origin == null ? "?" : "&") + "cursor=" + Uri.EscapeDataString(page.Next);
         }
+    }
+
+    private void RequireConversation(string origin)
+    {
+        if (Paired) throw new InvalidOperationException("Chat binding requires Assistant.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(origin);
+        if (origin.Length > 100 || origin.Any(char.IsControl))
+            throw new ArgumentException("Invalid conversation ID.", nameof(origin));
+    }
+
+    /// <summary>Start one reviewed task. A transcript draft has the same request identity across Assistant clients.</summary>
+    public Task<CodeSession> CreateConversationTaskAsync(Guid requestId, string origin, string targetId, string prompt,
+        string? model = null, string? draftId = null, CancellationToken cancellationToken = default)
+    {
+        RequireConversation(origin);
+        var body = CreateTurnBody(requestId, targetId, prompt, new CodeTurnOptions(model), null);
+        body["origin"] = origin;
+        body["additionalTargetIds"] = Array.Empty<string>();
+        if (draftId != null)
+        {
+            if (draftId.Length != 64 || !draftId.All(char.IsAsciiHexDigitLower))
+                throw new ArgumentException("Invalid draft ID.", nameof(draftId));
+
+            body["requestId"] = "draft-" + draftId;
+        }
+
+        return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
     }
 
     public Task<CodeSession> GetAsync(string id, CancellationToken cancellationToken = default)
