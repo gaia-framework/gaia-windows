@@ -13,7 +13,7 @@ public sealed partial class CodePage
     private string? repositoryOwner;
 
     private CodeTarget? SelectedRepository =>
-        Target.Visibility == Visibility.Visible ? Target.SelectedItem as CodeTarget : null;
+        model.Access != null && Target.Visibility == Visibility.Visible ? Target.SelectedItem as CodeTarget : null;
 
     private static string SessionLocation(CodeSession session)
     {
@@ -48,7 +48,7 @@ public sealed partial class CodePage
 
         var optional = model.Access is { RepositoryOptional: true };
         var available = session == null || model.Access?.CanAttachRepository(session) == true;
-        var choosing = available && (!optional || UseRepository.IsChecked == true);
+        var choosing = available && (!optional || UseRepository is { IsChecked: true });
         UseRepository.Visibility = optional && available && model.Access?.Targets?.Length > 0
             ? Visibility.Visible : Visibility.Collapsed;
         UseRepository.IsEnabled = !model.Busy;
@@ -56,12 +56,17 @@ public sealed partial class CodePage
         Target.Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;
         TaskBranch.Visibility = choosing && (model.Access?.CustomBranches == true || TaskBranch.Text.Length > 0)
             ? Visibility.Visible : Visibility.Collapsed;
+        RestoreSelection(optional);
+        if (optional && session == null && !choosing) Send.Content = "Start chat";
+        if (session != null && choosing) Send.Content = "Attach and send";
+    }
+
+    private void RestoreSelection(bool optional)
+    {
         var previous = SelectedRepository?.Id;
         Target.ItemsSource = model.Access?.Targets;
         Target.SelectedItem = model.Access?.Targets?.FirstOrDefault(item => item.Id == previous)
             ?? (optional || HasDraft ? null : model.Access?.Targets?.FirstOrDefault());
-        if (optional && session == null && !choosing) Send.Content = "Start chat";
-        if (session != null && choosing) Send.Content = "Attach and send";
     }
 
     private async void OpenCodeClick(object sender, RoutedEventArgs args)

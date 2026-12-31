@@ -140,8 +140,8 @@ public sealed partial class CodePage : Page, IDisposable
     private async void SendClick(object sender, RoutedEventArgs args)
     {
         var selection = model.Access?.CanChooseModel(model.Detail) == true ? ModelPicker.SelectedItem as string : null;
-        var visit = lifetime;
-        if (visit != null && Send.IsEnabled && await model.SendAsync(SelectedRepository?.Id,
+        if (lifetime is not { } visit || !Send.IsEnabled) return;
+        if (await model.SendAsync(SelectedRepository?.Id,
             Prompt.Text, selection, model.Reasoning.Selection, TaskBranch.Text, visit.Token) && visit == lifetime)
             ClearDraft();
     }
@@ -200,9 +200,8 @@ public sealed partial class CodePage : Page, IDisposable
         if (TargetDetail == null || ModelPicker == null) return;
         var selected = model.Access?.Model ?? model.Access?.GetModelChoices().FirstOrDefault() ?? "Server default";
         var fixedModel = ModelPicker.Visibility == Visibility.Visible ? "" : $"Model · {selected}";
-        TargetDetail.Text = Target.Visibility == Visibility.Visible
-            ? Target.SelectedItem is CodeTarget ? fixedModel : "Choose a repository for this task."
-            : ChatHint();
+        var repositoryHint = SelectedRepository != null ? fixedModel : "Choose a repository for this task.";
+        TargetDetail.Text = Target.Visibility == Visibility.Visible ? repositoryHint : ChatHint();
         TargetDetail.Visibility = TargetDetail.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

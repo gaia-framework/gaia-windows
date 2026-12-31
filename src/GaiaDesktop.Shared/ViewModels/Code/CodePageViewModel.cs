@@ -317,7 +317,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         if (string.IsNullOrWhiteSpace(branch)) return null;
         if (target == null || Detail != null && Access?.CanAttachRepository(Detail) != true || Access?.CustomBranches != true)
             return "Clear the task branch to use the server’s automatic name.";
-        if (string.Equals(branch, target?.Branch, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(branch, target.Branch, StringComparison.OrdinalIgnoreCase))
             return "Choose a task branch different from the base branch.";
         if (branch.Length > 128 || branch.Any(char.IsWhiteSpace))
             return "Use up to 128 characters without spaces, such as feature/calendar.";
@@ -417,13 +417,13 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             {
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
                 { SessionId: null, TargetId: null } => await client.StartChatAsync(Access!, key, action.Prompt!,
-                    action.Model, action.Reasoning, token),
-                { SessionId: null } => await client.CreateTurnAsync(key, action.TargetId!, action.Prompt!,
+                    new(action.Model, action.Reasoning), token),
+                { SessionId: null } => await client.CreateTurnAsync(key, action.TargetId, action.Prompt!,
                     new CodeTurnOptions(action.Model, action.Reasoning),
                     new CodeAgentOptions(null) { BranchName = action.BranchName }, token),
                 { Stop: true } => await client.StopAttemptAsync(action.SessionId, key, action.Version!.Value, action.Attempt, token),
                 { TargetId: { } target } => await client.AttachRepositoryAsync(Access!, Detail!, key,
-                    new CodeRepositorySelection(target, action.BranchName), action.Prompt!, action.Model, action.Reasoning, token),
+                    new CodeRepositorySelection(target, action.BranchName), action.Prompt!, new(action.Model, action.Reasoning), token),
                 _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
                     new CodeTurnOptions(action.Model, action.Reasoning), action.Attempt, token)
             };

@@ -4,22 +4,25 @@ namespace Gaia.Sdk.Code;
 public sealed record CodeRepositorySelection(string TargetId, string? BranchName = null,
     CodeCheckoutOptions? Checkout = null, string? ExpectedBase = null);
 
+/// <summary>Model settings for starting a chat or attaching its first repository.</summary>
+public readonly record struct CodeChatOptions(string? Model = null, CodeReasoning Reasoning = default);
+
 public sealed partial class CodeSessionsClient
 {
     public Task<CodeSession> StartChatAsync(CodeCapabilities access, Guid requestId, string prompt,
-        string? model = null, CodeReasoning reasoning = default, CancellationToken cancellationToken = default)
+        CodeChatOptions options = default, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.CanStartSession || !access.RepositoryOptional)
             throw new InvalidOperationException("This connection requires a repository.");
 
-        var body = ChatBody(requestId, prompt, model, reasoning);
+        var body = ChatBody(requestId, prompt, options);
         body["chatOnly"] = true;
         return ReadSessionAsync(HttpMethod.Post, Sessions, body, null, cancellationToken);
     }
 
     public Task<CodeSession> AttachRepositoryAsync(CodeCapabilities access, CodeSession session, Guid requestId,
-        CodeRepositorySelection selection, string prompt, string? model = null, CodeReasoning reasoning = default,
+        CodeRepositorySelection selection, string prompt, CodeChatOptions options = default,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(access);
@@ -32,7 +35,7 @@ public sealed partial class CodeSessionsClient
             ?? throw new ArgumentException("Choose an available repository.", nameof(selection));
         ValidateSelection(access, target, selection);
 
-        var body = ChatBody(requestId, prompt, model, reasoning);
+        var body = ChatBody(requestId, prompt, options);
         body["version"] = session.Version;
         body["targetId"] = target.Id;
         ApplyBranch(body, selection.BranchName);
@@ -56,17 +59,17 @@ public sealed partial class CodeSessionsClient
             throw new ArgumentException("Choose only related repositories.", nameof(choice));
     }
 
-    private static Dictionary<string, object?> ChatBody(Guid key, string prompt, string? model, CodeReasoning reasoning)
+    private static Dictionary<string, object?> ChatBody(Guid key, string prompt, CodeChatOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
         var body = new Dictionary<string, object?> { ["requestId"] = key, ["prompt"] = prompt };
-        if (model != null)
+        if (options.Model is { } model)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(model);
             body["model"] = model;
         }
 
-        reasoning.Apply(body, model);
+        options.Reasoning.Apply(body, options.Model);
         return body;
     }
 }
