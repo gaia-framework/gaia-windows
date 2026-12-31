@@ -254,7 +254,11 @@ public sealed partial class MediaCreationTests
         using var http = new HttpClient(transport);
         var client = new MediaCreationClient(http, authority, authority, authority);
         var events = new EventAggregator();
-        using var renders = new VideoRenderService(client, new Toast(), events);
+        var toast = new Toast();
+        using var feed = VideoNotificationHttp(true);
+        var notices = VideoNotices(feed, toast, []);
+        await notices.RefreshAsync();
+        using var renders = new VideoRenderService(client, notices, events);
         using var cancel = new CancellationTokenSource();
         var operation = renders.RenderAsync(new("fixture", "prompt"), cancel);
         await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -262,6 +266,7 @@ public sealed partial class MediaCreationTests
         events.PublishLogoutRequested(new());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
         Assert.Equal(0, renders.Pending);
+        Assert.Empty(toast.Messages);
     }
 
     [Fact]
@@ -278,11 +283,16 @@ public sealed partial class MediaCreationTests
         });
         var authority = new Authority();
         using var http = new HttpClient(transport);
-        using var renders = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority), new Toast(), new EventAggregator());
+        var toast = new Toast();
+        using var feed = VideoNotificationHttp(true);
+        var notices = VideoNotices(feed, toast, []);
+        await notices.RefreshAsync();
+        using var renders = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority), notices, new EventAggregator());
         using var cancel = new CancellationTokenSource();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => renders.RenderAsync(new("fixture", "prompt"), cancel));
         Assert.Contains("uncertain", error.Message, StringComparison.Ordinal);
         Assert.Equal(["/videos", "/notifications"], requests);
+        Assert.Empty(toast.Messages);
     }
 
     [Fact]

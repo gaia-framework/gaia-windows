@@ -71,7 +71,7 @@ internal sealed partial class IdentityPageSmoke
         public void Initialize() => throw new NotSupportedException();
         public Task ActivateAsync(string arguments) => throw new NotSupportedException();
 
-        public void ShowNotification(string title, string message, AppNotificationTarget? target = null)
+        public void ShowNotification(string title, string message, AppNotificationTarget? target = null, bool allowWhenUnfocused = false)
         {
             Payload = AppNotificationService.BuildNotification(title, message, target).Payload;
             Alerts++;

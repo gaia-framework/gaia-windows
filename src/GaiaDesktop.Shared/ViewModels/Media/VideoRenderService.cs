@@ -1,7 +1,8 @@
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Media;
-using GaiaDesktop.Shared.Services.Common;
+using GaiaDesktop.Shared.Models.Notifications;
 using GaiaDesktop.Shared.Services.Events;
+using GaiaDesktop.Shared.Services.Notifications;
 
 namespace GaiaDesktop.Shared.ViewModels.Media;
 
@@ -9,14 +10,14 @@ public sealed class VideoRenderService : IDisposable
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<CancellationTokenSource, byte> _renders = new();
     private readonly MediaCreationClient _client;
-    private readonly IInAppNotificationService _toast;
     private readonly IEventAggregator _events;
+    private readonly INotificationService _notifications;
 
-    public VideoRenderService(MediaCreationClient client, IInAppNotificationService toast, IEventAggregator events)
+    public VideoRenderService(MediaCreationClient client, INotificationService notifications, IEventAggregator events)
     {
         _client = client;
-        _toast = toast;
         _events = events;
+        _notifications = notifications;
         _events.LogoutRequested += Logout;
     }
 
@@ -28,19 +29,19 @@ public sealed class VideoRenderService : IDisposable
         if (!_renders.TryAdd(cancellation, 0)) throw new InvalidOperationException("This video is already rendering.");
         Changed?.Invoke(this, EventArgs.Empty);
         string? mediaId = null;
-        string title = "Video generation needs attention";
-        string detail = "Check the Media Library before submitting again.";
         try
         {
             var result = await _client.GenerateVideoAsync(request, cancellation.Token);
-            mediaId = result.Media.FirstOrDefault()?.Id;
-            if (string.IsNullOrEmpty(mediaId)) throw new InvalidDataException("The server returned no saved video. Check your library before generating again.");
-            title = "Video saved";
-            detail = request.Prompt;
+            var savedId = result.Media.FirstOrDefault()?.Id;
+            if (string.IsNullOrWhiteSpace(savedId))
+                throw new InvalidDataException("The server returned no saved video. Check your library before generating again.");
+
+            mediaId = savedId;
             return result;
         }
         catch (Exception ex) when (!cancellation.IsCancellationRequested)
         {
+            string detail;
             if (ex is GaiaApiException { Uncertain: true } || ex is HttpRequestException or OperationCanceledException)
                 detail = "Video status is uncertain. Check your library before submitting again.";
             else if (ex is GaiaApiException { StatusCode: System.Net.HttpStatusCode.Unauthorized, Code: "video_provider_rejected" })
@@ -56,14 +57,7 @@ public sealed class VideoRenderService : IDisposable
             try
             {
                 if (!cancellation.IsCancellationRequested)
-                {
-                    _toast.Display(title);
-                    await _client.CreateVideoNotificationAsync(title, detail, mediaId, cancellation.Token);
-                }
-            }
-            catch (Exception) when (!cancellation.IsCancellationRequested)
-            {
-                _toast.Display($"{title}. The notification could not be delivered.");
+                    await NotifyAsync(new VideoResultAlert(mediaId != null, mediaId), cancellation.Token);
             }
             finally
             {
@@ -71,6 +65,28 @@ public sealed class VideoRenderService : IDisposable
                 Changed?.Invoke(this, EventArgs.Empty);
             }
         }
+    }
+
+    private async Task NotifyAsync(VideoResultAlert alert, CancellationToken cancellation)
+    {
+        string? id;
+        try
+        {
+            var saved = await _client.CreateVideoNotificationWithResultAsync(alert.Title, alert.Preview, alert.MediaId, cancellation);
+            id = saved?.Id;
+        }
+        catch (Exception ex) when (!cancellation.IsCancellationRequested)
+        {
+            // A lost response can follow a successful save and push. Only report a definite rejection.
+            if (ex is GaiaApiException { Uncertain: not true } error && (int)error.StatusCode is >= 400 and < 500 and not 408)
+                _notifications.PresentVideoResult(alert, null, deliveryFailed: true);
+            return;
+        }
+
+        // The socket may deliver the same notice before or after this response, or be disconnected.
+        // Older servers without a receipt can still deliver the live event.
+        if (!cancellation.IsCancellationRequested && !string.IsNullOrWhiteSpace(id))
+            _notifications.PresentVideoResult(alert, id);
     }
 
     private void Logout(object? sender, GaiaDesktop.Shared.Events.LogoutRequestedEvent args) => CancelPending();

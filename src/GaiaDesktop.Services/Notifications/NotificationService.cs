@@ -28,6 +28,7 @@ namespace GaiaDesktop.Services.Notifications
         private List<NotificationItem> _notifications = new();
         private NotificationPreferences? _preferences;
         private NotificationPushConfig? _pushConfig;
+        private DateTimeOffset? _windowsToastUntil;
         private int _unreadCount;
         private long _userEventCursor;
         private bool _isInitialized;
@@ -167,7 +168,7 @@ namespace GaiaDesktop.Services.Notifications
                     _isInitialized = true;
                 }
 
-                await EnsureWindowsPushRegistrationAsync(cancellationToken);
+                await RefreshWindowsPushAsync(pushConfig, cancellationToken);
                 RaiseStateChanged();
             }
             catch (OperationCanceledException)
@@ -297,9 +298,10 @@ namespace GaiaDesktop.Services.Notifications
 
         public void ApplyCreated(NotificationItem notification, bool replayed, bool isWindowActive, string? activeConversationId)
         {
+            bool added;
             lock (_syncRoot)
             {
-                UpsertNotificationLocked(notification);
+                added = UpsertNotificationLocked(notification);
                 _unreadCount = _notifications.Count(item => !item.Read && !item.Archived);
             }
 
@@ -313,6 +315,15 @@ namespace GaiaDesktop.Services.Notifications
             {
                 // Inbox events are unconditional. Only the separate push can authorize an interruption.
                 InvalidateActivity();
+            }
+            else if (!replayed && IsVideoResult(notification.Type))
+            {
+                if (added && !notification.Read && !notification.Archived)
+                {
+                    bool saved = notification.Type == "media.video_saved";
+                    var id = saved && notification.SourceType == "media" ? notification.SourceId : null;
+                    ShowVideoResult(new VideoResultAlert(saved, id), notification.Id, false, isWindowActive);
+                }
             }
             else if (!replayed)
             {
@@ -417,8 +428,10 @@ namespace GaiaDesktop.Services.Notifications
                 _notifications = new List<NotificationItem>();
                 Interlocked.Increment(ref permissionVersion);
                 presentedInsights.Clear();
+                _presentedVideoIds.Clear();
                 _preferences = null;
                 _pushConfig = null;
+                _windowsToastUntil = null;
                 _unreadCount = 0;
                 _userEventCursor = 0;
                 _isInitialized = false;
@@ -427,26 +440,37 @@ namespace GaiaDesktop.Services.Notifications
             RaiseStateChanged();
         }
 
-        private async Task EnsureWindowsPushRegistrationAsync(CancellationToken cancellationToken)
+        private async Task RefreshWindowsPushAsync(NotificationPushConfig pushConfig, CancellationToken cancellationToken)
         {
-            NotificationPushConfig? pushConfig;
-            lock (_syncRoot)
+            // An existing channel remains live during the asynchronous registration check.
+            DateTimeOffset? toastUntil = null;
+            try
             {
-                pushConfig = _pushConfig;
+                toastUntil = await EnsureWindowsPushRegistrationAsync(pushConfig, cancellationToken);
             }
+            finally
+            {
+                lock (_syncRoot)
+                {
+                    if (ReferenceEquals(_pushConfig, pushConfig))
+                        _windowsToastUntil = toastUntil;
+                }
+            }
+        }
 
-            if (pushConfig == null
-                || !pushConfig.Windows.Enabled
+        private async Task<DateTimeOffset?> EnsureWindowsPushRegistrationAsync(NotificationPushConfig pushConfig, CancellationToken cancellationToken)
+        {
+            if (!pushConfig.Windows.Enabled
                 || !pushConfig.SupportedProviders.Contains(NotificationPushProviders.WindowsPush)
                 || !_windowsPushChannelService.IsSupported)
             {
-                return;
+                return null;
             }
 
             var channel = await _windowsPushChannelService.TryCreateChannelAsync(cancellationToken);
             if (channel == null || string.IsNullOrWhiteSpace(channel.Uri))
             {
-                return;
+                return null;
             }
 
             var endpoints = await _notificationsClient.GetPushEndpointsAsync(cancellationToken);
@@ -461,7 +485,7 @@ namespace GaiaDesktop.Services.Notifications
                 metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw" &&
                 metadata.GetValueOrDefault("activityNotificationType")?.ToString() == "raw")
             {
-                return;
+                return WindowsToastExpiry(existingEndpoint, channel, pushConfig.Windows);
             }
 
             // Upgrade a registered channel in place. Removing it first would leave a
@@ -471,7 +495,7 @@ namespace GaiaDesktop.Services.Notifications
                 await _notificationsClient.UnregisterPushEndpointAsync(NotificationPushProviders.WindowsPush, deviceId, cancellationToken);
             }
 
-            await _notificationsClient.RegisterPushEndpointAsync(new RegisterNotificationPushEndpointRequest
+            var registered = await _notificationsClient.RegisterPushEndpointAsync(new RegisterNotificationPushEndpointRequest
             {
                 Provider = NotificationPushProviders.WindowsPush,
                 DeviceType = NotificationPushDeviceTypes.Desktop,
@@ -490,6 +514,28 @@ namespace GaiaDesktop.Services.Notifications
                 },
                 UserAgent = Environment.OSVersion.VersionString,
             }, cancellationToken);
+
+            return WindowsToastExpiry(registered, channel, pushConfig.Windows);
+        }
+
+        private static DateTimeOffset? WindowsToastExpiry(NotificationPushEndpoint? endpoint, WindowsPushChannelInfo channel,
+            NotificationWindowsPushConfig config)
+        {
+            if (endpoint is not { Status: "active", Provider: NotificationPushProviders.WindowsPush })
+                return null;
+
+            var address = endpoint.Subscription?.GetValueOrDefault("channelUri")?.ToString() ?? endpoint.Address;
+            if (address != channel.Uri)
+                return null;
+
+            // The server checks the subscription first, then endpoint metadata, then its default.
+            var format = endpoint.Subscription?.GetValueOrDefault("notificationType")?.ToString();
+            if (format is not ("toast" or "raw"))
+                format = endpoint.Metadata?.GetValueOrDefault("notificationType")?.ToString();
+            if (format is not ("toast" or "raw"))
+                format = config.DefaultNotificationType;
+
+            return format == "toast" ? channel.ExpiresAt ?? DateTimeOffset.MaxValue : null;
         }
 
         private static NotificationPreferences EnsurePreferenceDefaults(NotificationPreferences preferences)
@@ -506,7 +552,7 @@ namespace GaiaDesktop.Services.Notifications
             return preferences;
         }
 
-        private void UpsertNotificationLocked(NotificationItem notification)
+        private bool UpsertNotificationLocked(NotificationItem notification)
         {
             var existingIndex = _notifications.FindIndex(item => item.Id == notification.Id);
             if (existingIndex >= 0)
@@ -519,7 +565,10 @@ namespace GaiaDesktop.Services.Notifications
             }
 
             _notifications = _notifications.OrderByDescending(item => item.CreatedAt).ToList();
+            return existingIndex < 0;
         }
+
+        private static bool IsVideoResult(string type) => type is "media.video_saved" or "media.video_failed";
 
         private void MaybeShowToast(NotificationItem notification, bool isWindowActive, string? activeConversationId)
         {
@@ -565,7 +614,7 @@ namespace GaiaDesktop.Services.Notifications
 
         private static AppNotificationTarget ResolveToastTarget(NotificationItem notification)
         {
-            if (notification.Type is "media.video_saved" or "media.video_failed" or "media.music_saved" or "media.music_failed")
+            if (notification.Type is "media.music_saved" or "media.music_failed")
                 return new AppNotificationTarget("library", notification.SourceType == "media" ? notification.SourceId : null);
 
             if (notification.Action?.Type == "open_watcher" && (notification.Action.TargetId ?? notification.SourceId) is { } watcherId)

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Contracts.Dto.Media;
+using Gaia.Sdk.Contracts.Models.Notifications;
 
 namespace Gaia.Sdk.Media;
 
@@ -98,16 +99,24 @@ public sealed partial class MediaCreationClient : GaiaApiClient
         return media;
     }
 
-    public Task CreateVideoNotificationAsync(string title, string detail, string? mediaId, CancellationToken cancellation = default)
+    public Task CreateVideoNotificationAsync(string title, string detail, string? mediaId, CancellationToken cancellation = default) =>
+        SendForSuccessAsync(HttpMethod.Post, "/notifications", VideoNotification(title, detail, mediaId), cancellation);
+
+    /// <summary>Returns the saved notification for matching a live event, or null for an empty success response.</summary>
+    public Task<NotificationItem?> CreateVideoNotificationWithResultAsync(string title, string detail, string? mediaId,
+        CancellationToken cancellation = default) =>
+        SendJsonOrDefaultAsync<NotificationItem>(HttpMethod.Post, "/notifications", VideoNotification(title, detail, mediaId), cancellation);
+
+    private static object VideoNotification(string title, string detail, string? mediaId)
     {
         string href = mediaId == null ? "/library" : $"/library?video={Uri.EscapeDataString(mediaId)}";
-        return SendForSuccessAsync(HttpMethod.Post, "/notifications", new
+        return new
         {
             type = mediaId == null ? "media.video_failed" : "media.video_saved",
             title, preview = detail[..Math.Min(160, detail.Length)],
             sourceType = mediaId == null ? null : "media", sourceId = mediaId,
             action = new { type = "open_url", label = mediaId == null ? "Open library" : "View video", href }
-        }, cancellation);
+        };
     }
 }
 
