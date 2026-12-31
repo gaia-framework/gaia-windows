@@ -260,8 +260,8 @@ def response_method(spec, name, models):
     return method, task, auth
 
 
-def form_variants(formats):
-    if list(formats) != [FORM_MEDIA_TYPE]:
+def form_variants(formats, selected_variant=None):
+    if selected_variant is not None or list(formats) != [FORM_MEDIA_TYPE]:
         return None
     schema = formats[FORM_MEDIA_TYPE]["schema"]
     if "properties" in schema:
@@ -277,7 +277,7 @@ def typed_method(group, path, spec, inherited, models, parameters_for, form_vari
         expression = arg
         if kind == "HttpContent":
             formats = spec["requestBody"]["content"]
-            variants = form_variants(formats) if form_variant is None else None
+            variants = form_variants(formats, form_variant)
             if variants is not None:
                 return "\n\n".join(typed_method(group, path, spec, inherited, models, parameters_for, variant)
                                    for variant in variants)
