@@ -895,11 +895,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             // CloseAsync owns the lifetime until the socket and audio have finished draining.
             var lifetime = _cts;
+            if (lifetime == null)
+                return;
+
             try
             {
-                lifetime?.Cancel();
+                lifetime.Cancel();
             }
-            catch (ObjectDisposedException) when (lifetime?.IsCancellationRequested == true)
+            catch (ObjectDisposedException) when (lifetime.IsCancellationRequested)
             {
                 // An overlapping hangup has already cancelled and released this call.
             }
