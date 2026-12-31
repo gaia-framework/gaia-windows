@@ -28,6 +28,28 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public async Task SessionPickerKeepsPendingStatusWithoutTheQuestionOrApprovalPayload()
+    {
+        var question = Running with { Question = new("q", "Which branch?", []) };
+        var approval = Running with { Version = 3, Approval = new("a", "Read file", Running.UpdatedAt, []) };
+        using var peer = new Peer(question, approval, Done with { Version = 4 });
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(Running.Id, default));
+        Assert.Null(Assert.Single(vm.Sessions).Question);
+        Assert.Equal("Question to answer", Assert.Single(vm.Choices("question")).TaskStatus);
+
+        await vm.PollAsync(default);
+        Assert.Null(Assert.Single(vm.Sessions).Approval);
+        Assert.Equal("Approval needed", Assert.Single(vm.Choices("approval")).TaskStatus);
+        vm.NewSession();
+        Assert.Equal("Approval needed", Assert.Single(vm.Choices()).TaskStatus);
+        Assert.True(await vm.OpenAsync(Running.Id, default));
+        Assert.Equal("Ready for review", Assert.Single(vm.Choices()).TaskStatus);
+    }
+
+    [Fact]
     public void ReviewHeadingDistinguishesPartialResultsAndUnreportedChecks()
     {
         var review = new CodeReview("revision", null, false, null);
@@ -160,6 +182,29 @@ public sealed class CodePageViewModelTests
         Assert.Equal(session.Branch, sent.RootElement.GetProperty("body").GetString());
         Assert.Equal(4, sent.RootElement.GetProperty("version").GetInt64());
         Assert.Equal("r3", sent.RootElement.GetProperty("revision").GetString());
+    }
+
+    [Fact]
+    public async Task ReviewUsesSelectedBaseAndOnlyDirectFollowUpsCarryTheDisplayedHead()
+    {
+        var selected = Draft with { BaseBranch = "stable" };
+        var confirmation = new CodePublication(selected, "ready", "develop");
+        Assert.Contains("Base branch  stable", confirmation.Details);
+        Assert.DoesNotContain("develop", confirmation.Details);
+
+        var active = selected with { State = "running", Version = 4, Attempt = "active" };
+        using var peer = new Peer(selected, active, active with { Version = 5, QueuedPrompt = "Run checks" });
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(selected.Id, default));
+        Assert.True(await vm.SendAsync(null, "Review the PR", default));
+        Assert.True(await vm.SendAsync(null, "Run checks", default));
+
+        using var direct = JsonDocument.Parse(peer.Writes[0]);
+        using var queued = JsonDocument.Parse(peer.Writes[1]);
+        Assert.Equal(selected.Pushed, direct.RootElement.GetProperty("githubHead").GetString());
+        Assert.False(queued.RootElement.TryGetProperty("githubHead", out _));
     }
 
     [Fact]
@@ -664,6 +709,26 @@ public sealed class CodePageViewModelTests
         Assert.True(await vm.OpenAsync("past", default));
         Assert.Equal(reviewed, vm.Detail);
         Assert.Contains(vm.Sessions, entry => entry.Id == "past");
+    }
+
+    [Fact]
+    public async Task WaitingRoutineCannotStartUntilItsPrerequisitePasses()
+    {
+        var waiting = new CodeRoutine("lint", "Run checks", "calendar", "", "checks", "Check tests", "a1")
+            { RequiresPassing = "build" };
+        var ready = waiting with { PrerequisiteMet = true };
+        using var peer = new Peer(new CodeRoutineList([waiting]), new CodeRoutineList([ready]), Running)
+            { Routines = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.LoadRoutinesAsync(default));
+        Assert.False(await vm.RunRoutineAsync(Assert.Single(vm.Routines), default));
+        Assert.Empty(peer.Writes);
+
+        Assert.True(await vm.LoadRoutinesAsync(default));
+        Assert.True(await vm.RunRoutineAsync(Assert.Single(vm.Routines), default));
+        Assert.Single(peer.Writes);
     }
 
     [Fact]

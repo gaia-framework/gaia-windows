@@ -388,6 +388,9 @@ public sealed partial class CodePage : Page, IDisposable
             { CommitSha: { } sha } => "Committed · " + sha,
             _ => ""
         };
+        if (detail is { PullRequest: not null, FollowUpGithubHead: { } head })
+            PublicationStatus.Text += $"\nPushed commit · {head}";
+
         PublicationStatus.Visibility = PublicationStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Changes.Text = string.Join(Environment.NewLine, (review?.Files ?? []).OfType<CodeChange>()
             .Select(change => $"{change.Status} · {change.Path}"));

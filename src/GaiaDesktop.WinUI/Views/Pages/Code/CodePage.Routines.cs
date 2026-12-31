@@ -158,6 +158,12 @@ public sealed partial class CodePage
         double interval, double limit, CancellationTokenSource visit)
     {
         var confirm = selected.Name + "\n" + selected.Describe(access);
+        if (once && !selected.CanRunNow)
+        {
+            await ShowDecisionAsync("Waiting for passing checks", Description(confirm), null);
+            return;
+        }
+
         if (once)
         {
             if (HasDraft)

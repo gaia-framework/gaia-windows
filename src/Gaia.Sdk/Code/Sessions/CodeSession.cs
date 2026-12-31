@@ -249,6 +249,11 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     public bool HasPushTarget => !string.IsNullOrWhiteSpace(Destination) && !string.IsNullOrWhiteSpace(CommitSha)
         && !string.IsNullOrWhiteSpace(CommitRevision) && CommitRevision == Review?.Revision;
 
+    /// <summary>Use only for an explicit follow-up from a review showing the published GitHub head.</summary>
+    [JsonIgnore]
+    public string? FollowUpGithubHead => State == "review" && Github == true &&
+        !string.IsNullOrWhiteSpace(CommitSha) && Pushed == CommitSha ? Pushed : null;
+
     [JsonIgnore]
     public bool CanDraft => Github == true && HasPushTarget && Pushed == CommitSha && PullRequest == null;
 

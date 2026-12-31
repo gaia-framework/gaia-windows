@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code keeps pending questions and approvals visible in task search. Routines wait for their prerequisite checks before a manual run.
+- Publication prompts show the task’s chosen base branch. Assistant uses Gaia.Sdk’s optional `FollowUpGithubHead` to send the displayed pushed commit on direct GitHub review follow-ups.
+
 - A delayed error from a previous voice call can no longer disconnect its replacement in chat. Hangup now finishes even if you close the app or Windows cannot reset the playback device.
 - Cancelling an SDK user-event or transcription stream now stops delivery even when more events are already buffered.
 - A chat attachment now respects Code tools you turn off while the file is being prepared. Turning on additional tools takes effect on the next send.

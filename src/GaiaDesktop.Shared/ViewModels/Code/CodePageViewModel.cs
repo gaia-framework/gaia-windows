@@ -25,8 +25,10 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 {
     private sealed record Mutation(string? SessionId, long? Version, string? TargetId, string? Prompt, bool Stop,
         string? Action = null, string? Revision = null, string? Path = null, int? Line = null,
-        string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default, string? BranchName = null);
+        string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default, string? BranchName = null,
+        string? GithubHead = null);
 
+    private readonly Dictionary<string, string> pendingInput = new(StringComparer.Ordinal);
     private (Mutation Action, Guid Key)? retry;
     private readonly record struct RoutineDecision(string Id, string Revision, string? Cancel, int? Interval, int? Limit);
     private (RoutineDecision Action, Guid Key)? pendingRoutine;
@@ -70,7 +72,9 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public Task<bool> RunRoutineAsync(CodeRoutine routine, CancellationToken token)
     {
-        if (!CanLoadRoutines || !Routines.Contains(routine) || routine.Target(Access) == null) return Task.FromResult(false);
+        if (!CanLoadRoutines || !Routines.Contains(routine) || routine.Target(Access) == null || !routine.CanRunNow)
+            return Task.FromResult(false);
+
         var key = RequestId(new(routine.Id, routine.Revision, null, null, null));
         return ExecuteAsync(async () =>
         {
@@ -143,7 +147,8 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             {
                 var entry = assignments.GetValueOrDefault(item.Id);
                 var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
-                var state = entry?.ArchivedVersion == item.Version ? "Archived" : CodeSessionChoice.Status(item);
+                var state = entry?.ArchivedVersion == item.Version ? "Archived" :
+                    pendingInput.GetValueOrDefault(item.Id) ?? item.StateLabel;
                 var location = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host}";
                 return new CodeSessionChoice(item, location, state);
             })
@@ -234,6 +239,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         Detail = null;
         WorkspaceNotice = null;
         Sessions = [];
+        pendingInput.Clear();
         retry = null;
         Notice = null;
         Busy = false;
@@ -286,6 +292,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         }
 
         Projects = projects;
+        pendingInput.Clear();
         Sessions = sessions.Select(ListEntry).ToArray();
         if (detail == null && Detail != null)
         {
@@ -411,7 +418,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
         return SubmitAsync(new(Detail?.Id, Detail?.Version, Detail is null or { ChatOnly: true } ? targetId : null, prompt.Trim(), false,
             Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null, Reasoning: reasoning,
-            BranchName: string.IsNullOrWhiteSpace(branch) ? null : branch), token);
+            BranchName: string.IsNullOrWhiteSpace(branch) ? null : branch, GithubHead: Detail?.FollowUpGithubHead), token);
     }
 
     private bool CanUseTarget(string? id, CodeTarget? target) => Detail switch
@@ -476,7 +483,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
                 { TargetId: { } target } => await client.AttachRepositoryAsync(Access!, Detail!, key,
                     new CodeRepositorySelection(target, action.BranchName), action.Prompt!, new(action.Model, action.Reasoning), token),
                 _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
-                    new CodeTurnOptions(action.Model, action.Reasoning), action.Attempt, token)
+                    new CodeTurnOptions(action.Model, action.Reasoning) { GithubHead = action.GithubHead }, action.Attempt, token)
             };
 
             return () =>
@@ -488,19 +495,28 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     }
 
     // The session picker only needs identity and status. Keep large payloads on the active task.
-    private static CodeSession ListEntry(CodeSession session) => session with
+    private CodeSession ListEntry(CodeSession session)
     {
-        Message = null,
-        Review = null,
-        Comments = null,
-        History = null,
-        DebugEvidence = null,
-        Steering = null,
-        Approval = null,
-        Question = null,
-        Checkpoints = null,
-        QueuedAttachments = null
-    };
+        if (session.Approval != null || session.Question != null)
+            pendingInput[session.Id] = CodeSessionChoice.Status(session);
+        else
+            pendingInput.Remove(session.Id);
+
+        return session with
+        {
+            Message = null,
+            Review = null,
+            Comments = null,
+            History = null,
+            DebugEvidence = null,
+            Steering = null,
+            Approval = null,
+            Question = null,
+            Checkpoints = null,
+            QueuedAttachments = null,
+            RelatedTasks = null
+        };
+    }
 
     private void Accept(CodeSession detail)
     {

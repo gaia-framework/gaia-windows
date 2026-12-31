@@ -107,6 +107,14 @@ reply box. After you send a follow-up, the page shows progress and **Stop task**
 The back arrow returns to the conversation. Use **Open in GAIA Code** to
 respond to a pending question or approval in the separate Code client.
 
+Install [GAIA Code for Windows](https://github.com/gaia-framework/gaia-code-windows)
+separately. Choose **Code → Pair GAIA Code** in Assistant and enter the displayed
+server address and one-time code in the app. You can review changes without
+granting browser access. To share a local Chrome tab, follow the
+[Chrome extension and desktop bridge guide](https://github.com/gaia-framework/gaia-code-windows/blob/main/docs/shared-browser.md#share-a-tab-that-is-already-open).
+Check the signed-in account and site before giving the agent control. Use
+**Stop** in the Browser panel to end the share and leave the tab open.
+
 If a repository is missing, choose **Manage GitHub** to check the connection
 in Assistant’s Integrations. Return to Code and use **Add from GitHub** if
 your server offers managed repositories. Otherwise ask the administrator to

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Gaia.Sdk.Code;
+using Gaia.Sdk.Core;
 
 namespace Gaia.Sdk.Tests.Code;
 
@@ -137,6 +138,13 @@ public sealed partial class CodeSessionsClientTests
             GithubActions = ["push"]
         };
         var pushed = hosted with { Pushed = hosted.CommitSha, GithubActions = ["draft"] };
+        Assert.Null(hosted.FollowUpGithubHead);
+        Assert.Equal(hosted.CommitSha, pushed.FollowUpGithubHead);
+        Assert.Null((pushed with { State = "running" }).FollowUpGithubHead);
+        Assert.Null((pushed with { Github = false }).FollowUpGithubHead);
+        Assert.Null((pushed with { Pushed = "previous" }).FollowUpGithubHead);
+        Assert.Null((pushed with { Pushed = " ", CommitSha = " " }).FollowUpGithubHead);
+        Assert.DoesNotContain("followUpGithubHead", JsonSerializer.Serialize(pushed, GaiaJson.Options));
         var read = hosted with { AccessMode = "read" };
         var capabilities = new CodeCapabilities(true, 1, true, true, null, ["rerun", "commit"], Interactive: true);
         Assert.False(capabilities.CanEdit(read));
