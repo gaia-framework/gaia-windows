@@ -34,7 +34,8 @@ public sealed record CodePublication(CodeSession Session, string Action, string?
                 return "Commit all reviewed files in this workspace. Pushing requires separate approval.";
 
             var details = $"Destination  {Session.Destination}\nCommit  {Session.CommitSha}";
-            if (Session.Github == true && BaseBranch != null) details += $"\nBase branch  {BaseBranch}";
+            if (Session.Github == true && (Session.BaseBranch ?? BaseBranch) is { } branch)
+                details += $"\nBase branch  {branch}";
             if (Session.PullRequest != null) details += $"\nPull request  {Session.PullRequest}";
             if (Action == Merge) details += "\n\nThis updates the pull request’s base branch.";
             return details;
