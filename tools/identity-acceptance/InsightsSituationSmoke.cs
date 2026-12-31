@@ -20,11 +20,11 @@ internal sealed partial class IdentityPageSmoke
     {
         var surface = (Grid)window.Content;
         var pane = await OpenContinuityAsync(page, vm);
-        var current = vm.Continuity!;
+        var current = Required(vm.Continuity);
         var initial = current.Situations.SelectMany(card => card.Evidence.Concat(card.Options))
             .FirstOrDefault(link => link.CanConfirm);
         Require(initial != null && current.HasBudget, "Expected a suggested or available insight and an investigation budget.");
-        var goal = initial!.Situation.Id;
+        var goal = initial.Situation.Id;
         var item = initial.Data.ItemId;
         var scroll = (ScrollViewer)pane.FindName("Scroll");
         await Shot(surface, "situations.png");
@@ -126,7 +126,7 @@ internal sealed partial class IdentityPageSmoke
 
         await Until(() => !vm.Busy && vm.Continuity != before && OpenDialog(frame) == null);
         var updated = await client.GetContinuityAsync();
-        var row = updated.Situations!.Single(s => s.Id == goal).Links.Single(link => link.ItemId == item);
+        var row = Required(updated.Situations).Single(s => s.Id == goal).Links.Single(link => link.ItemId == item);
         Require(expected == null ? row.Relationship is "available" or "suggested" : row.Relationship == expected,
             "Unexpected link state after " + decision);
         if (versioned)
@@ -148,7 +148,7 @@ internal sealed partial class IdentityPageSmoke
         var enabled = await client.SavePreferencesAsync(saved with
         {
             Personalize = true,
-            Reliability = saved.Reliability! with { LearnOutcomes = true }
+            Reliability = saved.Reliability with { LearnOutcomes = true }
         });
         try
         {
@@ -174,12 +174,12 @@ internal sealed partial class IdentityPageSmoke
                     await Shot(window.Content, "clarification.png");
                 }
 
-                var revision = vm.Continuity!.Revision;
+                var revision = Required(vm.Continuity).Revision;
                 Invoke(button);
                 await Until(() => !vm.Busy && vm.Continuity?.Revision == revision + 1);
             }
 
-            Require((await client.GetContinuityAsync()).Suggestions.All(row => row.Id != question!.Data.Id),
+            Require((await client.GetContinuityAsync()).Suggestions.All(row => row.Id != question.Data.Id),
                 "Dismissed question was offered again.");
             var after = await client.GetPreferencesAsync();
             Require(!after.Push && !after.Toast && !after.Voice && saved.Sources.ToHashSet().SetEquals(after.Sources),

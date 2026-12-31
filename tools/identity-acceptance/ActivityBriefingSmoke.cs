@@ -8,7 +8,6 @@ using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.ViewModels.Activity;
 using GaiaDesktop.Shared.ViewModels.Insights;
 using GaiaDesktop.WinUI.Views.Pages;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -21,9 +20,8 @@ internal sealed partial class IdentityPageSmoke
     private const string EditDraftLabel = "Edit draft";
     private const string EditRoutineLabel = "Edit routine";
 
-    private async Task VerifyActivityBriefingAsync(INavigationService navigation)
+    private static async Task VerifyActivityBriefingAsync(INavigationService navigation, ActivityClient api)
     {
-        var api = ServiceHost.Services.GetRequiredService<ActivityClient>();
         var initial = await api.GetContinuityAsync();
         var inspect = Environment.GetEnvironmentVariable("GAIA_ACTIVITY_INSPECT_ID");
         var inspectOnly = Environment.GetEnvironmentVariable("GAIA_ACTIVITY_INSPECT_ONLY") == "true";
@@ -100,7 +98,7 @@ internal sealed partial class IdentityPageSmoke
         private async Task InspectAssignmentAsync(string inspect)
         {
             await Until(() => !vm.Busy && vm.Selected?.Assignment?.SourceId == inspect);
-            var assignment = vm.Selected!.Assignment!;
+            var assignment = Required(vm.Selected?.Assignment);
             var verified = await api.GetAsync(inspect);
             Require(assignment.Revision == verified.Revision && assignment.Status == verified.Status,
                 "The assignment changed while opening the page.");
@@ -131,11 +129,11 @@ internal sealed partial class IdentityPageSmoke
         {
             Require(Guid.TryParseExact(routineId, "D", out _), "Use one exact routine ID.");
             routines.IsExpanded = true;
-            var target = vm.Briefing!.Routines.Single(row => row.Routine.Id == routineId);
+            var target = Required(vm.Briefing).Routines.Single(row => row.Routine.Id == routineId);
             var recent = target.Recent[0];
-            var snapshot = target.Routine.History!.First(entry => entry.Parameters?.Any(field =>
+            var snapshot = Required(target.Routine.History).First(entry => entry.Parameters?.Any(field =>
                 !string.IsNullOrWhiteSpace(field.Value)) ?? false);
-            var field = snapshot.Parameters!.First(item => !string.IsNullOrWhiteSpace(item.Value));
+            var field = Required(snapshot.Parameters).First(item => !string.IsNullOrWhiteSpace(item.Value));
             if (target.Routine.Parameters is { Count: > 0 })
                 await CheckRoutineInputsAsync(routines, routineId, target);
 
@@ -173,7 +171,7 @@ internal sealed partial class IdentityPageSmoke
             await Shot(page, "recent-compact.png");
             Invoke(link);
             await Ready(() => vm.Selected?.Assignment?.SourceId == recent.Execution.AssignmentId);
-            Require(vm.Selected!.Assignment!.Status == recent.Execution.Status, "Opened the wrong status.");
+            Require(vm.Selected?.Assignment?.Status == recent.Execution.Status, "Opened the wrong status.");
             Require((await api.GetContinuityAsync()).Revision == initial.Revision, "Inspection changed the routine.");
             await Shot(page, "linked-execution.png");
             Trace("Verified version defaults and navigated to a recent assignment without changing it.");
@@ -271,7 +269,7 @@ internal sealed partial class IdentityPageSmoke
             await Shot(goalEditor, "objective.png");
             Accept(goalEditor);
             await Ready(() => vm.Briefing?.State.Goals.Any(goal => goal.Title == title && goal.TargetAt != null) ?? false);
-            var goal = vm.Briefing!.State.Goals.First(g => g.Title == title);
+            var goal = Required(vm.Briefing).State.Goals.First(g => g.Title == title);
             objectives.IsExpanded = true;
             bool MatchesGoal(object context) => context is ObjectiveRow row && row.Goal.Id == goal.Id;
             Invoke(await Find(objectives, "Plan next steps", MatchesGoal));
@@ -281,13 +279,13 @@ internal sealed partial class IdentityPageSmoke
             var typed = Desc<TextBox>(draft).First(box => box.AcceptsReturn);
             typed.Text = "Stale notes";
             var replaced = await api.UpdateContinuityAsync(vm.Briefing.State.Revision, ActivityChange.PlanObjective(goal.Id));
-            Require(replaced.Plan != null && replaced.Plan.Id != vm.Briefing.State.Plan!.Id, "The second preview was not distinct.");
+            Require(replaced.Plan != null && replaced.Plan.Id != vm.Briefing.State.Plan.Id, "The second preview was not distinct.");
             await Task.Delay(650);
             Require(OpenDialog(frame) == draft && typed.Text == "Stale notes", "A refresh overwrote the open editor.");
             Accept(draft);
-            await Ready(() => vm.Briefing?.State.Plan?.Id == replaced.Plan!.Id);
+            await Ready(() => vm.Briefing?.State.Plan?.Id == replaced.Plan.Id);
             var latest = await api.GetContinuityAsync();
-            Require(vm.Selected == null && latest.Plan?.Id == replaced.Plan!.Id && latest.Revision == replaced.Revision &&
+            Require(vm.Selected == null && latest.Plan?.Id == replaced.Plan.Id && latest.Revision == replaced.Revision &&
                 latest.Goals.Single(item => item.Id == goal.Id).AssignmentIds.Count == 0,
                 "A stale submission applied to the replacement plan.");
             await Shot(page, "draft-conflict.png");
@@ -300,7 +298,7 @@ internal sealed partial class IdentityPageSmoke
             await Shot(draft, "draft-review.png");
             Accept(draft);
             await Ready(() => vm.Selected?.Assignment?.Status == "proposed");
-            var selected = vm.Selected!.Assignment!;
+            var selected = Required(vm.Selected?.Assignment);
             var id = selected.SourceId;
             Require(selected.Title == title && selected.Permission == "track" && selected.ProjectId == null &&
                 selected.AssistantId == null && selected.Steps is [{ Kind: "manual", Label: "Review the release notes" }],
@@ -317,7 +315,7 @@ internal sealed partial class IdentityPageSmoke
             Invoke(await Find(page, "Start assignment"));
             Accept(await Prompt("Start assignment"));
             await Ready(() => vm.Selected?.Item.Status != "proposed");
-            if (vm.Selected!.Item.Status != "waiting")
+            if (Required(vm.Selected).Item.Status != "waiting")
             {
                 Invoke(await Find(page, "Check again"));
                 await Ready(() => vm.Selected?.Item.Status == "waiting");
@@ -334,18 +332,18 @@ internal sealed partial class IdentityPageSmoke
                 "A completed assignment lost its receipt during replanning.");
             await Shot(successor, "replan.png");
             successor.Hide();
-            await Ready(() => vm.Briefing!.HasPlan);
+            await Ready(() => vm.Briefing.HasPlan);
             Invoke(await Find(pane, "Discard draft"));
             Accept(await Prompt("Discard draft?"));
-            await Ready(() => !vm.Briefing!.HasPlan);
-            Require(vm.Briefing!.State.Lessons.Any(lesson => lesson.AssignmentId == id), "No learned outcome.");
+            await Ready(() => !vm.Briefing.HasPlan);
+            Require(vm.Briefing.State.Lessons.Any(lesson => lesson.AssignmentId == id), "No learned outcome.");
             Trace("Reviewed the exact proposal, started and confirmed one manual step, verified the receipt, replanned and discarded.");
         }
 
         private async Task VerifySavedRoutineAsync(ScrollViewer pane, Expander objectives, Expander routines,
             string routine, string id)
         {
-            var outcomes = Desc<Expander>(pane).Single(item => item.Header as string == vm.Briefing!.LessonsTitle);
+            var outcomes = Desc<Expander>(pane).Single(item => item.Header as string == Required(vm.Briefing).LessonsTitle);
             outcomes.IsExpanded = true;
             Invoke(await Find(outcomes, "Open assignment", context => context is ActivityLesson lesson && lesson.AssignmentId == id));
             await Ready(() => vm.Selected?.Assignment?.SourceId == id);
@@ -354,7 +352,7 @@ internal sealed partial class IdentityPageSmoke
             var saver = await Prompt("Save routine");
             Desc<TextBox>(saver).Single(box => box.Header as string == "Routine name").Text = routine;
             Accept(saver);
-            await Ready(() => vm.Briefing!.State.Routines.Any(r => r.Title == routine));
+            await Ready(() => Required(vm.Briefing).State.Routines.Any(r => r.Title == routine));
             Require(routines.IsExpanded && !objectives.IsExpanded, "The saved routine was hidden below the objective list.");
             await Shot(page, "saved-routine.png");
             if (initial.Planning != null)
@@ -366,14 +364,14 @@ internal sealed partial class IdentityPageSmoke
                 Desc<ToggleSwitch>(edit).Single().IsOn = false;
                 await Shot(edit, "edit-routine.png");
                 Accept(edit);
-                await Ready(() => vm.Briefing!.Routines.Any(row => row.Routine.Title == updatedTitle && !row.CanPlan && row.CanRestore));
+                await Ready(() => Required(vm.Briefing).Routines.Any(row => row.Routine.Title == updatedTitle && !row.CanPlan && row.CanRestore));
                 Invoke(await Find(routines, "Versions", context => context is RoutineRow row && row.Routine.Title == updatedTitle));
                 var versions = await Prompt("Routine versions");
                 Desc<RadioButton>(versions).First().IsChecked = true;
                 Require(versions.IsPrimaryButtonEnabled, "Restore unavailable after choosing a version.");
                 await Shot(versions, "routine-history.png");
                 Accept(versions);
-                await Ready(() => vm.Briefing!.Routines.Any(row => row.Routine.Title == routine && row.CanPlan && row.Routine.Version == 3));
+                await Ready(() => Required(vm.Briefing).Routines.Any(row => row.Routine.Title == routine && row.CanPlan && row.Routine.Version == 3));
                 Trace("Edited, disabled and restored one routine. Existing assignments remained unchanged.");
             }
 
@@ -383,10 +381,10 @@ internal sealed partial class IdentityPageSmoke
                 "Routine did not yield a new track-only draft.");
             await Shot(reuse, "routine-preview.png");
             reuse.Hide();
-            await Ready(() => vm.Briefing!.HasPlan);
+            await Ready(() => vm.Briefing.HasPlan);
             Invoke(await Find(pane, "Discard draft"));
             Accept(await Prompt("Discard draft?"));
-            await Ready(() => !vm.Briefing!.HasPlan);
+            await Ready(() => !vm.Briefing.HasPlan);
         }
 
         private async Task VerifyMilestonesAsync(Expander objectives, ActivityObjective goal)
@@ -395,7 +393,7 @@ internal sealed partial class IdentityPageSmoke
             objectives.IsExpanded = true;
             Invoke(await Find(objectives, "Confirm milestone", MatchesGoal));
             var staleConfirmation = await Prompt("Confirm milestone?");
-            var advanced = await api.UpdateContinuityAsync(vm.Briefing!.State.Revision, ActivityChange.UpdateObjective(goal.Id, "advance"));
+            var advanced = await api.UpdateContinuityAsync(Required(vm.Briefing).State.Revision, ActivityChange.UpdateObjective(goal.Id, "advance"));
             await Task.Delay(650);
             Require(OpenDialog(frame) == staleConfirmation, "A refresh replaced the open milestone confirmation.");
             Accept(staleConfirmation);
@@ -420,7 +418,7 @@ internal sealed partial class IdentityPageSmoke
             surface.RequestedTheme = ElementTheme.Light;
             await Shot(page, "briefing-compact.png");
             var markReviewed = await Find(pane, "Mark reviewed");
-            var checkpoint = vm.Briefing!.State.AsOf;
+            var checkpoint = Required(vm.Briefing).State.AsOf;
             Require(vm.Briefing.CanMark, "A partial briefing cannot be marked reviewed.");
             Invoke(markReviewed);
             await Ready(() => vm.Briefing.State.Since == checkpoint);

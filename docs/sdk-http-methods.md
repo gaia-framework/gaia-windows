@@ -17,6 +17,16 @@ python -B eng/generate-sdk-requests.py $spec
 
 The package test discovers the public operations in a freshly restored standalone consumer and round-trips the supplied JSON examples through its request and response types.
 
+## Compatibility with SDK 4.11
+
+The second positional argument to `ListVoiceSessionsAsync` is still the history cursor. Use a named filter to list only calls waiting on input.
+
+```csharp
+var pending = await client.ListVoiceSessionsAsync(conversationId, pendingOnly: "true", before: cursor);
+```
+
+The clone authorization method accepts both a typed request and the existing dictionary format. Activity plan helpers retain their earlier names even when the specification lists additional alternatives. Older servers may include queue and processing fields in an execution response. Treat those fields as optional.
+
 ## Activity and delegated goals
 
 Use [ActivityClient](../src/Gaia.Sdk/README.md#activity-and-delegated-work) for the signed-in owner. Use `ActivityRequests` for the low-level builders. `GaiaProtocolClient` exposes the corresponding typed operations with the `Async` suffix.

@@ -10,6 +10,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Gaia.Sdk.Activity;
 using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Enums;
 using GaiaDesktop.Shared.Services.Common.Navigation;
@@ -252,7 +253,7 @@ internal sealed partial class IdentityPageSmoke : App
 
             if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVITY") == "true")
             {
-                await VerifyActivityBriefingAsync(navigation);
+                await VerifyActivityBriefingAsync(navigation, ServiceHost.Services.GetRequiredService<ActivityClient>());
                 return;
             }
 
@@ -265,7 +266,7 @@ internal sealed partial class IdentityPageSmoke : App
             """);
         var shell = new ShellPage();
         surface.Children.Add(shell);
-        var frame = (Frame)navigation.MainFrame!;
+        var frame = Required(navigation.MainFrame as Frame);
         var window = new Window { Content = surface, Title = "GAIA local identity acceptance" };
         typeof(App).GetProperty(nameof(MainWindow))!.SetValue(null, window);
 
@@ -330,7 +331,7 @@ internal sealed partial class IdentityPageSmoke : App
         Require(impact.AffectedTendencies is { Count: > 0 } && impact.AffectedTendencies.All(t => description.Contains(t.Content, StringComparison.Ordinal)),
             "The fixture needs a named affected tendency rendered in the impact preview.");
         Require(confirmation.DefaultButton == ContentDialogButton.Close, "Reset must default to Cancel.");
-        Trace($"Reset preview rendered {impact.AffectedTendencies!.Count} named tendency and defaulted to Cancel.");
+        Trace($"Reset preview rendered {impact.AffectedTendencies.Count} named tendency and defaulted to Cancel.");
         await Shot(confirmation, "reset-preview.png");
         confirmation.Hide();
         await Task.Delay(250);
@@ -528,7 +529,11 @@ internal sealed partial class IdentityPageSmoke : App
         throw new TimeoutException("Timed out waiting for the live Windows view.");
     }
 
-    private static void Require(bool condition, string message)
+    private static T Required<T>([System.Diagnostics.CodeAnalysis.NotNull] T? value,
+        [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string? expression = null) where T : class
+        => value ?? throw new InvalidOperationException($"Missing required acceptance value: {expression}");
+
+    private static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
     }

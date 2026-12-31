@@ -41,14 +41,14 @@ internal sealed partial class IdentityPageSmoke
         }
 
         await ToggleSettingAsync(shadow, vm);
-        await Until(() => vm.Settings!.Shadow);
+        await Until(() => vm.Settings?.Shadow == true);
         await Shot(page, "preview-only.png");
         tabs.SelectedItem = "Connected sources";
         await Shot(page, "connected-sources.png");
         tabs.SelectedItem = "Delivery and escalation";
         await Until(() => limit.ActualHeight > 0);
         limit.Value = 0;
-        await Until(() => vm.Settings!.DailyLimit == 0);
+        await Until(() => vm.Settings?.DailyLimit == 0);
         tabs.SelectedItem = "Availability and interruptions";
         focus.SelectedIndex = 1;
         availability.IsChecked = true;
@@ -61,7 +61,7 @@ internal sealed partial class IdentityPageSmoke
         tabs.SelectedItem = "Background activity and diagnostics";
         await Until(() => model.ActualHeight > 0);
         model.Value = 0;
-        await Until(() => vm.Settings!.DailyModelLimit == 0);
+        await Until(() => vm.Settings?.DailyModelLimit == 0);
         await Shot(page, "compact-feedback.png");
         Require(model.Maximum == status.ModelRequestCeiling && !reflections.IsEnabled,
             "Unexpected model budget or reflections permission.");

@@ -128,7 +128,7 @@ internal sealed partial class IdentityPageSmoke
                 var link = Desc<HyperlinkButton>(pane).First(button => button.DataContext is InsightRelatedItem);
                 ((IInvokeProvider)new HyperlinkButtonAutomationPeer(link).GetPattern(PatternInterface.Invoke)).Invoke();
                 await Until(() => !vm.Busy && vm.Selected != null);
-                Require(vm.Selected!.Data.Id == ((InsightRelatedItem)link.DataContext).Id, "Unexpected group destination.");
+                Require(vm.Selected?.Data.Id == ((InsightRelatedItem)link.DataContext).Id, "Unexpected group destination.");
                 await Shot(surface, "grouped-update-detail.png");
                 Invoke((Button)page.FindName("CloseItem"));
                 await Until(() => vm.Selected == null && !vm.Busy);

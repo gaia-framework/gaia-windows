@@ -105,6 +105,11 @@ def operation(path, method, spec, inherited):
     if spec["operationId"] == "generateVideo" and any(name == "delivery" for _, name, _ in args):
         lines.extend(["", "    public static HttpRequestMessage GenerateVideo(HttpContent content) =>",
                       "        GenerateVideo(content, delivery: null);"])
+    if spec["operationId"] == "listVoiceSessions" and any(name == "pendingOnly" for _, name, _ in args):
+        # The second positional argument was the cursor in SDK 4.11.
+        lines.extend(["", "    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]",
+                      "    public static HttpRequestMessage ListVoiceSessions(string conversationId, string? before = null) =>",
+                      "        ListVoiceSessions(conversationId, pendingOnly: null, before: before);"])
     return "\n".join(lines)
 
 

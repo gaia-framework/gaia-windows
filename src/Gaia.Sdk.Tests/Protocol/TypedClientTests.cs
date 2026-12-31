@@ -28,6 +28,47 @@ public sealed class TypedClientTests
         => new(status) { Content = new StringContent(text) };
 
     [Fact]
+    public async Task VoiceSessionCursorKeepsItsPositionWhenPendingFilterIsAvailable()
+    {
+        var paths = new List<string>();
+        using var http = new HttpClient(new Handler(request =>
+        {
+            paths.Add(request.RequestUri?.PathAndQuery ?? throw new InvalidOperationException("Missing sessions URI."));
+            return Task.FromResult(Reply("""{"sessions":[]}"""));
+        }));
+        var host = new Host();
+        var client = new GaiaProtocolClient(http, host, host, host);
+
+        await client.ListVoiceSessionsAsync("chat", "page/2", default);
+        await client.ListVoiceSessionsAsync("chat", pendingOnly: "true", before: "page/2");
+        using var legacy = VoiceSessionsRequests.ListVoiceSessions("chat", "page/2");
+
+        Assert.Equal("voice/sessions?conversationId=chat&before=page%2F2", legacy.RequestUri?.OriginalString);
+        Assert.Equal("/custom/v1/voice/sessions?conversationId=chat&before=page%2F2", paths[0]);
+        Assert.Equal("/custom/v1/voice/sessions?conversationId=chat&pendingOnly=true&before=page%2F2", paths[1]);
+    }
+
+    [Fact]
+    public void ExistingActivityVariantsAndImageInitializersKeepTheirWireShape()
+    {
+        var plan = UpdateActivityContinuityBody.FromPlan9(new() { GoalId = "goal", Revision = 7 });
+        Assert.Equal("goal", plan.AsPlan9().GoalId);
+        var routine = UpdateActivityContinuityBody.FromPlan10(new() { RoutineId = "routine", Revision = 8 });
+        Assert.Equal("routine", routine.AsPlan10().RoutineId);
+        var assignment = UpdateActivityContinuityBody.FromPlan11(new()
+        {
+            AssignmentId = "assignment",
+            AssignmentRevision = 2,
+            Revision = 9
+        });
+        Assert.Equal(2, assignment.AsPlan11().AssignmentRevision);
+        var image = new CreateImageLayerDocumentBody { SourceMediaId = "image" };
+        Assert.Equal("""{"sourceMediaId":"image"}""", JsonSerializer.Serialize(image, GaiaJson.Options));
+        Assert.NotNull(typeof(GaiaProtocolClient).GetMethod(nameof(GaiaProtocolClient.WorkspacesAuthorizeIsolatedCloneAsync),
+            [typeof(Dictionary<string, JsonElement>), typeof(CancellationToken)]));
+    }
+
+    [Fact]
     public async Task CompanionRequestsKeepVoiceCaptionsSeparateFromRunActivity()
     {
         const string json = """{"gesture":"compare","face":"Scanning","mood":"curious","delivery":"natural","style":"balanced"}""";
