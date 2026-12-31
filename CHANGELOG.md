@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.19.0 - 2026-12-31
+
 - Code keeps pending questions and approvals visible in task search. Routines wait for their prerequisite checks before a manual run.
 - Publication prompts show the task’s chosen base branch. Assistant uses Gaia.Sdk’s optional `FollowUpGithubHead` to send the displayed pushed commit on direct GitHub review follow-ups.
 
