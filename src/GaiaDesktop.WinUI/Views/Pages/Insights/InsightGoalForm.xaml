@@ -19,7 +19,7 @@
                 </ComboBox>
                 <StackPanel Spacing="6" Visibility="{Binding CanPlan, Converter={StaticResource Show}}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <CalendarDatePicker Header="Target date (optional)" Date="{Binding TargetDate, Mode=TwoWay}"
+                        <CalendarDatePicker Header="Target date (optional)" Date="{x:Bind Editor.TargetDate, Mode=TwoWay}"
                                             HorizontalAlignment="Stretch" PlaceholderText="Choose a date"/>
                         <Button Grid.Column="1" Content="Clear" Click="ClearDate" VerticalAlignment="Bottom"
                                 AutomationProperties.Name="Clear target date" IsEnabled="{Binding HasTarget}"/>

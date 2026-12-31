@@ -236,7 +236,7 @@ namespace GaiaDesktop.Services.WinUI.Notification
         /// <summary>
         /// Shows a simple notification with a title and message.
         /// </summary>
-        public void ShowNotification(string title, string message, AppNotificationTarget? target = null)
+        public void ShowNotification(string title, string message, AppNotificationTarget? target = null, bool allowWhenUnfocused = false)
         {
             if (!_isInitialized)
             {
@@ -244,9 +244,8 @@ namespace GaiaDesktop.Services.WinUI.Notification
                 throw new InvalidOperationException("AppNotificationService not initialized. Call Initialize() first.");
             }
 
-            // Insight delivery already checked foreground state and push consent on
-            // the UI thread. It also works in compact overlay and full-screen mode.
-            if (target?.Kind is "insight" or "insights")
+            // Insights and video delivery already checked foreground state and preferences.
+            if (allowWhenUnfocused || target?.Kind is "insight" or "insights")
             {
                 AppNotificationManager.Default.Show(BuildNotification(title, message, target));
                 return;

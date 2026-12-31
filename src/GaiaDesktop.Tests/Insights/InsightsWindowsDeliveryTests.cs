@@ -60,6 +60,179 @@ public sealed partial class InsightsTests
     }
 
     [Theory]
+    [InlineData("toast", null, true, false)]
+    [InlineData("raw", null, true, true)]
+    [InlineData("toast", null, false, true)]
+    [InlineData("toast", "raw", true, true)]
+    [InlineData("raw", "toast", true, false)]
+    public async Task VideoAlertsDeferToAnOptedInWindowsToastOnRegistrationAndReuse(
+        string defaultType, string? subscriptionType, bool push, bool expectLocal)
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer
+        {
+            DefaultType = defaultType,
+            SubscriptionType = subscriptionType,
+            VideoPush = push
+        };
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
+        var service = CreateNotifications(api, http, channel);
+
+        await service.RefreshAsync();
+        service.ApplyCreated(new()
+        {
+            Id = "saved", UserId = "owner", Type = "media.video_saved", SourceType = "media", SourceId = "clip"
+        }, false, false, null);
+        Assert.Contains(service.Notifications, item => item.Id == "saved");
+        Assert.Empty(channel.Banners);
+        if (expectLocal)
+            Assert.Equal(new AppNotificationTarget("library", "clip"), Assert.Single(channel.Alerts));
+        else
+            Assert.Empty(channel.Alerts);
+
+        channel.Alerts.Clear();
+        await service.RefreshAsync();
+        Assert.Equal(1, server.Registrations);
+        Assert.Equal(0, server.Unregisters);
+        channel.IsWindowActive = true;
+        service.ApplyCreated(new() { Id = "failed", UserId = "owner", Type = "media.video_failed" }, false, true, null);
+        Assert.Contains(service.Notifications, item => item.Id == "failed");
+        Assert.Empty(channel.Alerts);
+        if (expectLocal)
+            Assert.Equal("Video generation needs attention", Assert.Single(channel.Banners));
+        else
+            Assert.Empty(channel.Banners);
+    }
+
+    [Theory]
+    [InlineData("disabled", false)]
+    [InlineData("active", true)]
+    public async Task DisabledOrExpiredWindowsToastsLeaveVideoAlertsLocal(string status, bool expired)
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer { VideoPush = true, EndpointStatus = status };
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel { ExpiresAt = DateTimeOffset.UtcNow.AddHours(expired ? -1 : 1) };
+        var service = CreateNotifications(api, http, channel);
+
+        await service.RefreshAsync();
+        service.ApplyCreated(new() { Id = "failed", UserId = "owner", Type = "media.video_failed" }, false, false, null);
+
+        Assert.Equal(1, server.Registrations);
+        Assert.Equal(new AppNotificationTarget("library"), Assert.Single(channel.Alerts));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnInconclusivePushRefreshDoesNotDuplicateVideoAlerts(bool endpointFailure)
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer { VideoPush = true };
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+
+        if (endpointFailure)
+        {
+            server.BeforeEndpointLookup = () => throw new HttpRequestException("Endpoint lookup failed.");
+            await Assert.ThrowsAsync<HttpRequestException>(() => service.RefreshAsync());
+        }
+        else
+        {
+            channel.Unavailable = true;
+            await service.RefreshAsync();
+        }
+
+        service.ApplyCreated(new() { Id = "new", Type = "media.video_failed" }, false, false, null);
+        Assert.Empty(channel.Alerts);
+        Assert.Equal(1, server.Registrations);
+        Assert.Equal(0, server.Unregisters);
+    }
+
+    [Fact]
+    public async Task OldPreferenceRepliesCannotReplaceTheNewAccountsVideoSettings()
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer();
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+
+        server.BeforePreferenceReply = async () =>
+        {
+            api.SignOut();
+            service.Reset();
+            await service.RefreshAsync();
+        };
+        await service.UpdatePreferencesAsync(new());
+
+        Assert.Equal("owner", service.Preferences?.UserId);
+        service.ApplyCreated(new() { Id = "saved", Type = "media.video_saved", UserId = "owner" }, false, false, null);
+        Assert.Single(channel.Alerts);
+    }
+
+    [Fact]
+    public async Task VideoDeliveryIgnoresStaleOwnersAndSignOutBeforeReset()
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer();
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+        service.ApplyCreated(new() { Id = "other", UserId = "another", Type = "media.video_failed" }, false, false, null);
+        api.SignOut();
+        service.ApplyCreated(new() { Id = "late", UserId = "owner", Type = "media.video_failed" }, false, false, null);
+        Assert.Empty(channel.Alerts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VideoEventAfterAFeedRefreshRespectsTheExistingReadState(bool read)
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer();
+        server.Notice.Type = "media.video_failed";
+        server.Notice.Read = read;
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+        var live = new NotificationItem { Id = server.Notice.Id, UserId = "owner", Type = server.Notice.Type };
+        service.ApplyCreated(live, false, false, null);
+        service.ApplyCreated(live, false, false, null);
+
+        Assert.Equal(read, Assert.Single(service.Notifications).Read);
+        Assert.Equal(read ? 0 : 1, channel.Alerts.Count);
+    }
+
+    [Fact]
+    public async Task VideoPushStaysActiveDuringRefreshAndYieldsToLocalAlertsForAnotherChannel()
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer { VideoPush = true };
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+        Assert.NotNull(server.Endpoint);
+        server.Endpoint.Subscription["channelUri"] = "https://push.test/another-device";
+        server.BeforeEndpointLookup = () =>
+            service.ApplyCreated(new() { Id = "during", Type = "media.video_failed" }, false, false, null);
+
+        await service.RefreshAsync();
+        Assert.Contains(service.Notifications, item => item.Id == "during");
+        Assert.Empty(channel.Alerts);
+        service.ApplyCreated(new() { Id = "after", Type = "media.video_failed" }, false, false, null);
+        Assert.Equal(new AppNotificationTarget("library"), Assert.Single(channel.Alerts));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task WindowsVerifiesRawAndLiveDeliveryButOnlyShowsAndConfirmsOnce(bool pushFirst)
@@ -233,19 +406,23 @@ public sealed partial class InsightsTests
         var settings = DispatchProxy.Create<IUserSettingsService, Stub>();
         ((Stub)settings).Handler = (_, _) => "desktop";
 
-        return new NotificationService(tokens, settings, channel, DispatchProxy.Create<IInAppNotificationService, Stub>(),
+        return new NotificationService(tokens, settings, channel, channel,
             channel, new NotificationsClient(http, api, api, api), DispatchProxy.Create<ILoggerService, Stub>(),
             channel, api.Client(), api, api, new ActivityClient(http, api, api, api));
     }
 
     private sealed class PushChannel : IWindowsPushChannelService, IInsightPushEvents, IActivityPushEvents,
-        IAppNotificationService, IDispatcherService
+        IAppNotificationService, IInAppNotificationService, IDispatcherService
     {
         public const string Address = "https://push.test/channel";
 
         public bool IsSupported => true;
 
-        public bool IsWindowActive => false;
+        public bool IsWindowActive { get; set; }
+
+        public bool Unavailable { get; set; }
+
+        public DateTimeOffset? ExpiresAt { get; init; }
 
         public Action? BeforePresentation { get; set; }
 
@@ -254,6 +431,10 @@ public sealed partial class InsightsTests
         public event Func<string, Task>? ActivityReceived;
 
         public List<AppNotificationTarget?> Alerts { get; } = [];
+
+        public List<string> Banners { get; } = [];
+
+        public void Display(string message, int duration = 3000) => Banners.Add(message);
 
         public TaskCompletionSource Presented { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -266,7 +447,7 @@ public sealed partial class InsightsTests
         public Task ActivateAsync(string arguments) => Task.CompletedTask;
 
         public Task<WindowsPushChannelInfo?> TryCreateChannelAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<WindowsPushChannelInfo?>(new() { Uri = Address });
+            Task.FromResult<WindowsPushChannelInfo?>(Unavailable ? null : new() { Uri = Address, ExpiresAt = ExpiresAt });
 
         public Task ReceiveAsync(ReadOnlyMemory<byte> payload) =>
             InsightPush.AssignmentNotificationId(payload) is { } id ? ActivityReceived!(id) :
@@ -282,7 +463,7 @@ public sealed partial class InsightsTests
             return Task.CompletedTask;
         }
 
-        public void ShowNotification(string title, string message, AppNotificationTarget? target = null)
+        public void ShowNotification(string title, string message, AppNotificationTarget? target = null, bool allowWhenUnfocused = false)
         {
             Alerts.Add(target);
             Presented.TrySetResult();
@@ -292,6 +473,16 @@ public sealed partial class InsightsTests
     private sealed class NotificationServer : HttpMessageHandler
     {
         public string DefaultType { get; init; } = "toast";
+
+        public string? SubscriptionType { get; init; }
+
+        public string EndpointStatus { get; init; } = "active";
+
+        public bool VideoPush { get; init; }
+
+        public Action? BeforeEndpointLookup { get; set; }
+
+        public Func<Task>? BeforePreferenceReply { get; set; }
 
         public NotificationPushEndpoint? Endpoint { get; set; }
 
@@ -321,9 +512,29 @@ public sealed partial class InsightsTests
             data = new { notificationType = "insight.available", notificationId = Notice.Id }
         });
 
+        private async Task<HttpResponseMessage> RegisterEndpointAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Registrations++;
+            Endpoint = Assert.IsType<NotificationPushEndpoint>(
+                await request.Content!.ReadFromJsonAsync<NotificationPushEndpoint>(cancellationToken));
+            Endpoint.Status = EndpointStatus;
+            if (SubscriptionType != null)
+                Endpoint.Subscription["notificationType"] = SubscriptionType;
+
+            return new(HttpStatusCode.Created) { Content = JsonContent.Create(Endpoint) };
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.Segments[^1];
+            if (path == "preferences" && request.Method == HttpMethod.Patch && BeforePreferenceReply != null)
+            {
+                await BeforePreferenceReply();
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { userId = "previous", categories = new { } }) };
+            }
+
+            if (path == "endpoints" && request.Method == HttpMethod.Get)
+                BeforeEndpointLookup?.Invoke();
             if (path == "continuity" && request.Method == HttpMethod.Post)
             {
                 Writes++;
@@ -332,11 +543,7 @@ public sealed partial class InsightsTests
             }
 
             if (path == "endpoints" && request.Method == HttpMethod.Post)
-            {
-                Registrations++;
-                Endpoint = await request.Content!.ReadFromJsonAsync<NotificationPushEndpoint>(cancellationToken);
-                return new(HttpStatusCode.Created) { Content = JsonContent.Create(Endpoint) };
-            }
+                return await RegisterEndpointAsync(request, cancellationToken);
 
             if (path == "unregister")
             {
@@ -352,7 +559,11 @@ public sealed partial class InsightsTests
                     windows = new { enabled = true, defaultNotificationType = DefaultType }
                 },
                 "endpoints" => new { endpoints = Endpoint == null ? Array.Empty<NotificationPushEndpoint>() : [Endpoint] },
-                "preferences" => new { userId = "owner", categories = new { insights = new { push = true } } },
+                "preferences" => new
+                {
+                    userId = "owner",
+                    categories = new { insights = new { push = true }, scheduled_tasks = new { toast = true, push = VideoPush } }
+                },
                 "notifications" => new { notifications = new[] { Notice } },
                 "continuity" when Continuity != null => Continuity,
                 _ when Assignment?.Id == path => Assignment,
