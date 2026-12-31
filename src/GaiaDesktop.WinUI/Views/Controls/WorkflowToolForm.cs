@@ -199,15 +199,19 @@ public sealed class WorkflowExpressionForm : StackPanel
         var source = index == 1 ? inputSchema : prior.FirstOrDefault(n => n.NodeId == step.SelectedItem as string)?.Schema;
         var paths = WorkflowMappings.FieldPaths(source);
         typedPath.ItemsSource = paths;
-        typedPath.Visibility = index is 1 or 2 && paths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        mode.Visibility = index < 0 ? Visibility.Collapsed : Visibility.Visible;
-        literal.Visibility = index == 0 && allowed.Count == 0 && type != "boolean" ? Visibility.Visible : Visibility.Collapsed;
-        boolean.Visibility = index == 0 && allowed.Count == 0 && type == "boolean" ? Visibility.Visible : Visibility.Collapsed;
-        choices.Visibility = index == 0 && allowed.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        step.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
-        path.Visibility = index is 1 or 2 ? Visibility.Visible : Visibility.Collapsed;
-        advanced.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        var usesPath = index is 1 or 2;
+        var freeLiteral = index == 0 && allowed.Count == 0;
+        typedPath.Visibility = VisibleWhen(usesPath && paths.Count > 0);
+        mode.Visibility = VisibleWhen(index >= 0);
+        literal.Visibility = VisibleWhen(freeLiteral && type != "boolean");
+        boolean.Visibility = VisibleWhen(freeLiteral && type == "boolean");
+        choices.Visibility = VisibleWhen(index == 0 && allowed.Count > 0);
+        step.Visibility = VisibleWhen(index == 2);
+        path.Visibility = VisibleWhen(usesPath);
+        advanced.Visibility = VisibleWhen(index == 3);
     }
+
+    private static Visibility VisibleWhen(bool condition) => condition ? Visibility.Visible : Visibility.Collapsed;
 
     public JsonNode? Value()
     {

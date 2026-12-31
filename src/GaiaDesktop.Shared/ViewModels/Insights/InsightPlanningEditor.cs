@@ -79,19 +79,7 @@ public sealed class InsightPlanningEditor
             return "Choose an option.";
 
         if (mode is "effort" or "minutes")
-        {
-            if (minutes is not (>= 1 and <= 1440) || !double.IsInteger(minutes))
-                return "Choose a whole number of minutes from 1 to 1,440.";
-
-            if (mode == "minutes")
-                Minutes = (int)minutes;
-            else if (step != null && Steps.Contains(step))
-                Scenario = new InsightScenario.Effort(step.Index + 1, (int)minutes);
-            else
-                return "Choose the milestone to change.";
-
-            return "";
-        }
+            return ValidateMinutes(mode, minutes, step);
 
         if (mode == "schedule")
             return "";
@@ -105,6 +93,26 @@ public sealed class InsightPlanningEditor
             return "";
         }
 
+        return ValidateWindow(mode, now);
+    }
+
+    private string ValidateMinutes(string mode, double minutes, InsightStepRow? step)
+    {
+        if (minutes is not (>= 1 and <= 1440) || !double.IsInteger(minutes))
+            return "Choose a whole number of minutes from 1 to 1,440.";
+
+        if (mode == "minutes")
+            Minutes = (int)minutes;
+        else if (step != null && Steps.Contains(step))
+            Scenario = new InsightScenario.Effort(step.Index + 1, (int)minutes);
+        else
+            return "Choose the milestone to change.";
+
+        return "";
+    }
+
+    private string ValidateWindow(string? mode, DateTimeOffset now)
+    {
         if (Instant(StartDate, StartTime) is not { } start || start <= now)
             return "Choose a future time that isn’t skipped or repeated when clocks change.";
 

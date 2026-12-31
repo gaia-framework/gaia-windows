@@ -139,6 +139,25 @@ public sealed class ContextualPlanningTests
     }
 
     [Fact]
+    public async Task AdviceRejectsStaleResponsesAndInvalidEvidenceAfterAValidExample()
+    {
+        using var server = new Server();
+        using var http = new HttpClient(server);
+        var client = new ActivityClient(http, server, server, server);
+        await Assert.ThrowsAsync<JsonException>(() => client.GetAdviceAsync(2, assignmentId: Goal));
+
+        var first = new ActivityAdviceExample(Goal, "Example");
+        foreach (var invalid in new[] { first with { Title = " " }, first with { AssignmentId = "invalid" } })
+        {
+            server.Advice = new(Goal, "Build", "Check", [first, invalid]);
+            await Assert.ThrowsAsync<JsonException>(() => client.GetAdviceAsync(3, assignmentId: Goal));
+        }
+
+        server.Advice = null;
+        Assert.Null((await client.GetAdviceAsync(3, assignmentId: Goal)).Advice);
+    }
+
+    [Fact]
     public void ProtocolDraftPreservesTheReviewedPlanId()
     {
         var request = GetDelegationAdviceBody.FromVariant3(new() { Revision = 3, Steps = ["Review"], PlanId = Goal });
@@ -181,6 +200,8 @@ public sealed class ContextualPlanningTests
 
         public bool Incomplete { get; init; }
 
+        public ActivityAdvice? Advice { get; set; } = new(Goal, "Build", "Check", [new(Goal, "Example")]);
+
         public int Estimate { get; set; } = 10;
 
         public string Path { get; private set; } = "";
@@ -217,7 +238,7 @@ public sealed class ContextualPlanningTests
                     { revision = 3, asOf = DateTimeOffset.UnixEpoch, assumption = "Move target", current = new { status = "on_track" }, affected = Array.Empty<string>(), limitations = Array.Empty<string>() },
                 "/api/v1/me/delegations/advice" when Incomplete => new ActivityAdviceResult(3, new(Goal, "Build", "Check", [null!])),
                 "/api/v1/me/insights/planning/scenario" => new InsightComparison(3, DateTimeOffset.UnixEpoch, "Move target", null, null, [], []),
-                "/api/v1/me/delegations/advice" => new ActivityAdviceResult(3, new(Goal, "Build", "Check", [new(Goal, "Example")])),
+                "/api/v1/me/delegations/advice" => new ActivityAdviceResult(3, Advice),
                 "/api/v1/me/activity/continuity" => new ActivityContinuity(4, DateTimeOffset.UnixEpoch, [], 0, [], "inbox", true, [], [], [], []),
                 _ => throw new InvalidOperationException(Path)
             };

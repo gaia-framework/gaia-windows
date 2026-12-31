@@ -202,16 +202,23 @@ public sealed partial class InsightReliabilityEditor : ObservableObject
         return (int)value;
     }
 
-    internal InsightReliability ToRequest()
+    private string[] ParsePriorities()
     {
-        if (!settings.Enabled)
-            return new();
-
         var lines = Priorities.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length > 10 || lines.Any(line => line.Length > 140 || line.Any(char.IsControl)))
             throw new ArgumentException("Use up to 10 priorities of 140 characters each, one per line.");
         if (lines.Distinct(StringComparer.OrdinalIgnoreCase).Count() != lines.Length)
             throw new ArgumentException("List each priority only once.");
+
+        return lines;
+    }
+
+    internal InsightReliability ToRequest()
+    {
+        if (!settings.Enabled)
+            return new();
+
+        var lines = ParsePriorities();
         if (AutoReminders && (!ReminderSources || (GrantingReminders && !ActionsAvailable)))
             throw new ArgumentException("Review the requirements for reminders under Standing permissions.");
 

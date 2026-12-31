@@ -111,6 +111,32 @@ public sealed class MarkdownBlockParserTests
     }
 
     [Fact]
+    public void QuotedListTableKeepsHeadersAndAlignmentOnSecondBandContinuations()
+    {
+        var prefix = string.Concat(Enumerable.Repeat("A|", 12));
+        var columns = string.Concat(Enumerable.Repeat("---|", 12));
+        var text = new string('界', MarkdownRunChunks.MaxCharacters + 1);
+        var rows = Parse($"> - |{prefix}**Part** 数|End|\n>   |{columns}:---:|---:|\n>   |{prefix}**{text}**|last|");
+
+        Assert.Equal(5, rows.Count);
+        var band = Assert.IsType<MarkdownTableRowBlock>(rows[2]).Band;
+        Assert.NotSame(Assert.IsType<MarkdownTableRowBlock>(rows[0]).Band, band);
+        Assert.All(rows.Skip(2), row =>
+        {
+            Assert.Same(band, Assert.IsType<MarkdownTableRowBlock>(row).Band);
+            Assert.Equal(1, row.ListDepth);
+            Assert.Equal(1, row.QuoteDepth);
+            Assert.Equal(MarkdownCellAlignment.Center, row.Cells[0].Alignment);
+            Assert.Equal(MarkdownCellAlignment.Right, row.Cells[1].Alignment);
+        });
+        Assert.True(rows[4].IsContinuation);
+        Assert.Equal("Part 数", rows[4].Cells[0].Header);
+        Assert.Equal("End", rows[4].Cells[1].Header);
+        Assert.Empty(rows[4].Cells[1].Runs);
+        Assert.Equal(text, string.Concat(rows.Skip(3).SelectMany(row => row.Cells[0].Runs).Select(run => run.Text)));
+    }
+
+    [Fact]
     public void OversizedCellFlowsAcrossMatchingColumnsAndOrdinaryTablesScaleByRow()
     {
         string source = new('x', 10000);
@@ -245,6 +271,55 @@ public sealed class MarkdownBlockParserTests
             Assert.InRange(length, 1, 4096);
             offset += length;
         }
+    }
+
+    [Fact]
+    public void InlineBreaksAndAutolinksRestoreTheSurroundingStyle()
+    {
+        var paragraph = Assert.Single(Parse("**one\ntwo  \n<person@example.com>** [plain](file:///tmp/file.txt)"));
+
+        Assert.Equal("one two\nperson@example.com plain", Text(paragraph));
+        var email = Assert.Single(paragraph.Runs, run => run.Link != null);
+        Assert.Equal(MarkdownTextStyle.Bold, email.Style);
+        Assert.Equal("mailto:person@example.com", email.Link!.AbsoluteUri);
+        Assert.Equal(MarkdownTextStyle.None, paragraph.Runs[^1].Style);
+    }
+
+    [Fact]
+    public void OversizedGraphemeGetsItsOwnChunkBetweenStyledRuns()
+    {
+        var chunks = new MarkdownRunChunks(default);
+        string grapheme = "e" + new string('\u0301', MarkdownRunChunks.MaxCharacters);
+        chunks.Append("before", MarkdownTextStyle.Bold);
+        chunks.Append(grapheme + "after", MarkdownTextStyle.Bold);
+
+        Assert.Collection(chunks.Finish(),
+            first => Assert.Equal("before", Assert.Single(first).Text),
+            middle => Assert.Equal(grapheme, Assert.Single(middle).Text),
+            last => Assert.Equal("after", Assert.Single(last).Text));
+    }
+
+    [Fact]
+    public void AtRunLimitOnlyTheSameLinkInstanceCanContinueTheLastRun()
+    {
+        var chunks = new MarkdownRunChunks(default);
+        const string address = "https://example.com/same";
+        for (int i = 0; i < 127; i++)
+        {
+            chunks.Append("x", MarkdownTextStyle.None, new Uri(address));
+        }
+
+        var link = new Uri(address);
+        chunks.Append("a", MarkdownTextStyle.None, link);
+        chunks.Append("b", MarkdownTextStyle.None, link);
+        chunks.Append("c", MarkdownTextStyle.None, new Uri(address));
+
+        var result = chunks.Finish();
+        Assert.Equal(2, result.Count);
+        Assert.Equal(128, result[0].Count);
+        Assert.Same(link, result[0][^1].Link);
+        Assert.Equal("ab", result[0][^1].Text);
+        Assert.Equal("c", Assert.Single(result[1]).Text);
     }
 
     [Fact]

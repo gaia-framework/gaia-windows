@@ -351,6 +351,24 @@ public sealed partial class DeskTests
         Assert.Null(switched.ResourceId);
     }
 
+    [Theory]
+    [InlineData(196, true)]
+    [InlineData(197, false)]
+    public void SelectingReplyOnlyAddsOnePrefixWhenItFits(int length, bool prefixFits)
+    {
+        var editor = new DeskEditor(DeskOperation.Find("draft")!, [Google], []) { Account = Google };
+        var subject = new string('a', length);
+        editor.Select("source", new DeskEntry("thread", subject, "", "sender@example.test", "v1"));
+        Assert.Equal(prefixFits ? "Re: " + subject : subject, editor.Build().Title);
+
+        editor.Select("source", new DeskEntry("other", "RE: Existing", "", "invalid", "v2"));
+        var draft = editor.Build();
+        Assert.Equal("RE: Existing", draft.Title);
+        Assert.Null(draft.To);
+        Assert.Equal("other", draft.ResourceId);
+        Assert.Equal("v2", draft.Version);
+    }
+
     [Fact]
     public void LongReplySubjectRemainsValidAndChangingTheSubjectRequiresRemovingTheSource()
     {

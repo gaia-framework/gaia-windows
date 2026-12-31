@@ -70,19 +70,8 @@ public sealed record ActivityDraft(
             return "Keep the objective within 500 characters.";
 
         var lines = Lines();
-        if (Destination is not { ProjectId: null, AssistantId: null } &&
-            lines.Any(line => line.StartsWith("appointment ", StringComparison.Ordinal)))
-            return "Choose Personal or remove the appointment check before changing destinations.";
-
-        if (Permission == "selected")
-        {
-            if (Replaces != null || Destination is not { ProjectId: null, AssistantId: null })
-                return "Choose Personal and create a new assignment to authorize one reminder.";
-
-            if (lines.Length == 0 || !lines[^1].StartsWith("remind ", StringComparison.Ordinal) ||
-                lines[..^1].Any(line => line.Split(' ')[0] is "remind" or "workflow" or "draft-pr"))
-                return "End with one reminder and no other changes. Use remind followed by a UTC timestamp and the reminder text.";
-        }
+        if (PersonalStepError(lines) is { } error)
+            return error;
 
         if (lines.Length > capabilities!.MaxSteps)
             return $"Use up to {capabilities.MaxSteps} steps, one per line.";
@@ -100,6 +89,25 @@ public sealed record ActivityDraft(
             return "Choose when this assignment should expire.";
 
         return "";
+    }
+
+    private string? PersonalStepError(string[] lines)
+    {
+        var personal = Destination is { ProjectId: null, AssistantId: null };
+        if (!personal && lines.Any(line => line.StartsWith("appointment ", StringComparison.Ordinal)))
+            return "Choose Personal or remove the appointment check before changing destinations.";
+
+        if (Permission != "selected")
+            return null;
+
+        if (Replaces != null || !personal)
+            return "Choose Personal and create a new assignment to authorize one reminder.";
+
+        if (lines.Length == 0 || !lines[^1].StartsWith("remind ", StringComparison.Ordinal) ||
+            lines[..^1].Any(line => line.Split(' ')[0] is "remind" or "workflow" or "draft-pr"))
+            return "End with one reminder and no other changes. Use remind followed by a UTC timestamp and the reminder text.";
+
+        return null;
     }
 
     private string[] Lines() => Steps.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

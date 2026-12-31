@@ -201,6 +201,28 @@ public sealed class InsightsClientTests
     }
 
     [Fact]
+    public async Task GoalBoundsAreCheckedBeforeSendingAnyRequest()
+    {
+        using var handler = new Transport();
+        using var http = new HttpClient(handler);
+        var auth = new Access();
+        var client = new InsightsClient(http, auth, auth, auth);
+        var step = new InsightMilestoneUpdate(new string('a', 180), false) { Minutes = 4800 };
+        var goal = new InsightGoalUpdate(new string('b', 100), "active", Enumerable.Repeat(step, 10).ToArray());
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SaveGoalAsync(1, goal with { Title = goal.Title + "x" }));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.SaveGoalAsync(1, goal with { Steps = [.. goal.Steps, step] }));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.SaveGoalAsync(1, goal with { Steps = [step with { Label = step.Label + "x" }] }));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.SaveGoalAsync(1, goal with { Steps = [step with { Minutes = 0 }] }));
+        Assert.Empty(handler.Paths);
+
+        await client.SaveGoalAsync(1, goal);
+        Assert.Single(handler.Paths);
+    }
+
+    [Fact]
     public async Task PlansPreserveAbsentFieldsAndDistinguishExplicitClears()
     {
         using var handler = new Transport();

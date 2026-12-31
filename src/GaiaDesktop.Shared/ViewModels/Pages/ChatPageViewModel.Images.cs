@@ -32,35 +32,37 @@ public partial class ChatPageViewModel
         ? null
         : _modelManagerService?.FindModel(CurrentConversation?.Model ?? SelectedModel)?.InputLimits;
 
-    public string? MediaIssue
+    public string? MediaIssue => HostedVideoIssue() ?? AttachmentIssue();
+
+    private string? AttachmentIssue()
     {
-        get
-        {
-            if (HostedVideoIssue() is { } hostedIssue) return hostedIssue;
-            if (AttachedImages.Count == 0 && SavedImageReferences.Count == 0) return null;
+        if (AttachedImages.Count == 0 && SavedImageReferences.Count == 0) return null;
 
-            var hasClips = AttachedImages.Any(IsClip);
-            if (hasClips)
-            {
-                if (IsRealtimeCallActive || HasPaintedArea)
-                    return "End the voice call or clear the painted selection to send audio or video.";
-                if (!SupportsAudio && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == AudioType))
-                    return "Choose an audio-capable model or remove the audio to send.";
-                if (!SupportsVideo && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == VideoType))
-                    return "Choose a video-capable model or remove the video to send.";
-            }
+        var hasClips = AttachedImages.Any(IsClip);
+        if (hasClips && ClipCompatibilityIssue() is { } clipIssue) return clipIssue;
 
-            var limits = InputLimits;
-            var issue = ChatMediaAttachment.CountIssue(limits, AttachedImages.Select(ChatMediaAttachment.Kind), SavedImageReferences.Count);
-            if (issue != null) return issue;
+        var limits = InputLimits;
+        var issue = ChatMediaAttachment.CountIssue(limits, AttachedImages.Select(ChatMediaAttachment.Kind), SavedImageReferences.Count);
+        if (issue != null) return issue;
 
-            if (VideoRangeIssue is { } rangeIssue) return rangeIssue;
-            if (AudioRangeIssue is { } audioIssue) return audioIssue;
+        if (VideoRangeIssue is { } rangeIssue) return rangeIssue;
+        if (AudioRangeIssue is { } audioIssue) return audioIssue;
 
-            return ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget
-                ? ChatMediaAttachment.FileIssue(limits, budget, AttachedImages.Select(path => _draftFiles.GetValueOrDefault(path)))
-                : null;
-        }
+        return ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget
+            ? ChatMediaAttachment.FileIssue(limits, budget, AttachedImages.Select(path => _draftFiles.GetValueOrDefault(path)))
+            : null;
+    }
+
+    private string? ClipCompatibilityIssue()
+    {
+        if (IsRealtimeCallActive || HasPaintedArea)
+            return "End the voice call or clear the painted selection to send audio or video.";
+        if (!SupportsAudio && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == AudioType))
+            return "Choose an audio-capable model or remove the audio to send.";
+        if (!SupportsVideo && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == VideoType))
+            return "Choose a video-capable model or remove the video to send.";
+
+        return null;
     }
 
     public bool HasMediaIssue => MediaIssue != null;

@@ -277,26 +277,44 @@ public sealed partial class InteractiveAnswerView
         text.Inlines.Clear();
         foreach (var block in Markdown.Parse(source).Descendants<LeafBlock>())
         {
-            if (block.Inline == null) continue;
-            if (text.Inlines.Count > 0) text.Inlines.Add(new LineBreak());
-            if (block.Parent is ListItemBlock) text.Inlines.Add(new Run { Text = "• " });
+            if (block.Inline == null)
+                continue;
+
+            if (text.Inlines.Count > 0)
+                text.Inlines.Add(new LineBreak());
+            if (block.Parent is ListItemBlock)
+                text.Inlines.Add(new Run { Text = "• " });
+
             foreach (var token in block.Inline.Descendants())
             {
-                var literal = token switch
-                {
-                    LiteralInline content => content.Content.ToString(),
-                    CodeInline code => code.Content,
-                    LineBreakInline => "\n",
-                    _ => ""
-                };
-                if (literal.Length == 0) continue;
-                var run = new Run { Text = literal };
-                if (block is HeadingBlock || (token as Markdig.Syntax.Inlines.Inline)?.Parent is EmphasisInline { DelimiterCount: 2 }) run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-                if ((token as Markdig.Syntax.Inlines.Inline)?.Parent is EmphasisInline { DelimiterCount: 1 }) run.FontStyle = Windows.UI.Text.FontStyle.Italic;
-                if (token is CodeInline) run.FontFamily = new FontFamily("Consolas");
-                text.Inlines.Add(run);
+                if (MarkdownRun(token, block is HeadingBlock) is { } run)
+                    text.Inlines.Add(run);
             }
         }
+    }
+
+    private static Run? MarkdownRun(MarkdownObject token, bool heading)
+    {
+        var literal = token switch
+        {
+            LiteralInline content => content.Content.ToString(),
+            CodeInline code => code.Content,
+            LineBreakInline => "\n",
+            _ => ""
+        };
+        if (literal.Length == 0)
+            return null;
+
+        var run = new Run { Text = literal };
+        var emphasis = (token as Markdig.Syntax.Inlines.Inline)?.Parent as EmphasisInline;
+        if (heading || emphasis?.DelimiterCount == 2)
+            run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+        if (emphasis?.DelimiterCount == 1)
+            run.FontStyle = Windows.UI.Text.FontStyle.Italic;
+        if (token is CodeInline)
+            run.FontFamily = new FontFamily("Consolas");
+
+        return run;
     }
 
     private StackPanel Quiz(AnswerNode node)

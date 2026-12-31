@@ -10,7 +10,7 @@
 - Gaia.Sdk adds conversation-scoped Code listing and task creation, optional
   chat capabilities and task bindings without changing existing callers.
 
-- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
+- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan, including the first refresh after editing a goal.
 - Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
 - The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
 - Gaia.Sdk 4.12.0 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.

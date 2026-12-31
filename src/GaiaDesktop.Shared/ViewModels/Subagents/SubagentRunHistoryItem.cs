@@ -92,25 +92,40 @@ public sealed record SubagentRunHistoryItem
     public static SubagentRunHistoryItem Create(RunDto run, IReadOnlyList<ChatMessage> messages,
         IReadOnlyDictionary<string, SubagentParentTask> parents, string? focusedParentRunId = null)
     {
-        string Summary(string? messageId, string role, string mediaNotice)
-        {
-            if (string.IsNullOrWhiteSpace(messageId)) return "";
-            var message = messages.FirstOrDefault(message => message.Id == messageId &&
-                message.ConversationId == run.ConversationId && message.Role == role);
-            if (message == null) return "";
-            var text = string.Join("\n\n", message.Content.Where(item => item.Type == "text")
-                .Select(item => item.Text).Where(text => !string.IsNullOrWhiteSpace(text)));
-            if (text.Length > 0) return text;
-            return message.Content.Any(item => item.Type is "image" or "audio" or "video" or "document" or "file")
-                ? mediaNotice : "";
-        }
-        var assignment = Summary(run.TriggerMessageId, "user", "Assignment includes media. View it in Worker activity.");
+        var assignment = MessageSummary(messages, run.ConversationId, run.TriggerMessageId, "user",
+            "Assignment includes media. View it in Worker activity.");
         var parent = run.ParentRunId != null ? parents.GetValueOrDefault(run.ParentRunId) : null;
         var status = run.Status is CompletedStatus or CancelledStatus or FailedStatus ? run.Status : run.StatusDetail ?? run.Status;
         return new(run.Id, status, run.ErrorMessage, run.ParentRunId,
             parent?.Title ?? "Parent task outside the loaded history", parent?.Status ?? "",
             assignment.Length > 0 ? assignment : "Assignment text is not included in the loaded history.",
-            Summary(run.ResultMessageId, "assistant", "Result includes media. View it in Worker activity."))
-        { InstructionMessageId = run.TriggerMessageId, IsFocused = focusedParentRunId != null && run.ParentRunId == focusedParentRunId, CreatedAt = run.CreatedTimestamp, DurationText = SubagentChatHistory.Duration(run) is { } duration ? "Run duration " + duration : "" };
+            MessageSummary(messages, run.ConversationId, run.ResultMessageId, "assistant",
+                "Result includes media. View it in Worker activity."))
+        {
+            InstructionMessageId = run.TriggerMessageId,
+            IsFocused = focusedParentRunId != null && run.ParentRunId == focusedParentRunId,
+            CreatedAt = run.CreatedTimestamp,
+            DurationText = SubagentChatHistory.Duration(run) is { } duration ? "Run duration " + duration : ""
+        };
+    }
+
+    private static string MessageSummary(IReadOnlyList<ChatMessage> messages, string conversationId,
+        string? messageId, string role, string mediaNotice)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+            return "";
+
+        var message = messages.FirstOrDefault(message => message.Id == messageId &&
+            message.ConversationId == conversationId && message.Role == role);
+        if (message == null)
+            return "";
+
+        var text = string.Join("\n\n", message.Content.Where(item => item.Type == "text")
+            .Select(item => item.Text).Where(text => !string.IsNullOrWhiteSpace(text)));
+        if (text.Length > 0)
+            return text;
+
+        return message.Content.Any(item => item.Type is "image" or "audio" or "video" or "document" or "file")
+            ? mediaNotice : "";
     }
 }

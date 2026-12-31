@@ -223,6 +223,21 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public void EditingWithoutAPlanningZoneOmitsTheExistingDeadline()
+    {
+        var goal = new InsightGoal("goal", "Ship", "active", [new("Test", false, "")], [])
+        {
+            TargetAt = DateTimeOffset.UnixEpoch.AddDays(1)
+        };
+        var editor = new InsightGoalEditor(goal) { Title = "Revised" };
+
+        var update = Assert.IsType<InsightGoalUpdate>(editor.Build());
+
+        Assert.Equal("Revised", update.Title);
+        Assert.False(update.HasTargetAt);
+    }
+
+    [Fact]
     public void GoalUsesInsightsTimeZoneAndProtectsEstimatesOnCheckoff()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");

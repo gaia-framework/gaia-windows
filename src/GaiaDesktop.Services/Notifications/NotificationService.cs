@@ -557,21 +557,27 @@ namespace GaiaDesktop.Services.Notifications
                 return;
             }
 
-            var conversationId = ResolveConversationId(notification);
-            var target = string.IsNullOrWhiteSpace(conversationId)
-                ? AppNotificationTarget.NotificationsFeed
-                : AppNotificationTarget.Conversation(conversationId);
-            if (notification.Action?.Type == "open_watcher" && (notification.Action.TargetId ?? notification.SourceId) is { } watcherId)
-                target = new AppNotificationTarget("watcher", watcherId);
-            if (notification.Action?.Type == "open_workflow_run" && (notification.Action.TargetId ?? notification.SourceId) is { } runId)
-                target = new AppNotificationTarget("workflow_run", runId);
-
-            if (notification.Type is "media.video_saved" or "media.video_failed" or "media.music_saved" or "media.music_failed")
-                target = new AppNotificationTarget("library", notification.SourceType == "media" ? notification.SourceId : null);
             _appNotificationService.ShowNotification(
                 notification.Title,
                 string.IsNullOrWhiteSpace(notification.Preview) ? notification.Title : notification.Preview,
-                target);
+                ResolveToastTarget(notification));
+        }
+
+        private static AppNotificationTarget ResolveToastTarget(NotificationItem notification)
+        {
+            if (notification.Type is "media.video_saved" or "media.video_failed" or "media.music_saved" or "media.music_failed")
+                return new AppNotificationTarget("library", notification.SourceType == "media" ? notification.SourceId : null);
+
+            if (notification.Action?.Type == "open_watcher" && (notification.Action.TargetId ?? notification.SourceId) is { } watcherId)
+                return new AppNotificationTarget("watcher", watcherId);
+
+            if (notification.Action?.Type == "open_workflow_run" && (notification.Action.TargetId ?? notification.SourceId) is { } runId)
+                return new AppNotificationTarget("workflow_run", runId);
+
+            var conversationId = ResolveConversationId(notification);
+            return string.IsNullOrWhiteSpace(conversationId)
+                ? AppNotificationTarget.NotificationsFeed
+                : AppNotificationTarget.Conversation(conversationId);
         }
 
         private bool ShowInsight(NotificationItem notification, bool isWindowActive)

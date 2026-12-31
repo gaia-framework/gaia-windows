@@ -166,25 +166,9 @@ public sealed partial class DeskViewModel
         if (!CanInteract || Editor == null || !Results.Contains(entry) || !Allowed(entry))
             return;
 
-        if (target == BrowseSearch && (string.IsNullOrWhiteSpace(entry.Email) || DeskValidation.InvalidAddress(entry.Email)))
+        if (SelectionError(Editor, entry) is { } error)
         {
-            Message = "This contact has no usable email address.";
-            return;
-        }
-
-        if (target == SourceSearch && Editor.Operation.Multiple)
-        {
-            var limit = Editor.Operation.Kind == "compare" ? 2 : 10;
-            if (Editor.Selected.Count >= limit)
-            {
-                Message = $"You can select {limit} items. Choose Done to review or remove a selection.";
-                return;
-            }
-        }
-
-        if (target is PeopleSearch or BrowseSearch or "link" && (Source == null || string.IsNullOrWhiteSpace(entry.Version)))
-        {
-            Message = "Search for this contact again to confirm the current email address.";
+            Message = error;
             return;
         }
 
@@ -201,6 +185,24 @@ public sealed partial class DeskViewModel
 
         Results = Results.Where(candidate => candidate.Id != entry.Id).ToArray();
         Message = $"{Editor.Selected.Count} selected. Choose Done to review the selection.";
+    }
+
+    private string? SelectionError(DeskEditor editor, DeskEntry entry)
+    {
+        if (target == BrowseSearch && (string.IsNullOrWhiteSpace(entry.Email) || DeskValidation.InvalidAddress(entry.Email)))
+            return "This contact has no usable email address.";
+
+        if (target == SourceSearch && editor.Operation.Multiple)
+        {
+            var limit = editor.Operation.Kind == "compare" ? 2 : 10;
+            if (editor.Selected.Count >= limit)
+                return $"You can select {limit} items. Choose Done to review or remove a selection.";
+        }
+
+        if (target is PeopleSearch or BrowseSearch or "link" && (Source == null || string.IsNullOrWhiteSpace(entry.Version)))
+            return "Search for this contact again to confirm the current email address.";
+
+        return null;
     }
 
     private DeskEntry[] SearchResults(IEnumerable<DeskEntry> entries)

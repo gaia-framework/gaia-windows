@@ -18,26 +18,37 @@ public static class AnswerChoices
 
     public static string? Decode(AnswerNode node, string? stored)
     {
-        if (stored is not { Length: > 0 and <= 180 }) return null;
-        switch (node.Kind)
+        if (stored is not { Length: > 0 and <= 180 })
+            return null;
+
+        return node.Kind switch
         {
-            case "slider":
-                var range = node.Slider;
-                if (!double.TryParse(stored, NumberStyles.Float, Culture, out var number) ||
-                    !double.IsFinite(number) || SliderText(number) != stored || number < range[1] || number > range[2]) return null;
-                var ticks = (number - range[1]) / range[3];
-                return Math.Abs(ticks - Math.Round(ticks)) <= 1e-7 ? stored : null;
-            case "checkbox":
-                return stored is "true" or "false" ? stored : null;
-            case "checklist":
-                return stored.Length == node.Items.Length && stored.All(c => c is '1' or '0') ? stored : null;
-            case "select":
-            case "options":
-                return int.TryParse(stored, NumberStyles.None, Culture, out int index) && index < node.Items.Length &&
-                    index.ToString(Culture) == stored ? node.Items[index].Value : null;
-            default:
-                return null;
-        }
+            "slider" => DecodeSlider(node, stored),
+            "checkbox" => stored is "true" or "false" ? stored : null,
+            "checklist" => stored.Length == node.Items.Length && stored.All(c => c is '1' or '0') ? stored : null,
+            "select" or "options" => DecodeIndex(node, stored),
+            _ => null
+        };
+    }
+
+    private static string? DecodeSlider(AnswerNode node, string stored)
+    {
+        var range = node.Slider;
+        if (!double.TryParse(stored, NumberStyles.Float, Culture, out var number) ||
+            !double.IsFinite(number) || SliderText(number) != stored || number < range[1] || number > range[2])
+            return null;
+
+        var ticks = (number - range[1]) / range[3];
+        return Math.Abs(ticks - Math.Round(ticks)) <= 1e-7 ? stored : null;
+    }
+
+    private static string? DecodeIndex(AnswerNode node, string stored)
+    {
+        if (!int.TryParse(stored, NumberStyles.None, Culture, out var index) ||
+            index >= node.Items.Length || index.ToString(Culture) != stored)
+            return null;
+
+        return node.Items[index].Value;
     }
 
     public static Dictionary<string, string> Encode(IEnumerable<AnswerNode> nodes, IReadOnlyDictionary<string, string> inputs)
@@ -71,23 +82,34 @@ public static class AnswerChoices
 
     public static string? Carry(AnswerNode from, AnswerNode to, string selected)
     {
-        if (from.Id != to.Id || from.Kind != to.Kind || !to.Choice) return null;
+        if (from.Id != to.Id || from.Kind != to.Kind || !to.Choice)
+            return null;
 
-        if (to.Kind == "checklist")
+        return to.Kind switch
         {
-            if (Decode(from, selected) == null) return null;
-            string bits = new(to.Items.Select(item => UniqueIndex(to, item.Label) >= 0 &&
-                UniqueIndex(from, item.Label) is >= 0 and var index && selected[index] == '1' ? '1' : '0').ToArray());
-            return bits.Contains('1') ? bits : null;
-        }
+            "checklist" => CarryChecklist(from, to, selected),
+            "options" or "select" => CarryOption(from, to, selected),
+            _ => CompatibleSetting(from, to) ? Decode(to, selected) : null
+        };
+    }
 
-        if (to.Kind is "options" or "select")
-        {
-            var label = from.Items.FirstOrDefault(item => item.Value == selected)?.Label;
-            if (label == null || UniqueIndex(from, label) < 0) return null;
-            return UniqueIndex(to, label) is >= 0 and var index ? to.Items[index].Value : null;
-        }
+    private static string? CarryChecklist(AnswerNode from, AnswerNode to, string selected)
+    {
+        if (Decode(from, selected) == null)
+            return null;
 
-        return CompatibleSetting(from, to) ? Decode(to, selected) : null;
+        string bits = new(to.Items.Select(item => UniqueIndex(to, item.Label) >= 0 &&
+            UniqueIndex(from, item.Label) is >= 0 and var index && selected[index] == '1' ? '1' : '0').ToArray());
+        return bits.Contains('1') ? bits : null;
+    }
+
+    private static string? CarryOption(AnswerNode from, AnswerNode to, string selected)
+    {
+        var label = from.Items.FirstOrDefault(item => item.Value == selected)?.Label;
+        if (label == null || UniqueIndex(from, label) < 0)
+            return null;
+
+        var index = UniqueIndex(to, label);
+        return index >= 0 ? to.Items[index].Value : null;
     }
 }
