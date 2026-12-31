@@ -623,6 +623,37 @@ public sealed class ChatImageDraftSettingsTests
     }
 
     [Fact]
+    public void MixedDraftReportsCallThenAudioThenVideoBeforeAttachmentLimits()
+    {
+        var audio = false;
+        var video = false;
+        using var page = CreateViewModel((method, args) => method.Name switch
+        {
+            "SupportsInput" => Equals(args?[1], "audio") ? audio : video,
+            "FindModel" => new ModelInfo { InputLimits = new ModelInputLimits { MaxAttachments = 1 } },
+            _ => InterfaceStub.Empty(method.ReturnType),
+        });
+        page.CurrentConversation = new() { Model = "fixture" };
+        page.UserInput = "Summarize these clips";
+        page.AttachedImages.Add("one.mp4");
+        page.AttachedImages.Add("two.wav");
+        var idle = page.RealtimeCallStatus;
+        page.RealtimeCallStatus = "Ready";
+        Assert.Contains("voice call", page.MediaIssue);
+        page.RealtimeCallStatus = idle;
+        Assert.Contains("audio-capable", page.MediaIssue);
+        audio = true;
+        Assert.Contains("video-capable", page.MediaIssue);
+        video = true;
+        Assert.Contains("one attachment", page.MediaIssue);
+        Assert.False(page.SendMessageCommand.CanExecute(null));
+
+        page.RemoveDraftUpload("two.wav");
+        Assert.Null(page.MediaIssue);
+        Assert.True(page.SendMessageCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task MixedAttachmentsStayInTheOriginalDraftAndRespectTheCombinedCount()
     {
         using var page = CreateViewModel((method, args) => method.Name == "SupportsInput"

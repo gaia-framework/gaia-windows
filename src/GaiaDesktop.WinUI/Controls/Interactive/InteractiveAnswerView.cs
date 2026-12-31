@@ -169,22 +169,26 @@ public sealed partial class InteractiveAnswerView : UserControl
     private string TextView()
     {
         var values = new AnswerBindings(Document, Model.Inputs);
-        return string.Join("\n\n", Document.Nodes.Select(values.Resolve).Select(node =>
+        return string.Join("\n\n", Document.Nodes.Select(values.Resolve).Select(NodeText));
+    }
+
+    private string NodeText(AnswerNode node)
+    {
+        if (node.Kind == "checklist")
         {
-            if (node.Kind == "checklist")
-            {
-                var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
-                return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select((item, i) =>
-                    (i < bits.Length && bits[i] == '1' ? "[x] " : "[ ] ") + Join(item.Label, item.Detail))));
-            }
+            var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
+            return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select((item, i) =>
+                (i < bits.Length && bits[i] == '1' ? "[x] " : "[ ] ") + Join(item.Label, item.Detail))));
+        }
 
-            if (node.Kind == "checkbox") return Join(node.Label, node.Value == "true" ? "Checked" : "Unchecked");
-            if (node.Kind is "select" or "options")
-                return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select(item =>
-                    (item.Value == node.Value ? "Selected · " : "• ") + OptionText(item))));
+        if (node.Kind == "checkbox")
+            return Join(node.Label, node.Value == "true" ? "Checked" : "Unchecked");
 
-            return string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))));
-        }));
+        if (node.Kind is "select" or "options")
+            return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select(item =>
+                (item.Value == node.Value ? "Selected · " : "• ") + OptionText(item))));
+
+        return string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))));
     }
 
     private static string Join(params string[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));

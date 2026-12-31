@@ -232,6 +232,39 @@ public sealed class ProjectChatNamingTests
     }
 
     [Fact]
+    public void PartialSummariesPreserveUnreadAndPinPresenceAndNormalizeActivityTimestamps()
+    {
+        using var absent = System.Text.Json.JsonDocument.Parse("""
+            {"pinRevision":7,"hasUnread":null,"messagePagingSupported":"false","projectId":false}
+            """);
+        var partial = GaiaDesktop.Services.Session.UserSessionService.MapConversationSummary(absent.RootElement);
+        Assert.Null(partial.PinRevision);
+        Assert.False(partial.HasUnreadSpecified);
+        Assert.Null(partial.MessagePagingSupported);
+        Assert.False(partial.HasProjectId);
+
+        using var updated = System.Text.Json.JsonDocument.Parse("""
+            {"pinRevision":"8","pinnedAt":null,"hasUnread":false,"messagePagingSupported":true,"projectId":null,
+             "createdAt":"2026-11-25T08:00:00-07:00","lastActivityAt":"2026-11-25T17:00:00+01:00",
+             "lastReadMessageSequence":"9","latestMessageSequence":10,"summaryVersion":"11","source":"import"}
+            """);
+        var summary = GaiaDesktop.Services.Session.UserSessionService.MapConversationSummary(updated.RootElement);
+        Assert.Equal(8, summary.PinRevision);
+        Assert.Null(summary.PinnedAt);
+        Assert.True(summary.HasUnreadSpecified);
+        Assert.False(summary.HasUnread);
+        Assert.True(summary.MessagePagingSupported);
+        Assert.True(summary.HasProjectId);
+        Assert.Null(summary.ProjectId);
+        Assert.Equal(new DateTime(2026, 11, 25, 15, 0, 0, DateTimeKind.Utc), summary.CreatedAt);
+        Assert.Equal(summary.CreatedAt.AddHours(1), summary.LastActivityAt);
+        Assert.Equal(9, summary.LastReadMessageSequence);
+        Assert.Equal(10, summary.LatestMessageSequence);
+        Assert.Equal(11, summary.SummaryVersion);
+        Assert.Equal("import", summary.Source);
+    }
+
+    [Fact]
     public void PartialConversationSummariesDistinguishMembershipChangesFromOmission()
     {
         var row = new GaiaDesktop.Shared.ViewModels.ConversationViewModel();

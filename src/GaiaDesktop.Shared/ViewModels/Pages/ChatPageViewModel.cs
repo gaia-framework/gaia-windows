@@ -2991,63 +2991,50 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return -1;
             }
 
-            if (!string.IsNullOrWhiteSpace(metadata.PreviousEntryId))
+            if (!string.IsNullOrWhiteSpace(metadata.PreviousEntryId)
+                && RealtimeIndexOf(message => message.RealtimeEntryId == metadata.PreviousEntryId) is int previous)
             {
-                var previousEntryIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimeEntryId, metadata.PreviousEntryId, StringComparison.Ordinal))?.index;
+                return previous + 1;
+            }
 
-                if (previousEntryIndex.HasValue)
+            if (metadata.EntryIndex is int entry
+                && RealtimeIndexOf(message => message.RealtimeSessionId == metadata.SessionId && message.RealtimeEntryIndex > entry) is int next)
+            {
+                return next;
+            }
+
+            if (metadata.HasTimeline && FindTimelineAnchor(metadata) is int anchor)
+            {
+                return anchor;
+            }
+
+            return metadata.ReceivedSequence is int sequence
+                ? RealtimeIndexOf(message => message.RealtimeSessionId == metadata.SessionId && message.RealtimeReceivedSequence > sequence) ?? -1
+                : -1;
+        }
+
+        private int? FindTimelineAnchor(RealtimeTimelineMetadata metadata)
+        {
+            var child = RealtimeIndexOf(message => message.RealtimePreviousItemId == metadata.TimelineItemId);
+            if (child.HasValue || string.IsNullOrWhiteSpace(metadata.PreviousItemId))
+            {
+                return child;
+            }
+
+            return RealtimeIndexOf(message => message.RealtimeTimelineItemId == metadata.PreviousItemId) + 1;
+        }
+
+        private int? RealtimeIndexOf(Predicate<ChatMessageViewModel> matches)
+        {
+            for (var index = 0; index < Messages.Count; index++)
+            {
+                if (matches(Messages[index]))
                 {
-                    return previousEntryIndex.Value + 1;
+                    return index;
                 }
             }
 
-            if (metadata.EntryIndex.HasValue)
-            {
-                for (var index = 0; index < Messages.Count; index++)
-                {
-                    var message = Messages[index];
-
-                    if (message.RealtimeEntryIndex.HasValue && !string.IsNullOrWhiteSpace(metadata.SessionId) && string.Equals(message.RealtimeSessionId, metadata.SessionId, StringComparison.Ordinal) && message.RealtimeEntryIndex.Value > metadata.EntryIndex.Value)
-                    {
-                        return index;
-                    }
-                }
-            }
-
-            if (metadata.HasTimeline)
-            {
-                var childIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimePreviousItemId, metadata.TimelineItemId, StringComparison.Ordinal))?.index;
-
-                if (childIndex.HasValue)
-                {
-                    return childIndex.Value;
-                }
-
-                if (!string.IsNullOrWhiteSpace(metadata.PreviousItemId))
-                {
-                    var previousIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimeTimelineItemId, metadata.PreviousItemId, StringComparison.Ordinal))?.index;
-
-                    if (previousIndex.HasValue)
-                    {
-                        return previousIndex.Value + 1;
-                    }
-                }
-            }
-
-            if (metadata.ReceivedSequence.HasValue)
-            {
-                for (var index = 0; index < Messages.Count; index++)
-                {
-                    var message = Messages[index];
-
-                    if (message.RealtimeReceivedSequence.HasValue && !string.IsNullOrWhiteSpace(metadata.SessionId) && string.Equals(message.RealtimeSessionId, metadata.SessionId, StringComparison.Ordinal) && message.RealtimeReceivedSequence.Value > metadata.ReceivedSequence.Value)
-                    {
-                        return index;
-                    }
-                }
-            }
-
-            return -1;
+            return null;
         }
 
         private void InsertRealtimeMessage(ChatMessageViewModel message, RealtimeTimelineMetadata metadata)

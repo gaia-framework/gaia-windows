@@ -751,40 +751,45 @@ namespace GaiaDesktop.Services.Session
             return null;
         }
 
+        private static string? SummaryString(JsonElement summary, string name) =>
+            summary.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+        private static long? SummaryNumber(JsonElement summary, string name) =>
+            summary.TryGetProperty(name, out var value) ? ParseNullableInt64(value) : null;
+
+        private static bool? SummaryFlag(JsonElement summary, string name) =>
+            summary.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? value.GetBoolean()
+                : null;
+
         internal static ConversationDto MapConversationSummary(JsonElement summary)
         {
-            var createdAt = summary.TryGetProperty("createdAt", out var createdAtProperty) ? ParseDateTimeOffset(createdAtProperty.GetString()) : null;
-            var lastActivityAt = summary.TryGetProperty("lastActivityAt", out var lastActivityAtProperty) ? ParseDateTimeOffset(lastActivityAtProperty.GetString()) : null;
-            var summaryVersion = summary.TryGetProperty("summaryVersion", out var summaryVersionProperty) ? ParseNullableInt64(summaryVersionProperty) : null;
-            var lastReadSequence = summary.TryGetProperty("lastReadMessageSequence", out var lastReadSequenceProperty) ? ParseNullableInt64(lastReadSequenceProperty) : null;
-            var latestMessageSequence = summary.TryGetProperty("latestMessageSequence", out var latestMessageSequenceProperty) ? ParseNullableInt64(latestMessageSequenceProperty) : null;
+            var createdAt = ParseDateTimeOffset(SummaryString(summary, "createdAt"));
+            var lastActivityAt = ParseDateTimeOffset(SummaryString(summary, "lastActivityAt"));
+            var hasPin = summary.TryGetProperty("pinnedAt", out var pinnedAt);
 
             var conversation = new ConversationDto
             {
-                Id = summary.TryGetProperty("id", out var idProperty) ? idProperty.GetString() ?? string.Empty : string.Empty,
-                Title = summary.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() ?? string.Empty : string.Empty,
+                Id = SummaryString(summary, "id") ?? string.Empty,
+                Title = SummaryString(summary, "title") ?? string.Empty,
                 CreatedAt = createdAt?.UtcDateTime ?? default,
                 LastActivityAt = lastActivityAt?.UtcDateTime,
-                LastActivityType = summary.TryGetProperty("lastActivityType", out var lastActivityTypeProperty) ? lastActivityTypeProperty.GetString() : null,
-                SummaryVersion = summaryVersion,
-                PinRevision = summary.TryGetProperty("pinRevision", out var revision) && summary.TryGetProperty("pinnedAt", out _)
-                    ? ParseNullableInt64(revision) : null,
-                PinnedAt = summary.TryGetProperty("pinnedAt", out var pinnedAt) ? ParseDateTimeOffset(pinnedAt.GetString()) : null,
-                MessagePagingSupported = summary.TryGetProperty("messagePagingSupported", out var paging) &&
-                    paging.ValueKind is JsonValueKind.True or JsonValueKind.False ? paging.GetBoolean() : null,
-                LastReadMessageSequence = lastReadSequence,
-                LatestMessageSequence = latestMessageSequence,
-                Model = summary.TryGetProperty("model", out var modelProperty) ? modelProperty.GetString() ?? string.Empty : string.Empty,
-                AssistantId = summary.TryGetProperty("assistantId", out var assistantProperty) ? assistantProperty.GetString() : null,
-                Source = summary.TryGetProperty("source", out var sourceProperty) ? sourceProperty.GetString() : null,
-                SourceConversationId = summary.TryGetProperty("sourceConversationId", out var sourceConversationIdProperty) ? sourceConversationIdProperty.GetString() : null,
+                LastActivityType = SummaryString(summary, "lastActivityType"),
+                SummaryVersion = SummaryNumber(summary, "summaryVersion"),
+                PinRevision = hasPin ? SummaryNumber(summary, "pinRevision") : null,
+                PinnedAt = hasPin ? ParseDateTimeOffset(pinnedAt.GetString()) : null,
+                MessagePagingSupported = SummaryFlag(summary, "messagePagingSupported"),
+                LastReadMessageSequence = SummaryNumber(summary, "lastReadMessageSequence"),
+                LatestMessageSequence = SummaryNumber(summary, "latestMessageSequence"),
+                Model = SummaryString(summary, "model") ?? string.Empty,
+                AssistantId = SummaryString(summary, "assistantId"),
+                Source = SummaryString(summary, "source"),
+                SourceConversationId = SummaryString(summary, "sourceConversationId"),
+                Fresh = SummaryFlag(summary, "fresh"),
             };
 
-            if (summary.TryGetProperty("hasUnread", out var unread) && unread.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                conversation.HasUnread = unread.GetBoolean();
-
-            if (summary.TryGetProperty("fresh", out var fresh) && fresh.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                conversation.Fresh = fresh.GetBoolean();
+            if (SummaryFlag(summary, "hasUnread") is { } unread)
+                conversation.HasUnread = unread;
 
             if (summary.TryGetProperty("workUpdates", out var updates) && updates.ValueKind == JsonValueKind.String)
                 conversation.WorkUpdates = updates.GetString();

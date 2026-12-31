@@ -380,6 +380,25 @@ public sealed class ActivityTests
     }
 
     [Fact]
+    public void PersonalStepRestrictionsPrecedeStepLimitsAndRejectReplacements()
+    {
+        var policy = new DelegationCapabilities(true, "execute", true, 1, Reminders: true, SelectedReminders: true);
+        var draft = new ActivityDraft("Review", "appointment check\nremind tomorrow", "selected", new("Project", "p"), 1);
+        Assert.StartsWith("Choose Personal or remove the appointment", draft.Validate(policy), StringComparison.Ordinal);
+
+        var personal = draft with { Destination = new("Personal") };
+        Assert.StartsWith("Use up to 1 steps", personal.Validate(policy), StringComparison.Ordinal);
+        var replacement = personal with { Replaces = new("existing", 1) };
+        Assert.StartsWith("Choose Personal and create a new assignment", replacement.Validate(policy), StringComparison.Ordinal);
+
+        foreach (var step in new[] { "remind", "workflow", "draft-pr" })
+        {
+            var multiple = personal with { Steps = $"{step} first\nremind tomorrow" };
+            Assert.StartsWith("End with one reminder", multiple.Validate(policy), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task SelectedReminderRequiresAnExplicitCommandAndOnePersonalAction()
     {
         using var server = new TestServer();

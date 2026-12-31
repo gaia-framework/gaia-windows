@@ -274,6 +274,55 @@ public sealed class MarkdownBlockParserTests
     }
 
     [Fact]
+    public void InlineBreaksAndAutolinksRestoreTheSurroundingStyle()
+    {
+        var paragraph = Assert.Single(Parse("**one\ntwo  \n<person@example.com>** [plain](file:///tmp/file.txt)"));
+
+        Assert.Equal("one two\nperson@example.com plain", Text(paragraph));
+        var email = Assert.Single(paragraph.Runs, run => run.Link != null);
+        Assert.Equal(MarkdownTextStyle.Bold, email.Style);
+        Assert.Equal("mailto:person@example.com", email.Link!.AbsoluteUri);
+        Assert.Equal(MarkdownTextStyle.None, paragraph.Runs[^1].Style);
+    }
+
+    [Fact]
+    public void OversizedGraphemeGetsItsOwnChunkBetweenStyledRuns()
+    {
+        var chunks = new MarkdownRunChunks(default);
+        string grapheme = "e" + new string('\u0301', MarkdownRunChunks.MaxCharacters);
+        chunks.Append("before", MarkdownTextStyle.Bold);
+        chunks.Append(grapheme + "after", MarkdownTextStyle.Bold);
+
+        Assert.Collection(chunks.Finish(),
+            first => Assert.Equal("before", Assert.Single(first).Text),
+            middle => Assert.Equal(grapheme, Assert.Single(middle).Text),
+            last => Assert.Equal("after", Assert.Single(last).Text));
+    }
+
+    [Fact]
+    public void AtRunLimitOnlyTheSameLinkInstanceCanContinueTheLastRun()
+    {
+        var chunks = new MarkdownRunChunks(default);
+        const string address = "https://example.com/same";
+        for (int i = 0; i < 127; i++)
+        {
+            chunks.Append("x", MarkdownTextStyle.None, new Uri(address));
+        }
+
+        var link = new Uri(address);
+        chunks.Append("a", MarkdownTextStyle.None, link);
+        chunks.Append("b", MarkdownTextStyle.None, link);
+        chunks.Append("c", MarkdownTextStyle.None, new Uri(address));
+
+        var result = chunks.Finish();
+        Assert.Equal(2, result.Count);
+        Assert.Equal(128, result[0].Count);
+        Assert.Same(link, result[0][^1].Link);
+        Assert.Equal("ab", result[0][^1].Text);
+        Assert.Equal("c", Assert.Single(result[1]).Text);
+    }
+
+    [Fact]
     public void EveryPrefixOfAMixedMarkdownReplyCanBeParsed()
     {
         const string reply = """

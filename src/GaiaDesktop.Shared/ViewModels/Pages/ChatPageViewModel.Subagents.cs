@@ -175,9 +175,7 @@ public partial class ChatPageViewModel
         var anchored = new Dictionary<ChatMessageViewModel, List<SubagentActivityMessageViewModel>>();
         foreach (var row in _subagentActivities.Values)
         {
-            var index = visible.FindLastIndex(message => message.Role == AssistantRole && !string.IsNullOrEmpty(row.ResultMessageId) && message.Id == row.ResultMessageId);
-            if (index < 0) index = visible.FindLastIndex(message => message.Role == AssistantRole && message.SourceRunId == row.ParentRunId);
-            if (index < 0) index = FindLiveAcknowledgement(visible, row.TriggerMessageId);
+            var index = FindSubagentAnchor(visible, row);
             if (index >= 0)
             {
                 if (!anchored.TryGetValue(visible[index], out var activities))
@@ -189,6 +187,18 @@ public partial class ChatPageViewModel
         foreach (var message in visible)
             message.SubagentActivities = anchored.TryGetValue(message, out var activities) ? activities : [];
         return visible;
+    }
+
+    private static int FindSubagentAnchor(List<ChatMessageViewModel> visible, SubagentActivityMessageViewModel row)
+    {
+        if (!string.IsNullOrEmpty(row.ResultMessageId))
+        {
+            var result = visible.FindLastIndex(message => message.Role == AssistantRole && message.Id == row.ResultMessageId);
+            if (result >= 0) return result;
+        }
+
+        var parent = visible.FindLastIndex(message => message.Role == AssistantRole && message.SourceRunId == row.ParentRunId);
+        return parent >= 0 ? parent : FindLiveAcknowledgement(visible, row.TriggerMessageId);
     }
 
     private static int FindLiveAcknowledgement(List<ChatMessageViewModel> visible, string? triggerMessageId)

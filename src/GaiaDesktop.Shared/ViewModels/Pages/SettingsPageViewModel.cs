@@ -108,29 +108,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (string.Equals(Type, "number", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
             {
-                if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericValue) || !double.IsFinite(numericValue))
-                {
-                    throw new InvalidOperationException($"{Descriptor.Label} needs a valid number.");
-                }
-
-                if (Descriptor.Min.HasValue && numericValue < Descriptor.Min.Value)
-                {
-                    throw new InvalidOperationException($"{Descriptor.Label} must be at least {Descriptor.Min.Value}.");
-                }
-
-                if (Descriptor.Max.HasValue && numericValue > Descriptor.Max.Value)
-                {
-                    throw new InvalidOperationException($"{Descriptor.Label} must be at most {Descriptor.Max.Value}.");
-                }
-
-                if (string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!double.IsInteger(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
-                        throw new InvalidOperationException($"{Descriptor.Label} needs a whole number.");
-                    return Convert.ToInt32(numericValue);
-                }
-
-                return numericValue;
+                return ParseNumber(raw);
             }
 
             if (IsEnum)
@@ -141,6 +119,33 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             return raw;
+        }
+
+        private object ParseNumber(string raw)
+        {
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericValue) || !double.IsFinite(numericValue))
+            {
+                throw new InvalidOperationException($"{Descriptor.Label} needs a valid number.");
+            }
+
+            if (Descriptor.Min.HasValue && numericValue < Descriptor.Min.Value)
+            {
+                throw new InvalidOperationException($"{Descriptor.Label} must be at least {Descriptor.Min.Value}.");
+            }
+
+            if (Descriptor.Max.HasValue && numericValue > Descriptor.Max.Value)
+            {
+                throw new InvalidOperationException($"{Descriptor.Label} must be at most {Descriptor.Max.Value}.");
+            }
+
+            if (string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!double.IsInteger(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
+                    throw new InvalidOperationException($"{Descriptor.Label} needs a whole number.");
+                return Convert.ToInt32(numericValue);
+            }
+
+            return numericValue;
         }
 
         public void LoadValue(JsonElement value)
