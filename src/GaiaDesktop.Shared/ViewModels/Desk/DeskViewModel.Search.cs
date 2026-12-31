@@ -119,15 +119,15 @@ public sealed partial class DeskViewModel
 
     private bool IsCurrentSearch(DeskAccount selected, string queryText)
     {
-        return Source == selected && queryText == Query.Trim() && Choosing;
+        return this.Source == selected && queryText == this.Query.Trim() && this.Choosing;
     }
 
     private DeskEntry[] MatchingDocuments(string queryText)
     {
-        return Reviews.Where(review => review.CanExport)
+        return this.Reviews.Where(review => review.CanExport)
             .Select(review => new DeskEntry(review.Item.Id, review.Title,
                 $"{review.Item.Input.Format} · {review.Item.CreatedAt.LocalDateTime:g}", Kind: "document"))
-            .Where(entry => Allowed(entry) && Matches(entry, queryText)).ToArray();
+            .Where(entry => this.Allowed(entry) && Matches(entry, queryText)).ToArray();
     }
 
     private async Task SearchAccountAsync(CancellationToken token)

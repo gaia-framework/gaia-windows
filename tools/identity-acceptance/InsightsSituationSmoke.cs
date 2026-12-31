@@ -70,7 +70,7 @@ internal sealed partial class IdentityPageSmoke
             Require((await client.GetContinuityAsync()).InvestigationLimit == limit, "Daily investigation limit was not saved.");
         }
 
-        var original = current.Budget!.Limit;
+        var original = current.Budget?.Limit ?? throw new InvalidOperationException("Investigation budget is missing.");
         await SetLimitAsync(original == 0 ? 1 : 0);
         await SetLimitAsync((int)original);
         scroll.ChangeView(null, 0, null, true);

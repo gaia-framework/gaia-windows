@@ -216,7 +216,8 @@ internal sealed partial class IdentityPageSmoke
             await Ready(() => vm.Briefing != null);
             Trace("Invalid routine input was caught in the editor without writing a version.");
 
-            if (target.CanPlan && target.Routine.Parameters![^1].Kind == "date")
+            var parameters = target.Routine.Parameters ?? throw new InvalidOperationException("Routine parameters are missing.");
+            if (target.CanPlan && parameters[^1].Kind == "date")
             {
                 Invoke(await Find(routines, "Use routine", context => context is RoutineRow row && row.Routine.Id == routineId));
                 var preview = await Prompt("Use routine");

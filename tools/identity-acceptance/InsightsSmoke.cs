@@ -241,8 +241,8 @@ internal sealed partial class IdentityPageSmoke
             if (clarify.IsEnabled)
             {
                 clarify.IsChecked = !prior;
-                await Until(() => vm.Settings!.ClarifyDates != prior);
-                var draft = vm.Settings!.ToRequest();
+                await Until(() => vm.Settings is { } settings && settings.ClarifyDates != prior);
+                var draft = vm.Settings?.ToRequest() ?? throw new InvalidOperationException("Date preferences are missing.");
                 Require(draft.ClarifyDates == !prior && draft.Voice == saved.Voice &&
                     draft.Push == saved.Push && draft.Toast == saved.Toast, "Date questions changed other channels.");
                 window.AppWindow.Resize(new(460, 900));

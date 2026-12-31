@@ -275,7 +275,7 @@ internal sealed partial class IdentityPageSmoke
 
     private async Task VerifyWorkUpdateChoicesAsync(Frame frame, Window window, Grid surface, ContextServer server)
     {
-        var edit = ActivatorUtilities.CreateInstance<EditChatDialogViewModel>(ServiceHost.Services);
+        var edit = ActivatorUtilities.CreateInstance<EditChatDialogViewModel>(this.ServiceHost.Services);
         edit.CurrentChat = new() { Id = "fixture", Title = "Movies", Fresh = false, WorkUpdates = "inherit" };
         var settings = new EditChatDialog { XamlRoot = frame.XamlRoot, RequestedTheme = surface.ActualTheme, DataContext = edit };
         var open = settings.ShowAsync();
@@ -360,7 +360,8 @@ internal sealed partial class IdentityPageSmoke
             mode.SelectedIndex = 0;
         }
 
-        var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, vm.Continuity!.PlanningZone ?? TimeZoneInfo.Utc).AddDays(1);
+        var continuity = vm.Continuity ?? throw new InvalidOperationException("Planning context is missing.");
+        var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, continuity.PlanningZone ?? TimeZoneInfo.Utc).AddDays(1);
         // CalendarDatePicker displays device-local dates. The editor converts the day and
         // time the user sees to the selected planning zone when the user presses Compare.
         Desc<CalendarDatePicker>(form).First().Date = new DateTimeOffset(tomorrow.Date.AddHours(12));
@@ -368,7 +369,7 @@ internal sealed partial class IdentityPageSmoke
         await Shot(comparison, "scenario-input.png");
         Invoke(PlanningButton(comparison, "Compare"));
         await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasComparison ?? false));
-        Require(vm.Continuity.Planning!.Comparison is { HasCurrent: true, HasProposed: true },
+        Require(vm.Continuity?.Planning?.Comparison is { HasCurrent: true, HasProposed: true },
             "Both forecasts are expected for this fixture.");
 
         await RefreshPlanningAsync(page, vm, pane);

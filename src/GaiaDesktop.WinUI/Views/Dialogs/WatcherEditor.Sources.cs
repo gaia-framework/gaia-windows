@@ -158,7 +158,7 @@ public sealed partial class WatcherEditor
         SourceHelp.Text = isEvent ? deviceError ?? "" : toolError ?? fn?.Description ?? "";
         SourceHelp.Visibility = SourceHelp.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var schema = fn?.Parameters;
-        var values = ParseArguments();
+        var values = ParseArguments(Arguments.Text);
         if (!isEvent && values is null) Validation.Text = "Enter a JSON object for function arguments.";
         var simple = SupportsFields(schema, values);
         Raw.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
@@ -171,11 +171,11 @@ public sealed partial class WatcherEditor
         PopulateFields(schema, values);
     }
 
-    private JsonObject? ParseArguments()
+    private static JsonObject? ParseArguments(string text)
     {
         try
         {
-            return JsonNode.Parse(Arguments.Text) as JsonObject;
+            return JsonNode.Parse(text) as JsonObject;
         }
         catch (JsonException)
         {

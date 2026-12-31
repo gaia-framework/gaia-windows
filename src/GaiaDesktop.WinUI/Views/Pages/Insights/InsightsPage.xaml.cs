@@ -347,10 +347,10 @@ public sealed partial class InsightsPage : Page, IDisposable
     private void ArrangeQuietEditor(double width)
     {
         var sideBySide = width >= 880;
-        QuietLayout.ColumnDefinitions[1].Width = sideBySide ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
-        QuietLayout.ColumnSpacing = sideBySide ? 16 : 0;
-        Grid.SetColumn(QuietEditor, sideBySide ? 1 : 0);
-        Grid.SetRow(QuietEditor, sideBySide ? 0 : 1);
+        this.QuietLayout.ColumnDefinitions[1].Width = sideBySide ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
+        this.QuietLayout.ColumnSpacing = sideBySide ? 16 : 0;
+        Grid.SetColumn(this.QuietEditor, sideBySide ? 1 : 0);
+        Grid.SetRow(this.QuietEditor, sideBySide ? 0 : 1);
     }
 
     private void ArrangeTabs(double width)
@@ -370,12 +370,12 @@ public sealed partial class InsightsPage : Page, IDisposable
     private void ArrangeDetail(bool detail, bool split)
     {
         var detailColumn = split ? 1 : 0;
-        Panels.ColumnDefinitions[1].Width = split ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumn(Detail, detailColumn);
-        Detail.Visibility = Visible(detail);
-        Detail.BorderThickness = split ? new Thickness(1, 0, 0, 0) : default;
-        Detail.Padding = split ? new Thickness(20, 0, 0, 0) : default;
-        InboxPanel.Visibility = Visible(split || !detail);
+        this.Panels.ColumnDefinitions[1].Width = split ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumn(this.Detail, detailColumn);
+        this.Detail.Visibility = Visible(detail);
+        this.Detail.BorderThickness = split ? new Thickness(1, 0, 0, 0) : default;
+        this.Detail.Padding = split ? new Thickness(20, 0, 0, 0) : default;
+        this.InboxPanel.Visibility = Visible(split || !detail);
     }
 
     private static Visibility Visible(bool enabled) => enabled ? Visibility.Visible : Visibility.Collapsed;

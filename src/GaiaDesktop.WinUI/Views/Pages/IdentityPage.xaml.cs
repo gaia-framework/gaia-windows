@@ -247,18 +247,18 @@ public sealed partial class IdentityPage : Page, IDisposable
 
     private void ShowRuntimeStatus(IdentitySettings? settings)
     {
-        WorkerState.Visibility = VisibilityFor(settings?.Worker is not null);
+        this.WorkerState.Visibility = VisibilityFor(settings?.Worker is not null);
         if (settings?.Worker is { } worker)
         {
             var state = worker.Status switch { "running" => "Running", "stale" => "Last heartbeat is overdue", _ => "Unavailable" };
             var seen = worker.LastSeenAt is { } at ? $" · Last seen {at.ToLocalTime():g}" : string.Empty;
             var pending = worker.OldestPendingAgeMs is { } age ? $" · Oldest pending reflection {Math.Max(0, age / 60000)} min" : string.Empty;
-            WorkerState.Text = $"Reflection worker · {state}{seen}{pending}";
+            this.WorkerState.Text = $"Reflection worker · {state}{seen}{pending}";
         }
-        VoiceSupport.Visibility = VisibilityFor(settings?.VoiceRoutes is not null);
+        this.VoiceSupport.Visibility = VisibilityFor(settings?.VoiceRoutes is not null);
         if (settings?.VoiceRoutes is { } routes)
         {
-            VoiceRoutes.Text = string.Join("\n\n", DescribeRoute("Managed calls", routes.Managed),
+            this.VoiceRoutes.Text = string.Join("\n\n", DescribeRoute("Managed calls", routes.Managed),
                 DescribeRoute("Realtime gateway", routes.Gateway), DescribeRoute("Direct provider calls", routes.Direct),
                 "Your identity mode and chat settings apply on every route. Fresh calls exclude adaptive identity.");
         }

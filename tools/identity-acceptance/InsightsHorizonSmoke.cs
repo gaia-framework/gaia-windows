@@ -138,7 +138,8 @@ internal sealed partial class IdentityPageSmoke
     private static async Task VerifyBriefingPreferencesAsync(InsightsViewModel vm, InsightContinuityView pane, Grid surface,
         InsightsClient client)
     {
-        if (vm.Continuity!.Evaluation is { } report)
+        var continuity = vm.Continuity ?? throw new InvalidOperationException("Briefing context is missing.");
+        if (continuity.Evaluation is { } report)
         {
             var feedback = Desc<TextBlock>(pane).First(text => text.Text == report.Label);
             feedback.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1 });
@@ -148,7 +149,7 @@ internal sealed partial class IdentityPageSmoke
 
         var choice = (ComboBox)pane.FindName("BriefingChoice");
         var save = (Button)pane.FindName("SaveBriefing");
-        if (vm.Continuity.Briefings?.CanEnable ?? false)
+        if (vm.Continuity?.Briefings?.CanEnable ?? false)
         {
             var previous = vm.Continuity;
             choice.SelectedIndex = choice.SelectedIndex == 2 ? 1 : 2;

@@ -371,10 +371,7 @@ public sealed class SavedImageView : UserControl
 
         try
         {
-            await DecodePreviewAsync(cancellation.Token);
-
-            _preview.Visibility = Visibility.Visible;
-            await LoadSelectionAsync();
+            await ShowPreviewAsync(cancellation.Token);
         }
         catch (OperationCanceledException)
         {
@@ -426,7 +423,7 @@ public sealed class SavedImageView : UserControl
         _edit.Visibility = AllowEdit ? _save.Visibility : Visibility.Collapsed;
     }
 
-    private async Task DecodePreviewAsync(CancellationToken token)
+    private async Task ShowPreviewAsync(CancellationToken token)
     {
         if (Media?.HasSavedImage != true)
         {
@@ -453,6 +450,10 @@ public sealed class SavedImageView : UserControl
             _decodedType = file.MimeType;
             _ = UpdateLayerActionAsync();
         }
+
+        token.ThrowIfCancellationRequested();
+        _preview.Visibility = Visibility.Visible;
+        await LoadSelectionAsync();
     }
 
     private async Task LoadSelectionAsync()
