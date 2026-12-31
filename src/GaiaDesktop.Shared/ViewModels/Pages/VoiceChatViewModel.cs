@@ -35,6 +35,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private const string DisconnectedStatus = "Disconnected";
         private const string ErrorType = "error";
         private const string IntermediateTextType = "intermediate_text";
+        private const string MicrophoneUnavailableStatus = "Microphone unavailable";
         private const string ReadyStatus = "Ready";
         private const string ReceivedType = "received";
 
@@ -142,12 +143,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string ConnectionStatus
         {
             get => _connectionStatus;
-            set => SetVoiceProperty(ref _connectionStatus, value);
+            set
+            {
+                var microphoneChanged = _connectionStatus == MicrophoneUnavailableStatus || value == MicrophoneUnavailableStatus;
+                if (SetVoiceProperty(ref _connectionStatus, value) && microphoneChanged)
+                    _ = UpdatePropertiesAsync(nameof(SetupError), nameof(HasSetupError));
+            }
         }
 
         public string SetupError
         {
-            get => _setupError;
+            get => ConnectionStatus == MicrophoneUnavailableStatus
+                ? "Windows could not start the microphone. You can still type. Check your input device and microphone permissions, then reconnect to try again."
+                : _setupError;
             private set
             {
                 if (SetVoiceProperty(ref _setupError, value))
@@ -305,7 +313,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public bool CanDisconnect => ConnectionStatus != DisconnectedStatus;
 
-        public bool CanSendMessage => ConnectionStatus == ReadyStatus && (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
+        public bool CanSendMessage => (ConnectionStatus is ReadyStatus or MicrophoneUnavailableStatus) &&
+            (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
 
         public bool CanEditSessionConfiguration => ConnectionStatus == DisconnectedStatus;
 
@@ -1152,6 +1161,26 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             await DispatchRealtimeEventAsync(type, jsonData, owner);
         }
 
+        private async Task StartRealtimeMicrophoneAsync(IRealtimeVoiceSession owner, CancellationTokenSource? lifetime)
+        {
+            try
+            {
+                await _audioSession.StartRecordingAsync();
+            }
+            catch (Exception error)
+            {
+                // The configured Realtime connection can still send text and play responses.
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (_disposed || _ending || !OwnsCapturedCall(owner, lifetime))
+                        return;
+
+                    _voiceDiagnostics.Report(VoiceFailureComponent.Capture, error);
+                    ConnectionStatus = MicrophoneUnavailableStatus;
+                });
+            }
+        }
+
         private async Task DispatchRealtimeEventAsync(string? type, JsonElement jsonData, IRealtimeVoiceSession? owner)
         {
             switch (type)
@@ -1161,7 +1190,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
                     await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
                     if (!_ending && owner != null && ReferenceEquals(owner, _realtimeSession))
-                        await _audioSession.StartRecordingAsync();
+                        await StartRealtimeMicrophoneAsync(owner, _cts);
                     break;
                 case "session.created":
                     await AppendMessageAsync("Provider session created.", "info");

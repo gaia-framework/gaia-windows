@@ -34,6 +34,7 @@ public sealed class VoiceCaptureSendOwnershipTests
         public readonly List<string> Order = [];
         public readonly VoiceCallCoordinator Coordinator = new();
         public int AudioStops, AudioStarts;
+        public Func<Task> StartCapture { get; set; } = () => Task.CompletedTask;
         public int RealtimeClears, RealtimeFragments, Replays;
         public readonly TaskCompletionSource Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,8 +86,13 @@ public sealed class VoiceCaptureSendOwnershipTests
 
                     if (method.Name == "StopRecording")
                         AudioStops++;
+
                     if (method.Name == "StartRecordingAsync")
+                    {
                         AudioStarts++;
+                        return StartCapture();
+                    }
+
                     if (method.Name == "ClearPlayer")
                         RealtimeClears++;
                     if (method.Name == "PlayAudioFromBase64")
@@ -375,6 +381,84 @@ public sealed class VoiceCaptureSendOwnershipTests
         Assert.Equal("Disconnected", dedicated
             ? ((VoiceChatViewModel)fixture.Page).ConnectionStatus
             : ((ChatPageViewModel)fixture.Page).RealtimeCallStatus);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealtimeInputFailureKeepsTextAvailableWithoutExposingDeviceDetails(bool synchronous)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        var session = fixture.LegacySession();
+        await fixture.InstallAsync(session);
+        var page = (VoiceChatViewModel)fixture.Page;
+        var error = new InvalidOperationException("private device detail");
+        fixture.StartCapture = () => synchronous ? throw error : Task.FromException(error);
+
+        await fixture.ReceiveAsync(JsonSerializer.Serialize(new { type = "realtime.configured" }));
+
+        Assert.Same(session, fixture.Current);
+        Assert.Equal("Microphone unavailable", page.ConnectionStatus);
+        Assert.Contains("microphone", page.SetupError);
+        Assert.DoesNotContain(error.Message, page.SetupError);
+        Assert.DoesNotContain("Listening", page.TranscriptPreview);
+        Assert.DoesNotContain(page.Messages, value => value.Contains(error.Message) || value.Contains("invalid JSON"));
+        Assert.DoesNotContain(fixture.Diagnostics, value => value.Contains(error.Message));
+
+        await page.SendTextMessage("Still here");
+        Assert.Equal(1, fixture.Replays);
+        await fixture.ReceiveAsync(JsonSerializer.Serialize(new { type = "response.output_audio.delta", delta = "AQI=" }));
+        Assert.Equal(1, fixture.RealtimeFragments);
+
+        await page.EndSession();
+        Assert.True(page.CanConnect);
+        Assert.False(page.HasSetupError);
+    }
+
+    [Fact]
+    public async Task RealtimeCaptureRetryClearsTheMicrophoneWarning()
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        var configured = JsonSerializer.Serialize(new { type = "realtime.configured" });
+        fixture.StartCapture = () => throw new InvalidOperationException();
+        await fixture.ReceiveAsync(configured);
+        Assert.True(page.HasSetupError);
+
+        fixture.StartCapture = () => Task.CompletedTask;
+        await fixture.ReceiveAsync(configured);
+
+        Assert.Equal("Ready", page.ConnectionStatus);
+        Assert.False(page.HasSetupError);
+        Assert.Equal(2, fixture.AudioStarts);
+    }
+
+    [Fact]
+    public async Task LateRealtimeInputFailureCannotAffectAReplacementCall()
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.StartCapture = () => pending.Task;
+        var configured = JsonSerializer.Serialize(new { type = "realtime.configured" });
+        var receive = fixture.ReceiveAsync(configured);
+        Assert.Equal(1, fixture.AudioStarts);
+
+        await fixture.CloseAsync();
+        var next = fixture.LegacySession();
+        await fixture.InstallAsync(next);
+        fixture.StartCapture = () => Task.CompletedTask;
+        await fixture.ReceiveAsync(configured);
+        pending.SetException(new InvalidOperationException("old microphone"));
+        await receive;
+
+        Assert.Same(next, fixture.Current);
+        Assert.Equal(2, fixture.AudioStarts);
+        Assert.Equal("Ready", page.ConnectionStatus);
+        Assert.False(page.HasSetupError);
+        Assert.DoesNotContain(page.Messages, value => value.Contains("old microphone"));
     }
 
     [Fact]

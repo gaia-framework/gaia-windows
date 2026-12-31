@@ -62,14 +62,25 @@ namespace GaiaDesktop.Services.Audio
             if (waveIn != null)
                 return Task.CompletedTask;
 
-            waveIn = new WaveInEvent
+            var input = new WaveInEvent
             {
                 WaveFormat = inputFormat,
                 BufferMilliseconds = 100
             };
-            waveIn.DataAvailable += OnDataAvailable;
-            waveIn.RecordingStopped += OnRecordingStopped;
-            waveIn.StartRecording();
+            waveIn = input;
+            input.DataAvailable += OnDataAvailable;
+            input.RecordingStopped += OnRecordingStopped;
+
+            try
+            {
+                input.StartRecording();
+            }
+            catch
+            {
+                // A failed open has no recording worker to raise RecordingStopped.
+                ReleaseInput(input);
+                throw;
+            }
 
             return Task.CompletedTask;
         }
@@ -87,14 +98,18 @@ namespace GaiaDesktop.Services.Audio
 
         private void OnRecordingStopped(object? sender, StoppedEventArgs e)
         {
-            // Dispose WaveIn here safely after it has fully stopped
-            if (waveIn != null)
-            {
-                waveIn.DataAvailable -= OnDataAvailable;
-                waveIn.RecordingStopped -= OnRecordingStopped;
-                waveIn.Dispose();
-                waveIn = null;
-            }
+            if (sender is WaveInEvent input)
+                ReleaseInput(input);
+        }
+
+        private void ReleaseInput(WaveInEvent input)
+        {
+            if (!ReferenceEquals(Interlocked.CompareExchange(ref waveIn, null, input), input))
+                return;
+
+            input.DataAvailable -= OnDataAvailable;
+            input.RecordingStopped -= OnRecordingStopped;
+            input.Dispose();
         }
 
         public void StopRecording()
@@ -280,13 +295,8 @@ namespace GaiaDesktop.Services.Audio
 
             disposed = true;
 
-            if (waveIn != null)
-            {
-                waveIn.DataAvailable -= OnDataAvailable;
-                waveIn.RecordingStopped -= OnRecordingStopped;
-                waveIn.Dispose();
-                waveIn = null;
-            }
+            if (waveIn is { } input)
+                ReleaseInput(input);
 
             ClearPlayer();
             continuousPlayback?.Dispose();
