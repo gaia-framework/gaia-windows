@@ -4,6 +4,74 @@ Gaia.Sdk targets .NET 10. It contains the GAIA HTTP clients, API models, realtim
 
 See the [HTTP method reference](../../docs/sdk-http-methods.md) for request builders, high-level equivalents and OpenAPI regeneration instructions.
 
+## Code sessions (preview)
+
+Use `CodeConnection.Speech` on a paired connection. `GetCatalogAsync` discovers the account name and separate read-aloud and call voices. Older servers may lack this route. `ReadAsync` uses a zero-based saved turn index and audio part number. `GetHistoryAsync` returns saved messages, and `ReplayAsync` fetches an existing assistant clip.
+
+Live transcripts and saved messages can carry a shared `CallId` for grouping and a `Kind` of `status` or `speech`. Older entries can lack both fields. Use the original message ID for clip replay and the ID from the start response for the live exchange. A transcript group ID has no control authority.
+
+`StartTaskCallAsync` explicitly enables coding delegation. Supply an existing session ID or a `CodeVoiceTask` containing the selected repository, coding model and optional session permissions, effort, project and confirmed local base. Separate the coding model from the voice model. Inform users how the call uses their permissions and stores transcripts and assistant audio before recording. Send one `ExchangeAsync` at a time. Start the sequence at zero, advance only on success and keep any transport retry byte-identical. Wait for readiness before streaming PCM16, mono at 24 kHz. Keep the assigned session ID for post-call navigation and immediately release microphone access on exit. End the call with `StopAsync`.
+
+On paired connections advertising `SessionPermissions`, show the eligible `CodeTarget.AutoApproveTools` and offer session debugging only when `AgentDebug` is available. Send `CodePermissions` with explicit manual turns to retain or change a grant. A one-turn debugger request uses `allowDebug` only for that scope. Queued turns inherit the stored settings. Never copy grants into handoffs. Use `RevokePermissionsAsync` with the displayed session to disable both grants immediately. Refresh after conflicts.
+
+On servers advertising `ToolApprovals`, display the pending `CodeSession.Approval` and all of its tools before offering a decision. Pass that exact session to `DecideToolApprovalAsync`. It submits one request and disables automatic replay on authentication challenges. After a conflict or an ambiguous response, read the session again and ask the user to review any outstanding request before submitting another decision. A question response grants no tool permissions.
+
+Resolve `Gaia.Sdk.Code.CodeSessionsClient` through `AddGaiaSdk`. Discover capabilities on the current signed-in endpoint before presenting the feature. A missing, disabled or incompatible API yields no capability. Only open readable sessions on a server advertising `CanReview`. Offer new work when `CanCreate` is set and a target is available.
+
+Use `ListAsync` for summaries and `GetAsync` for an individual session. Keep the newest version and clear private content on account changes. Reuse the same caller-generated request ID for a retry of an identical mutation. A conflict requires a new read and an explicit decision by the user. The methods do not expose local filesystem or terminal access.
+
+For personal Assistant chats, `ListConversationAsync(origin)` returns only rows for that conversation across all pages. Pass the saved conversation ID, selected target and reviewed instructions to `CreateConversationTaskAsync`. A validated `prepare_code_task` result can supply the optional draft ID. This uses the shared `draft-<id>` request key and a single repository. A manual start uses the caller's GUID. After a start, refresh the scoped list to restore the binding. Paired clients cannot use these methods.
+
+Offer draft suggestions only with `ChatDelegation` and a separate task control opt-in only with `ChatTasks`. Show whether `ChatTaskPolicy` requires confirmation or allows automatic execution before enabling the controls. These capabilities do not authorize publication.
+
+Select `start_code_task`, `continue_code_task` and `stop_code_task` for confirmation. Only an explicit opt-in under the `automatic` policy should select `start_code_task_automatic`, `continue_code_task_automatic` and `stop_code_task_automatic` instead. The read tools keep their names. Clear the action opt-in if the policy changes and never translate a pending request to a different policy.
+
+When the server advertises `Questions`, a running task can expose an optional `CodeSession.Question`. Preserve the reply draft only while both the session ID and the question ID match. Call `AnswerQuestionAsync` with that session snapshot and up to 4,000 characters, or `SkipQuestionAsync` to dismiss it. An answer after the task finishes can start a follow-up. Skipping does not. Read the session again after an uncertain response and never resubmit automatically. `CodeSession.Compaction` contains the latest reported state and time when available.
+
+Session detail history can include `CodeTurn.Clarifications`. Each entry holds the question and user answer. A missing answer indicates that the user skipped the question.
+
+For a model-specific reasoning selector, read `CodeCapabilities.EffortsFor(model)`. Hide the selector when the list is empty. Pass `CodeReasoning.Select(access, model, level)` to the reasoning overloads of `CreateTurnAsync`, `CreateLocalTurnAsync` or `SubmitTurnAsync`. Use `CodeReasoning.Automatic` to clear an override explicitly. The original overloads omit the setting and let the server inherit a same-model override. The session, queued message and historical turns report their own optional efforts.
+
+`CodeTurn.Activity` is optional. Its entries describe public progress, tools, context compaction and explicit reasoning summaries. Use server timestamps for duration and the model from the same turn. Missing usage fields indicate unknown counts. Run totals are separate from `Activity.Context`, the last request's measured or estimated input against its usable window after output reservation. For tools with `HasDetail`, call `GetActivityDetailAsync` on expansion to read the captured patch or output. Respect `Truncated` and discard details when access changes.
+
+When `CodeConnection.Renewable` is true, an active client can call `RenewAsync` before expiry. Read the new `ExpiresAt` and `Renewable` values after a successful request. The server controls the lifetime of the same in-memory pairing. Reconnect after expiry or revocation.
+
+When `RenameSessions` is enabled, `RenameSessionAsync` submits a single-line name of up to 120 characters together with the previous title. If another client renamed the session first, refresh and let the user decide whether to rename it again. Refresh project assignments after renaming an archived session to read its new archived version.
+
+When `CanPair` is true, request a one-time pairing code with `IssuePairingAsync` only on explicit user action. The separate app calls `CodeConnection.PairAsync` with the endpoint and that code. Never transfer a GAIA Assistant token to a dedicated Code client. Dispose of the in-memory connection and call `LogoutAsync` to revoke it when leaving.
+
+Use `CodeCapabilities.Allows` with the current snapshot before offering a review action. Display the repository, revision, commit ID and destination before separately confirming commit and push. When the server offers multiple models, use `GetModelChoices()` and `SelectModel()` to initialize the picker. Only new sessions may use CreateWithModelAsync. Use `CodeCapabilities.CanChooseModel` for model controls. For follow-ups, this requires `turnModels` and multiple advertised models. `ContinueAsync` omits the model. `FollowUpAsync` accepts an optional model and, to queue a single follow-up during an active run, the current attempt. Review each checked revision before commit, push or creating a draft PR in Assistant. A local review can use `IsWorktreeCurrentAsync` when the server advertises `worktreeStatus`. Comments can reference changed paths and positive line numbers. Keep interactive file and command operations in Code-only clients. Save with the file revision returned by `ReadAsync` and the current session version. Never automatically replay a command after an uncertain result.
+
+When a user sends a direct follow-up from a GitHub review, show the pushed commit and pass the reviewed session’s `FollowUpGithubHead` as `CodeTurnOptions.GithubHead` to `SubmitTurnAsync`. The value is absent if the task is still running or the pushed commit differs from the current commit. It grants no publication rights. Omit the marker for queued, voice and automated turns.
+
+### Code review and organization
+
+Use `CodeTarget.Caption` to distinguish hosts and base branches with the same repository name. `CodeCapabilities.CanEdit` requires permission on the selected target. `CanUseTerminal` also excludes Local Agent targets, which support only the approved check. Use `CodeDiff.Parse` for per-file gutter metadata or `CodeDiff.Format` for a numbered plain-text view. Added and deleted files show a single column and mixed changes show both sides.
+
+Use `CodeConnection.ProjectsAsync` only when `Projects` is enabled. Every mutation sends the last project version. Refresh on a conflict. Assignments and pins apply to Code sessions separately from personal projects. With `ReviewScopes`, request individual diffs via `DiffAsync` during review. A legacy session can return 404 for the last turn. Stage and unstage only on an interactive target, supplying the reviewed session and file path. Commit still covers the full revision. When `SideChat` is enabled, read the separate discussion with `SideDiscussionAsync` or submit a read-only question with `AskAsync`.
+
+Windows clients can use `WindowsAgentStatus.ReadAsync` with the Local Agent Preview tray process ID explicitly selected by the user. An approved status check uses a same-user local named pipe. Offer **Check for updates** only when `CanCheckUpdatesAsync` succeeds. `RequestUpdateCheckAsync` requests a read-only verification of the tray's configured release folder. It cannot select a source or install a package. An accepted request may share a recent check. The tray displays the result and retains exclusive control over installation. This API grants no device or file permissions.
+
+Paired Code clients may call `RepositoryStatusAsync` for an approved local target. Show the user the base commit, configured check and working-copy changes before calling `CreateLocalAsync` with the same expected base. The backend rechecks the grant. Only `WorktreeLocationAsync` returns the private agent path for interactive local sessions in review. Show the agent name and keep the path out of logs, telemetry and command launchers.
+
+### Approved routines and GitHub checks
+
+When `CanRunRoutines` is available, fetch `RoutinesAsync`. Use `CodeRoutine.Describe` to show the approved target, model and exact prompt before calling `RunRoutineAsync`. Checks do not invoke a model. Send only the selected ID, revision and stable request ID. Publication always needs separate approval.
+
+When provided, `RecentRuns` contains up to five sessions for the approved routine in server order. Each records the last update, session state and saved checks. Show `unknown` as unavailable. Opening an existing session requires review access and a fresh authorized `GetAsync`, even when it appears in the list. It never starts a run.
+
+Only Assistant can call `ScheduleAsync` or `CancelScheduleAsync`. Confirm the interval (60–10,080 minutes) and limit (1–30 runs) first. Use the refreshed routine list returned by the server. Paired clients can show the next run and remaining count.
+
+Gate `HostedChecksAsync` on `CanInspectCi` and display its results separately from local checks. The SDK rejects a different SHA from the pushed commit. Label truncated reports as partial and preserve skipped and unknown states.
+
+### Workspace files
+
+Use `TreePageAsync` with the session ID, a case-insensitive path substring of up to 512 UTF-16 code units, and an optional opaque cursor. The default page size is 250 (range 1–500). Pass `CodeTree.Next` back unchanged with the same query to advance. A conflict means the repository changed, so restart from page one. Search and page changes do not invalidate a previously opened file. Check its own revision before saving. `TreeAsync` still requests the original listing without query parameters. Older servers can return a complete listing without a cursor.
+
+### Code shell
+
+Offer a line-oriented shell only to an interactive Code session in review with an exact target ID match and `Shell` enabled. Pass the session version to `OpenShellAsync`, then use the returned snapshot for each call. Use `ReadShellAsync` every second when visible and replace the displayed output. Serialize input, avoid replay on timeouts and reconnect explicitly. Release with `CloseShellAsync` when finished.
+
 ## Run inspection
 
 Resolve `Gaia.Sdk.Runs.IRunsClient` and read `GetRunExperienceConfigAsync` once per signed-in endpoint. Treat failed discovery as unavailable on older servers. When `InspectionEnabled` is true, use `GetRunInspectionAsync(runId)` to fetch a private snapshot. `GetRunEvaluationSampleAsync(runId)` returns a separate sanitized export. Only offer `SubmitRunFeedbackAsync` for terminal runs with `FeedbackEnabled`. The methods accept cancellation tokens.

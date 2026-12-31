@@ -74,7 +74,10 @@ public sealed partial class WorkflowsPage
             sender.IsSuggestionListOpen = page.Workflows.Count > 0 && HasSearchFocus(sender);
             if (page.Workflows.Count == 0) SearchStatus("No workflows match this search.");
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // The next query owns the search results.
+        }
         catch (Exception error) { SearchStatus("Could not search workflows. " + error.Message); }
         finally { if (ReferenceEquals(searchLookup, request)) searchLookup = null; }
     }

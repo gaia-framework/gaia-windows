@@ -13,7 +13,7 @@ public interface IWireChoice<TSelf> where TSelf : IWireChoice<TSelf>
 
 internal sealed class WireChoiceConverter<T> : JsonConverter<T> where T : IWireChoice<T>
 {
-    public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
         T.FromJson(JsonElement.ParseValue(ref reader));
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => value.Value.WriteTo(writer);

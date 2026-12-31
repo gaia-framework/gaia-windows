@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,6 +15,8 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string MilestoneTitleName = "MilestoneTitle";
+
     private static void ToggleChoice(CheckBox checkBox) =>
         ((IToggleProvider)new CheckBoxAutomationPeer(checkBox).GetPattern(PatternInterface.Toggle)).Toggle();
 
@@ -38,7 +42,9 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => OpenDialog(frame)?.Content is InsightGoalForm);
         var editor = OpenDialog(frame)!;
         var form = (InsightGoalForm)editor.Content;
-        Desc<TextBox>(form).First(box => box.DataContext is InsightStepEditor).Text = "npm @scope/pkg@1.2.3";
+        // The dialog can have content before the milestone template has been realized.
+        await Until(() => form.IsLoaded && Desc<TextBox>(form).Any(box => box.Name == MilestoneTitleName));
+        Desc<TextBox>(form).First(box => box.Name == MilestoneTitleName).Text = "npm @scope/pkg@1.2.3";
         var editorScroll = (ScrollViewer)form.FindName("EditorScroll");
         form.UpdateLayout();
         editorScroll.ChangeView(null, editorScroll.ScrollableHeight, null, true);
@@ -64,6 +70,18 @@ internal sealed partial class IdentityPageSmoke
         Require(vm.Continuity != null && pane.Visibility == Visibility.Visible, "Unable to open Goals & learning.");
         await Until(() => Desc<CheckBox>(pane).Count(box => box.DataContext is InsightLearningChoice) == 4);
         return pane;
+    }
+
+    private static async Task VerifyGoalDateAsync(InsightGoalForm form, DateTime? day)
+    {
+        await Until(() => form.IsLoaded);
+        var picker = Desc<CalendarDatePicker>(form).Single();
+        var clear = Desc<Button>(form).Single(button => button.Content as string == "Clear");
+        var time = Desc<TimePicker>(form).Single();
+        await Until(() => form.Editor.TargetDate?.Date == day && picker.Date?.LocalDateTime.Date == day);
+        Require(clear.IsEnabled == day.HasValue &&
+            time.Visibility == (day.HasValue ? Visibility.Visible : Visibility.Collapsed),
+            "Clear and the time picker must follow the optional target date.");
     }
 
     private static async Task VerifyContinuityAsync(Window window, Frame frame, InsightsPage page,
@@ -105,12 +123,12 @@ internal sealed partial class IdentityPageSmoke
                 await ApplyChoiceAsync();
             Require((await client.GetContinuityAsync()).SmartCatchUp, "Could not enable Smart catch up.");
             Trace("Confirmed Smart catch up and the current destination through the SDK.");
-            if (vm.Continuity?.Groups.Any(group => group.Links.Count > 0) == true)
+            if (vm.Continuity?.Groups.Any(group => group.Links.Count > 0) ?? false)
             {
                 var link = Desc<HyperlinkButton>(pane).First(button => button.DataContext is InsightRelatedItem);
                 ((IInvokeProvider)new HyperlinkButtonAutomationPeer(link).GetPattern(PatternInterface.Invoke)).Invoke();
                 await Until(() => !vm.Busy && vm.Selected != null);
-                Require(vm.Selected!.Data.Id == ((InsightRelatedItem)link.DataContext).Id, "Unexpected group destination.");
+                Require(vm.Selected?.Data.Id == ((InsightRelatedItem)link.DataContext).Id, "Unexpected group destination.");
                 await Shot(surface, "grouped-update-detail.png");
                 Invoke((Button)page.FindName("CloseItem"));
                 await Until(() => vm.Selected == null && !vm.Busy);
@@ -118,14 +136,10 @@ internal sealed partial class IdentityPageSmoke
             }
 
             var form = await ShowEditorAsync((Button)pane.FindName("AddGoal"));
-            ((TextBox)form.FindName("GoalTitle")).Text = title;
-            Desc<TextBox>(form).First(box => box.DataContext is InsightStepEditor).Text = "Verify the data";
-            Invoke(Desc<Button>(form).First(button => button.Content as string == "Add milestone"));
-            await Until(() => Desc<TextBox>(form).Count(box => box.Name == "MilestoneTitle") == 2);
-            Desc<TextBox>(form).Last(box => box.Name == "MilestoneTitle").Text = "Share the report";
-            await Shot(OpenDialog(frame)!, "goal-editor.png");
+            await FillReportGoalAsync(form, title, frame);
             await SaveEditorAsync();
             var goal = (await client.GetContinuityAsync()).Goals.Single(goal => goal.Title == title);
+            Require(goal.TargetAt == null, "An empty date saved an unexpected target.");
             Require(goal.Steps.Count == 2, "Expected two new milestones.");
             Trace("Created an ordinary goal and two manual milestones.");
 
@@ -145,6 +159,9 @@ internal sealed partial class IdentityPageSmoke
             var edit = Desc<Button>(pane).First(button => button.Content as string == "Edit goal" &&
                 button.DataContext is InsightGoalCard row && row.Data.Id == goal.Id);
             form = await ShowEditorAsync(edit);
+            if (form.Editor.CanPlan)
+                await VerifyGoalDateAsync(form, null);
+
             ((ComboBox)form.FindName("GoalState")).SelectedIndex = 1;
             await SaveEditorAsync();
             var paused = (await client.GetContinuityAsync()).Goals.Single(entry => entry.Id == goal.Id);
@@ -159,24 +176,56 @@ internal sealed partial class IdentityPageSmoke
                 "Completing a goal failed.");
             Trace("Completed the goal from the same compact window.");
 
-            Invoke(Desc<Button>(pane).First(button => button.Content as string == "Delete" &&
-                button.DataContext is InsightGoalCard row && row.Data.Id == goal.Id));
-            await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Delete");
-            var deleting = vm.Continuity;
-            Invoke(Desc<Button>(OpenDialog(frame)).First(button => button.Content as string == "Delete"));
-            await Until(() => !vm.Busy && OpenDialog(frame) == null && vm.Continuity != deleting);
-            Require((await client.GetContinuityAsync()).Goals.All(entry => entry.Id != goal.Id), "Goal deletion failed.");
+            await VerifyGoalDeletionAsync(pane, frame, vm, client, goal.Id);
             if (!before.SmartCatchUp)
                 await ApplyChoiceAsync();
             Trace("Deleted the synthetic goal and restored the original learning choice.");
         }
         finally
         {
-            var latest = await client.GetContinuityAsync();
-            if (latest.Goals.FirstOrDefault(goal => goal.Title == title) is { } testGoal)
-                latest = await client.DeleteGoalAsync(latest.Revision, testGoal.Id);
-            if (latest.SmartCatchUp != before.SmartCatchUp)
-                await client.UpdateLearningAsync(latest.Revision, new(SmartCatchUp: before.SmartCatchUp));
+            await RestoreContinuityAsync(client, title, before.SmartCatchUp);
         }
+    }
+
+    private static async Task FillReportGoalAsync(InsightGoalForm form, string title, Frame frame)
+    {
+        if (form.Editor.CanPlan)
+        {
+            await VerifyGoalDateAsync(form, null);
+            var target = DateTime.Today.AddDays(7);
+            Desc<CalendarDatePicker>(form).Single().Date = new DateTimeOffset(target.AddHours(12));
+            await VerifyGoalDateAsync(form, target);
+            Invoke(Desc<Button>(form).Single(button => button.Content as string == "Clear"));
+            await VerifyGoalDateAsync(form, null);
+            Trace("Verified the empty target date, selected a day and cleared it.");
+        }
+
+        ((TextBox)form.FindName("GoalTitle")).Text = title;
+        Desc<TextBox>(form).First(box => box.DataContext is InsightStepEditor).Text = "Verify the data";
+        Invoke(Desc<Button>(form).First(button => button.Content as string == "Add milestone"));
+        await Until(() => Desc<TextBox>(form).Count(box => box.Name == MilestoneTitleName) == 2);
+        Desc<TextBox>(form).Last(box => box.Name == MilestoneTitleName).Text = "Share the report";
+        await Shot(OpenDialog(frame)!, "goal-editor.png");
+    }
+
+    private static async Task RestoreContinuityAsync(InsightsClient client, string title, bool smartCatchUp)
+    {
+        var latest = await client.GetContinuityAsync();
+        if (latest.Goals.FirstOrDefault(goal => goal.Title == title) is { } testGoal)
+            latest = await client.DeleteGoalAsync(latest.Revision, testGoal.Id);
+        if (latest.SmartCatchUp != smartCatchUp)
+            await client.UpdateLearningAsync(latest.Revision, new(SmartCatchUp: smartCatchUp));
+    }
+
+    private static async Task VerifyGoalDeletionAsync(InsightContinuityView pane, Frame frame, InsightsViewModel vm,
+        InsightsClient client, string goalId)
+    {
+        Invoke(Desc<Button>(pane).First(button => button.Content as string == "Delete" &&
+            button.DataContext is InsightGoalCard row && row.Data.Id == goalId));
+        await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Delete");
+        var deleting = vm.Continuity;
+        Invoke(Desc<Button>(OpenDialog(frame)).First(button => button.Content as string == "Delete"));
+        await Until(() => !vm.Busy && OpenDialog(frame) == null && vm.Continuity != deleting);
+        Require((await client.GetContinuityAsync()).Goals.All(entry => entry.Id != goalId), "Goal deletion failed.");
     }
 }

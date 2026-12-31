@@ -65,14 +65,20 @@ public sealed partial class AnswerBindings(AnswerDocument document, IReadOnlyDic
         var result => Format(result)
     };
 
-    public AnswerNode Resolve(AnswerNode node) => document.Version == 1 ? node : node with
+    public AnswerNode Resolve(AnswerNode node)
     {
-        Label = Resolve(node.Label),
-        Value = node.Input || node.Kind == "metric" ? Format(Read(node.Id)) : Resolve(node.Value, node.Kind == "progress"),
-        Items = [.. node.Items.Select(item => new AnswerItem(Resolve(item.Label),
-            node.Kind is "options" or "select" ? item.Value : Resolve(item.Value, node.Kind is "line" or "bars" or "pie"),
-            Resolve(item.Detail)))]
-    };
+        if (document.Version == 1)
+            return node;
+
+        return node with
+        {
+            Label = Resolve(node.Label),
+            Value = node.Input || node.Kind == "metric" ? Format(Read(node.Id)) : Resolve(node.Value, node.Kind == "progress"),
+            Items = [.. node.Items.Select(item => new AnswerItem(Resolve(item.Label),
+                node.Kind is "options" or "select" ? item.Value : Resolve(item.Value, node.Kind is "line" or "bars" or "pie"),
+                Resolve(item.Detail)))]
+        };
+    }
 
     // Two stacks keep deeply nested metric dependencies from multiplying parser recursion.
     // References resolve to numeric operands only. Input never becomes executable source.
@@ -132,36 +138,51 @@ public sealed partial class AnswerBindings(AnswerDocument document, IReadOnlyDic
                 if (operand)
                 {
                     if (++count > 128) throw new FormatException();
-                    if (c is '(' or '+' or '-')
-                    {
-                        operations.Push(c == '(' ? '(' : c == '-' ? '~' : '#');
-                        continue;
-                    }
-
-                    var match = (c == '{' ? Reference() : Number()).Match(source, index);
-                    if (!match.Success || match.Index != index) throw new FormatException();
-                    values.Push(Scalar(c == '{' ? read(match.Groups[1].Value) : match.Value));
-                    index += match.Length - 1;
-                    operand = false;
-                    continue;
+                    operand = ReadOperand(c, ref index);
                 }
-
-                if (c == ')')
+                else if (c == ')')
                 {
-                    while (operations.TryPeek(out char op) && op != '(') Apply();
-                    if (!operations.TryPop(out _)) throw new FormatException();
-                    continue;
+                    CloseParenthesis();
                 }
-
-                if (c is not ('+' or '-' or '*' or '/')) throw new FormatException();
-                while (operations.TryPeek(out char prev) && Priority(prev) >= Priority(c)) Apply();
-                operations.Push(c);
-                operand = true;
+                else
+                {
+                    PushOperator(c);
+                    operand = true;
+                }
             }
 
             if (operand) throw new FormatException();
             while (operations.Count > 0) Apply();
             return values.Count == 1 && double.IsFinite(values.Peek()) ? values.Pop() : throw new FormatException();
+        }
+
+        // Prefixes leave the expression waiting for an operand.
+        private bool ReadOperand(char c, ref int index)
+        {
+            if (c is '(' or '+' or '-')
+            {
+                operations.Push(c switch { '(' => '(', '-' => '~', _ => '#' });
+                return true;
+            }
+
+            var match = (c == '{' ? Reference() : Number()).Match(source, index);
+            if (!match.Success || match.Index != index) throw new FormatException();
+            values.Push(Scalar(c == '{' ? read(match.Groups[1].Value) : match.Value));
+            index += match.Length - 1;
+            return false;
+        }
+
+        private void CloseParenthesis()
+        {
+            while (operations.TryPeek(out char op) && op != '(') Apply();
+            if (!operations.TryPop(out _)) throw new FormatException();
+        }
+
+        private void PushOperator(char c)
+        {
+            if (c is not ('+' or '-' or '*' or '/')) throw new FormatException();
+            while (operations.TryPeek(out char prev) && Priority(prev) >= Priority(c)) Apply();
+            operations.Push(c);
         }
     }
 }

@@ -91,15 +91,17 @@ namespace GaiaDesktop.WinUI.Views.Companion
             var width = Bounds.Width;
             var isCompact = width > 0 && width < CompactWidth;
             var stackButtons = width > 0 && width < StackedButtonsWidth;
+            var buttonAlignment = stackButtons ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
 
             ActionButtonsPanel.Orientation = stackButtons ? Orientation.Vertical : Orientation.Horizontal;
-            ConnectButton.HorizontalAlignment = stackButtons ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-            DisconnectButton.HorizontalAlignment = stackButtons ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-            OpenVoiceButton.HorizontalAlignment = stackButtons ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+            ConnectButton.HorizontalAlignment = buttonAlignment;
+            DisconnectButton.HorizontalAlignment = buttonAlignment;
+            OpenVoiceButton.HorizontalAlignment = buttonAlignment;
 
-            HeroIconBadge.Width = isCompact ? 34 : 42;
-            HeroIconBadge.Height = isCompact ? 34 : 42;
-            HeroIconBadge.CornerRadius = new CornerRadius(isCompact ? 17 : 21);
+            var badgeSize = isCompact ? 34 : 42;
+            HeroIconBadge.Width = badgeSize;
+            HeroIconBadge.Height = badgeSize;
+            HeroIconBadge.CornerRadius = new CornerRadius(badgeSize / 2.0);
             HeroContentPanel.Spacing = isCompact ? 2 : 4;
             HeroEyebrowText.FontSize = isCompact ? 11 : 13;
             HeroTitleText.FontSize = isCompact ? 18 : 22;

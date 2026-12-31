@@ -118,34 +118,37 @@ public sealed partial class RunInspectionView
                 result.Add(new(Label(name), value.ToString("#,0.##", CultureInfo.CurrentCulture)));
         }
 
-        if (source.CompletedAt != null && source.Gaps.Count == 0)
+        if (source.CompletedAt is { } completed && source.Gaps.Count == 0 && ApprovalWait(source) is { } wait)
         {
-            var intervals = source.Timeline.Where(e => e.Kind == "approval")
-                .OrderBy(e => e.At).ToList();
-
-            var cursor = source.CreatedAt;
-            var wait = TimeSpan.Zero;
-            foreach (var item in intervals)
-            {
-                if (item.DecidedAt is not { } end || item.At < source.CreatedAt || end > source.CompletedAt || item.At > end)
-                    return result;
-
-                var start = item.At > cursor ? item.At : cursor;
-                if (end > start)
-                {
-                    wait += end - start;
-                    cursor = end;
-                }
-            }
-
-            if (intervals.Count > 0)
-            {
-                result.Add(new("Approval wait", Interval(wait.TotalMilliseconds)));
-                result.Add(new("Other time", Interval((source.CompletedAt.Value - source.CreatedAt - wait).TotalMilliseconds)));
-            }
+            result.Add(new("Approval wait", Interval(wait.TotalMilliseconds)));
+            result.Add(new("Other time", Interval((completed - source.CreatedAt - wait).TotalMilliseconds)));
         }
 
         return result;
+    }
+
+    private static TimeSpan? ApprovalWait(RunInspection source)
+    {
+        var intervals = source.Timeline.Where(e => e.Kind == "approval").OrderBy(e => e.At).ToList();
+        if (intervals.Count == 0)
+            return null;
+
+        var cursor = source.CreatedAt;
+        var wait = TimeSpan.Zero;
+        foreach (var item in intervals)
+        {
+            if (item.DecidedAt is not { } end || item.At < source.CreatedAt || end > source.CompletedAt || item.At > end)
+                return null;
+
+            var start = item.At > cursor ? item.At : cursor;
+            if (end > start)
+            {
+                wait += end - start;
+                cursor = end;
+            }
+        }
+
+        return wait;
     }
 
     private static List<InspectionFact> DescribeVersions(RunInspectionVersions? versions)
@@ -196,13 +199,7 @@ public sealed partial class RunInspectionView
                 return;
 
             var current = source.RunId == node.RunId;
-            var role = current ? "This run" : $"Subagent {number}";
-            var cost = node.Usage.ReportedCostMicroUnits;
-            var estimate = node.Usage.EstimatedCostMicroUnits;
-            rows.Add(new(Join(role, node.Model), Join(Label(node.Status), Elapsed(node.CreatedAt, node.CompletedAt)),
-                Join(TokenPair(node.Usage), cost != null ? $"{Count(cost)} reported micro-units" : null,
-                    estimate != null ? $"{Count(estimate)} estimated micro-units" : null),
-                current ? null : node.RunId));
+            rows.Add(DescribeNode(node, number, current));
 
             var index = 0;
             foreach (var child in byParent[node.RunId])
@@ -221,6 +218,17 @@ public sealed partial class RunInspectionView
             Append(node, "…");
 
         return rows;
+    }
+
+    private static InspectionRow DescribeNode(RunInspectionNode node, string number, bool current)
+    {
+        var role = current ? "This run" : $"Subagent {number}";
+        var cost = node.Usage.ReportedCostMicroUnits;
+        var estimate = node.Usage.EstimatedCostMicroUnits;
+        return new(Join(role, node.Model), Join(Label(node.Status), Elapsed(node.CreatedAt, node.CompletedAt)),
+            Join(TokenPair(node.Usage), cost != null ? $"{Count(cost)} reported micro-units" : null,
+                estimate != null ? $"{Count(estimate)} estimated micro-units" : null),
+            current ? null : node.RunId);
     }
 
     private static List<InspectionTiming> Waterfall(RunInspection run)

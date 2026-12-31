@@ -65,61 +65,7 @@ public sealed partial class InteractiveAnswerView : UserControl
         vm.PropertyChanged += Changed;
         try
         {
-            var root = Stack(12);
-            root.Margin = new Thickness(0, 4, 0, 12);
-            var title = Text(Document.Title, 20, true);
-            AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
-            root.Children.Add(title);
-            var revision = Text("", 13);
-            root.Children.Add(revision);
-            refresh.Add(_ =>
-            {
-                revision.Text = Model.Newer != null ? "Earlier version · A newer answer follows" :
-                    Model.Previous != null ? $"Revision of {Model.Previous.Document?.Title}" : "";
-                revision.Visibility = Show(revision.Text.Length > 0);
-            });
-
-            var body = Stack(14);
-            foreach (var node in Document.Nodes.Where(n => n.Parent.Length == 0)) body.Children.Add(Render(node));
-            root.Children.Add(body);
-
-            var plain = Text("");
-            plain.IsTextSelectionEnabled = true;
-            plain.Visibility = Visibility.Collapsed;
-            root.Children.Add(plain);
-            var actions = Row();
-            var toggle = Button("Text view", () =>
-            {
-                body.Visibility = Show(body.Visibility != Visibility.Visible);
-                plain.Visibility = Show(body.Visibility != Visibility.Visible);
-                if (plain.Visibility == Visibility.Visible) plain.Text = TextView();
-            });
-            toggle.Click += (_, _) => toggle.Content = plain.Visibility == Visibility.Visible ? "Interactive view" : "Text view";
-            actions.Children.Add(toggle);
-            root.Children.Add(actions);
-            var status = Feedback();
-            var retry = Button("Retry", () => _ = vm.RetryAsync());
-            var reset = Button("Reset choices", vm.Reset);
-            ToolTipService.SetToolTip(reset, "Restore the original controls and clear saved choices for this answer.");
-            actions.Children.Add(reset);
-            actions.Children.Add(retry);
-            actions.Children.Add(status);
-            refresh.Add(_ =>
-            {
-                if (plain.Visibility == Visibility.Visible) plain.Text = TextView();
-                status.Text = vm.Status switch
-                {
-                    "Save choices privately" => "Choices save automatically",
-                    "Saved" => "Saved privately",
-                    _ => vm.Status
-                };
-                status.Visibility = Show(status.Text.Length != 0);
-                retry.Visibility = Show(vm.Status is "Couldn’t load choices." or "Couldn’t save choices." or "Choices changed elsewhere.");
-                retry.Content = vm.Status == "Choices changed elsewhere." ? "Load latest" : "Retry";
-                reset.Visibility = Show(vm.Status is "Saving…" or "Saved" or "Save choices privately");
-                reset.IsEnabled = vm.HasChoices;
-            });
-            Content = root;
+            Content = BuildContent(vm);
             Update();
         }
         catch
@@ -128,6 +74,79 @@ public sealed partial class InteractiveAnswerView : UserControl
         }
 
         if (Active && chat.Interactive is { } session) _ = vm.LoadAsync(() => session.State);
+    }
+
+    private StackPanel BuildContent(InteractiveAnswerViewModel vm)
+    {
+        var root = Stack(12);
+        root.Margin = new Thickness(0, 4, 0, 12);
+        var title = Text(Document.Title, 20, true);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        root.Children.Add(title);
+        root.Children.Add(RevisionLabel());
+
+        var body = Stack(14);
+        foreach (var node in Document.Nodes.Where(n => n.Parent.Length == 0)) body.Children.Add(Render(node));
+        root.Children.Add(body);
+
+        var plain = Text("");
+        plain.IsTextSelectionEnabled = true;
+        plain.Visibility = Visibility.Collapsed;
+        root.Children.Add(plain);
+        var actions = Row();
+        var toggle = Button("Text view", () =>
+        {
+            body.Visibility = Show(body.Visibility != Visibility.Visible);
+            plain.Visibility = Show(body.Visibility != Visibility.Visible);
+            if (plain.Visibility == Visibility.Visible) plain.Text = TextView();
+        });
+        toggle.Click += (_, _) => toggle.Content = plain.Visibility == Visibility.Visible ? "Interactive view" : "Text view";
+        actions.Children.Add(toggle);
+        root.Children.Add(actions);
+        AddChoiceActions(vm, actions, plain);
+        return root;
+    }
+
+    private TextBlock RevisionLabel()
+    {
+        var revision = Text("", 13);
+        refresh.Add(_ =>
+        {
+            if (Model.Newer != null)
+                revision.Text = "Earlier version · A newer answer follows";
+            else if (Model.Previous != null)
+                revision.Text = $"Revision of {Model.Previous.Document?.Title}";
+            else
+                revision.Text = "";
+            revision.Visibility = Show(revision.Text.Length > 0);
+        });
+        return revision;
+    }
+
+    private void AddChoiceActions(InteractiveAnswerViewModel vm, WrapPanel actions, TextBlock plain)
+    {
+        var status = Feedback();
+        var retry = Button("Retry", () => _ = vm.RetryAsync());
+        var reset = Button("Reset choices", vm.Reset);
+        ToolTipService.SetToolTip(reset, "Restore the original controls and clear saved choices for this answer.");
+        actions.Children.Add(reset);
+        actions.Children.Add(retry);
+        actions.Children.Add(status);
+        refresh.Add(_ =>
+        {
+            if (plain.Visibility == Visibility.Visible) plain.Text = TextView();
+            status.Text = vm.Status switch
+            {
+                "Save choices privately" => "Choices save automatically",
+                "Saved" => "Saved privately",
+                _ => vm.Status
+            };
+            status.Visibility = Show(status.Text.Length != 0);
+            retry.Visibility = Show(vm.Status is "Couldn’t load choices." or "Couldn’t save choices." or "Choices changed elsewhere.");
+            retry.Content = vm.Status == "Choices changed elsewhere." ? "Load latest" : "Retry";
+            reset.Visibility = Show(vm.Status is "Saving…" or "Saved" or "Save choices privately");
+            reset.IsEnabled = vm.HasChoices;
+        });
     }
 
     private void Changed(object? sender, PropertyChangedEventArgs args)
@@ -165,22 +184,26 @@ public sealed partial class InteractiveAnswerView : UserControl
     private string TextView()
     {
         var values = new AnswerBindings(Document, Model.Inputs);
-        return string.Join("\n\n", Document.Nodes.Select(values.Resolve).Select(node =>
+        return string.Join("\n\n", Document.Nodes.Select(values.Resolve).Select(NodeText));
+    }
+
+    private string NodeText(AnswerNode node)
+    {
+        if (node.Kind == "checklist")
         {
-            if (node.Kind == "checklist")
-            {
-                var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
-                return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select((item, i) =>
-                    (i < bits.Length && bits[i] == '1' ? "[x] " : "[ ] ") + Join(item.Label, item.Detail))));
-            }
+            var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
+            return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select((item, i) =>
+                (i < bits.Length && bits[i] == '1' ? "[x] " : "[ ] ") + Join(item.Label, item.Detail))));
+        }
 
-            if (node.Kind == "checkbox") return Join(node.Label, node.Value == "true" ? "Checked" : "Unchecked");
-            if (node.Kind is "select" or "options")
-                return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select(item =>
-                    (item.Value == node.Value ? "Selected · " : "• ") + OptionText(item))));
+        if (node.Kind == "checkbox")
+            return Join(node.Label, node.Value == "true" ? "Checked" : "Unchecked");
 
-            return string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))));
-        }));
+        if (node.Kind is "select" or "options")
+            return string.Join("\n", new[] { node.Label }.Concat(node.Items.Select(item =>
+                (item.Value == node.Value ? "Selected · " : "• ") + OptionText(item))));
+
+        return string.Join("\n", new[] { Join(node.Label, node.Value) }.Concat(node.Items.Select(item => "• " + ItemText(item))));
     }
 
     private static string Join(params string[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
@@ -249,10 +272,7 @@ public sealed partial class InteractiveAnswerView : UserControl
         if (node.Kind == "heading" || node.Container)
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level3);
         Watch(node, n => heading.Text = n.Label);
-        bool redundant = node.Container && (node.Label == Document.Title ||
-            Document.Nodes.Any(parent => parent.Id == node.Parent && parent.Kind is "tabs" or "accordion"));
-        bool tableColumns = node.Kind == "table" && node.Value.Length == 0 && node.Label.Contains('|');
-        if (!redundant && !tableColumns && node.Label.Length != 0 && node.Kind is not ("checkbox" or "badge" or "icon" or "divider"))
+        if (ShowHeading(node))
             panel.Children.Add(heading);
 
         var content = node.Kind switch
@@ -269,5 +289,14 @@ public sealed partial class InteractiveAnswerView : UserControl
         };
         panel.Children.Add(content);
         return node.Kind is "card" or "metric" or "progress" or "quiz" or "line" or "pie" or "bars" ? Card(panel) : panel;
+    }
+
+    private bool ShowHeading(AnswerNode node)
+    {
+        bool redundant = node.Container && (node.Label == Document.Title ||
+            Document.Nodes.Any(parent => parent.Id == node.Parent && parent.Kind is "tabs" or "accordion"));
+        bool tableColumns = node.Kind == "table" && node.Value.Length == 0 && node.Label.Contains('|');
+        return !redundant && !tableColumns && node.Label.Length != 0 &&
+            node.Kind is not ("checkbox" or "badge" or "icon" or "divider");
     }
 }

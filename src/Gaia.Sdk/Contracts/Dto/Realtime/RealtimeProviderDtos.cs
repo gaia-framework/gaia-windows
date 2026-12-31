@@ -14,7 +14,16 @@ namespace Gaia.Sdk.Contracts.Dto.Realtime
 
         public string? Description { get; set; }
 
-        public string DisplayLabel => string.IsNullOrWhiteSpace(Tone) ? (string.IsNullOrWhiteSpace(DisplayName) ? Id : DisplayName) : $"{(string.IsNullOrWhiteSpace(DisplayName) ? Id : DisplayName)} - {Tone}";
+        public string DisplayLabel
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Tone))
+                    return (string.IsNullOrWhiteSpace(DisplayName) ? Id : DisplayName);
+
+                return $"{(string.IsNullOrWhiteSpace(DisplayName) ? Id : DisplayName)} - {Tone}";
+            }
+        }
     }
 
     public sealed class RealtimeProviderInfoDto

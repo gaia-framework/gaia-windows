@@ -64,6 +64,47 @@ public sealed partial class RunInspectorTests
         Assert.Contains("partial", limited.Warning);
     }
 
+    [Theory]
+    [InlineData(3, null)]
+    [InlineData(-1, 0)]
+    [InlineData(3, 9)]
+    [InlineData(4, 3)]
+    public void InvalidApprovalsSuppressTheWholeTimeBreakdown(int start, int? end)
+    {
+        var view = new RunInspectionView(Snapshot("parent") with
+        {
+            Timeline =
+            [
+                new("approval", Start, DecidedAt: Start.AddSeconds(1)),
+                new("approval", Start.AddSeconds(start), DecidedAt: end is { } seconds ? Start.AddSeconds(seconds) : null)
+            ]
+        });
+
+        Assert.Contains(view.Context, fact => fact.Label == "Finished");
+        Assert.DoesNotContain(view.Context, fact => fact.Label is "Approval wait" or "Other time");
+    }
+
+    [Fact]
+    public void CyclesAndOrphansKeepTheFirstRowOfEachRunWithItsOwnCosts()
+    {
+        var view = new RunInspectionView(Snapshot("root") with
+        {
+            Tree = new([
+                new("orphan", "failed", Start, new(EstimatedCostMicroUnits: 7), ParentRunId: "missing"),
+                new("child", "running", Start, new(ReportedCostMicroUnits: 0), ParentRunId: "root"),
+                new("root", "running", Start, new(), ParentRunId: "child"),
+                new("child", "failed", Start, new(), ParentRunId: "root")
+            ], new(), true)
+        });
+
+        Assert.Equal(["This run", "Subagent 1", "Subagent …"], view.Tree.Select(row => row.Title));
+        Assert.Null(view.Tree[0].RunId);
+        Assert.Equal("child", view.Tree[1].RunId);
+        Assert.Equal("— in / — out · 0 reported micro-units", view.Tree[1].Detail);
+        Assert.Equal("orphan", view.Tree[2].RunId);
+        Assert.Equal("— in / — out · 7 estimated micro-units", view.Tree[2].Detail);
+    }
+
     [Fact]
     public void ProjectionPreservesOperationOverlapAndPreventsDoubleCountingChildUsage()
     {

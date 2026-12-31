@@ -250,59 +250,90 @@ public sealed partial class LiveVoicePanel : UserControl
             || !IsLoaded || !owner.Tasks.Contains(task) || !ReferenceEquals(ViewModel, owner))
             return null;
 
-        var focus = activity.Workers.Select(worker => worker.Id).ToHashSet();
-        bool Current() => IsLoaded && owner.Tasks.Contains(task) && ReferenceEquals(ViewModel, owner);
-
-        async Task<bool> ShowWorkersAsync(string? assignmentId)
-        {
-            if (activity.ConversationWorkers.Count == 0) return false;
-            var children = new Dialogs.SubagentDetailsDialog(activity.ConversationWorkers, artifactData: owner.TaskData,
-                inspectionParentRunId: activity.ParentRunId, focusedWorkerIds: focus,
-                refreshOverview: activity.LoadConversationOverviewAsync, teamInspection: activity.Team != null, initialAssignment: assignmentId)
-            {
-                XamlRoot = XamlRoot,
-                RequestedTheme = ActualTheme
-            };
-
-            void ScopeChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
-            {
-                if (!Current()) children.Hide();
-            }
-
-            owner.Tasks.CollectionChanged += ScopeChanged;
-            try { return await children.ShowAsync() == ContentDialogResult.Primary; }
-            finally
-            {
-                owner.Tasks.CollectionChanged -= ScopeChanged;
-                children.EndInspection();
-            }
-        }
-
         if (activity.Team is { } parent)
         {
-            using var team = new Dialogs.AgentTeamDialog(new[] { parent }, parent.Id, activity.ConversationWorkers,
-                activity.LoadConversationOverviewAsync)
-            { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-            void CloseIfRemoved(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
-            {
-                if (!Current()) team.Hide();
-            }
-            while (Current())
-            {
-                owner.Tasks.CollectionChanged += CloseIfRemoved;
-                try { await team.ShowAsync(); }
-                finally { owner.Tasks.CollectionChanged -= CloseIfRemoved; }
-                if (!Current() || team.WorkerId == null) return null;
-                focus = [team.WorkerId];
-                if (!await ShowWorkersAsync(team.ChildRunId)) break;
-            }
+            if (!await InspectTeamAsync(owner, task, activity, parent))
+                return null;
         }
         else
         {
-            if (activity.ConversationWorkers.Count == 0) return null;
-            await ShowWorkersAsync(null);
+            if (activity.ConversationWorkers.Count == 0)
+                return null;
+
+            var focus = activity.Workers.Select(worker => worker.Id).ToHashSet();
+            await ShowWorkersAsync(owner, task, activity, focus, null);
         }
 
         return owner.Tasks.Contains(task) ? task.RunId : null;
+    }
+
+    private async Task<bool> InspectTeamAsync(LiveCallViewModel owner, VoiceTaskViewModel task,
+        VoiceSubagentActivityViewModel activity, GaiaDesktop.Shared.ViewModels.Subagents.TeamParent parent)
+    {
+        using var team = new Dialogs.AgentTeamDialog(new[] { parent }, parent.Id, activity.ConversationWorkers,
+            activity.LoadConversationOverviewAsync)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+
+        while (IsCurrent(owner, task))
+        {
+            await ShowWhileCurrentAsync(owner, task, team);
+            if (!IsCurrent(owner, task) || team.WorkerId == null)
+                return false;
+
+            if (!await ShowWorkersAsync(owner, task, activity, [team.WorkerId], team.ChildRunId))
+                break;
+        }
+
+        return true;
+    }
+
+    private bool IsCurrent(LiveCallViewModel owner, VoiceTaskViewModel task) =>
+        IsLoaded && owner.Tasks.Contains(task) && ReferenceEquals(ViewModel, owner);
+
+    private async Task<ContentDialogResult> ShowWhileCurrentAsync(
+        LiveCallViewModel owner, VoiceTaskViewModel task, ContentDialog dialog)
+    {
+        void CloseIfRemoved(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs change)
+        {
+            if (!IsCurrent(owner, task))
+                dialog.Hide();
+        }
+
+        owner.Tasks.CollectionChanged += CloseIfRemoved;
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        finally
+        {
+            owner.Tasks.CollectionChanged -= CloseIfRemoved;
+        }
+    }
+
+    private async Task<bool> ShowWorkersAsync(LiveCallViewModel owner, VoiceTaskViewModel task,
+        VoiceSubagentActivityViewModel activity, System.Collections.Generic.HashSet<string> focus, string? assignmentId)
+    {
+        if (activity.ConversationWorkers.Count == 0)
+            return false;
+
+        var children = new Dialogs.SubagentDetailsDialog(activity.ConversationWorkers, artifactData: owner.TaskData,
+            inspectionParentRunId: activity.ParentRunId, focusedWorkerIds: focus,
+            refreshOverview: activity.LoadConversationOverviewAsync, teamInspection: activity.Team != null, initialAssignment: assignmentId)
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme
+        };
+
+        try
+        {
+            return await ShowWhileCurrentAsync(owner, task, children) == ContentDialogResult.Primary;
+        }
+        finally
+        {
+            children.EndInspection();
+        }
     }
 }

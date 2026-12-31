@@ -21,18 +21,7 @@ public sealed record WorkflowGraphProjection(IReadOnlyList<WorkflowGraphNode> No
             var kind = node["kind"]?.ToString();
             if (string.IsNullOrWhiteSpace(kind)) kind = "Unknown";
             var fallback = arranged[id];
-            var title = node["label"]?.ToString();
-            if (string.IsNullOrWhiteSpace(title)) title = kind switch
-            {
-                "tool" => (node["function"] as JsonObject)?["name"]?.ToString(),
-                "decision" => node["prompt"]?.ToString(),
-                "device" => node["action"]?.ToString(),
-                "notification" => (node["title"] as JsonObject)?["literal"]?.ToString(),
-                "output" => "Return output",
-                "condition" => "Check condition",
-                _ => null
-            };
-            nodes.Add(new(id, string.IsNullOrWhiteSpace(title) ? char.ToUpperInvariant(kind[0]) + kind[1..] : title, kind,
+            nodes.Add(new(id, NodeTitle(node, kind), kind,
                 Coordinate(position?["x"], fallback.X),
                 Coordinate(position?["y"], fallback.Y),
                 WorkflowDraftEditor.Outcomes(node)));
@@ -48,6 +37,23 @@ public sealed record WorkflowGraphProjection(IReadOnlyList<WorkflowGraphNode> No
         }
 
         return new(nodes, edges);
+    }
+
+    private static string NodeTitle(JsonObject node, string kind)
+    {
+        var title = node["label"]?.ToString();
+        if (string.IsNullOrWhiteSpace(title)) title = kind switch
+        {
+            "tool" => (node["function"] as JsonObject)?["name"]?.ToString(),
+            "decision" => node["prompt"]?.ToString(),
+            "device" => node["action"]?.ToString(),
+            "notification" => (node["title"] as JsonObject)?["literal"]?.ToString(),
+            "output" => "Return output",
+            "condition" => "Check condition",
+            _ => null
+        };
+
+        return string.IsNullOrWhiteSpace(title) ? char.ToUpperInvariant(kind[0]) + kind[1..] : title;
     }
 
     private static double Coordinate(JsonNode? value, double fallback) =>

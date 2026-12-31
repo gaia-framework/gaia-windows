@@ -77,21 +77,13 @@ public sealed partial class ActivityPage
             if (lines.Distinct(StringComparer.Ordinal).Count() != lines.Length)
                 return Valid(error, "Give each milestone a distinct name.");
 
-            if (date.Date is { } chosen)
-            {
-                var local = chosen.Date.Add(clock.Time);
-                if (TimeZoneInfo.Local.IsInvalidTime(local) || TimeZoneInfo.Local.IsAmbiguousTime(local))
-                    return Valid(error, "This time is skipped or repeated when clocks change. Choose another time.");
-
-                target = new DateTimeOffset(local);
-                if (target <= vm.Now)
-                    return Valid(error, "Choose a future date and time.");
-            }
+            if (!TrySetTarget(date, clock, error, out target))
+                return false;
 
             return Valid(error, ActivityPlanEditor.ValidateLines(milestones.Text, 50));
         }
 
-        if (!await ShowAsync("New objective", panel, "Create objective", "Cancel", Validate))
+        if (!await ShowAsync("New objective", panel, "Create objective", CancelLabel, Validate))
             return;
 
         var lines = ActivityPlanEditor.Lines(milestones.Text);
@@ -101,6 +93,23 @@ public sealed partial class ActivityPage
 
         if (await ChangeAsync(reviewed, change))
             ShowLibrarySection(Objectives);
+    }
+
+    private bool TrySetTarget(CalendarDatePicker date, TimePicker clock, TextBlock error, out DateTimeOffset? target)
+    {
+        target = null;
+        if (date.Date is { } chosen)
+        {
+            var local = chosen.Date.Add(clock.Time);
+            if (TimeZoneInfo.Local.IsInvalidTime(local) || TimeZoneInfo.Local.IsAmbiguousTime(local))
+                return Valid(error, "This time is skipped or repeated when clocks change. Choose another time.");
+
+            target = new DateTimeOffset(local);
+            if (target <= vm.Now)
+                return Valid(error, "Choose a future date and time.");
+        }
+
+        return true;
     }
 
     private async void PlanNext(object sender, RoutedEventArgs args)
@@ -124,7 +133,7 @@ public sealed partial class ActivityPage
         bool Validate() => Valid(error, string.IsNullOrWhiteSpace(objective.Text)
             ? "Describe what GAIA should achieve." : ActivityPlanEditor.ValidateLines(milestones.Text, 16, true));
 
-        if (!await ShowAsync("Plan next steps", panel, "Create draft", "Cancel", Validate))
+        if (!await ShowAsync("Plan next steps", panel, "Create draft", CancelLabel, Validate))
             return;
 
         var lines = ActivityPlanEditor.Lines(milestones.Text);
@@ -161,7 +170,7 @@ public sealed partial class ActivityPage
     private async Task CreateDraftAsync(ActivityBriefing reviewed, ActivityChange change)
     {
         if (reviewed.State.Plan is { } existing && !await ShowAsync("Replace draft?",
-            Note($"Replace “{existing.Title}” in {reviewed.Destination.Label}? Unsent edits will be lost."), "Replace draft", "Cancel"))
+            Note($"Replace “{existing.Title}” in {reviewed.Destination.Label}? Unsent edits will be lost."), "Replace draft", CancelLabel))
             return;
 
         if (!await ChangeAsync(reviewed, change) || vm.Briefing is not { HasPlan: true } next)
@@ -177,7 +186,7 @@ public sealed partial class ActivityPage
     private async void DiscardBriefingDraft(object sender, RoutedEventArgs args)
     {
         if (vm.Briefing is { State.Plan: { } plan } reviewed &&
-            await ShowAsync("Discard draft?", Note($"Remove “{plan.Title}” and any unsent edits? Existing assignments stay in place."), "Discard", "Cancel"))
+            await ShowAsync("Discard draft?", Note($"Remove “{plan.Title}” and any unsent edits? Existing assignments stay in place."), "Discard", CancelLabel))
             await ChangeAsync(reviewed, ActivityChange.DiscardPlan(plan.Id));
     }
 

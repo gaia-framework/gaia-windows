@@ -6,8 +6,11 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class InsightGoalForm : UserControl
 {
+    public InsightGoalEditor Editor { get; }
+
     public InsightGoalForm(InsightGoalEditor editor, string destination)
     {
+        Editor = editor;
         InitializeComponent();
         DataContext = editor;
         Scope.Text = "Only in " + destination;

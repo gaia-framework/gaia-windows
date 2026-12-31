@@ -425,7 +425,7 @@ public partial class App : Application
 
             return (Time: stopwatch.Elapsed.TotalMilliseconds, Bytes: GC.GetAllocatedBytesForCurrentThread() - before);
         });
-        Log(FormattableString.Invariant($"{name}: {source.Length} UTF-16 chars, {count} blocks, {visible} initially realized, {first:F1} ms assignment to first layout, {scrollMs:F1} ms to last block, {parse.Time:F1} ms standalone parse and projection, {parse.Bytes} allocated bytes on parser thread"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{name}: {source.Length} UTF-16 chars, {count} blocks, {visible} initially realized, {first:F1} ms assignment to first layout, {scrollMs:F1} ms to last block, {parse.Time:F1} ms standalone parse and projection, {parse.Bytes} allocated bytes on parser thread"));
     }
 
     private async Task CheckStreamingAsync(string paragraph)
@@ -452,7 +452,7 @@ public partial class App : Application
         _renderer.IsStreaming = false;
         watch.Restart();
         await UntilAsync(() => Blocks.ItemsSourceView?.Count == 400 && Realized() > 0);
-        Log(FormattableString.Invariant($"16 live updates: {stream:F1} ms including pacing and coalescing; completion to formatted viewport {watch.Elapsed.TotalMilliseconds:F1} ms"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"16 live updates: {stream:F1} ms including pacing and coalescing; completion to formatted viewport {watch.Elapsed.TotalMilliseconds:F1} ms"));
 
         _renderer.Text = full + full;
         await Task.Yield();
@@ -506,7 +506,7 @@ public partial class App : Application
 
         _renderer.IsStreaming = false;
         await UntilAsync(() => Blocks.ItemsSourceView?.Count == paragraphs && Realized() > 0);
-        Log(FormattableString.Invariant($"{source.Length} chars in {updates} updates: {elapsed:F1} ms including pacing, {assign.Elapsed.TotalMilliseconds:F1} ms in Text setters, {previewRealized}/{previewBlocks} preview chunks realized, {watch.Elapsed.TotalMilliseconds:F1} ms to final viewport"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{source.Length} chars in {updates} updates: {elapsed:F1} ms including pacing, {assign.Elapsed.TotalMilliseconds:F1} ms in Text setters, {previewRealized}/{previewBlocks} preview chunks realized, {watch.Elapsed.TotalMilliseconds:F1} ms to final viewport"));
     }
 
     private async Task CheckRepeatedLoadsAsync()
@@ -539,7 +539,7 @@ public partial class App : Application
             }
         }
 
-        Log(FormattableString.Invariant($"{cycles} table load/clear cycles in {watch.Elapsed.TotalMilliseconds:F1} ms; private MiB after cycles 8/16/24: {string.Join("/", checkpoints)}"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{cycles} table load/clear cycles in {watch.Elapsed.TotalMilliseconds:F1} ms; private MiB after cycles 8/16/24: {string.Join("/", checkpoints)}"));
     }
 
     private IEnumerable<TextBlock> Texts() => Descendants<TextBlock>(_renderer);

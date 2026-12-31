@@ -16,7 +16,7 @@ public sealed class OAuthDesktopLoginService : IDisposable
     private readonly string? _launchScheme;
     private readonly DesktopServerSelection _selection;
     private readonly SemaphoreSlim _signInGate = new(1, 1);
-    private readonly object _activeSignInSync = new();
+    private readonly System.Threading.Lock _activeSignInSync = new();
     private CancellationTokenSource? _activeSignInCancellation;
     private bool _disposed;
 

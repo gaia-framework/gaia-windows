@@ -44,8 +44,15 @@ using System.Collections.Specialized;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages
 {
-    public partial class ChatPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
+    public sealed partial class ChatPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
     {
+        private const string ApproveDecision = "approve";
+        private const string DisconnectedStatus = "Disconnected";
+        private const string ImageType = "image";
+        private const string IntermediateTextType = "intermediate_text";
+        private const string ReasoningTextType = "reasoning_text";
+        private const string ToolInvocationType = "tool_invocation";
+
         private static readonly JsonSerializerOptions RealtimeJsonOptions = new()
         {
             PropertyNameCaseInsensitive = true,
@@ -96,7 +103,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private CancellationTokenSource? _realtimeDurationCts;
         private readonly HashSet<string> _realtimeUserTranscriptItemIds = new();
         private readonly Voice.RealtimePlayback _playback = new();
-        private string _realtimeCallStatus = "Disconnected";
+        private string _realtimeCallStatus = DisconnectedStatus;
         private string _realtimeCallDurationText = "00:00";
         private ObservableCollection<ChatMessageViewModel> _messages = [];
         private ObservableCollection<string> _attachedImages = [];
@@ -158,6 +165,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public RunInspectorViewModel? Inspector { get; }
 
+        public Code.ChatCodeViewModel? Coding { get; }
+
         public RunRenderTimings? RenderTimings => Inspector?.Timings;
 
         public bool CanInspectConversation => Inspector is { Valid: true, ConversationAvailable: true } &&
@@ -204,8 +213,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null,
             Gaia.Sdk.Runs.IRunsClient? inspectionClient = null,
             RunExperienceService? experience = null,
-            MailScheduleLookup? mailSchedules = null)
+            MailScheduleLookup? mailSchedules = null,
+            Code.ChatCodeViewModel? coding = null)
         {
+            Coding = coding;
             Inspector = inspectionClient != null && experience != null ? new(inspectionClient, experience) : null;
             Interactive = interactive;
             _mailSchedules = mailSchedules?.Bind();
@@ -250,25 +261,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 MailSchedules = mailSchedules
             };
             LiveCall.MessageUpdated += ApplyLiveTimelineMessage;
-            CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, async (sessionId, conversationId) =>
-            {
-                if (IsRealtimeCallActive || _isDisposed || conversationId != CurrentConversation?.Id)
-                    return;
-
-                await LiveCall.OpenHistoryAsync(sessionId, conversationId);
-                UpdateRealtimeCallBindings();
-            });
-            LiveCall.PropertyChanged += (_, change) =>
-            {
-                if (change.PropertyName is nameof(LiveCall.Enabled) or nameof(LiveCall.History))
-                    UpdateRealtimeCallBindings();
-
-                if (change.PropertyName is nameof(LiveCall.AcceptsText))
-                    OnPropertyChanged(nameof(ShowTextComposer));
-
-                if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !voiceEnding && LiveCall.Enabled)
-                    RealtimeCallStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
-            };
+            CallHistory = new(voiceSessionData, () => CurrentConversation?.Id, OpenCallHistoryAsync);
+            LiveCall.PropertyChanged += OnLiveCallChanged;
             _eventAggregator.ChatMessageReceived += OnChatMessageReceived;
             _runService.RunMetadataChanged += OnRunMetadataChanged;
             _eventAggregator.ChatUpdated += OnChatUpdated;
@@ -289,14 +283,35 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             RecordCommand = new AsyncRelayCommand(RecordAudio);
             AttachVideoCommand = new AsyncRelayCommand(() => AttachFilesAsync("video"));
             AttachAudioCommand = new AsyncRelayCommand(() => AttachFilesAsync("audio"));
-            AttachImageCommand = new AsyncRelayCommand(() => AttachFilesAsync("image"), () => true);
+            AttachImageCommand = new AsyncRelayCommand(() => AttachFilesAsync(ImageType), () => true);
             AttachImageFromClipboardCommand = new AsyncRelayCommand(AttachImageFromClipboard, () => true);
             EditChatCommand = new AsyncRelayCommand(EditChat, () => true);
             StartRealtimeCallCommand = new AsyncRelayCommand(StartRealtimeCallAsync, () => CanStartRealtimeCall);
             EndRealtimeCallCommand = new AsyncRelayCommand(EndRealtimeCallAsync, () => CanEndRealtimeCall);
             ApproveRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(
-                contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "approve"), CanApproveInline);
+                contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, ApproveDecision), CanApproveInline);
             RejectRealtimeToolApprovalCommand = new AsyncRelayCommand<MessageContentItem>(contentItem => ProcessInlineRealtimeToolApprovalDecisionAsync(contentItem, "reject"));
+        }
+
+        private async Task OpenCallHistoryAsync(string sessionId, string conversationId)
+        {
+            if (IsRealtimeCallActive || _isDisposed || conversationId != CurrentConversation?.Id)
+                return;
+
+            await LiveCall.OpenHistoryAsync(sessionId, conversationId);
+            UpdateRealtimeCallBindings();
+        }
+
+        private void OnLiveCallChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
+        {
+            if (change.PropertyName is nameof(LiveCall.Enabled) or nameof(LiveCall.History))
+                UpdateRealtimeCallBindings();
+
+            if (change.PropertyName is nameof(LiveCall.AcceptsText))
+                OnPropertyChanged(nameof(ShowTextComposer));
+
+            if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !voiceEnding && LiveCall.Enabled)
+                RealtimeCallStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
         }
 
         public void Dispose()
@@ -307,6 +322,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _isDisposed = true;
+            Coding?.Close();
             Inspector?.Dispose();
             _paintedLifetime.Cancel();
             _paintedLifetime.Dispose();
@@ -334,6 +350,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _ = StopGeneratingResponseAsync();
             _ = EndRealtimeCallAsync();
             LiveCall.MessageUpdated -= ApplyLiveTimelineMessage;
+            LiveCall.PropertyChanged -= OnLiveCallChanged;
             LiveCall.Dispose();
             CallHistory.Dispose();
             _realtimeAudioSession.Dispose();
@@ -398,7 +415,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ? "Check approval status"
             : _pausedRun?.Title ?? CompanionStatus?.PauseTitle;
 
-        public string SendActionLabel => UploadingClip ? "Cancel upload" : HasActiveRun ? "Stop response" : "Send message";
+        public string SendActionLabel
+        {
+            get
+            {
+                if (UploadingClip)
+                    return "Cancel upload";
+
+                if (HasActiveRun)
+                    return "Stop response";
+
+                return "Send message";
+            }
+        }
 
         public string RecordActionLabel => IsRecording ? "Stop dictation" : "Dictate message text";
 
@@ -438,13 +467,29 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             && !IsRealtimeCallActive && !IsRecording && !HasActiveRun && ComposerAvailable
             && string.IsNullOrWhiteSpace(UserInput) && AttachedImages.Count == 0 && SavedImageReferences.Count == 0;
 
-        public ActivityOrigin? GetDelegationOrigin() => CanDelegateInActivity
-            ? new(CurrentConversation.ProjectId, IsAssistantChat ? CurrentConversation.AssistantId : null)
-            : null;
+        public ActivityOrigin? GetDelegationOrigin()
+        {
+            if (CanDelegateInActivity)
+                return new(CurrentConversation.ProjectId, IsAssistantChat ? CurrentConversation.AssistantId : null);
 
-        public string IdentityName => IsAssistantChat
-            ? string.IsNullOrWhiteSpace(CurrentConversation.AssistantName) ? "Assistant" : CurrentConversation.AssistantName
-            : "GAIA";
+            return null;
+        }
+
+        public string IdentityName
+        {
+            get
+            {
+                if (IsAssistantChat)
+                {
+                    if (string.IsNullOrWhiteSpace(CurrentConversation.AssistantName))
+                        return "Assistant";
+
+                    return CurrentConversation.AssistantName;
+                }
+
+                return "GAIA";
+            }
+        }
 
         public string IdentityLabel => $"View {IdentityName}’s identity";
 
@@ -452,7 +497,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             get
             {
-                return _modelManagerService.SupportsInput(CurrentConversation?.Model ?? string.Empty, "image");
+                return _modelManagerService.SupportsInput(CurrentConversation?.Model ?? string.Empty, ImageType);
             }
         }
 
@@ -563,7 +608,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             OnPropertyChanged(nameof(CurrentCommand));
             OnPropertyChanged(nameof(SendActionLabel));
             (StopGeneratingResponseCommand as IRelayCommand)?.NotifyCanExecuteChanged();
-            _ = UpdateRealtimeCallBindingsAsync();
+            _ = DispatchRealtimeCallBindingsAsync();
         }
 
         public bool IsStreamingEnabled
@@ -620,7 +665,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             set => SetProperty(ref _realtimeCallDurationText, value);
         }
 
-        public bool IsRealtimeCallActive => RealtimeCallStatus != "Disconnected";
+        public bool IsRealtimeCallActive => RealtimeCallStatus != DisconnectedStatus;
 
         public bool ShowTextComposer => !IsRealtimeCallActive || SelectedVoiceModel?.IsLive != true
             || (LiveCall.Ready ? LiveCall.AcceptsText : SelectedVoiceModel.Capabilities.TextContext);
@@ -637,7 +682,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();
         }
 
-        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && !HasDiscussionDraft && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
+        // Live can publish Disconnected while its old transport is still being closed.
+        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && _realtimeVoiceCts == null &&
+            _realtimeVoiceSession == null && !HasDiscussionDraft && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
 
         public bool CanEndRealtimeCall => IsRealtimeCallActive;
 
@@ -645,7 +692,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public string RealtimeCallVoiceLabel => SelectedVoice?.Id ?? _userSettingsService.Get<string>(UserSettings.RealtimeVoice) ?? "marin";
 
-        public string RealtimeCallStatusSummary => IsRealtimeCallActive ? $"{RealtimeCallProviderLabel} · {RealtimeCallVoiceLabel} · {RealtimeCallStatus}" : LiveCall.Enabled ? "Call ended · recordings and task history available" : "Start a realtime voice call in this conversation.";
+        public string RealtimeCallStatusSummary
+        {
+            get
+            {
+                if (IsRealtimeCallActive)
+                    return $"{RealtimeCallProviderLabel} · {RealtimeCallVoiceLabel} · {RealtimeCallStatus}";
+
+                if (LiveCall.Enabled)
+                    return "Call ended · recordings and task history available";
+
+                return "Start a realtime voice call in this conversation.";
+            }
+        }
 
         public ObservableCollection<string> AttachedImages
         {
@@ -677,14 +736,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (!IsRecording)
                 {
-                    await _audioService.RecordAudio();
-                    if (cancellationToken.IsCancellationRequested || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
-                    {
-                        await DiscardDictationAsync();
-                        return;
-                    }
-
-                    IsRecording = true;
+                    await StartDictationAsync(conversation, cancellationToken);
 
                     return;
                 }
@@ -709,12 +761,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (OperationCanceledException)
             {
+                // Cancelled dictation leaves the composer unchanged.
             }
             catch (Exception ex)
             {
                 if (!_isDisposed && !cancellationToken.IsCancellationRequested)
                     _inAppNotificationService.Display(ex.Message);
             }
+        }
+
+        private async Task StartDictationAsync(ConversationViewModel conversation, CancellationToken cancellationToken)
+        {
+            await _audioService.RecordAudio();
+            if (cancellationToken.IsCancellationRequested || _isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+            {
+                await DiscardDictationAsync();
+                return;
+            }
+
+            IsRecording = true;
         }
 
         private void CancelDictation()
@@ -754,15 +819,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public void InitializeChat(ConversationDto conversation)
-        {
-            CurrentConversation = ConversationViewModel.FromDto(conversation);
-            RestoreComposerDraft(conversation.Id);
-            _userSessionService.SetActiveConversation(CurrentConversation.Id);
-            OnPropertyChanged(nameof(IsAssistantChat));
-            NotifyModelInputChanged();
-        }
-
         public Task InitializeInstantChat(PromptDto? promptDto = null, bool isolatedDraft = false, string? isolatedDraftId = null)
             => StartInstantChat(promptDto, isolatedDraft ? $"new:media:{isolatedDraftId ?? Guid.NewGuid().ToString("N")}" : "new:default");
 
@@ -792,6 +848,15 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             NotifyModelInputChanged();
 
             return Task.CompletedTask;
+        }
+
+        public void InitializeChat(ConversationDto conversation)
+        {
+            CurrentConversation = ConversationViewModel.FromDto(conversation);
+            RestoreComposerDraft(conversation.Id);
+            _userSessionService.SetActiveConversation(CurrentConversation.Id);
+            OnPropertyChanged(nameof(IsAssistantChat));
+            NotifyModelInputChanged();
         }
 
         public void InitializeChat(Assistant assistant)
@@ -898,6 +963,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (OperationCanceledException) when (recoveryCts.IsCancellationRequested)
             {
+                // The active conversation no longer needs the pending approval.
             }
             catch (Exception ex)
             {
@@ -907,14 +973,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    if (!ReferenceEquals(_conversationRecoveryCts, recoveryCts)) return;
-                    _conversationRecoveryCts = null;
-                    if (contextVersion == _approvalContextVersion && !_isDisposed && _conversationRecoveryOwnsTyping)
-                    {
-                        _conversationRecoveryOwnsTyping = false;
-                        IsTyping = false;
-                    }
+                    FinishConversationRecovery(recoveryCts, contextVersion);
                 });
+            }
+        }
+
+        private void FinishConversationRecovery(CancellationTokenSource recoveryCts, int contextVersion)
+        {
+            if (!ReferenceEquals(_conversationRecoveryCts, recoveryCts)) return;
+            _conversationRecoveryCts = null;
+            if (contextVersion == _approvalContextVersion && !_isDisposed && _conversationRecoveryOwnsTyping)
+            {
+                _conversationRecoveryOwnsTyping = false;
+                IsTyping = false;
             }
         }
 
@@ -924,7 +995,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 var result = await _dialogService.ShowDeleteDialogAsync(new DeleteConfirmationRequest("Clear displayed messages?", "Clear the messages currently displayed in this chat?", "Clear"));
 
-                if (result == true)
+                if (result)
                 {
                     Messages.Clear();
                 }
@@ -1003,7 +1074,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (e == UserSettings.RealtimeProvider || e == UserSettings.RealtimeVoice)
             {
-                _ = UpdateRealtimeCallBindingsAsync();
+                _ = DispatchRealtimeCallBindingsAsync();
             }
         }
 
@@ -1037,118 +1108,144 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!IsCurrentResponse(contextVersion, message.ChatId) || !AcceptRunResponse(chatResponseDto))
                     return;
 
-                if (chatResponseDto.SettledRunStatus is { } settledStatus)
-                {
-                    _pausedRun = null;
-                    RunPauseMessage = "";
-                    if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
-                    if (settledStatus == "completed" && chatResponseDto.RunId is { Length: > 0 } completedRun)
-                        _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == completedRun));
-
-                    if (_activeRunAssistantMessage != null)
-                    {
-                        _activeRunAssistantMessage.IsAwaitingResponse = false;
-                        _activeRunAssistantMessage.IsStreamingText = false;
-                        _activeRunAssistantMessage.IsIncomplete = settledStatus != "completed";
-                    }
-                    IsTyping = false;
-                    return;
-                }
-
-                if (chatResponseDto.Pause != null)
-                {
-                    PresentRunPause(chatResponseDto.Pause);
-                    return;
-                }
-
-                if (chatResponseDto.RunId is { } resumedId && _pausedRun?.RunId == resumedId)
-                {
-                    _pausedRun = null;
-                    RunPauseMessage = "";
-                    SetTyping(true, resuming: true);
-                }
-
-                if (chatResponseDto.Failure != null)
-                {
-                    PresentRunFailure(chatResponseDto.Failure);
-                    return;
-                }
-
-                if (chatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(chatResponseDto.RunId))
-                {
-                    var approvalMessage = CreateToolApprovalMessage(chatResponseDto.RunId, chatResponseDto.PendingApproval, chatResponseDto.LatestSequence);
-                    AddOrReplaceApprovalMessage(approvalMessage);
-                    return;
-                }
-
-                if (chatResponseDto.IsIntermediateMessageComplete)
-                {
-                    if (chatResponseDto.ReplaceContent)
-                    {
-                        ReplaceAssistantContent(content, chatResponseDto.RunId, chatResponseDto.LatestSequence);
-                        if (_activeRunAssistantMessage is { } answer)
-                            answer.ApplyPersistedMetadata(chatResponseDto, CanShowSources, VisibleSources);
-                        ObserveSummary();
-
-                        return;
-                    }
-
-                    foreach (var contentItem in content)
-                    {
-                        if (contentItem.Type == "reasoning_text" && !string.IsNullOrEmpty(contentItem.Text))
-                        {
-                            CompleteAssistantReasoningItem(contentItem.Text, contentItem.ContentItemId);
-                            continue;
-                        }
-
-                        if (contentItem.Type == "intermediate_text" && !string.IsNullOrEmpty(contentItem.Text))
-                        {
-                            SetAssistantContentText("intermediate_text", contentItem.Text, contentItem.ContentItemId);
-                            continue;
-                        }
-
-                        if (contentItem.Type == "text" && !string.IsNullOrEmpty(contentItem.Text))
-                        {
-                            SetAssistantContentText("text", contentItem.Text, contentItem.ContentItemId);
-                            continue;
-                        }
-
-                        if (contentItem.Type == "tool_invocation")
-                        {
-                            UpsertAssistantContentItem(contentItem, runId: chatResponseDto.RunId, sequence: chatResponseDto.LatestSequence);
-                            continue;
-                        }
-
-                        if (contentItem.Type is "image" or "audio" or "video" or "document" or "file")
-                        {
-                            UpsertAssistantContentItem(contentItem);
-                        }
-                    }
-                    if (_activeRunAssistantMessage is { } recovered && recovered.SourceRunId == chatResponseDto.RunId)
-                    {
-                        recovered.ApplyPersistedMetadata(chatResponseDto, CanShowSources, VisibleSources);
-                        ObserveSummary();
-                    }
-                    return;
-                }
-
-                foreach (var contentItem in content)
-                {
-                    if (string.IsNullOrEmpty(contentItem.Text)) continue;
-                    if (contentItem.Type == "text")
-                    {
-                        ApplyAssistantContentDelta("text", contentItem.Text ?? string.Empty, contentItem.ContentItemId);
-                    }
-                    else if (contentItem.Type == "intermediate_text")
-                    {
-                        ApplyAssistantContentDelta("intermediate_text", contentItem.Text ?? string.Empty, contentItem.ContentItemId, replace: !string.IsNullOrEmpty(contentItem.ContentItemId));
-                    }
-                    else if (contentItem.Type == "reasoning_text")
-                    {
-                        ApplyAssistantContentDelta("reasoning_text", contentItem.Text ?? string.Empty, contentItem.ContentItemId);
-                    }
-                }
+                ApplyChatResponse(chatResponseDto, content);
             });
+        }
+
+        private void ApplyChatResponse(ChatResponseDto chatResponseDto, List<MessageContentItem> content)
+        {
+            if (chatResponseDto.SettledRunStatus is { } settledStatus)
+            {
+                SettleChatResponse(chatResponseDto, settledStatus);
+                return;
+            }
+
+            if (chatResponseDto.Pause != null)
+            {
+                PresentRunPause(chatResponseDto.Pause);
+                return;
+            }
+
+            if (chatResponseDto.RunId is { } resumedId && _pausedRun?.RunId == resumedId)
+            {
+                _pausedRun = null;
+                RunPauseMessage = "";
+                SetTyping(true, resuming: true);
+            }
+
+            if (chatResponseDto.Failure != null)
+            {
+                PresentRunFailure(chatResponseDto.Failure);
+                return;
+            }
+
+            if (chatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(chatResponseDto.RunId))
+            {
+                var approvalMessage = CreateToolApprovalMessage(chatResponseDto.RunId, chatResponseDto.PendingApproval, chatResponseDto.LatestSequence);
+                AddOrReplaceApprovalMessage(approvalMessage);
+                return;
+            }
+
+            if (chatResponseDto.IsIntermediateMessageComplete)
+            {
+                ApplyCompletedResponse(chatResponseDto, content);
+                return;
+            }
+
+            ApplyResponseDeltas(content);
+        }
+
+        private void SettleChatResponse(ChatResponseDto chatResponseDto, string settledStatus)
+        {
+            _pausedRun = null;
+            RunPauseMessage = "";
+            if (_currentRunId == chatResponseDto.RunId) _currentRunId = null;
+            if (settledStatus == "completed" && chatResponseDto.RunId is { Length: > 0 } completedRun)
+                _ = AttachSavedAnswersAsync(Messages.Where(row => row.SourceRunId == completedRun));
+
+            if (_activeRunAssistantMessage != null)
+            {
+                _activeRunAssistantMessage.IsAwaitingResponse = false;
+                _activeRunAssistantMessage.IsStreamingText = false;
+                _activeRunAssistantMessage.IsIncomplete = settledStatus != "completed";
+            }
+            IsTyping = false;
+        }
+
+        private void ApplyCompletedResponse(ChatResponseDto chatResponseDto, List<MessageContentItem> content)
+        {
+            if (chatResponseDto.ReplaceContent)
+            {
+                ReplaceAssistantContent(content, chatResponseDto.RunId, chatResponseDto.LatestSequence);
+                if (_activeRunAssistantMessage is { } answer)
+                    answer.ApplyPersistedMetadata(chatResponseDto, CanShowSources, VisibleSources);
+                ObserveSummary();
+
+                return;
+            }
+
+            foreach (var contentItem in content)
+            {
+                ApplyResponseItem(contentItem, chatResponseDto);
+            }
+
+            if (_activeRunAssistantMessage is { } recovered && recovered.SourceRunId == chatResponseDto.RunId)
+            {
+                recovered.ApplyPersistedMetadata(chatResponseDto, CanShowSources, VisibleSources);
+                ObserveSummary();
+            }
+        }
+
+        private void ApplyResponseItem(MessageContentItem contentItem, ChatResponseDto chatResponseDto)
+        {
+            if (contentItem.Type == ReasoningTextType && !string.IsNullOrEmpty(contentItem.Text))
+            {
+                CompleteAssistantReasoningItem(contentItem.Text, contentItem.ContentItemId);
+                return;
+            }
+
+            if (contentItem.Type == IntermediateTextType && !string.IsNullOrEmpty(contentItem.Text))
+            {
+                SetAssistantContentText(IntermediateTextType, contentItem.Text, contentItem.ContentItemId);
+                return;
+            }
+
+            if (contentItem.Type == "text" && !string.IsNullOrEmpty(contentItem.Text))
+            {
+                SetAssistantContentText("text", contentItem.Text, contentItem.ContentItemId);
+                return;
+            }
+
+            if (contentItem.Type == ToolInvocationType)
+            {
+                UpsertAssistantContentItem(contentItem, runId: chatResponseDto.RunId, sequence: chatResponseDto.LatestSequence);
+                return;
+            }
+
+            if (contentItem.Type is ImageType or "audio" or "video" or "document" or "file")
+            {
+                UpsertAssistantContentItem(contentItem);
+            }
+        }
+
+        private void ApplyResponseDeltas(List<MessageContentItem> content)
+        {
+            foreach (var contentItem in content)
+            {
+                if (string.IsNullOrEmpty(contentItem.Text)) continue;
+                if (contentItem.Type == "text")
+                {
+                    ApplyAssistantContentDelta("text", contentItem.Text ?? string.Empty, contentItem.ContentItemId);
+                }
+                else if (contentItem.Type == IntermediateTextType)
+                {
+                    ApplyAssistantContentDelta(IntermediateTextType, contentItem.Text ?? string.Empty, contentItem.ContentItemId, replace: !string.IsNullOrEmpty(contentItem.ContentItemId));
+                }
+                else if (contentItem.Type == ReasoningTextType)
+                {
+                    ApplyAssistantContentDelta(ReasoningTextType, contentItem.Text ?? string.Empty, contentItem.ContentItemId);
+                }
+            }
         }
 
         private void ChatViewModel_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -1187,60 +1284,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (_realtimeVoiceSession is ILiveVoiceSession live)
             {
-                if (!LiveCall.AcceptsText)
-                {
-                    _inAppNotificationService.Display("Speak during this call. Your draft will be available when the call ends.");
-                    return;
-                }
-
-                if (HasPaintedArea)
-                {
-                    _inAppNotificationService.Display("End the voice call or clear the painted selection before sending.");
-                    return;
-                }
-                var draft = UserInput;
-                var submittedConversation = CurrentConversation?.Id;
-                var paths = AttachedImages.ToArray();
-                var saved = SavedImageReferences.ToArray();
-
-                try
-                {
-                    await LiveCall.Input.SendAsync(draft.Trim(), paths, saved.Select(image => image.MediaId!).ToArray());
-
-                    if (ReferenceEquals(live, _realtimeVoiceSession))
-                    {
-                        if (UserInput == draft)
-                            UserInput = string.Empty;
-
-                        foreach (var path in paths)
-                            AttachedImages.Remove(path);
-
-                        foreach (var image in saved)
-                            SavedImageReferences.Remove(image);
-
-                        NotifySavedImagesChanged();
-
-                        if (!string.IsNullOrWhiteSpace(submittedConversation))
-                            await RefreshLiveInputHistoryAsync(live, submittedConversation);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    _inAppNotificationService.Display(exception.Message);
-                }
+                await SendLiveInputAsync(live);
 
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(UserInput) && !AttachedImages.Any(IsClip))
-                return;
-
-            if (SavedImageReferences.Count > SavedImageLimit)
-            {
-                _inAppNotificationService.Display($"Select at most {SavedImageLimit} saved images before sending.");
-
-                return;
-            }
+            if (!CanSubmitDraft()) return;
 
             _userSessionService.ReportInteraction();
 
@@ -1250,77 +1299,161 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // while preferences load or change. A later opt-in applies to the next send.
             var consent = _expressiveConsent;
             var interactive = UseInteractive;
-            var message = UserInput;
-            var attachedImageUris = AttachedImages.ToList();
-            var savedImages = SavedImageReferences.ToList();
-            var videoOptions = VideoOptions;
-            var audioOptions = AudioOptions;
-            var fastMode = FastModeEnabled;
+            var codeTools = Coding?.ToolsFor(CurrentConversation) ?? [];
+            var draft = new OutgoingDraft(UserInput, AttachedImages.ToList(), SavedImageReferences.ToList());
+            var options = new SendOptions(VideoOptions, AudioOptions, FastModeEnabled, interactive, codeTools);
             var painted = PaintedArea;
-            ImageEditSelection? selection = null;
             if (painted != null)
             {
-                var conversation = CurrentConversation;
-                try
-                {
-                    selection = await PreparePaintedAreaAsync(painted, savedImages, attachedImageUris);
-                }
-                catch (Exception e)
-                {
-                    if (!_isDisposed) _inAppNotificationService.Display(e.Message);
-                    return;
-                }
-                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation) || !ReferenceEquals(painted, PaintedArea)
-                    || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages) || UserInput != message) return;
+                var selection = await PrepareDraftSelectionAsync(draft, painted);
+                if (selection == null) return;
+
+                draft = draft with { Selection = selection };
             }
 
             // A text send is independent of the voice call lifetime.
-            if (!await PrepareConversationAsync(message, CancellationToken.None) || !ReadyToReply())
+            if (!await PrepareConversationAsync(draft.Message, CancellationToken.None) || !ReadyToReply() || !ValidateSendOptions(options))
                 return;
 
-            if (videoOptions != VideoOptions)
-            {
-                _inAppNotificationService.Display("Video settings changed. Check the processing mode before sending again.");
-                return;
-            }
-
-            if (audioOptions != AudioOptions || fastMode != FastModeEnabled || interactive != UseInteractive)
-            {
-                _inAppNotificationService.Display("Model settings changed. Check them before sending again.");
-                return;
-            }
-
-            var retainUntilAccepted = InteractiveRequested || selection != null || attachedImageUris.Any(IsClip)
-                || (attachedImageUris.Count + savedImages.Count > 0 && InputLimits != null);
-            if (retainUntilAccepted && (MediaIssue != null || message != UserInput
-                || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
+            var retainUntilAccepted = RetainUntilAccepted(draft);
+            if (retainUntilAccepted && (MediaIssue != null || !MatchesDraft(draft))) return;
 
             var sendingConversation = CurrentConversation;
             var submittedDraftKey = sendingConversation?.Id ?? _composerDraftKey;
-            void ClearSubmittedDraft()
+            void ClearDraft() => ClearSubmittedDraft(draft, painted, retainUntilAccepted, sendingConversation, submittedDraftKey);
+
+            if (!retainUntilAccepted) ClearDraft();
+            CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
+                && !string.IsNullOrWhiteSpace(draft.Message);
+            await SendChatRequest(draft, options, !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearDraft));
+        }
+
+        private async Task SendLiveInputAsync(ILiveVoiceSession live)
+        {
+            if (!LiveCall.AcceptsText)
             {
-                if (retainUntilAccepted && (_isDisposed || !ReferenceEquals(CurrentConversation, sendingConversation)))
-                {
-                    if (submittedDraftKey != null)
-                        _composerDrafts?.RemoveAcceptedSelection(submittedDraftKey, message, attachedImageUris, savedImages, painted);
-                    return;
-                }
-                if (painted != null && (!ReferenceEquals(painted, PaintedArea) || message != UserInput
-                    || !savedImages.SequenceEqual(SavedImageReferences) || !attachedImageUris.SequenceEqual(AttachedImages))) return;
-                InteractiveRequested = false;
-                if (UserInput == message) UserInput = string.Empty;
-                foreach (var path in attachedImageUris) AttachedImages.Remove(path);
-                foreach (var image in savedImages) SavedImageReferences.Remove(image);
-                if (ReferenceEquals(painted, PaintedArea)) PaintedArea = null;
-                OnPropertyChanged(nameof(AttachedImages));
-                NotifySavedImagesChanged();
+                _inAppNotificationService.Display("Speak during this call. Your draft will be available when the call ends.");
+                return;
             }
 
-            if (!retainUntilAccepted) ClearSubmittedDraft();
-            CompanionDialogueEligible = consent != null && ReferenceEquals(consent, _expressiveConsent)
-                && !string.IsNullOrWhiteSpace(message);
-            await SendChatRequest(message, videoOptions, audioOptions, fastMode, interactive, attachedImageUris, savedImages, selection,
-                !retainUntilAccepted ? null : () => _dispatcherService.RunOnUIThreadAsync(ClearSubmittedDraft));
+            if (HasPaintedArea)
+            {
+                _inAppNotificationService.Display("End the voice call or clear the painted selection before sending.");
+                return;
+            }
+            var draft = UserInput;
+            var submittedConversation = CurrentConversation?.Id;
+            var paths = AttachedImages.ToArray();
+            var saved = SavedImageReferences.ToArray();
+
+            try
+            {
+                await LiveCall.Input.SendAsync(draft.Trim(), paths, saved.Select(image => image.MediaId!).ToArray());
+
+                if (!ReferenceEquals(live, _realtimeVoiceSession)) return;
+
+                if (UserInput == draft)
+                    UserInput = string.Empty;
+
+                foreach (var path in paths)
+                    AttachedImages.Remove(path);
+
+                foreach (var image in saved)
+                    SavedImageReferences.Remove(image);
+
+                NotifySavedImagesChanged();
+
+                if (!string.IsNullOrWhiteSpace(submittedConversation))
+                    await RefreshLiveInputHistoryAsync(live, submittedConversation);
+            }
+            catch (Exception exception)
+            {
+                _inAppNotificationService.Display(exception.Message);
+            }
+        }
+
+        private bool CanSubmitDraft()
+        {
+            if (string.IsNullOrWhiteSpace(UserInput) && !AttachedImages.Any(IsClip))
+                return false;
+
+            if (SavedImageReferences.Count > SavedImageLimit)
+            {
+                _inAppNotificationService.Display($"Select at most {SavedImageLimit} saved images before sending.");
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private bool RetainUntilAccepted(OutgoingDraft draft) =>
+            InteractiveRequested || draft.Selection != null || draft.Paths.Any(IsClip)
+            || (draft.Paths.Count + draft.Images.Count > 0 && InputLimits != null);
+
+        private sealed record OutgoingDraft(string Message, List<string> Paths, List<MessageContentItem> Images,
+            ImageEditSelection? Selection = null);
+
+        private sealed record SendOptions(VideoUnderstandingOptions? Video, AudioUnderstandingOptions? Audio, bool FastMode, bool Interactive, string[] CodeTools);
+
+        private bool MatchesDraft(OutgoingDraft draft) =>
+            draft.Message == UserInput && draft.Images.SequenceEqual(SavedImageReferences) && draft.Paths.SequenceEqual(AttachedImages);
+
+        private async Task<ImageEditSelection?> PrepareDraftSelectionAsync(OutgoingDraft draft, Models.Image.PaintedSelection painted)
+        {
+            var conversation = CurrentConversation;
+            ImageEditSelection selection;
+            try
+            {
+                selection = await PreparePaintedAreaAsync(painted, draft.Images, draft.Paths);
+            }
+            catch (Exception e)
+            {
+                if (!_isDisposed) _inAppNotificationService.Display(e.Message);
+                return null;
+            }
+
+            if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation) || !ReferenceEquals(painted, PaintedArea) || !MatchesDraft(draft))
+                return null;
+
+            return selection;
+        }
+
+        private bool ValidateSendOptions(SendOptions options)
+        {
+            if (options.Video != VideoOptions)
+            {
+                _inAppNotificationService.Display("Video settings changed. Check the processing mode before sending again.");
+                return false;
+            }
+
+            if (options.Audio != AudioOptions || options.FastMode != FastModeEnabled || options.Interactive != UseInteractive)
+            {
+                _inAppNotificationService.Display("Model settings changed. Check them before sending again.");
+                return false;
+            }
+
+            return true;
+        }
+
+        private void ClearSubmittedDraft(OutgoingDraft draft, Models.Image.PaintedSelection? painted, bool retainUntilAccepted,
+            ConversationViewModel? sendingConversation, string? submittedDraftKey)
+        {
+            if (retainUntilAccepted && (_isDisposed || !ReferenceEquals(CurrentConversation, sendingConversation)))
+            {
+                if (submittedDraftKey != null)
+                    _composerDrafts?.RemoveAcceptedSelection(submittedDraftKey, draft.Message, draft.Paths, draft.Images, painted);
+                return;
+            }
+
+            if (painted != null && (!ReferenceEquals(painted, PaintedArea) || !MatchesDraft(draft))) return;
+            InteractiveRequested = false;
+            if (UserInput == draft.Message) UserInput = string.Empty;
+            foreach (var path in draft.Paths) AttachedImages.Remove(path);
+            foreach (var image in draft.Images) SavedImageReferences.Remove(image);
+            if (ReferenceEquals(painted, PaintedArea)) PaintedArea = null;
+            OnPropertyChanged(nameof(AttachedImages));
+            NotifySavedImagesChanged();
         }
 
         private async Task StartRealtimeCallAsync()
@@ -1345,7 +1478,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await voiceCallCoordinator.AcquireAsync(this, () => CloseRealtimeVoiceSessionAsync("Another voice call started"), callToken);
 
                 await SetRealtimeCallStatusAsync("Connecting", lifetime);
-                await UpdateRealtimeCallBindingsAsync();
+                await DispatchRealtimeCallBindingsAsync();
                 callToken.ThrowIfCancellationRequested();
                 var prepared = await PrepareConversationAsync("Voice Call", callToken);
                 callToken.ThrowIfCancellationRequested();
@@ -1358,70 +1491,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                var selectedModel = SelectedVoiceModel;
-                var platform = selectedModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
-                _playback.Reset();
-                await SetRealtimeCallStatusAsync("Connecting", lifetime);
-                callToken.ThrowIfCancellationRequested();
-
-                var connected = selectedModel != null
-                    ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id, cancellationToken: callToken)
-                    : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id, callToken);
-
-                if (lifetime.IsCancellationRequested || voiceEnding || _isDisposed)
-                {
-                    await connected.DisposeAsync();
-
-                    if (ReferenceEquals(lifetime, _realtimeVoiceCts))
-                        await CloseRealtimeVoiceSessionAsync("Startup cancelled");
-
-                    return;
-                }
-
-                _realtimeVoiceSession = connected;
-                bool OwnsCall() => !callToken.IsCancellationRequested && !voiceEnding && ReferenceEquals(connected, _realtimeVoiceSession);
-
-                await _dispatcherService.RunOnUIThreadAsync(() =>
-                {
-                    if (OwnsCall())
-                        LiveCall.Begin(connected as ILiveVoiceSession,
-                            CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
-                                ? chat.Id : null, selectedModel);
-                });
-
-                if (!OwnsCall())
-                    return;
-
-                if (!connected.IsOpen)
-                {
-                    await SetRealtimeCallStatusAsync("Disconnected", lifetime);
-                    if (!OwnsCall())
-                        return;
-
-                    _inAppNotificationService.Display("Unable to open realtime voice connection.");
-                    await CloseRealtimeVoiceSessionAsync("Connection unavailable");
-
-                    return;
-                }
-
-                await SetRealtimeCallStatusAsync("Configuring", lifetime);
-                if (!OwnsCall())
-                    return;
-
-                var payload = await BuildRealtimeVoiceConfigurePayloadAsync(callToken);
-                if (!OwnsCall())
-                    return;
-
-                await connected.ConfigureAsync(payload, callToken);
-                if (!OwnsCall())
-                    return;
-
-                StartRealtimeCallTimer();
-
-                // Live socket/audio processing must not inherit the view's dispatcher context.
-                _ = connected is ILiveVoiceSession
-                    ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, callToken), callToken)
-                    : ReceiveRealtimeVoiceLoopAsync(connected, callToken);
+                await ConnectChatVoiceAsync(lifetime, callToken);
             }
             catch (OperationCanceledException) when (callToken.IsCancellationRequested)
             {
@@ -1437,9 +1507,86 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 Interlocked.Exchange(ref _composerOperationActive, 0);
                 NotifyComposerAvailability();
-                await UpdateRealtimeCallBindingsAsync();
+                await DispatchRealtimeCallBindingsAsync();
             }
         }
+
+        private async Task ConnectChatVoiceAsync(CancellationTokenSource lifetime, CancellationToken callToken)
+        {
+            var selectedModel = SelectedVoiceModel;
+            var platform = selectedModel?.Provider ?? _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? "openai";
+            _playback.Reset();
+            await SetRealtimeCallStatusAsync("Connecting", lifetime);
+            callToken.ThrowIfCancellationRequested();
+
+            var connected = selectedModel != null
+                ? await _realtimeVoiceSessionService.ConnectVoiceAsync(selectedModel, CurrentConversation.Id!, cancellationToken: callToken)
+                : await _realtimeVoiceSessionService.ConnectAsync(platform, CurrentConversation.Id!, callToken);
+
+            if (lifetime.IsCancellationRequested || voiceEnding || _isDisposed)
+            {
+                await connected.DisposeAsync();
+
+                if (ReferenceEquals(lifetime, _realtimeVoiceCts))
+                    await CloseRealtimeVoiceSessionAsync("Startup cancelled");
+
+                return;
+            }
+
+            _realtimeVoiceSession = connected;
+            await StartConnectedVoiceAsync(connected, selectedModel, lifetime, callToken);
+        }
+
+        private async Task StartConnectedVoiceAsync(IRealtimeVoiceSession connected, Gaia.Sdk.Contracts.Dto.Voice.VoiceModelDto? selectedModel,
+            CancellationTokenSource lifetime, CancellationToken callToken)
+        {
+            bool OwnsCall() => !callToken.IsCancellationRequested && !voiceEnding && ReferenceEquals(connected, _realtimeVoiceSession);
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (OwnsCall())
+                    LiveCall.Begin(connected as ILiveVoiceSession,
+                        InsightConversationId(), selectedModel);
+            });
+
+            if (!OwnsCall())
+                return;
+
+            if (!connected.IsOpen)
+            {
+                await SetRealtimeCallStatusAsync(DisconnectedStatus, lifetime);
+                if (!OwnsCall())
+                    return;
+
+                _inAppNotificationService.Display("Unable to open realtime voice connection.");
+                await CloseRealtimeVoiceSessionAsync("Connection unavailable");
+
+                return;
+            }
+
+            await SetRealtimeCallStatusAsync("Configuring", lifetime);
+            if (!OwnsCall())
+                return;
+
+            var payload = await BuildRealtimeVoiceConfigurePayloadAsync(callToken);
+            if (!OwnsCall())
+                return;
+
+            await connected.ConfigureAsync(payload, callToken);
+            if (!OwnsCall())
+                return;
+
+            StartRealtimeCallTimer();
+
+            // Live socket/audio processing must not inherit the view's dispatcher context.
+            _ = connected is ILiveVoiceSession
+                ? Task.Run(() => ReceiveRealtimeVoiceLoopAsync(connected, callToken), callToken)
+                : ReceiveRealtimeVoiceLoopAsync(connected, callToken);
+        }
+
+        private string? InsightConversationId() =>
+            CurrentConversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } chat && string.IsNullOrEmpty(chat.AssistantId)
+                ? chat.Id : null;
 
         private async Task EndRealtimeCallAsync()
         {
@@ -1496,48 +1643,71 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
                     {
-                        await CloseRealtimeVoiceSessionAsync("Server closed realtime voice call");
+                        await CloseRealtimeVoiceSessionAsync("Server closed realtime voice call", session);
 
                         return;
                     }
 
-                    if (message.LiveEvent is { } liveEvent && LiveCall.Enabled)
-                    {
-                        await ApplyLiveEventAsync(liveEvent);
-                    }
-                    else if (message.Kind == RealtimeVoiceSessionMessageKind.Text && message.Text != null)
-                    {
-                        await HandleRealtimeVoiceTextMessageAsync(message.Text);
-                    }
-                    else if (message.Kind == RealtimeVoiceSessionMessageKind.Binary && message.Binary != null)
-                    {
-                        _loggerService.Debug($"Received realtime binary payload ({message.Binary.Length} bytes).");
-                    }
+                    await HandleVoiceFrameAsync(session, message);
                 }
 
                 // A terminal Live event can end the logical session before a socket Close frame.
                 // Only the owning receive loop may release its audio, timer and call lease.
                 if (ReferenceEquals(session, _realtimeVoiceSession) && !cancellationToken.IsCancellationRequested)
-                    await CloseRealtimeVoiceSessionAsync("Server ended the voice session");
+                    await CloseRealtimeVoiceSessionAsync("Server ended the voice session", session);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
             {
-            }
-            catch (ObjectDisposedException)
-            {
+                // Live can stop its own receive after a device failure, without a page hangup.
+                if (!voiceEnding && !_isDisposed && !cancellationToken.IsCancellationRequested)
+                    await CloseRealtimeVoiceSessionAsync("Realtime transport stopped", session);
             }
             catch (Exception ex)
             {
-                if (!ReferenceEquals(session, _realtimeVoiceSession) || cancellationToken.IsCancellationRequested)
-                    return;
+                await HandleVoiceReceiveFailureAsync(session, ex, cancellationToken);
+            }
+        }
 
-                _loggerService.Error(ex, "Realtime voice receive loop failed.");
+        private async Task HandleVoiceReceiveFailureAsync(IRealtimeVoiceSession session, Exception error, CancellationToken cancellationToken)
+        {
+            bool StillActive() => ReferenceEquals(session, _realtimeVoiceSession)
+                && !cancellationToken.IsCancellationRequested && !voiceEnding && !_isDisposed;
 
-                if (session is ILiveVoiceSession)
-                    await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.ReportFailure(ex.Message));
+            if (!StillActive())
+                return;
 
-                _inAppNotificationService.Display($"Voice call disconnected: {ex.Message}");
-                await CloseRealtimeVoiceSessionAsync("Realtime receive loop failed");
+            _loggerService.Error(error, "Realtime voice receive loop failed.");
+
+            if (session is ILiveVoiceSession)
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (StillActive())
+                        LiveCall.ReportFailure(error.Message);
+                });
+            }
+
+            // Another call may have taken over while the dispatcher was busy.
+            if (!StillActive())
+                return;
+
+            _inAppNotificationService.Display($"Voice call disconnected: {error.Message}");
+            await CloseRealtimeVoiceSessionAsync("Realtime receive loop failed", session);
+        }
+
+        private async Task HandleVoiceFrameAsync(IRealtimeVoiceSession session, RealtimeVoiceSessionMessage message)
+        {
+            if (message.LiveEvent is { } liveEvent && LiveCall.Enabled)
+            {
+                await ApplyLiveEventAsync(liveEvent);
+            }
+            else if (message.Kind == RealtimeVoiceSessionMessageKind.Text && message.Text != null)
+            {
+                await HandleRealtimeVoiceTextMessageAsync(message.Text, session);
+            }
+            else if (message.Kind == RealtimeVoiceSessionMessageKind.Binary && message.Binary != null)
+            {
+                _loggerService.Debug($"Received realtime binary payload ({message.Binary.Length} bytes).");
             }
         }
 
@@ -1555,7 +1725,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await _realtimeAudioSession.StartRecordingAsync();
         }
 
-        private async Task HandleRealtimeVoiceTextMessageAsync(string data)
+        private async Task HandleRealtimeVoiceTextMessageAsync(string data, IRealtimeVoiceSession session)
         {
             JsonElement jsonData;
 
@@ -1593,6 +1763,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (!accepted)
                 return;
 
+            await DispatchRealtimeVoiceMessageAsync(type, jsonData, session);
+        }
+
+        private async Task DispatchRealtimeVoiceMessageAsync(string? type, JsonElement jsonData, IRealtimeVoiceSession session)
+        {
             switch (type)
             {
                 case "realtime.configured":
@@ -1613,10 +1788,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await ApplyRealtimeContentItemUpdatedAsync(jsonData);
                     break;
                 case "conversation.entry.completed":
-                    await ApplyRealtimeCompletedMessageAsync(jsonData);
-                    break;
                 case "conversation.message.persisted":
-                    await ApplyRealtimePersistedMessageAsync(jsonData);
+                    await ApplyRealtimeCompletedMessageAsync(jsonData);
                     break;
                 case "response.output_audio.delta":
                     if (jsonData.TryGetProperty("delta", out var audioDelta) && audioDelta.ValueKind == JsonValueKind.String)
@@ -1637,14 +1810,27 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 case "conversation.item.input_audio_transcription.completed":
                     await ApplyRealtimeUserTranscriptCompletedAsync(jsonData);
                     break;
-                case "error" when RealtimeCallStatus == "Configuring" && !voiceEnding && _realtimeVoiceSession is { } session:
-                    _inAppNotificationService.Display(RealtimeSetupFailure.Describe(jsonData));
-                    await CloseRealtimeVoiceSessionAsync("Realtime setup failed", session);
-                    break;
                 case "error":
-                    _inAppNotificationService.Display(GetRealtimeErrorMessage(jsonData));
+                    await HandleRealtimeVoiceErrorAsync(jsonData, session);
                     break;
             }
+        }
+
+        internal async Task HandleRealtimeVoiceErrorAsync(JsonElement error, IRealtimeVoiceSession owner)
+        {
+            // A transfer can start after the receive loop accepted this message.
+            var configuring = RealtimeCallStatus == "Configuring";
+            if (voiceEnding || !ReferenceEquals(owner, _realtimeVoiceSession))
+                return;
+
+            if (configuring)
+            {
+                _inAppNotificationService.Display(RealtimeSetupFailure.Describe(error));
+                await CloseRealtimeVoiceSessionAsync("Realtime setup failed", owner);
+                return;
+            }
+
+            _inAppNotificationService.Display(GetRealtimeErrorMessage(error));
         }
 
         private async Task ApplyRealtimeUserTranscriptCompletedAsync(JsonElement jsonData)
@@ -1713,14 +1899,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (!string.Equals(role, "assistant", StringComparison.Ordinal) || !IsStreamingEnabled)
+            if (!string.Equals(role, AssistantRole, StringComparison.Ordinal) || !IsStreamingEnabled)
             {
                 return;
             }
 
-            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), "intermediate_text", StringComparison.Ordinal) ? "intermediate_text" : "text";
+            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), IntermediateTextType, StringComparison.Ordinal) ? IntermediateTextType : "text";
 
-            if (string.Equals(contentType, "intermediate_text", StringComparison.Ordinal) && metadata.ContentItemId?.StartsWith("subagent_update_", StringComparison.Ordinal) != true && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            if (string.Equals(contentType, IntermediateTextType, StringComparison.Ordinal) && metadata.ContentItemId?.StartsWith("subagent_update_", StringComparison.Ordinal) != true && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             {
                 return;
             }
@@ -1767,7 +1953,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                if (string.Equals(role, "assistant", StringComparison.Ordinal))
+                if (string.Equals(role, AssistantRole, StringComparison.Ordinal))
                 {
                     SetAssistantContentText("text", text, metadata.ContentItemId, metadata);
                     MessageAdded?.Invoke(this, EventArgs.Empty);
@@ -1805,7 +1991,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (!string.Equals(role, "assistant", StringComparison.Ordinal) || !jsonData.TryGetProperty("contentItem", out var contentItemProperty) || contentItemProperty.ValueKind != JsonValueKind.Object)
+            if (!string.Equals(role, AssistantRole, StringComparison.Ordinal) || !jsonData.TryGetProperty("contentItem", out var contentItemProperty) || contentItemProperty.ValueKind != JsonValueKind.Object)
             {
                 return;
             }
@@ -1824,14 +2010,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             contentItem.ContentItemId ??= metadata.ContentItemId;
 
-            if (string.Equals(contentItem.Type, "intermediate_text", StringComparison.Ordinal) && !contentItem.IsSubagentProgressUpdate && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            if (string.Equals(contentItem.Type, IntermediateTextType, StringComparison.Ordinal) && !contentItem.IsSubagentProgressUpdate && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             {
                 return;
             }
 
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                if (string.Equals(contentItem.Type, "text", StringComparison.Ordinal) || string.Equals(contentItem.Type, "intermediate_text", StringComparison.Ordinal) || string.Equals(contentItem.Type, "reasoning_text", StringComparison.Ordinal))
+                if (string.Equals(contentItem.Type, "text", StringComparison.Ordinal) || string.Equals(contentItem.Type, IntermediateTextType, StringComparison.Ordinal) || string.Equals(contentItem.Type, ReasoningTextType, StringComparison.Ordinal))
                 {
                     SetAssistantContentText(contentItem.Type, contentItem.Text ?? string.Empty, contentItem.ContentItemId, metadata);
                 }
@@ -1855,9 +2041,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var metadata = GetRealtimeTimelineMetadata(jsonData);
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                foreach (var contentItem in contentItems.Where(item => item.Type == "intermediate_text" && !string.IsNullOrWhiteSpace(item.Text)))
+                foreach (var contentItem in contentItems.Where(item => item.Type == IntermediateTextType && !string.IsNullOrWhiteSpace(item.Text)))
                 {
-                    SetAssistantContentText("intermediate_text", contentItem.Text!, contentItem.ContentItemId, metadata);
+                    SetAssistantContentText(IntermediateTextType, contentItem.Text!, contentItem.ContentItemId, metadata);
                 }
 
                 MessageAdded?.Invoke(this, EventArgs.Empty);
@@ -1892,28 +2078,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         }
 
         private async Task ApplyRealtimeCompletedMessageAsync(JsonElement jsonData)
-        {
-            if (!jsonData.TryGetProperty("message", out var messageProperty) || messageProperty.ValueKind != JsonValueKind.Object)
-            {
-                return;
-            }
-
-            var message = JsonSerializer.Deserialize<ChatMessageDto>(messageProperty.GetRawText(), RealtimeJsonOptions);
-
-            if (message?.Content == null)
-            {
-                return;
-            }
-
-            var metadata = GetRealtimeTimelineMetadata(jsonData);
-            await _dispatcherService.RunOnUIThreadAsync(() =>
-            {
-                CompleteRealtimeMessage(message, metadata);
-                MessageAdded?.Invoke(this, EventArgs.Empty);
-            });
-        }
-
-        private async Task ApplyRealtimePersistedMessageAsync(JsonElement jsonData)
         {
             if (!jsonData.TryGetProperty("message", out var messageProperty) || messageProperty.ValueKind != JsonValueKind.Object)
             {
@@ -1978,7 +2142,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             targetMessage.IsTransientRunMessage = false;
             ObserveSummary();
 
-            if (string.Equals(targetMessage.Role, "assistant", StringComparison.Ordinal))
+            if (string.Equals(targetMessage.Role, AssistantRole, StringComparison.Ordinal))
             {
                 SetActiveRunAssistantMessage(null);
             }
@@ -2013,23 +2177,28 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var reported = false;
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    // End/new Start may complete while this dispatcher work is queued.
-                    if (!ReferenceEquals(session, _realtimeVoiceSession) || !ReferenceEquals(lifetime, _realtimeVoiceCts) || voiceEnding || _isDisposed)
-                        return;
-
-                    _voiceDiagnostics.Report(VoiceFailureComponent.CaptureSend, ex);
-
-                    if (session is ILiveVoiceSession)
-                        LiveCall.ReportFailure("The microphone connection failed. The call has ended.");
-                    else
-                        _loggerService.Warn($"Failed to send realtime audio chunk: {ex.Message}");
-
-                    reported = true;
+                    reported = ReportCaptureFailure(session, lifetime, ex);
                 });
 
                 if (reported && session is ILiveVoiceSession)
                     await CloseRealtimeVoiceSessionAsync("capture_send_failed", session);
             }
+        }
+
+        private bool ReportCaptureFailure(IRealtimeVoiceSession session, CancellationTokenSource? lifetime, Exception ex)
+        {
+            // End/new Start may complete while this dispatcher work is queued.
+            if (!ReferenceEquals(session, _realtimeVoiceSession) || !ReferenceEquals(lifetime, _realtimeVoiceCts) || voiceEnding || _isDisposed)
+                return false;
+
+            _voiceDiagnostics.Report(VoiceFailureComponent.CaptureSend, ex);
+
+            if (session is ILiveVoiceSession)
+                LiveCall.ReportFailure("The microphone connection failed. The call has ended.");
+            else
+                _loggerService.Warn($"Failed to send realtime audio chunk: {ex.Message}");
+
+            return true;
         }
 
         private async Task CloseRealtimeVoiceSessionAsync(string reason, IRealtimeVoiceSession? expectedSession = null)
@@ -2065,53 +2234,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 {
                     if (session != null)
                     {
-                        try
-                        {
-                            if (session is ILiveVoiceSession)
-                            {
-                                using var reportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-
-                                try
-                                {
-                                    // Snapshot/enqueue progress before stopping RTC tracks; stop locally
-                                    // before waiting for any remote write or final-report deadline.
-                                    var report = LiveCall.ReportFinalPlaybackAsync(reportTimeout.Token);
-                                    LiveCall.StopAudio();
-                                    await report.WaitAsync(reportTimeout.Token);
-                                }
-                                catch (Exception exception)
-                                {
-                                    if (OwnsCapturedCall())
-                                    {
-                                        LiveCall.StopAudio();
-                                        _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
-                                    }
-                                }
-                            }
-
-                            // A failed best-effort report must not spend the End/Close budget.
-                            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                            await session.CloseAsync(reason, timeout.Token);
-                        }
-                        catch
-                        { /* Local stop and disposal must finish even if remote close is uncertain. */
-                        }
-                        finally
-                        {
-                            cts?.Cancel();
-
-                            try
-                            {
-                                await session.DisposeAsync();
-                            }
-                            catch (Exception exception)
-                            {
-                                cleanupFailure = exception;
-
-                                if (OwnsCapturedCall())
-                                    _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
-                            }
-                        }
+                        cleanupFailure = await CloseCapturedCallAsync(session, cts, reason, OwnsCapturedCall);
                     }
                 }
                 finally
@@ -2124,20 +2247,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         _realtimeVoiceCts = null;
                         await _dispatcherService.RunOnUIThreadAsync(() =>
                         {
-                            // A new call may be installed while this terminal update waits for the UI.
-                            if (_realtimeVoiceSession != null || _realtimeVoiceCts != null)
-                                return;
-
-                            if (cleanupFailure != null && session is ILiveVoiceSession)
-                                LiveCall.ReportFailure("The call ended, but local cleanup could not complete.");
-                            else if (LiveCall.Enabled)
-                                LiveCall.StopAudio();
-
-                            RealtimeCallStatus = "Disconnected";
-                            RealtimeCallDurationText = "00:00";
-                            voiceEnding = false;
-                            voiceCallCoordinator?.Release(this);
-                            UpdateRealtimeCallBindings();
+                            ResetClosedCall(session, cleanupFailure);
                         });
                     }
                 }
@@ -2146,6 +2256,82 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 voiceCloseGate.Release();
             }
+        }
+
+        private async Task<Exception?> CloseCapturedCallAsync(IRealtimeVoiceSession session, CancellationTokenSource? cts,
+            string reason, Func<bool> ownsCapturedCall)
+        {
+            Exception? cleanupFailure = null;
+            try
+            {
+                if (session is ILiveVoiceSession)
+                    await ReportFinalPlaybackAsync(ownsCapturedCall);
+
+                // A failed best-effort report must not spend the End/Close budget.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                await session.CloseAsync(reason, timeout.Token);
+            }
+            catch
+            { /* Local stop and disposal must finish even if remote close is uncertain. */
+            }
+            finally
+            {
+                cts?.Cancel();
+
+                try
+                {
+                    await session.DisposeAsync();
+                }
+                catch (Exception exception)
+                {
+                    cleanupFailure = exception;
+
+                    if (ownsCapturedCall())
+                        _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
+                }
+            }
+
+            return cleanupFailure;
+        }
+
+        private async Task ReportFinalPlaybackAsync(Func<bool> ownsCapturedCall)
+        {
+            using var reportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+
+            try
+            {
+                // Snapshot/enqueue progress before stopping RTC tracks; stop locally
+                // before waiting for any remote write or final-report deadline.
+                var report = LiveCall.ReportFinalPlaybackAsync(reportTimeout.Token);
+                LiveCall.StopAudio();
+                await report.WaitAsync(reportTimeout.Token);
+            }
+            catch (Exception exception)
+            {
+                if (ownsCapturedCall())
+                {
+                    LiveCall.StopAudio();
+                    _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
+                }
+            }
+        }
+
+        private void ResetClosedCall(IRealtimeVoiceSession? session, Exception? cleanupFailure)
+        {
+            // A new call may be installed while this terminal update waits for the UI.
+            if (_realtimeVoiceSession != null || _realtimeVoiceCts != null)
+                return;
+
+            if (cleanupFailure != null && session is ILiveVoiceSession)
+                LiveCall.ReportFailure("The call ended, but local cleanup could not complete.");
+            else if (LiveCall.Enabled)
+                LiveCall.StopAudio();
+
+            RealtimeCallStatus = DisconnectedStatus;
+            RealtimeCallDurationText = "00:00";
+            voiceEnding = false;
+            voiceCallCoordinator?.Release(this);
+            UpdateRealtimeCallBindings();
         }
 
         private void StartRealtimeCallTimer()
@@ -2200,7 +2386,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             });
         }
 
-        private Task UpdateRealtimeCallBindingsAsync()
+        private Task DispatchRealtimeCallBindingsAsync()
         {
             return _dispatcherService.RunOnUIThreadAsync(UpdateRealtimeCallBindings);
         }
@@ -2256,19 +2442,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var title = string.IsNullOrWhiteSpace(message) ? "New Chat" : message[..Math.Min(message.Length, 30)];
             if (conversation.Id != null)
             {
-                if (conversation.ProjectId != null && conversation.Title == "New chat"
-                    && conversation.LatestMessageSequence.GetValueOrDefault() == 0 && Messages.Count == 0)
-                {
-                    var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = conversation.Id, Title = title });
-                    if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
-                        return false;
-
-                    if (updated)
-                        conversation.Title = title;
-                    else
-                        _inAppNotificationService.Display("The chat title could not be updated.");
-                }
-                return true;
+                return await PrepareExistingConversationAsync(conversation, title);
             }
 
             if (string.IsNullOrWhiteSpace(conversation.Instructions))
@@ -2296,6 +2470,28 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Delegation = conversation.Delegation
             });
 
+            return AcceptNewConversation(conversation, newConversation, discussion);
+        }
+
+        private async Task<bool> PrepareExistingConversationAsync(ConversationViewModel conversation, string title)
+        {
+            if (conversation.ProjectId != null && conversation.Title == "New chat"
+                && conversation.LatestMessageSequence.GetValueOrDefault() == 0 && Messages.Count == 0)
+            {
+                var updated = await _conversationService.UpdateConversationAsync(new UpdateConversationParams { Id = conversation.Id!, Title = title });
+                if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
+                    return false;
+
+                if (updated)
+                    conversation.Title = title;
+                else
+                    _inAppNotificationService.Display("The chat title could not be updated.");
+            }
+            return true;
+        }
+
+        private bool AcceptNewConversation(ConversationViewModel conversation, Conversation? newConversation, Insights.InsightDiscussion? discussion)
+        {
             if (_isDisposed || !ReferenceEquals(conversation, CurrentConversation))
                 return false;
 
@@ -2313,6 +2509,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             conversation.Id = newConversation.Id;
             conversation.UpdateFromDto(ConversationDto.FromConversation(newConversation));
+            Coding?.BindSavedConversation(conversation);
             OnPropertyChanged(nameof(CanInspectConversation));
             OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
@@ -2439,10 +2636,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return await _mediaService.GetAsync(mediaId, CancellationToken.None);
         }
 
-        private async Task SendChatRequest(string message, VideoUnderstandingOptions? videoOptions,
-            AudioUnderstandingOptions? audioOptions, bool fastMode, bool interactive,
-            List<string>? imageUris = null, List<MessageContentItem>? savedImages = null,
-            ImageEditSelection? selection = null, Func<Task>? onAccepted = null)
+        private async Task SendChatRequest(OutgoingDraft draft, SendOptions options, Func<Task>? onAccepted)
         {
             var conversationId = CurrentConversation.Id;
 
@@ -2455,19 +2649,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             IsTyping = true;
 
-            var userMessageViewModel = CreateNewUserMessage(message, imageUris);
-
-            if (selection != null && savedImages != null)
-            {
-                // The source comes first and remaining saved references keep their composer order.
-                for (int i = 0; i < savedImages.Count; i++)
-                    userMessageViewModel.Content.Insert(i + 1, savedImages[i]);
-            }
-            else
-            {
-                foreach (var image in savedImages ?? [])
-                    userMessageViewModel.Content.Add(image);
-            }
+            var userMessageViewModel = CreateSubmittedMessage(draft);
 
             _currentRunId = null;
             Messages.Add(userMessageViewModel);
@@ -2478,8 +2660,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             SetActiveRunAssistantMessage(assistantMessageViewModel);
             newMessageIndex = Messages.IndexOf(assistantMessageViewModel);
 
-            var isWaitingForApproval = false;
             var accepted = false;
+            async Task ConfirmAcceptedAsync(Func<Task> callback)
+            {
+                accepted = true;
+                await callback();
+            }
             var completedWithAssistantMessage = false;
             DefaultChatRequest? placementRequest = null;
             ComputerChatTarget? placementTarget = null;
@@ -2495,90 +2681,26 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
-                    nativeRequest.Interactive = interactive && UseInteractive;
-                    nativeRequest.ImageEditSelection = selection;
-                    nativeRequest.VideoUnderstanding = videoOptions;
-                    nativeRequest.AudioUnderstanding = audioOptions;
-                    nativeRequest.FastMode = fastMode;
-                    upload = BeginClipUpload(nativeRequest, imageUris);
-                    if (onAccepted != null) nativeRequest.OnRunAccepted = async () =>
-                    {
-                        accepted = true;
-                        await onAccepted();
-                    };
-                    if (_computerTarget is { } target && (target.ConversationId is null || target.ConversationId == conversationId))
-                    {
-                        nativeRequest.ComputerId = target.ComputerId;
-                        nativeRequest.WorkspaceIds = target.WorkspaceId is { } workspace ? [workspace] : null;
-                        placementRequest = nativeRequest;
-                        placementTarget = _computerTarget = target with { ConversationId = conversationId };
-                    }
-                    nativeRequest.SuppressClientTools = IsAssistantChat || _modelManagerService.FindModel(model)?.SupportsConversationalImageEditing == true;
-                    nativeRequest.SuppressImageEditing = _modelManagerService.FindModel(model)?.SupportsTools != true || _editingCapabilities?.Enabled != true || _imageDiscoveryFailed;
+                    nativeRequest.Interactive = options.Interactive && UseInteractive;
+                    nativeRequest.ImageEditSelection = draft.Selection;
+                    nativeRequest.VideoUnderstanding = options.Video;
+                    nativeRequest.AudioUnderstanding = options.Audio;
+                    nativeRequest.FastMode = options.FastMode;
+                    upload = BeginClipUpload(nativeRequest, draft.Paths);
+                    if (onAccepted != null)
+                        nativeRequest.OnRunAccepted = () => ConfirmAcceptedAsync(onAccepted);
+                    (placementRequest, placementTarget) = ApplyComputerPlacement(nativeRequest, conversationId);
+                    ApplyToolAvailability(nativeRequest, model);
+                    ConfigureCodeTools(nativeRequest, options.CodeTools);
                 }
 
                 if (IsStreamingEnabled)
                 {
-                    // Streaming: the UI will be updated via OnChatMessageReceived event
-                    await GenerateChatResponseStreamAsync((DefaultChatRequest)chatRequest);
-                    isWaitingForApproval = _activeApprovalMessage != null;
-                    completedWithAssistantMessage = !isWaitingForApproval && _pausedRun == null;
+                    completedWithAssistantMessage = await PresentStreamedChatAsync((DefaultChatRequest)chatRequest);
                 }
                 else
                 {
-                    ChatResponseDto botChatResponseDto = await GenerateChatResponseAsync((DefaultChatRequest)chatRequest);
-
-                    if (botChatResponseDto.Pause != null)
-                    {
-                        await PresentRunPauseAsync(botChatResponseDto.Pause);
-                        return;
-                    }
-
-                    if (botChatResponseDto.Failure != null)
-                    {
-                        await PresentRunFailureAsync(botChatResponseDto.Failure);
-
-                        return;
-                    }
-
-                    if (botChatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(botChatResponseDto.RunId))
-                    {
-                        var approvalMessage = CreateToolApprovalMessage(botChatResponseDto.RunId, botChatResponseDto.PendingApproval, botChatResponseDto.LatestSequence);
-                        AddOrReplaceApprovalMessage(approvalMessage);
-                        isWaitingForApproval = true;
-
-                        return;
-                    }
-
-                    if (botChatResponseDto.Content != null)
-                    {
-                        var userMessageDto = _chatMessageViewModelMapper.MapToDto(userMessageViewModel);
-                        var botChatMessageDto = new ChatMessageDto
-                        {
-                            Id = botChatResponseDto.MessageId ?? string.Empty,
-                            WebSources = botChatResponseDto.WebSources,
-                            ConversationSources = VisibleSources(botChatResponseDto.ConversationSources),
-                            Sequence = botChatResponseDto.Sequence,
-                            RunId = botChatResponseDto.RunId ?? _currentRunId,
-                            Role = botChatResponseDto.Role,
-                            Content = botChatResponseDto.Content,
-                            ConversationId = CurrentConversation.Id ?? string.Empty
-                        };
-                        var textContent = ChatContentText.CombineText(botChatMessageDto.Content);
-                        _appNotificationService.ShowNotification("New Message", string.IsNullOrWhiteSpace(textContent) ? "No message received" : textContent, string.IsNullOrWhiteSpace(CurrentConversation.Id) ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(CurrentConversation.Id));
-
-                        // Replace the streamed placeholder with the canonical server DTO so the
-                        // final message ID and content representation stay authoritative.
-                        var botMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(botChatMessageDto);
-                        botMessageViewModel.SourceRunId = botChatResponseDto.RunId;
-                        var placeholder = Messages.IndexOf(assistantMessageViewModel);
-                        if (placeholder < 0)
-                            return;
-                        Messages[placeholder] = botMessageViewModel;
-                        newMessageIndex = placeholder;
-                        SetActiveRunAssistantMessage(botMessageViewModel);
-                        completedWithAssistantMessage = true;
-                    }
+                    completedWithAssistantMessage = await PresentChatResultAsync((DefaultChatRequest)chatRequest, assistantMessageViewModel);
                 }
             }
             catch (OperationCanceledException) when (upload?.IsCancellationRequested == true)
@@ -2600,16 +2722,157 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 upload?.Dispose();
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
-                    IsTyping = false;
-                    if (onAccepted != null && !accepted) Messages.Remove(userMessageViewModel);
-
-                    if (placementRequest?.RunAccepted == true && placementTarget is not null && ReferenceEquals(_computerTarget, placementTarget))
-                        _computerTarget = placementTarget with { WorkspaceId = null };
-
-                    if (completedWithAssistantMessage)
-                        MarkActiveRunAssistantMessageComplete();
+                    FinishSend(userMessageViewModel, onAccepted != null && !accepted, placementRequest, placementTarget, completedWithAssistantMessage);
                 });
             }
+        }
+
+        private (DefaultChatRequest? Request, ComputerChatTarget? Target) ApplyComputerPlacement(DefaultChatRequest nativeRequest, string conversationId)
+        {
+            if (_computerTarget is { } target && (target.ConversationId is null || target.ConversationId == conversationId))
+            {
+                nativeRequest.ComputerId = target.ComputerId;
+                nativeRequest.WorkspaceIds = target.WorkspaceId is { } workspace ? [workspace] : null;
+                _computerTarget = target with { ConversationId = conversationId };
+                return (nativeRequest, _computerTarget);
+            }
+
+            return (null, null);
+        }
+
+        private ChatMessageViewModel CreateSubmittedMessage(OutgoingDraft draft)
+        {
+            var userMessageViewModel = CreateNewUserMessage(draft.Message, draft.Paths);
+            if (draft.Selection != null)
+            {
+                // The source comes first and remaining saved references keep their composer order.
+                for (int i = 0; i < draft.Images.Count; i++)
+                    userMessageViewModel.Content.Insert(i + 1, draft.Images[i]);
+            }
+            else
+            {
+                foreach (var image in draft.Images)
+                    userMessageViewModel.Content.Add(image);
+            }
+
+            return userMessageViewModel;
+        }
+
+        private async Task<bool> PresentChatResultAsync(DefaultChatRequest request, ChatMessageViewModel assistantMessageViewModel)
+        {
+            ChatResponseDto botChatResponseDto = await GenerateChatResponseAsync(request);
+
+            if (botChatResponseDto.Pause != null)
+            {
+                await PresentRunPauseAsync(botChatResponseDto.Pause);
+                return false;
+            }
+
+            if (botChatResponseDto.Failure != null)
+            {
+                await PresentRunFailureAsync(botChatResponseDto.Failure);
+
+                return false;
+            }
+
+            if (botChatResponseDto.PendingApproval != null && !string.IsNullOrWhiteSpace(botChatResponseDto.RunId))
+            {
+                var approvalMessage = CreateToolApprovalMessage(botChatResponseDto.RunId, botChatResponseDto.PendingApproval, botChatResponseDto.LatestSequence);
+                AddOrReplaceApprovalMessage(approvalMessage);
+
+                return false;
+            }
+
+            if (botChatResponseDto.Content == null) return false;
+
+            var botChatMessageDto = new ChatMessageDto
+            {
+                Id = botChatResponseDto.MessageId ?? string.Empty,
+                WebSources = botChatResponseDto.WebSources,
+                ConversationSources = VisibleSources(botChatResponseDto.ConversationSources),
+                Sequence = botChatResponseDto.Sequence,
+                RunId = botChatResponseDto.RunId ?? _currentRunId,
+                Role = botChatResponseDto.Role,
+                Content = botChatResponseDto.Content,
+                ConversationId = CurrentConversation.Id ?? string.Empty
+            };
+            // Replace the streamed placeholder with the canonical server DTO so the
+            // final message ID and content representation stay authoritative.
+            var botMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(botChatMessageDto);
+            botMessageViewModel.SourceRunId = botChatResponseDto.RunId;
+            var placeholder = Messages.IndexOf(assistantMessageViewModel);
+            if (placeholder < 0)
+                return false;
+            Messages[placeholder] = botMessageViewModel;
+            newMessageIndex = placeholder;
+            SetActiveRunAssistantMessage(botMessageViewModel);
+            NotifyReply(_appNotificationService, botChatMessageDto, _loggerService.Warn);
+            return true;
+        }
+
+        // The reply is already saved. Toast registration or delivery can fail independently.
+        internal static void NotifyReply(IAppNotificationService notifications, ChatMessageDto reply, Action<string> warn)
+        {
+            var text = ChatContentText.CombineText(reply.Content);
+            var target = string.IsNullOrWhiteSpace(reply.ConversationId)
+                ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(reply.ConversationId);
+            try
+            {
+                notifications.ShowNotification("New Message", string.IsNullOrWhiteSpace(text) ? "No message received" : text, target);
+            }
+            catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException
+                or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                warn("The reply was received, but Windows could not show a notification.");
+            }
+        }
+
+        private async Task<bool> PresentStreamedChatAsync(DefaultChatRequest request)
+        {
+            // Streaming: the UI will be updated via OnChatMessageReceived event
+            await GenerateChatResponseStreamAsync(request);
+            return _activeApprovalMessage == null && _pausedRun == null;
+        }
+
+        private void ConfigureCodeTools(DefaultChatRequest request, string[] requested)
+        {
+            if (Coding == null || request.SuppressClientTools || requested.Length == 0) return;
+
+            var conversation = CurrentConversation;
+            var allowed = Coding.ConfirmTools(conversation, requested);
+            if (allowed.Length == 0) return;
+
+            var version = _approvalContextVersion;
+            request.CodeTools = allowed;
+            request.ConfirmCodeToolsAsync = async () =>
+            {
+                string[] confirmed = [];
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (IsCurrentResponse(version, request.ChatId))
+                        confirmed = Coding.ConfirmTools(conversation, allowed);
+                });
+                return confirmed;
+            };
+        }
+
+        private void ApplyToolAvailability(DefaultChatRequest nativeRequest, string model)
+        {
+            nativeRequest.SuppressClientTools = IsAssistantChat || _modelManagerService.FindModel(model)?.SupportsConversationalImageEditing == true;
+            nativeRequest.SuppressImageEditing = _modelManagerService.FindModel(model)?.SupportsTools != true || _editingCapabilities?.Enabled != true || _imageDiscoveryFailed;
+        }
+
+        private void FinishSend(ChatMessageViewModel userMessageViewModel, bool discardUserMessage,
+            DefaultChatRequest? placementRequest, ComputerChatTarget? placementTarget, bool completedWithAssistantMessage)
+        {
+            IsTyping = false;
+            if (discardUserMessage) Messages.Remove(userMessageViewModel);
+
+            if (placementRequest?.RunAccepted == true && placementTarget is not null && ReferenceEquals(_computerTarget, placementTarget))
+                _computerTarget = placementTarget with { WorkspaceId = null };
+
+            if (completedWithAssistantMessage)
+                MarkActiveRunAssistantMessageComplete();
         }
 
         private ComputerChatTarget? _computerTarget;
@@ -2651,14 +2914,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             if (existing != null)
             {
-                ApplyKnownApprovalSubmission(existing);
-                existing.CheckMailPreview(approvalMessage.Approval);
-
-                if (!approvalMessage.IsPending)
-                    existing.MarkDecisionRecorded(approvalMessage.Approval.Status);
-
-                _activeApprovalMessage = existing.IsPending ? existing : null;
-                _ = ObservePendingApprovalAsync(existing);
+                UpdateExistingApproval(existing, approvalMessage);
 
                 return;
             }
@@ -2689,6 +2945,18 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _ = ObservePendingApprovalAsync(approvalMessage);
         }
 
+        private void UpdateExistingApproval(ToolApprovalMessageViewModel existing, ToolApprovalMessageViewModel approvalMessage)
+        {
+            ApplyKnownApprovalSubmission(existing);
+            existing.CheckMailPreview(approvalMessage.Approval);
+
+            if (!approvalMessage.IsPending)
+                existing.MarkDecisionRecorded(approvalMessage.Approval.Status);
+
+            _activeApprovalMessage = existing.IsPending ? existing : null;
+            _ = ObservePendingApprovalAsync(existing);
+        }
+
         private static bool IsEmptyAssistantMessage(ChatMessageViewModel message)
         {
             return !message.IsUser && message is not ToolApprovalMessageViewModel && message.Content.Count == 0 && message.IsAwaitingResponse;
@@ -2705,7 +2973,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             try
             {
                 RenderTimings?.Decision(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId);
-                if (string.Equals(decision, "approve", StringComparison.Ordinal))
+                if (string.Equals(decision, ApproveDecision, StringComparison.Ordinal))
                 {
                     await _runService.ApproveRunApprovalAsync(approvalMessage.RunId, approvalMessage.Approval.ApprovalRequestId, cancellationToken);
                 }
@@ -2729,7 +2997,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 if (IsCurrentApproval(approvalMessage, contextVersion))
                 {
-                    approvalMessage.MarkDecisionRecorded(decision == "approve" ? "approved" : "rejected");
+                    approvalMessage.MarkDecisionRecorded(decision == ApproveDecision ? "approved" : "rejected");
                     ApplyAcknowledgedToolStatus(approvalMessage);
                 }
             });
@@ -2750,7 +3018,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ProcessInlineRealtimeToolApprovalDecisionAsync(MessageContentItem? contentItem, string decision)
         {
-            if (decision == "approve" && !CanApproveInline(contentItem))
+            if (decision == ApproveDecision && !CanApproveInline(contentItem))
                 return;
 
             var contextVersion = _approvalContextVersion;
@@ -2948,63 +3216,50 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return -1;
             }
 
-            if (!string.IsNullOrWhiteSpace(metadata.PreviousEntryId))
+            if (!string.IsNullOrWhiteSpace(metadata.PreviousEntryId)
+                && RealtimeIndexOf(message => message.RealtimeEntryId == metadata.PreviousEntryId) is int previous)
             {
-                var previousEntryIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimeEntryId, metadata.PreviousEntryId, StringComparison.Ordinal))?.index;
+                return previous + 1;
+            }
 
-                if (previousEntryIndex.HasValue)
+            if (metadata.EntryIndex is int entry
+                && RealtimeIndexOf(message => message.RealtimeSessionId == metadata.SessionId && message.RealtimeEntryIndex > entry) is int next)
+            {
+                return next;
+            }
+
+            if (metadata.HasTimeline && FindTimelineAnchor(metadata) is int anchor)
+            {
+                return anchor;
+            }
+
+            return metadata.ReceivedSequence is int sequence
+                ? RealtimeIndexOf(message => message.RealtimeSessionId == metadata.SessionId && message.RealtimeReceivedSequence > sequence) ?? -1
+                : -1;
+        }
+
+        private int? FindTimelineAnchor(RealtimeTimelineMetadata metadata)
+        {
+            var child = RealtimeIndexOf(message => message.RealtimePreviousItemId == metadata.TimelineItemId);
+            if (child.HasValue || string.IsNullOrWhiteSpace(metadata.PreviousItemId))
+            {
+                return child;
+            }
+
+            return RealtimeIndexOf(message => message.RealtimeTimelineItemId == metadata.PreviousItemId) + 1;
+        }
+
+        private int? RealtimeIndexOf(Predicate<ChatMessageViewModel> matches)
+        {
+            for (var index = 0; index < Messages.Count; index++)
+            {
+                if (matches(Messages[index]))
                 {
-                    return previousEntryIndex.Value + 1;
+                    return index;
                 }
             }
 
-            if (metadata.EntryIndex.HasValue)
-            {
-                for (var index = 0; index < Messages.Count; index++)
-                {
-                    var message = Messages[index];
-
-                    if (message.RealtimeEntryIndex.HasValue && !string.IsNullOrWhiteSpace(metadata.SessionId) && string.Equals(message.RealtimeSessionId, metadata.SessionId, StringComparison.Ordinal) && message.RealtimeEntryIndex.Value > metadata.EntryIndex.Value)
-                    {
-                        return index;
-                    }
-                }
-            }
-
-            if (metadata.HasTimeline)
-            {
-                var childIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimePreviousItemId, metadata.TimelineItemId, StringComparison.Ordinal))?.index;
-
-                if (childIndex.HasValue)
-                {
-                    return childIndex.Value;
-                }
-
-                if (!string.IsNullOrWhiteSpace(metadata.PreviousItemId))
-                {
-                    var previousIndex = Messages.Select((message, index) => new { message, index }).FirstOrDefault(item => string.Equals(item.message.RealtimeTimelineItemId, metadata.PreviousItemId, StringComparison.Ordinal))?.index;
-
-                    if (previousIndex.HasValue)
-                    {
-                        return previousIndex.Value + 1;
-                    }
-                }
-            }
-
-            if (metadata.ReceivedSequence.HasValue)
-            {
-                for (var index = 0; index < Messages.Count; index++)
-                {
-                    var message = Messages[index];
-
-                    if (message.RealtimeReceivedSequence.HasValue && !string.IsNullOrWhiteSpace(metadata.SessionId) && string.Equals(message.RealtimeSessionId, metadata.SessionId, StringComparison.Ordinal) && message.RealtimeReceivedSequence.Value > metadata.ReceivedSequence.Value)
-                    {
-                        return index;
-                    }
-                }
-            }
-
-            return -1;
+            return null;
         }
 
         private void InsertRealtimeMessage(ChatMessageViewModel message, RealtimeTimelineMetadata metadata)
@@ -3142,7 +3397,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
             assistantMessage.Content = content;
 
-            var lastItem = content.LastOrDefault(item => string.Equals(item.Type, contentType, StringComparison.Ordinal) && (!string.Equals(contentType, "reasoning_text", StringComparison.Ordinal) || !item.IsComplete) && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)));
+            var lastItem = content.LastOrDefault(item => string.Equals(item.Type, contentType, StringComparison.Ordinal) && (!string.Equals(contentType, ReasoningTextType, StringComparison.Ordinal) || !item.IsComplete) && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)));
 
             if (lastItem != null)
             {
@@ -3222,10 +3477,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             var assistantMessage = EnsureActiveRunAssistantMessage();
 
-            foreach (var item in assistantMessage.Content.Where(item => item.Type == "tool_invocation"))
+            foreach (var item in assistantMessage.Content.Where(item => item.Type == ToolInvocationType && !reconciled.Contains(item)))
             {
-                if (!reconciled.Contains(item))
-                    reconciled.Insert(Math.Min(assistantMessage.Content.IndexOf(item), reconciled.Count), item);
+                reconciled.Insert(Math.Min(assistantMessage.Content.IndexOf(item), reconciled.Count), item);
             }
 
             assistantMessage.IsStreamingText = false;
@@ -3236,12 +3490,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private void CompleteAssistantReasoningItem(string text, string? contentItemId = null)
         {
             var assistantMessage = EnsureActiveRunAssistantMessage();
-            MarkAssistantResponseVisible(assistantMessage, "reasoning_text", text);
+            MarkAssistantResponseVisible(assistantMessage, ReasoningTextType, text);
 
             var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
             assistantMessage.Content = content;
 
-            var pendingReasoningItem = content.LastOrDefault(item => string.Equals(item.Type, "reasoning_text", StringComparison.Ordinal) && !item.IsComplete && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)));
+            var pendingReasoningItem = content.LastOrDefault(item => string.Equals(item.Type, ReasoningTextType, StringComparison.Ordinal) && !item.IsComplete && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)));
 
             if (pendingReasoningItem != null)
             {
@@ -3252,7 +3506,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            if (content.Any(item => string.Equals(item.Type, "reasoning_text", StringComparison.Ordinal) && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)) && string.Equals(item.Text, text, StringComparison.Ordinal)))
+            if (content.Any(item => string.Equals(item.Type, ReasoningTextType, StringComparison.Ordinal) && (string.IsNullOrEmpty(contentItemId) || string.Equals(item.ContentItemId, contentItemId, StringComparison.Ordinal)) && string.Equals(item.Text, text, StringComparison.Ordinal)))
             {
                 return;
             }
@@ -3260,7 +3514,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var finalTextItem = content.FirstOrDefault(item => string.Equals(item.Type, "text", StringComparison.Ordinal));
             var completedReasoningItem = new MessageContentItem
             {
-                Type = "reasoning_text",
+                Type = ReasoningTextType,
                 ContentItemId = contentItemId,
                 Text = text,
                 IsComplete = true,
@@ -3302,7 +3556,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var content = assistantMessage.Content ?? new ObservableCollection<MessageContentItem>();
             assistantMessage.Content = content;
 
-            var existingItem = contentItem.Type == "tool_invocation" ? null : content.FirstOrDefault(item => !string.IsNullOrEmpty(contentItem.ContentItemId) && string.Equals(item.Type, contentItem.Type, StringComparison.Ordinal) && string.Equals(item.ContentItemId, contentItem.ContentItemId, StringComparison.Ordinal));
+            var existingItem = contentItem.Type == ToolInvocationType ? null : content.FirstOrDefault(item => !string.IsNullOrEmpty(contentItem.ContentItemId) && string.Equals(item.Type, contentItem.Type, StringComparison.Ordinal) && string.Equals(item.ContentItemId, contentItem.ContentItemId, StringComparison.Ordinal));
 
             if (existingItem != null)
             {
@@ -3333,7 +3587,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private static void MarkAssistantResponseVisible(ChatMessageViewModel assistantMessage, string contentType, string? text)
         {
-            if (contentType is "text" or "reasoning_text" or "intermediate_text" && !string.IsNullOrWhiteSpace(text))
+            if (contentType is "text" or ReasoningTextType or IntermediateTextType && !string.IsNullOrWhiteSpace(text))
             {
                 assistantMessage.IsAwaitingResponse = false;
             }
@@ -3349,22 +3603,22 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private static bool IsVisibleAssistantContent(MessageContentItem contentItem)
         {
-            if (contentItem.Type is "text" or "reasoning_text" or "intermediate_text")
+            if (contentItem.Type is "text" or ReasoningTextType or IntermediateTextType)
             {
                 return !string.IsNullOrWhiteSpace(contentItem.Text);
             }
 
-            if (contentItem.Type == "tool_invocation")
+            if (contentItem.Type == ToolInvocationType)
             {
                 return !IsHiddenRealtimeToolInvocation(contentItem);
             }
 
-            return contentItem.Type is "image" or "audio" or "video" or "document" or "file" && (!string.IsNullOrWhiteSpace(contentItem.Url) || !string.IsNullOrWhiteSpace(contentItem.MediaId) || !string.IsNullOrWhiteSpace(contentItem.FileName));
+            return contentItem.Type is ImageType or "audio" or "video" or "document" or "file" && (!string.IsNullOrWhiteSpace(contentItem.Url) || !string.IsNullOrWhiteSpace(contentItem.MediaId) || !string.IsNullOrWhiteSpace(contentItem.FileName));
         }
 
         private static bool IsHiddenRealtimeToolInvocation(MessageContentItem contentItem)
         {
-            if (!string.Equals(contentItem.Type, "tool_invocation", StringComparison.Ordinal))
+            if (!string.Equals(contentItem.Type, ToolInvocationType, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -3374,7 +3628,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private ChatMessageViewModel EnsureActiveRunAssistantMessage(RealtimeTimelineMetadata? metadata = null)
         {
-            var realtimeMessage = FindRealtimeMessage(metadata, "assistant");
+            var realtimeMessage = FindRealtimeMessage(metadata, AssistantRole);
 
             if (realtimeMessage != null)
             {
@@ -3544,7 +3798,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private ChatMessageViewModel CreateTemporaryAssistantMessage()
         {
-            var messageViewModel = _chatMessageViewModelFactory.CreateViewModelFromDto(new ChatMessageDto { Role = "assistant", Content = new List<MessageContentItem>(), ConversationId = CurrentConversation.Id ?? string.Empty });
+            var messageViewModel = _chatMessageViewModelFactory.CreateViewModelFromDto(new ChatMessageDto { Role = AssistantRole, Content = new List<MessageContentItem>(), ConversationId = CurrentConversation.Id ?? string.Empty });
             messageViewModel.SourceRunId = _currentRunId;
             messageViewModel.IsTransientRunMessage = true;
             messageViewModel.IsAwaitingResponse = true;
@@ -3611,10 +3865,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             try
             {
                 var limits = InputLimits;
-                var replacePhotos = kind == "image" && limits == null;
+                var replacePhotos = kind == ImageType && limits == null;
                 var existingKinds = AttachedImages.Where(path => !replacePhotos || IsClip(path))
                     .Select(ChatMediaAttachment.Kind)
-                    .Concat(Enumerable.Repeat("image", SavedImageReferences.Count))
+                    .Concat(Enumerable.Repeat(ImageType, SavedImageReferences.Count))
                     .ToArray();
                 var files = await _imageFileService.ChooseChatFilesAsync(kind, limits, existingKinds);
                 var imagesToAttach = files.ToList();
@@ -3845,21 +4099,26 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var updatedConversation = ChatSettingsResult.SavedChanges(update);
             if (StillEditing())
             {
-                if (updatedConversation.Fresh == true || updatedConversation.WorkUpdates == "on_request")
-                    voiceCallCoordinator?.CancelInsightOffer();
-
-                CurrentConversation.UpdateFromDto(updatedConversation);
-                edit.ApplyModelOptions?.Invoke();
-                OnPropertyChanged(nameof(CurrentConversation));
-                OnPropertyChanged(nameof(CanDelegateInActivity));
-                OnPropertyChanged(nameof(ImageEditingGuidance));
-                NotifyPaintedAreaChanged();
-                _inAppNotificationService.Display("Chat updated successfully");
+                ApplySavedChatSettings(edit, updatedConversation);
             }
 
             // The original chat's list row and voice session still need a successful
             // privacy edit if the user navigated away while the save was pending.
             _eventAggregator.PublishChatUpdated(new Events.ChatUpdatedEvent { Conversation = updatedConversation });
+        }
+
+        private void ApplySavedChatSettings(ChatSettingsResult edit, ConversationDto updatedConversation)
+        {
+            if (updatedConversation.Fresh == true || updatedConversation.WorkUpdates == "on_request")
+                voiceCallCoordinator?.CancelInsightOffer();
+
+            CurrentConversation.UpdateFromDto(updatedConversation);
+            edit.ApplyModelOptions?.Invoke();
+            OnPropertyChanged(nameof(CurrentConversation));
+            OnPropertyChanged(nameof(CanDelegateInActivity));
+            OnPropertyChanged(nameof(ImageEditingGuidance));
+            NotifyPaintedAreaChanged();
+            _inAppNotificationService.Display("Chat updated successfully");
         }
     }
 }

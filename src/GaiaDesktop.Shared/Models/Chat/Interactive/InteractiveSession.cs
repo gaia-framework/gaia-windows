@@ -10,7 +10,8 @@ namespace GaiaDesktop.Shared.Models.Chat.Interactive;
 
 public static class InteractiveTools
 {
-    public static bool Regular(string name) => name.Trim() is not ("present_ui" or "interactiveAnswers");
+    public static bool Regular(string name) => name.Trim() is not ("present_ui" or "interactiveAnswers") &&
+        !ViewModels.Code.ChatCodeViewModel.ReservedTool(name.Trim());
 
     public static bool Offered(ToolsResponse? response) => response?.Tools.Any(t =>
         t.Provider == "gaia-framework" && t.Id == "interactiveAnswers" &&
@@ -24,6 +25,7 @@ public static class InteractiveTools
                 .Distinct(StringComparer.Ordinal).ToList()
             : [];
         if (request.Interactive) names.Add("present_ui");
+        names.AddRange(request.CodeTools);
         return [.. names];
     }
 }

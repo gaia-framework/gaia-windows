@@ -5,7 +5,7 @@ namespace GaiaDesktop.Services.Audio;
 /// <summary>Bounded PCM queue with device-position accounting, excluding inserted silence.</summary>
 public sealed class TrackedPcmWaveProvider : IWaveProvider
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private readonly Queue<byte[]> chunks = new();
     private readonly Queue<(long Start, long End)> renderedRanges = new();
     private readonly int maximumBytes;
@@ -23,7 +23,7 @@ public sealed class TrackedPcmWaveProvider : IWaveProvider
     private double longestReadGapMs, excessReadGapMs;
     private int lastReadBytes;
     private TimeSpan gcPauseAtStart;
-    private int[] gcCollectionsAtStart = new int[3];
+    private readonly int[] gcCollectionsAtStart = new int[3];
 
     public WaveFormat WaveFormat { get; } = new(24000, 16, 1);
 

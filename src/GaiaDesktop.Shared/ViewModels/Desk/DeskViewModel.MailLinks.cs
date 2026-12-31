@@ -18,19 +18,25 @@ public sealed record DeskMessage(string Provider, string AccountId, string Messa
 
         if (input.Kind is "summary" or "organize" && input.Ids is { Length: > 0 and <= 10 } ids)
         {
-            for (var i = 0; i < ids.Length; i++)
-            {
-                if (!string.IsNullOrWhiteSpace(ids[i]))
-                    yield return new(input.Provider, input.ProviderAccountId, ids[i], ids.Length == 1 ? 0 : i + 1);
-            }
+            foreach (var message in SelectedMessages(input.Provider, input.ProviderAccountId, ids))
+                yield return message;
+        }
+    }
+
+    private static IEnumerable<DeskMessage> SelectedMessages(string provider, string accountId, string[] ids)
+    {
+        for (var i = 0; i < ids.Length; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(ids[i]))
+                yield return new(provider, accountId, ids[i], ids.Length == 1 ? 0 : i + 1);
         }
     }
 }
 
 public sealed partial class DeskViewModel
 {
-    public IEnumerable<DeskMessage> OriginalMessages => Review is { } review
-        ? DeskMessage.OriginalMessages(review.Item.Input).Where(CanRead) : [];
+    public IEnumerable<DeskMessage> OriginalMessages => Review is { } currentReview
+        ? DeskMessage.OriginalMessages(currentReview.Item.Input).Where(CanRead) : [];
 
     public string MailboxLabel
     {

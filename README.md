@@ -81,6 +81,45 @@ In chat, enable **Music generation** in **Media tools** and ask GAIA to create a
 - `GaiaDesktop.Tests` — focused contract and behavior tests.
 - [GaiaDesktop.WinUI.Controls](docs/markdown.md) — reusable native Markdown rendering and chat layout.
 
+## Coding tasks in personal chats
+
+Open a saved personal chat and choose **Delegate a coding task** above the
+composer. Enter instructions, select an approved repository and check the model
+before choosing **Start task**. The request includes the chat ID and the
+reviewed instructions. It excludes the rest of the transcript and attachments.
+
+In a new chat, open **Code tools** before your first message. In a saved
+chat, open **Code settings**. You can separately enable **Suggest coding
+tasks** and **Manage coding tasks from chat** when the server offers them.
+These switches apply while this chat is open. Suggestions wait for your review.
+Task management lets Assistant list approved repositories, read results and
+start, continue or stop work when asked. The settings show whether the server
+asks for confirmation or allows automatic actions. A change to this policy
+turns task controls off.
+Fresh personal chats support the same controls with memory off. Project,
+worker and custom-assistant chats are excluded.
+
+The card shows the selected permission mode, repository and host. It refreshes
+while the chat is open and restores linked tasks when you return. Expand it to
+switch between tasks in the same chat. Use **View task** or **Review** to
+inspect the changes and checks in Code. Select **Follow up** to jump to the
+reply box. After you send a follow-up, the page shows progress and **Stop task**.
+The back arrow returns to the conversation. Use **Open in GAIA Code** to
+respond to a pending question or approval in the separate Code client.
+
+Install [GAIA Code for Windows](https://github.com/gaia-framework/gaia-code-windows)
+separately. Choose **Code → Pair GAIA Code** in Assistant and enter the displayed
+server address and one-time code in the app. You can review changes without
+granting browser access. To share a local Chrome tab, follow the
+[Chrome extension and desktop bridge guide](https://github.com/gaia-framework/gaia-code-windows/blob/main/docs/shared-browser.md#share-a-tab-that-is-already-open).
+Check the signed-in account and site before giving the agent control. Use
+**Stop** in the Browser panel to end the share and leave the tab open.
+
+If a repository is missing, choose **Manage GitHub** to check the connection
+in Assistant’s Integrations. Return to Code and use **Add from GitHub** if
+your server offers managed repositories. Otherwise ask the administrator to
+approve a repository. The Code client never asks for a separate GitHub token.
+
 ## Authentication
 
 The app uses GAIA's system-browser Authorization Code flow with PKCE and a dynamic `127.0.0.1` callback. GAIA's hosted portal owns email, passkey, Microsoft, Apple, MFA, recovery, and account-selection policy; WinUI never handles provider tokens or passwords.

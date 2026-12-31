@@ -87,7 +87,6 @@ namespace GaiaDesktop.Shared.Models.Notifications
 
         private static AppNotificationTarget ParsePushPayload(string arguments)
         {
-            const string prefix = "/watchers?watcher=";
             try
             {
                 using var payload = JsonDocument.Parse(arguments);
@@ -95,51 +94,66 @@ namespace GaiaDesktop.Shared.Models.Notifications
                     !payload.RootElement.TryGetProperty("url", out var value) ||
                     value.ValueKind != JsonValueKind.String || value.GetString() is not { } url) return NotificationsFeed;
 
-                const string insightPrefix = "/insights/";
-                var insightNotice = payload.RootElement.TryGetProperty("notificationType", out var type)
-                    && type.ValueKind == JsonValueKind.String && type.GetString() == "insight.available";
-                if (insightNotice || url == "/insights" || url.StartsWith(insightPrefix, StringComparison.Ordinal))
-                {
-                    if (!insightNotice && payload.RootElement.TryGetProperty("notificationType", out _))
-                        return NotificationsFeed;
-
-                    var notificationId = payload.RootElement.TryGetProperty("notificationId", out var notice)
-                        && notice.ValueKind == JsonValueKind.String ? notice.GetString() : null;
-                    if (url == "/insights")
-                        return InsightsInbox with { NotificationId = notificationId };
-
-                    if (url.StartsWith(insightPrefix, StringComparison.Ordinal) && IsInsightId(url[insightPrefix.Length..]))
-                        return new AppNotificationTarget("insight", url[insightPrefix.Length..]) { NotificationId = notificationId };
-
-                    return NotificationsFeed;
-                }
-
-                const string activityPrefix = "/activity/";
-                if (url.StartsWith(activityPrefix, StringComparison.Ordinal) &&
-                    Guid.TryParseExact(url[activityPrefix.Length..], "D", out var assignment) &&
-                    type.ValueKind == JsonValueKind.String && type.GetString() == "activity.updated" &&
-                    payload.RootElement.TryGetProperty("notificationId", out var activityId) &&
-                    activityId.ValueKind == JsonValueKind.String && IsInsightId(activityId.GetString()))
-                    return new AppNotificationTarget("activity", assignment.ToString()) { NotificationId = activityId.GetString() };
-
-                if (FromLibraryHref(url) is { } library)
-                    return IsMediaPush(type) ? library : NotificationsFeed;
-
-                const string workflowPrefix = "/workflow-executions/";
-                if (url.StartsWith(workflowPrefix, StringComparison.Ordinal) && Guid.TryParseExact(url[workflowPrefix.Length..], "D", out var runId))
-                    return new AppNotificationTarget("workflow_run", runId.ToString());
-                if (!url.StartsWith(prefix, StringComparison.Ordinal)) return NotificationsFeed;
-
-                var id = url[prefix.Length..];
-                if (id.Length is > 0 and <= 160 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
-                    return new AppNotificationTarget("watcher", id);
+                return ParsePushTarget(payload.RootElement, url);
             }
             catch (JsonException)
             {
                 return NotificationsFeed;
             }
+        }
+
+        private static AppNotificationTarget ParseAutomationTarget(string url)
+        {
+            const string prefix = "/watchers?watcher=";
+            const string workflowPrefix = "/workflow-executions/";
+            if (url.StartsWith(workflowPrefix, StringComparison.Ordinal) && Guid.TryParseExact(url[workflowPrefix.Length..], "D", out var runId))
+                return new AppNotificationTarget("workflow_run", runId.ToString());
+            if (!url.StartsWith(prefix, StringComparison.Ordinal)) return NotificationsFeed;
+
+            var id = url[prefix.Length..];
+            if (id.Length is > 0 and <= 160 && id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_'))
+                return new AppNotificationTarget("watcher", id);
 
             return NotificationsFeed;
+        }
+
+        private static AppNotificationTarget ParseInsightPush(JsonElement root, string url, bool insightNotice)
+        {
+            const string insightPrefix = "/insights/";
+            if (!insightNotice && root.TryGetProperty("notificationType", out _))
+                return NotificationsFeed;
+
+            var notificationId = root.TryGetProperty("notificationId", out var notice)
+                && notice.ValueKind == JsonValueKind.String ? notice.GetString() : null;
+            if (url == "/insights")
+                return InsightsInbox with { NotificationId = notificationId };
+
+            if (url.StartsWith(insightPrefix, StringComparison.Ordinal) && IsInsightId(url[insightPrefix.Length..]))
+                return new AppNotificationTarget("insight", url[insightPrefix.Length..]) { NotificationId = notificationId };
+
+            return NotificationsFeed;
+        }
+
+        private static AppNotificationTarget ParsePushTarget(JsonElement root, string url)
+        {
+            const string insightPrefix = "/insights/";
+            var insightNotice = root.TryGetProperty("notificationType", out var type)
+                && type.ValueKind == JsonValueKind.String && type.GetString() == "insight.available";
+            if (insightNotice || url == "/insights" || url.StartsWith(insightPrefix, StringComparison.Ordinal))
+                return ParseInsightPush(root, url, insightNotice);
+
+            const string activityPrefix = "/activity/";
+            if (url.StartsWith(activityPrefix, StringComparison.Ordinal) &&
+                Guid.TryParseExact(url[activityPrefix.Length..], "D", out var assignment) &&
+                type.ValueKind == JsonValueKind.String && type.GetString() == "activity.updated" &&
+                root.TryGetProperty("notificationId", out var activityId) &&
+                activityId.ValueKind == JsonValueKind.String && IsInsightId(activityId.GetString()))
+                return new AppNotificationTarget("activity", assignment.ToString()) { NotificationId = activityId.GetString() };
+
+            if (FromLibraryHref(url) is { } library)
+                return IsMediaPush(type) ? library : NotificationsFeed;
+
+            return ParseAutomationTarget(url);
         }
     }
 }

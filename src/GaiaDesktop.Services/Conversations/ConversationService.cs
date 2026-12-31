@@ -1,5 +1,6 @@
 using Gaia.Sdk.Conversations;
 using Gaia.Sdk.Runs;
+using Gaia.Sdk.Contracts.Dto.Chat;
 using Gaia.Sdk.Contracts.Models.Chat;
 using GaiaDesktop.Shared.Models.Chat;
 using Gaia.Sdk.Contracts.Models.Conversations;
@@ -10,6 +11,9 @@ namespace GaiaDesktop.Services.Conversations
 {
     public class ConversationService : IConversationService, IConversationRecallNotifications
     {
+        private const string TaskResultType = "task_result";
+        private const string ToolInvocationType = "tool_invocation";
+
         public event EventHandler<bool>? RecallAvailabilityChanged;
 
         private readonly IConversationsClient _conversationsClient;
@@ -134,39 +138,44 @@ namespace GaiaDesktop.Services.Conversations
 
         private async Task RecoverVoiceTaskStatusAsync(string conversationId, List<ChatMessage> messages, CancellationToken token)
         {
-            if (_runsClient != null && messages.Any(message => message.Voice?.Kind == "task_result" && message.Content.Any(item => item.Type == "tool_invocation" && item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled"))))
+            if (_runsClient == null)
+                return;
+
+            var tools = messages.Where(message => message.Voice?.Kind == TaskResultType)
+                .SelectMany(message => message.Content).Where(item => item.Type == ToolInvocationType);
+            if (!tools.Any(item => item.Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled")))
+                return;
+
+            foreach (var tool in tools.Where(item => item.Status == "requires_approval"))
+                tool.ApprovalStatusUnavailable = true;
+
+            try
             {
-                var pendingTools = messages.Where(message => message.Voice?.Kind == "task_result").SelectMany(message => message.Content).Where(item => item.Type == "tool_invocation" && item.Status == "requires_approval");
-
-                foreach (var tool in pendingTools)
-                    tool.ApprovalStatusUnavailable = true;
-
-                try
+                // The API offers at most 200 Runs and no cursor. Unmatched history remains explicitly unverified.
+                var runs = await _runsClient.ListRunsAsync(conversationId, 200, token);
+                foreach (var run in runs.Where(run => run.ConversationId == conversationId))
                 {
-                    // The API offers at most 200 Runs and no cursor. Unmatched history remains explicitly unverified.
-                    var runs = await _runsClient.ListRunsAsync(conversationId, 200, token);
-
-                    foreach (var run in runs.Where(run => run.ConversationId == conversationId))
-                    {
-                        var known = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
-
-                        foreach (var tool in known?.Content.Where(item => item.Type == "tool_invocation") ?? [])
-                            tool.ApprovalStatusUnavailable = false;
-                    }
-
-                    foreach (var run in runs.Where(run => run.ConversationId == conversationId && run.Status is "completed" or "failed" or "cancelled"))
-                    {
-                        var message = messages.FirstOrDefault(message => message.Id == run.ResultMessageId && message.ConversationId == conversationId && message.Voice?.Kind == "task_result");
-
-                        foreach (var tool in message?.Content.Where(item => item.Type == "tool_invocation") ?? [])
-                            tool.TerminalTaskStatus = run.Status;
-                    }
+                    foreach (var tool in ResultTools(messages, run))
+                        tool.ApprovalStatusUnavailable = false;
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+
+                foreach (var run in runs.Where(run => run.ConversationId == conversationId && run.Status is "completed" or "failed" or "cancelled"))
                 {
-                    _loggerService.Error(ex, "Failed to recover voice task history status.");
+                    foreach (var tool in ResultTools(messages, run))
+                        tool.TerminalTaskStatus = run.Status;
                 }
             }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _loggerService.Error(ex, "Failed to recover voice task history status.");
+            }
+        }
+
+        private static IEnumerable<MessageContentItem> ResultTools(List<ChatMessage> messages, RunDto run)
+        {
+            var message = messages.FirstOrDefault(item => item.Id == run.ResultMessageId
+                && item.ConversationId == run.ConversationId && item.Voice?.Kind == TaskResultType);
+            return message?.Content.Where(item => item.Type == ToolInvocationType) ?? [];
         }
 
         public async Task<Conversation?> CreateConversationAsync(CreateConversationParams parameters)

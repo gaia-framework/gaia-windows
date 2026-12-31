@@ -18,6 +18,14 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
     public class MessageContentItem : INotifyPropertyChanged
     {
+        private const string CancelledStatus = "cancelled";
+        private const string CompletedStatus = "completed";
+        private const string DeniedStatus = "denied";
+        private const string ExecutingStatus = "executing";
+        private const string FailedStatus = "failed";
+        private const string RejectedStatus = "rejected";
+        private const string RequiresApprovalStatus = "requires_approval";
+
         private ImageEditPreview? _editSelection;
         [JsonPropertyName("editSelection"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ImageEditPreview? EditSelection
@@ -71,7 +79,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public bool IsImageToolRunning => Type == "tool_invocation"
             && FunctionName is "generate_image" or "edit_image" or "layerize_image"
-            && Status is "running" or "executing" or "in_progress";
+            && Status is "running" or ExecutingStatus or "in_progress";
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public string ImageToolProgressLabel => FunctionName switch
@@ -102,7 +110,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         public bool HasToolVideos => ToolVideos.Count > 0;
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
-        public bool IsVideoToolRunning => FunctionName == "generate_video" && Status is "running" or "executing" or "in_progress";
+        public bool IsVideoToolRunning => FunctionName == "generate_video" && Status is "running" or ExecutingStatus or "in_progress";
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public System.Collections.ObjectModel.ObservableCollection<MessageContentItem> ToolMusic { get; } = [];
@@ -111,7 +119,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         public bool HasToolMusic => ToolMusic.Count > 0;
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
-        public bool IsMusicToolRunning => FunctionName == "generate_music" && Status is "running" or "executing" or "in_progress";
+        public bool IsMusicToolRunning => FunctionName == "generate_music" && Status is "running" or ExecutingStatus or "in_progress";
 
         private void ReconcileToolImages()
         {
@@ -286,6 +294,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
 
                 _functionName = value;
                 ReconcileToolImages();
+                OnPropertyChanged(nameof(ToolDisplayName));
                 OnPropertyChanged(nameof(DeskReviewId));
             }
         }
@@ -364,13 +373,36 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
                 return status == "pending";
 
             // Proposal inputs can be redacted. Only use the server's distinct result fields.
-            return (status == "pending" || status == "completed" && tool == "prepare_desk_action")
+            return (status == "pending" || status == CompletedStatus && tool == "prepare_desk_action")
                 && result.TryGetProperty("deskRevision", out var revision) && revision.ValueKind == JsonValueKind.Number
                 && revision.TryGetInt32(out var number) && number > 0;
         }
 
         [JsonIgnore]
-        public string ToolDisplayName => !string.IsNullOrWhiteSpace(FunctionName) ? FunctionName : (!string.IsNullOrWhiteSpace(ToolId) ? ToolId : "Tool");
+        public string ToolDisplayName
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(FunctionName))
+                    return FunctionName switch
+                    {
+                        "prepare_code_task" => "Draft coding task",
+                        "list_code_targets" => "Find approved repositories",
+                        "list_code_tasks" => "Find tasks in this chat",
+                        "get_code_task_status" => "Check task status",
+                        "get_code_task_results" => "Read task results",
+                        "start_code_task" => "Start coding task",
+                        "continue_code_task" => "Continue coding task",
+                        "stop_code_task" => "Stop coding task",
+                        "start_code_task_automatic" => "Start coding task · Automatic",
+                        "continue_code_task_automatic" => "Continue coding task · Automatic",
+                        "stop_code_task_automatic" => "Stop coding task · Automatic",
+                        _ => FunctionName
+                    };
+
+                return (!string.IsNullOrWhiteSpace(ToolId) ? ToolId : "Tool");
+            }
+        }
 
         private bool _approvalStatusUnavailable;
 
@@ -399,7 +431,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
             set
             {
                 // A lagging history read cannot reactivate an authoritative terminal Run.
-                if (_terminalTaskStatus != null || value is not ("completed" or "failed" or "cancelled"))
+                if (_terminalTaskStatus != null || value is not (CompletedStatus or FailedStatus or CancelledStatus))
                     return;
 
                 _terminalTaskStatus = value;
@@ -407,22 +439,31 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
             }
         }
 
-        public string GetToolStatusLabel(string? taskStatus) => taskStatus is "completed" or "failed" or "cancelled" && Status == "requires_approval" ? "Approval no longer active" : taskStatus is "completed" or "failed" or "cancelled" && Status is not ("completed" or "failed" or "rejected" or "denied" or "cancelled") ? $"Task {taskStatus} · last tool status: {RawToolStatusLabel}" : RawToolStatusLabel;
+        public string GetToolStatusLabel(string? taskStatus)
+        {
+            if (taskStatus is CompletedStatus or FailedStatus or CancelledStatus && Status == RequiresApprovalStatus)
+                return "Approval no longer active";
+
+            if (taskStatus is CompletedStatus or FailedStatus or CancelledStatus && Status is not (CompletedStatus or FailedStatus or RejectedStatus or DeniedStatus or CancelledStatus))
+                return $"Task {taskStatus} · last tool status: {RawToolStatusLabel}";
+
+            return RawToolStatusLabel;
+        }
 
         [JsonIgnore, Newtonsoft.Json.JsonIgnore]
-        public string ToolStatusLabel => TerminalTaskStatus == null && ApprovalStatusUnavailable && Status == "requires_approval" ? "Approval status unavailable" : GetToolStatusLabel(TerminalTaskStatus);
+        public string ToolStatusLabel => TerminalTaskStatus == null && ApprovalStatusUnavailable && Status == RequiresApprovalStatus ? "Approval status unavailable" : GetToolStatusLabel(TerminalTaskStatus);
 
         [JsonIgnore]
         private string RawToolStatusLabel => Status switch
         {
-            "requires_approval" => "Needs approval",
-            "completed" => "Completed",
-            "cancelled" => "Cancelled",
-            "failed" => "Failed",
-            "rejected" => "Rejected",
+            RequiresApprovalStatus => "Needs approval",
+            CompletedStatus => "Completed",
+            CancelledStatus => "Cancelled",
+            FailedStatus => "Failed",
+            RejectedStatus => "Rejected",
             "approved" => "Approved",
-            "executing" => "Running",
-            "denied" => "Denied",
+            ExecutingStatus => "Running",
+            DeniedStatus => "Denied",
             "started" => "Running",
             _ => "Running",
         };
@@ -430,12 +471,12 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [JsonIgnore]
         public string ToolStatusBackground => Status switch
         {
-            "requires_approval" => "#24F59E0B",
-            "completed" => "#2439A562",
-            "cancelled" => "#243B4252",
-            "failed" => "#24EF4444",
-            "rejected" => "#24EF4444",
-            "denied" => "#24EF4444",
+            RequiresApprovalStatus => "#24F59E0B",
+            CompletedStatus => "#2439A562",
+            CancelledStatus => "#243B4252",
+            FailedStatus => "#24EF4444",
+            RejectedStatus => "#24EF4444",
+            DeniedStatus => "#24EF4444",
             "approved" => "#243B82F6",
             _ => "#2238BDF8",
         };
@@ -443,12 +484,12 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         [JsonIgnore]
         public string ToolStatusForeground => Status switch
         {
-            "requires_approval" => "#FFFCD34D",
-            "completed" => "#FF86EFAC",
-            "cancelled" => "#FFCBD5E1",
-            "failed" => "#FFFCA5A5",
-            "rejected" => "#FFFCA5A5",
-            "denied" => "#FFFCA5A5",
+            RequiresApprovalStatus => "#FFFCD34D",
+            CompletedStatus => "#FF86EFAC",
+            CancelledStatus => "#FFCBD5E1",
+            FailedStatus => "#FFFCA5A5",
+            RejectedStatus => "#FFFCA5A5",
+            DeniedStatus => "#FFFCA5A5",
             "approved" => "#FF93C5FD",
             _ => "#FFBAE6FD",
         };
@@ -473,7 +514,7 @@ namespace Gaia.Sdk.Contracts.Dto.Chat
         public bool UsesSeparateApprovalCard { get; set; }
 
         [JsonIgnore]
-        public bool HasPendingApprovalPending => !UsesSeparateApprovalCard && PendingApproval != null && Status == "requires_approval" && !string.IsNullOrWhiteSpace(PendingApproval.ApprovalRequestId) && string.Equals(PendingApproval.Status, "pending", StringComparison.OrdinalIgnoreCase);
+        public bool HasPendingApprovalPending => !UsesSeparateApprovalCard && PendingApproval != null && Status == RequiresApprovalStatus && !string.IsNullOrWhiteSpace(PendingApproval.ApprovalRequestId) && string.Equals(PendingApproval.Status, "pending", StringComparison.OrdinalIgnoreCase);
 
         public void NotifyToolInvocationChanged()
         {

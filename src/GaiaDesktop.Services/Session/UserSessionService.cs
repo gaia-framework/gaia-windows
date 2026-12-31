@@ -19,8 +19,11 @@ using GaiaDesktop.Shared.Services.Session;
 
 namespace GaiaDesktop.Services.Session
 {
-    public class UserSessionService : IUserSessionService, IDisposable
+    public sealed class UserSessionService : IUserSessionService, IDisposable
     {
+        private const string NotificationType = "notification";
+        private const string PayloadKey = "payload";
+
         private static readonly TimeSpan[] RetryDelays =
         {
             TimeSpan.FromSeconds(1),
@@ -161,6 +164,7 @@ namespace GaiaDesktop.Services.Session
                 }
                 catch (OperationCanceledException)
                 {
+                    // Stopping the session cancels the lifecycle task.
                 }
             }
 
@@ -288,19 +292,7 @@ namespace GaiaDesktop.Services.Session
                     var connectedSocket = socket;
                     renewal = _renewalFactory?.Create((payload, ct) => SendJsonAsync(connectedSocket, payload, ct), connectedSocket.Abort, token, authorizationGeneration);
                     using var presenceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    lock (_syncRoot)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                        if (_lifecycleCts?.Token != cancellationToken)
-                            throw new OperationCanceledException(cancellationToken);
-
-                        _socket = socket;
-                        _presenceToken = presenceCts.Token;
-                        _sessionId = Guid.NewGuid().ToString();
-                        _presenceSequence = 0;
-                        _lastPresenceUpdateAt = DateTimeOffset.MinValue;
-                    }
+                    RegisterSession(socket, presenceCts.Token, cancellationToken);
 
                     Task? heartbeatTask = null;
                     try
@@ -315,21 +307,7 @@ namespace GaiaDesktop.Services.Session
                     }
                     finally
                     {
-                        // Automatic reconnects share a lifecycle, but each socket owns its pending presence sends.
-                        await presenceCts.CancelAsync();
-
-                        try
-                        {
-                            // The initial subscription or hello may have failed before the heartbeat started.
-                            if (heartbeatTask != null)
-                                await heartbeatTask;
-                        }
-                        catch (OperationCanceledException)
-                        {
-                        }
-                        catch (WebSocketException)
-                        {
-                        }
+                        await StopHeartbeatAsync(presenceCts, heartbeatTask);
                     }
                 }
                 catch (OperationCanceledException)
@@ -371,6 +349,44 @@ namespace GaiaDesktop.Services.Session
                     await DelayBeforeRetryAsync(retryAttempt, cancellationToken);
                     retryAttempt += 1;
                 }
+            }
+        }
+
+        private static async Task StopHeartbeatAsync(CancellationTokenSource presenceCts, Task? heartbeatTask)
+        {
+            // Automatic reconnects share a lifecycle, but each socket owns its pending presence sends.
+            await presenceCts.CancelAsync();
+
+            try
+            {
+                // The initial subscription or hello may have failed before the heartbeat started.
+                if (heartbeatTask != null)
+                    await heartbeatTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // The session shutdown also stops its heartbeat.
+            }
+            catch (WebSocketException)
+            {
+                // The heartbeat can lose its socket during teardown.
+            }
+        }
+
+        private void RegisterSession(ClientWebSocket socket, CancellationToken presenceToken, CancellationToken cancellationToken)
+        {
+            lock (_syncRoot)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (_lifecycleCts?.Token != cancellationToken)
+                    throw new OperationCanceledException(cancellationToken);
+
+                _socket = socket;
+                _presenceToken = presenceToken;
+                _sessionId = Guid.NewGuid().ToString();
+                _presenceSequence = 0;
+                _lastPresenceUpdateAt = DateTimeOffset.MinValue;
             }
         }
 
@@ -447,7 +463,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleErrorMessage(JsonElement root)
         {
-            if (!root.TryGetProperty("payload", out var payload) || !payload.TryGetProperty("message", out var message))
+            if (!root.TryGetProperty(PayloadKey, out var payload) || !payload.TryGetProperty("message", out var message))
             {
                 return;
             }
@@ -457,7 +473,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleAckMessage(JsonElement root)
         {
-            if (!root.TryGetProperty("payload", out var payload))
+            if (!root.TryGetProperty(PayloadKey, out var payload))
             {
                 return;
             }
@@ -479,7 +495,7 @@ namespace GaiaDesktop.Services.Session
 
         private async Task HandleUserEventMessageAsync(JsonElement root, CancellationToken cancellationToken)
         {
-            if (!root.TryGetProperty("payload", out var payload) || !payload.TryGetProperty("event", out var eventElement))
+            if (!root.TryGetProperty(PayloadKey, out var payload) || !payload.TryGetProperty("event", out var eventElement))
             {
                 return;
             }
@@ -488,20 +504,7 @@ namespace GaiaDesktop.Services.Session
             var sequence = eventElement.TryGetProperty("sequence", out var sequenceProperty) && sequenceProperty.TryGetInt64(out var parsedSequence) ? parsedSequence : 0;
             var family = eventElement.TryGetProperty("family", out var familyProperty) ? familyProperty.GetString() : null;
 
-            if (sequence > 0 && !string.IsNullOrWhiteSpace(family))
-            {
-                lock (_syncRoot)
-                {
-                    if (string.Equals(family, "conversation", StringComparison.Ordinal))
-                    {
-                        _lastConversationUserEventSequence = Math.Max(_lastConversationUserEventSequence, sequence);
-                    }
-                    else if (string.Equals(family, "notification", StringComparison.Ordinal))
-                    {
-                        _lastNotificationUserEventSequence = Math.Max(_lastNotificationUserEventSequence, sequence);
-                    }
-                }
-            }
+            ObserveSequence(family, sequence);
 
             if (!eventElement.TryGetProperty("type", out var eventTypeProperty))
             {
@@ -510,7 +513,7 @@ namespace GaiaDesktop.Services.Session
 
             var eventType = eventTypeProperty.GetString();
 
-            if (!eventElement.TryGetProperty("payload", out var eventPayload))
+            if (!eventElement.TryGetProperty(PayloadKey, out var eventPayload))
             {
                 return;
             }
@@ -522,20 +525,7 @@ namespace GaiaDesktop.Services.Session
                         activity.InvalidateActivity();
                     break;
                 case "insight.changed" when family == "insight" && sequence > 0:
-                    if (InsightInvalidation(eventPayload) is not { } change)
-                        break;
-
-                    lock (_syncRoot)
-                    {
-                        if (sequence <= _lastInsightUserEventSequence || cancellationToken.IsCancellationRequested)
-                            break;
-
-                        _lastInsightUserEventSequence = sequence;
-                    }
-
-                    // Hints carry no presentation data. Replays only invalidate the owner's active view.
-                    if (_notificationService is IInsightUpdates updates)
-                        updates.InvalidateInsights(change);
+                    NotifyInsightChange(eventPayload, sequence, cancellationToken);
 
                     break;
                 case "conversation.metadata.updated":
@@ -565,6 +555,42 @@ namespace GaiaDesktop.Services.Session
                 case "notification.deleted":
                     HandleNotificationDeleted(eventPayload);
                     break;
+            }
+        }
+
+        private void NotifyInsightChange(JsonElement eventPayload, long sequence, CancellationToken cancellationToken)
+        {
+            if (InsightInvalidation(eventPayload) is not { } change)
+                return;
+
+            lock (_syncRoot)
+            {
+                if (sequence <= _lastInsightUserEventSequence || cancellationToken.IsCancellationRequested)
+                    return;
+
+                _lastInsightUserEventSequence = sequence;
+            }
+
+            // Hints carry no presentation data. Replays only invalidate the owner's active view.
+            if (_notificationService is IInsightUpdates updates)
+                updates.InvalidateInsights(change);
+        }
+
+        private void ObserveSequence(string? family, long sequence)
+        {
+            if (sequence > 0 && !string.IsNullOrWhiteSpace(family))
+            {
+                lock (_syncRoot)
+                {
+                    if (string.Equals(family, "conversation", StringComparison.Ordinal))
+                    {
+                        _lastConversationUserEventSequence = Math.Max(_lastConversationUserEventSequence, sequence);
+                    }
+                    else if (string.Equals(family, NotificationType, StringComparison.Ordinal))
+                    {
+                        _lastNotificationUserEventSequence = Math.Max(_lastNotificationUserEventSequence, sequence);
+                    }
+                }
             }
         }
 
@@ -624,7 +650,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleNotificationCreated(JsonElement payload, bool replayed)
         {
-            if (!payload.TryGetProperty("notification", out var notificationElement))
+            if (!payload.TryGetProperty(NotificationType, out var notificationElement))
             {
                 return;
             }
@@ -641,7 +667,7 @@ namespace GaiaDesktop.Services.Session
 
         private void HandleNotificationUpdated(JsonElement payload)
         {
-            if (!payload.TryGetProperty("notification", out var notificationElement))
+            if (!payload.TryGetProperty(NotificationType, out var notificationElement))
             {
                 return;
             }
@@ -722,7 +748,7 @@ namespace GaiaDesktop.Services.Session
 
         private static DateTimeOffset? ParseDateTimeOffset(string? rawValue)
         {
-            if (DateTimeOffset.TryParse(rawValue, out var parsed))
+            if (DateTimeOffset.TryParse(rawValue, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
             {
                 return parsed;
             }
@@ -745,40 +771,45 @@ namespace GaiaDesktop.Services.Session
             return null;
         }
 
+        private static string? SummaryString(JsonElement summary, string name) =>
+            summary.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+        private static long? SummaryNumber(JsonElement summary, string name) =>
+            summary.TryGetProperty(name, out var value) ? ParseNullableInt64(value) : null;
+
+        private static bool? SummaryFlag(JsonElement summary, string name) =>
+            summary.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? value.GetBoolean()
+                : null;
+
         internal static ConversationDto MapConversationSummary(JsonElement summary)
         {
-            var createdAt = summary.TryGetProperty("createdAt", out var createdAtProperty) ? ParseDateTimeOffset(createdAtProperty.GetString()) : null;
-            var lastActivityAt = summary.TryGetProperty("lastActivityAt", out var lastActivityAtProperty) ? ParseDateTimeOffset(lastActivityAtProperty.GetString()) : null;
-            var summaryVersion = summary.TryGetProperty("summaryVersion", out var summaryVersionProperty) ? ParseNullableInt64(summaryVersionProperty) : null;
-            var lastReadSequence = summary.TryGetProperty("lastReadMessageSequence", out var lastReadSequenceProperty) ? ParseNullableInt64(lastReadSequenceProperty) : null;
-            var latestMessageSequence = summary.TryGetProperty("latestMessageSequence", out var latestMessageSequenceProperty) ? ParseNullableInt64(latestMessageSequenceProperty) : null;
+            var createdAt = ParseDateTimeOffset(SummaryString(summary, "createdAt"));
+            var lastActivityAt = ParseDateTimeOffset(SummaryString(summary, "lastActivityAt"));
+            var hasPin = summary.TryGetProperty("pinnedAt", out var pinnedAt);
 
             var conversation = new ConversationDto
             {
-                Id = summary.TryGetProperty("id", out var idProperty) ? idProperty.GetString() ?? string.Empty : string.Empty,
-                Title = summary.TryGetProperty("title", out var titleProperty) ? titleProperty.GetString() ?? string.Empty : string.Empty,
+                Id = SummaryString(summary, "id") ?? string.Empty,
+                Title = SummaryString(summary, "title") ?? string.Empty,
                 CreatedAt = createdAt?.UtcDateTime ?? default,
                 LastActivityAt = lastActivityAt?.UtcDateTime,
-                LastActivityType = summary.TryGetProperty("lastActivityType", out var lastActivityTypeProperty) ? lastActivityTypeProperty.GetString() : null,
-                SummaryVersion = summaryVersion,
-                PinRevision = summary.TryGetProperty("pinRevision", out var revision) && summary.TryGetProperty("pinnedAt", out _)
-                    ? ParseNullableInt64(revision) : null,
-                PinnedAt = summary.TryGetProperty("pinnedAt", out var pinnedAt) ? ParseDateTimeOffset(pinnedAt.GetString()) : null,
-                MessagePagingSupported = summary.TryGetProperty("messagePagingSupported", out var paging) &&
-                    paging.ValueKind is JsonValueKind.True or JsonValueKind.False ? paging.GetBoolean() : null,
-                LastReadMessageSequence = lastReadSequence,
-                LatestMessageSequence = latestMessageSequence,
-                Model = summary.TryGetProperty("model", out var modelProperty) ? modelProperty.GetString() ?? string.Empty : string.Empty,
-                AssistantId = summary.TryGetProperty("assistantId", out var assistantProperty) ? assistantProperty.GetString() : null,
-                Source = summary.TryGetProperty("source", out var sourceProperty) ? sourceProperty.GetString() : null,
-                SourceConversationId = summary.TryGetProperty("sourceConversationId", out var sourceConversationIdProperty) ? sourceConversationIdProperty.GetString() : null,
+                LastActivityType = SummaryString(summary, "lastActivityType"),
+                SummaryVersion = SummaryNumber(summary, "summaryVersion"),
+                PinRevision = hasPin ? SummaryNumber(summary, "pinRevision") : null,
+                PinnedAt = hasPin ? ParseDateTimeOffset(pinnedAt.GetString()) : null,
+                MessagePagingSupported = SummaryFlag(summary, "messagePagingSupported"),
+                LastReadMessageSequence = SummaryNumber(summary, "lastReadMessageSequence"),
+                LatestMessageSequence = SummaryNumber(summary, "latestMessageSequence"),
+                Model = SummaryString(summary, "model") ?? string.Empty,
+                AssistantId = SummaryString(summary, "assistantId"),
+                Source = SummaryString(summary, "source"),
+                SourceConversationId = SummaryString(summary, "sourceConversationId"),
+                Fresh = SummaryFlag(summary, "fresh"),
             };
 
-            if (summary.TryGetProperty("hasUnread", out var unread) && unread.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                conversation.HasUnread = unread.GetBoolean();
-
-            if (summary.TryGetProperty("fresh", out var fresh) && fresh.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                conversation.Fresh = fresh.GetBoolean();
+            if (SummaryFlag(summary, "hasUnread") is { } unread)
+                conversation.HasUnread = unread;
 
             if (summary.TryGetProperty("workUpdates", out var updates) && updates.ValueKind == JsonValueKind.String)
                 conversation.WorkUpdates = updates.GetString();
@@ -820,7 +851,7 @@ namespace GaiaDesktop.Services.Session
 
             if (notificationCursor > 0)
             {
-                cursors["notification"] = notificationCursor;
+                cursors[NotificationType] = notificationCursor;
             }
 
             var envelope = new
@@ -857,7 +888,13 @@ namespace GaiaDesktop.Services.Session
 
                 var isVisible = _windowVisible;
                 var hasFocus = isVisible && _windowActive;
-                var appState = !isVisible ? "background" : hasFocus ? "foreground" : "inactive";
+                string appState;
+                if (!isVisible)
+                    appState = "background";
+                else if (hasFocus)
+                    appState = "foreground";
+                else
+                    appState = "inactive";
                 var visibilityState = isVisible ? "visible" : "hidden";
                 envelope = new
                 {
@@ -983,6 +1020,7 @@ namespace GaiaDesktop.Services.Session
             }
             catch
             {
+                // A peer may disconnect before the close handshake finishes. Disposal still runs.
             }
         }
 

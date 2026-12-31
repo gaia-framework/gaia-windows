@@ -8,11 +8,39 @@ namespace GaiaDesktop.Tests.Insights;
 
 public sealed partial class InsightsTests
 {
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(false, true, "channels,briefing")]
+    [InlineData(true, false, "ranking,channels,briefing")]
+    [InlineData(true, true, "ranking,channels,briefing")]
+    public void SuggestionsRespectTheSavedLearningGrants(bool outcomes, bool behavior, string expected)
+    {
+        var data = new InsightContinuity(1, false, true, false, false, [], [], [], [])
+        {
+            Suggestions =
+            [
+                new("ranking", "Rank"),
+                new("channels", "Deliver") { Effect = "channels" },
+                new("unknown", "Unsupported") { Effect = "unknown" },
+                new("briefing", "Hold") { Effect = "briefing" }
+            ]
+        };
+        var saved = new InsightPreferences { Reliability = new() { LearnOutcomes = outcomes, LearnBehavior = behavior } };
+        var panel = new InsightContinuityPanel(data, saved, "Personal");
+        Assert.Equal(expected, string.Join(",", panel.Suggestions.Select(card => card.Data.Id)));
+        Assert.Equal("No related updates to group right now.", panel.CatchUpNote);
+        Assert.Empty(new InsightContinuityPanel(data, new(), "Personal").Suggestions);
+    }
+
     private sealed partial class Fixture
     {
         public bool? ContinuityEnabled { get; init; }
 
-        public bool? Planning { get; init; }
+        public bool? Planning { get; set; }
+
+        public int ContinuityRevision { get; set; } = 7;
+
+        public string GoalTitle { get; set; } = "Ship";
 
         public bool AllStepsDone { get; set; }
 
@@ -28,13 +56,13 @@ public sealed partial class InsightsTests
 
         public InsightSuggestion[] Suggestions { get; init; } = [new("suggestion", "Group meetings")];
 
-        public InsightSituation[]? Situations { get; init; }
+        public InsightSituation[]? Situations { get; set; }
 
         public int? InvestigationLimit { get; init; }
 
         public bool? SpokenBriefings { get; set; }
 
-        public InsightWorkday[]? WorkSchedule { get; init; }
+        public InsightWorkday[]? WorkSchedule { get; set; }
 
         public string? ContinuityZone { get; set; }
 
@@ -50,8 +78,8 @@ public sealed partial class InsightsTests
             else
                 ContinuityReads++;
 
-            var view = new InsightContinuity(7 + ContinuityWrites.Count, false, true, false, false,
-                [new(Planning == true ? GoalId : "goal", Conflict ? "Other device" : "Ship", "active",
+            var view = new InsightContinuity(ContinuityRevision + ContinuityWrites.Count, false, true, false, false,
+                [new(Planning == true ? GoalId : "goal", Conflict ? "Other device" : GoalTitle, "active",
                     [new("Write notes", AllStepsDone, ""), new("pr owner/repo#23", true, "Merged")], ["item"])],
                 [new("signal", "meeting", "Less often", Clock.GetUtcNow().AddDays(1))],
                 [new("Upcoming", "Tomorrow", ["item"], false), new("Urgent", "Today", ["urgent"], true)],

@@ -65,7 +65,10 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
             await ConnectAsync();
             await MonitorSessionAsync();
         }
-        catch (OperationCanceledException) when (_closed) { }
+        catch (OperationCanceledException) when (_closed)
+        {
+            // The viewer closed during initialization.
+        }
         catch { if (!_closed) StatusText.Text = "The live viewer could not connect. Close and reopen View to retry."; }
     }
 
@@ -86,7 +89,10 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
             if (_connecting) _resumePending = true;
             else await ConnectAsync();
         }
-        catch (OperationCanceledException) when (_closed) { }
+        catch (OperationCanceledException) when (_closed)
+        {
+            // Closing the viewer cancels reconnection.
+        }
         catch { if (!_closed) StatusText.Text = "The live viewer could not reconnect. Close and reopen View to retry."; }
     }
     private void ResizeViewer()
@@ -120,10 +126,12 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
         try
         {
             var session = await _client.GetSessionAsync(_sessionId, _lifetime.Token);
-            if (_closed || _suspended || generation != _generation) return;
+            if (ConnectionExpired(generation))
+                return;
             if (session.State is not ("starting" or "live" or "reconnecting")) { DisconnectViewer(session.State); return; }
             var grant = await _client.CreateViewerGrantAsync(_sessionId, _lifetime.Token);
-            if (_closed || _suspended || generation != _generation) return;
+            if (ConnectionExpired(generation))
+                return;
             if (grant.ExpiresAt <= DateTimeOffset.UtcNow || !Uri.TryCreate(grant.WebsocketUrl, UriKind.Absolute, out var url) || url.Scheme is not ("ws" or "wss"))
                 throw new InvalidOperationException("Viewer grant is unavailable.");
             _generation++;
@@ -139,6 +147,11 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
                 if (!_closed && !_suspended) await ConnectAsync();
             }
         }
+    }
+
+    private bool ConnectionExpired(int generation)
+    {
+        return _closed || _suspended || generation != _generation;
     }
 
     private async Task MonitorSessionAsync()
@@ -175,29 +188,42 @@ public sealed partial class RealtimeMediaDialog : ContentDialog, IDisposable
             if (!root.TryGetProperty("type", out var type)) return;
             if (type.GetString() == "state" && root.TryGetProperty("state", out var state))
             {
-                StatusText.Text = state.GetString() switch
-                {
-                    "live" => "Live",
-                    "reconnecting" => "Reconnecting to live stream...",
-                    _ => "Waiting for the device video track...",
-                };
-                if (state.GetString() == "live") _attempts = 0;
+                UpdateViewerState(state.GetString());
                 return;
             }
             if (type.GetString() is not ("disconnected" or "stalled") || _connecting || _reconnectPending) return;
-            if (_attempts >= 5) { StatusText.Text = "Live viewer disconnected. Close and reopen View to retry."; return; }
-            _reconnectPending = true;
-            _attempts++;
-            try
-            {
-                StatusText.Text = "Reconnecting to live stream...";
-                await Task.Delay(Math.Min(1000 * (1 << (_attempts - 1)), 15_000), _lifetime.Token);
-                if (!_closed && value == _generation) await ConnectAsync();
-            }
-            finally { _reconnectPending = false; }
+            await RetryConnectionAsync(value);
         }
-        catch (OperationCanceledException) when (_closed) { }
+        catch (OperationCanceledException) when (_closed)
+        {
+            // A closed viewer no longer needs the pending response.
+        }
         catch { if (!_closed) StatusText.Text = "Live viewer disconnected. Close and reopen View to retry."; }
+    }
+
+    private async Task RetryConnectionAsync(int value)
+    {
+        if (_attempts >= 5) { StatusText.Text = "Live viewer disconnected. Close and reopen View to retry."; return; }
+        _reconnectPending = true;
+        _attempts++;
+        try
+        {
+            StatusText.Text = "Reconnecting to live stream...";
+            await Task.Delay(Math.Min(1000 * (1 << (_attempts - 1)), 15_000), _lifetime.Token);
+            if (!_closed && value == _generation) await ConnectAsync();
+        }
+        finally { _reconnectPending = false; }
+    }
+
+    private void UpdateViewerState(string? state)
+    {
+        StatusText.Text = state switch
+        {
+            "live" => "Live",
+            "reconnecting" => "Reconnecting to live stream...",
+            _ => "Waiting for the device video track...",
+        };
+        if (state == "live") _attempts = 0;
     }
 
     private static bool IsAllowedViewerNavigation(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri)

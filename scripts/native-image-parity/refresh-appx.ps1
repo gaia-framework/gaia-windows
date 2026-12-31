@@ -18,7 +18,7 @@ $zip = [IO.Compression.ZipFile]::OpenRead($package)
 try {
     foreach ($name in @('GaiaDesktop.Shared.dll', 'GaiaDesktop.Services.dll', 'GaiaDesktop.WinUI.dll')) {
         $entry = $zip.GetEntry($name)
-        if (!$entry) { throw "Package is missing $name" }
+        if (-not $entry) { throw "Package is missing $name" }
         $stream = $entry.Open()
         try { $hashes[$name] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) } finally { $stream.Dispose() }
         if ($hashes[$name] -ne (Get-FileHash -LiteralPath (Join-Path $build $name)).Hash) { throw "Package/build mismatch: $name" }

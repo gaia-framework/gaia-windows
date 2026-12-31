@@ -138,6 +138,37 @@ public sealed class ConnectedDeviceParityTests
         Assert.Equal(2, result.GetProperty("future").GetProperty("array").GetArrayLength());
     }
 
+    [Theory]
+    [InlineData("  ", "Limit is required.")]
+    [InlineData("NaN", "Limit needs a valid number.")]
+    [InlineData("Infinity", "Limit needs a valid number.")]
+    [InlineData("-0.5", "Limit must be at least 0.")]
+    [InlineData("10.5", "Limit must be at most 10.")]
+    [InlineData("2.5", "Limit needs a whole number.")]
+    public void DeviceIntegerErrorsPreserveValidationOrder(string value, string expected)
+    {
+        var form = new ConnectedDeviceRuleActionParameterFormViewModel(new()
+        {
+            Name = "limit", Label = "Limit", Type = "integer", Required = true, Min = 0, Max = 10
+        }) { Value = value };
+
+        var error = Assert.Throws<InvalidOperationException>(() => form.ToPayloadValue());
+        Assert.Equal(expected, error.Message);
+    }
+
+    [Fact]
+    public void OptionalDeviceNumberDistinguishesBlankAndFractionalValues()
+    {
+        var form = new ConnectedDeviceRuleActionParameterFormViewModel(new()
+        {
+            Name = "offset", Label = "Offset", Type = "number"
+        }) { Value = "  " };
+
+        Assert.Null(form.ToPayloadValue());
+        form.Value = " 1.25e-1 ";
+        Assert.Equal(0.125, Assert.IsType<double>(form.ToPayloadValue()));
+    }
+
     [Fact]
     public void AdvancedAndEnumParameterValuesLoadFromSavedPayload()
     {
@@ -178,7 +209,7 @@ public sealed class ConnectedDeviceParityTests
     {
         var form = new ConnectedDeviceRuleConditionForm();
         form.Load(new() { Operator = "payload_equals", Path = "motion", Value = JsonSerializer.SerializeToElement(false) });
-        Assert.Equal(false, form.Build()!.Value);
+        Assert.False(Assert.IsType<bool>(form.Build()!.Value));
         form.Load(new() { Operator = "number_greater_than", Path = "celsius", Value = 21.5 });
         Assert.Equal(21.5, form.Build()!.Value);
         var window = new ConnectedDeviceEventRuleCondition { Operator = "time_window", Start = "22:00", End = "05:00", Timezone = "America/New_York", AdditionalProperties = new() { ["future"] = JsonSerializer.SerializeToElement(true) } };

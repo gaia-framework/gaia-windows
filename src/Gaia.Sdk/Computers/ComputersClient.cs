@@ -117,7 +117,7 @@ public sealed class ComputersClient(HttpClient http, IGaiaEndpointProvider endpo
 
     private static string Query(string? cursor, string? conversationId = null, int limit = 50)
     {
-        var query = FormattableString.Invariant($"?limit={limit}");
+        var query = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"?limit={limit}");
         if (cursor is not null) query += "&cursor=" + Uri.EscapeDataString(cursor);
         if (conversationId is not null) query += "&conversationId=" + Uri.EscapeDataString(conversationId);
         return query;

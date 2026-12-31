@@ -29,8 +29,16 @@ using GaiaDesktop.Shared.Events;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages
 {
-    public class VoiceChatViewModel : ObservableObject, IVoiceSessionManager
+    public sealed class VoiceChatViewModel : ObservableObject, IVoiceSessionManager
     {
+        private const string DeltaType = "delta";
+        private const string DisconnectedStatus = "Disconnected";
+        private const string ErrorType = "error";
+        private const string IntermediateTextType = "intermediate_text";
+        private const string MicrophoneUnavailableStatus = "Microphone unavailable";
+        private const string ReadyStatus = "Ready";
+        private const string ReceivedType = "received";
+
         private readonly IDispatcherService _dispatcherService;
         private readonly IUserSettingsService _userSettingsService;
         private readonly IDefaultPromptResolver _defaultPromptResolver;
@@ -88,7 +96,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        private string _connectionStatus = "Disconnected";
+        private string _connectionStatus = DisconnectedStatus;
         private string _setupError = string.Empty;
         private bool _catalogUnavailable;
         private int _catalogRequest;
@@ -113,6 +121,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ObservableCollection<MessageContentItem> DisplayContent { get; } = new();
 
         private IRealtimeVoiceSession? _realtimeSession;
+        private int _microphoneAttempt;
         private CancellationTokenSource? _cts;
         private readonly IAudioSessionService _audioSession;
         private readonly VoiceFailureDiagnostics _voiceDiagnostics;
@@ -135,12 +144,19 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string ConnectionStatus
         {
             get => _connectionStatus;
-            set => SetVoiceProperty(ref _connectionStatus, value);
+            set
+            {
+                var microphoneChanged = _connectionStatus == MicrophoneUnavailableStatus || value == MicrophoneUnavailableStatus;
+                if (SetVoiceProperty(ref _connectionStatus, value) && microphoneChanged)
+                    _ = UpdatePropertiesAsync(nameof(SetupError), nameof(HasSetupError));
+            }
         }
 
         public string SetupError
         {
-            get => _setupError;
+            get => ConnectionStatus == MicrophoneUnavailableStatus
+                ? "Windows could not use the microphone. You can still type. Check your input device and permissions, then reconnect. If the issue persists, restart the app."
+                : _setupError;
             private set
             {
                 if (SetVoiceProperty(ref _setupError, value))
@@ -294,15 +310,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         // A terminal Live event can update the status before the old transport has closed.
         public bool CanConnect => !_disposed && !_ending && !_isBusy && !CatalogUnavailable &&
-            _cts == null && _realtimeSession == null && ConnectionStatus == "Disconnected";
+            _cts == null && _realtimeSession == null && ConnectionStatus == DisconnectedStatus;
 
-        public bool CanDisconnect => ConnectionStatus != "Disconnected";
+        public bool CanDisconnect => ConnectionStatus != DisconnectedStatus;
 
-        public bool CanSendMessage => ConnectionStatus == "Ready" && (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
+        public bool CanSendMessage => (ConnectionStatus is ReadyStatus or MicrophoneUnavailableStatus) &&
+            (!LiveCall.Enabled || LiveCall.AcceptsText) && !string.IsNullOrWhiteSpace(MessageText);
 
-        public bool CanEditSessionConfiguration => ConnectionStatus == "Disconnected";
+        public bool CanEditSessionConfiguration => ConnectionStatus == DisconnectedStatus;
 
-        public bool IsSessionActive => ConnectionStatus != "Disconnected";
+        public bool IsSessionActive => ConnectionStatus != DisconnectedStatus;
 
         public bool ShowShellVoiceDock => BackgroundModeEnabled && IsSessionActive;
 
@@ -320,7 +337,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (string.IsNullOrWhiteSpace(transcript))
                 {
-                    return ConnectionStatus == "Ready"
+                    return ConnectionStatus == ReadyStatus
                         ? "Listening. Your transcript will appear here."
                         : "Your transcript will appear here during the call.";
                 }
@@ -389,7 +406,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 MailSchedules = mailSchedules
             };
-            LiveCall.PropertyChanged += (_, change) =>
+            LiveCall.PropertyChanged += (sender, change) =>
             {
                 if (change.PropertyName == nameof(LiveCall.CaptionText))
                     Transcript = LiveCall.CaptionText;
@@ -399,7 +416,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                 if (change.PropertyName is nameof(LiveCall.Ready) or nameof(LiveCall.Status) && !_ending)
                 {
-                    ConnectionStatus = LiveCall.Ready ? "Ready" : LiveCall.Status;
+                    ConnectionStatus = LiveCall.Ready ? ReadyStatus : LiveCall.Status;
                     _ = UpdatePropertiesAsync();
                 }
             };
@@ -418,7 +435,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             LiveCall.StopCamera();
 
-            if (BackgroundModeEnabled || ConnectionStatus == "Disconnected")
+            if (BackgroundModeEnabled || ConnectionStatus == DisconnectedStatus)
             {
                 return;
             }
@@ -451,48 +468,50 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             var providers = RealtimeProviderSelection.ForCalls(response, catalog.Models);
-            await _dispatcherService.RunOnUIThreadAsync(() =>
+            await _dispatcherService.RunOnUIThreadAsync(() => ApplyCatalog(request, providers, catalog));
+        }
+
+        private void ApplyCatalog(int request, IReadOnlyList<RealtimeProviderInfoDto> providers, VoiceCatalogDto catalog)
+        {
+            // Navigation, sign-out or a call can supersede a pending catalog request.
+            if (_disposed || IsSessionActive || request != _catalogRequest)
+                return;
+
+            var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? Platform;
+            var provider = RealtimeProviderSelection.SelectProvider(providers, savedProvider);
+            if (provider == null)
             {
-                // Navigation, sign-out or a call can supersede a pending catalog request.
-                if (_disposed || IsSessionActive || request != _catalogRequest)
-                    return;
+                ClearCatalog("No voice providers are available. Check the server’s voice configuration.");
+                return;
+            }
 
-                var savedProvider = _userSettingsService.Get<string>(UserSettings.RealtimeProvider) ?? Platform;
-                var provider = RealtimeProviderSelection.SelectProvider(providers, savedProvider);
-                if (provider == null)
-                {
-                    ClearCatalog("No voice providers are available. Check the server’s voice configuration.");
-                    return;
-                }
+            // Settings can change while this shared page model is away from the screen.
+            var savedModel = _userSettingsService.Get<string>(UserSettings.RealtimeModel);
+            if (string.IsNullOrWhiteSpace(savedModel))
+                savedModel = SelectedVoiceModel?.Id;
 
-                // Settings can change while this shared page model is away from the screen.
-                var savedModel = _userSettingsService.Get<string>(UserSettings.RealtimeModel);
-                if (string.IsNullOrWhiteSpace(savedModel))
-                    savedModel = SelectedVoiceModel?.Id;
+            var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
+            CatalogUnavailable = false;
+            SetupError = string.Empty;
+            // A partial catalog can require a temporary fallback. Only user choices should persist.
+            _applyingVoiceCatalog = true;
+            try
+            {
+                RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
+                VoiceModels.Clear();
 
-                var savedVoice = _userSettingsService.Get<string>(UserSettings.RealtimeVoice);
-                CatalogUnavailable = false;
-                SetupError = string.Empty;
-                // A partial catalog can require a temporary fallback. Only user choices should persist.
-                _applyingVoiceCatalog = true;
-                try
-                {
-                    RealtimeProviders = new ObservableCollection<RealtimeProviderInfoDto>(providers);
-                    VoiceModels.Clear();
+                foreach (var model in RealtimeProviderSelection.AvailableModels(catalog))
+                    VoiceModels.Add(model);
 
-                    foreach (var model in RealtimeProviderSelection.AvailableModels(catalog))
-                        VoiceModels.Add(model);
-
-                    _selectedRealtimeProvider = provider;
-                    _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
-                    Platform = provider.Name;
-                    ApplyProvider(provider, savedModel, savedVoice);
-                }
-                finally
-                {
-                    _applyingVoiceCatalog = false;
-                }
-            });
+                _selectedRealtimeProvider = provider;
+                _ = UpdatePropertiesAsync(nameof(SelectedRealtimeProvider), nameof(SelectedRealtimeModel));
+                Platform = provider.Name;
+                ApplyProvider(provider, savedModel, savedVoice);
+            }
+            finally
+            {
+                _applyingVoiceCatalog = false;
+            }
         }
 
         private void ClearCatalog(string message)
@@ -527,7 +546,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task EndSessionAsync()
         {
-            if (ConnectionStatus == "Disconnected")
+            if (ConnectionStatus == DisconnectedStatus)
             {
                 return;
             }
@@ -558,7 +577,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception exception)
             {
-                await AppendMessageAsync(exception.Message, "error", current, retainLiveSendError: true);
+                await AppendMessageAsync(exception.Message, ErrorType, current, retainLiveSendError: true);
             }
 
             await UpdatePropertiesAsync(nameof(MessageText), nameof(CanSendMessage));
@@ -579,55 +598,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _voiceDiagnostics.Reset();
                 ConnectionStatus = "Connecting";
 
-                if (SelectedVoiceModel?.IsLive == true)
-                {
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
-                    {
-                        if (!callToken.IsCancellationRequested)
-                            LiveCall.Begin(null);
-                    });
-                    callToken.ThrowIfCancellationRequested();
-                    ConnectionStatus = "Connecting";
-                }
-
-                await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect));
+                await PrepareConnectionAsync(callToken);
                 callToken.ThrowIfCancellationRequested();
-
-                if (_callCoordinator != null)
-                    await _callCoordinator.AcquireAsync(this, () => CloseAsync("Another voice call started"), callToken);
-
-                _playback.Reset();
-
-                if (SelectedVoiceModel?.IsLive != true)
-                {
-                    _realtimeTranscript.Clear();
-                    Transcript = "";
-                }
-
-                await AppendMessageAsync("Attempting to connect...", "info");
+                var (conversationId, insightConversationId) = await CreateVoiceConversationAsync(callToken);
                 callToken.ThrowIfCancellationRequested();
-
-                string? conversationId = null;
-                string? insightConversationId = null;
-
-                if (_conversationService != null)
-                {
-                    var instructions = await ResolveRealtimeInstructionsAsync(SelectedVoiceModel?.IsLive != true);
-                    callToken.ThrowIfCancellationRequested();
-                    var conversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
-                    {
-                        Title = "Voice conversation",
-                        Model = _userSettingsService.Get<string>(UserSettings.ChatModel),
-                        Instructions = instructions,
-                        Tools = SelectedVoiceModel?.IsLive == true ? BuildSelectedTools() : null
-                    });
-                    callToken.ThrowIfCancellationRequested();
-                    conversationId = conversation?.Id ?? throw new InvalidOperationException("The voice conversation could not be created.");
-                    _voiceConversation = conversation;
-                    if (conversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" } && string.IsNullOrEmpty(conversation.AssistantId))
-                        insightConversationId = conversationId;
-                }
-
                 var selectedModel = SelectedVoiceModel;
                 if (selectedModel?.IsLive == true && conversationId == null)
                     throw new InvalidOperationException("Live requires an owned conversation.");
@@ -646,46 +620,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                _realtimeSession = connected;
-                bool OwnsCall() => !callToken.IsCancellationRequested && !_ending && ReferenceEquals(connected, _realtimeSession);
-
-                await _dispatcherService.RunOnUIThreadAsync(() =>
-                {
-                    if (OwnsCall())
-                        LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId, selectedModel);
-                });
-
-                if (!OwnsCall())
-                    return;
-
-                if (connected.IsOpen)
-                {
-                    ConnectionStatus = "Configuring";
-                    await UpdatePropertiesAsync();
-                    await AppendMessageAsync("WebSocket connection opened.", "info", connected);
-
-                    if (!OwnsCall())
-                        return;
-
-                    await SendRealtimeConfigureAsync(connected, callToken);
-
-                    if (!OwnsCall())
-                        return;
-
-                    // Live socket/audio processing must not inherit the view's dispatcher context.
-                    _ = connected is ILiveVoiceSession
-                        ? Task.Run(() => ReceiveLoopAsync(connected, callToken), callToken)
-                        : ReceiveLoopAsync(connected, callToken);
-                }
-                else
-                {
-                    ConnectionStatus = "Disconnected";
-                    await AppendMessageAsync("Failed to connect.", "error");
-                    await CloseAsync("Connection unavailable");
-                }
+                await StartConnectedSessionAsync(connected, insightConversationId, selectedModel, callToken);
             }
             catch (OperationCanceledException) when (callToken.IsCancellationRequested || _ending || _disposed)
             {
+                // Hanging up during connection is a normal end to a call.
             }
             catch (Exception ex)
             {
@@ -695,13 +634,107 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.ReportFailure("The voice call could not start."));
 
                 await CloseAsync("startup_failed");
-                ConnectionStatus = "Disconnected";
-                await AppendMessageAsync($"Connection error: {ex.Message}", "error");
+                ConnectionStatus = DisconnectedStatus;
+                await AppendMessageAsync($"Connection error: {ex.Message}", ErrorType);
             }
             finally
             {
                 _isBusy = false;
                 await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
+            }
+        }
+
+        private async Task PrepareConnectionAsync(CancellationToken callToken)
+        {
+            if (SelectedVoiceModel?.IsLive == true)
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (!callToken.IsCancellationRequested)
+                        LiveCall.Begin(null);
+                });
+                callToken.ThrowIfCancellationRequested();
+                ConnectionStatus = "Connecting";
+            }
+
+            await UpdatePropertiesAsync(nameof(CanConnect), nameof(CanDisconnect));
+            callToken.ThrowIfCancellationRequested();
+
+            if (_callCoordinator != null)
+                await _callCoordinator.AcquireAsync(this, () => CloseAsync("Another voice call started"), callToken);
+
+            _playback.Reset();
+
+            if (SelectedVoiceModel?.IsLive != true)
+            {
+                _realtimeTranscript.Clear();
+                Transcript = "";
+            }
+
+            await AppendMessageAsync("Attempting to connect...", "info");
+        }
+
+        private async Task<(string? ConversationId, string? InsightConversationId)> CreateVoiceConversationAsync(CancellationToken callToken)
+        {
+            if (_conversationService == null)
+                return (null, null);
+
+            var instructions = await ResolveRealtimeInstructionsAsync(SelectedVoiceModel?.IsLive != true);
+            callToken.ThrowIfCancellationRequested();
+            var conversation = await _conversationService.CreateConversationAsync(new CreateConversationParams
+            {
+                Title = "Voice conversation",
+                Model = _userSettingsService.Get<string>(UserSettings.ChatModel),
+                Instructions = instructions,
+                Tools = SelectedVoiceModel?.IsLive == true ? BuildSelectedTools() : null
+            });
+            callToken.ThrowIfCancellationRequested();
+            var conversationId = conversation?.Id ?? throw new InvalidOperationException("The voice conversation could not be created.");
+            _voiceConversation = conversation;
+            var allowInsights = conversation is { Fresh: false, ProjectId: null, WorkUpdates: null or "inherit" }
+                && string.IsNullOrEmpty(conversation.AssistantId);
+            return (conversationId, allowInsights ? conversationId : null);
+        }
+
+        private async Task StartConnectedSessionAsync(IRealtimeVoiceSession connected, string? insightConversationId,
+            VoiceModelDto? selectedModel, CancellationToken callToken)
+        {
+            _realtimeSession = connected;
+            bool OwnsCall() => !callToken.IsCancellationRequested && !_ending && ReferenceEquals(connected, _realtimeSession);
+
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                if (OwnsCall())
+                    LiveCall.Begin(connected as ILiveVoiceSession, insightConversationId, selectedModel);
+            });
+
+            if (!OwnsCall())
+                return;
+
+            if (connected.IsOpen)
+            {
+                ConnectionStatus = "Configuring";
+                await UpdatePropertiesAsync();
+                await AppendMessageAsync("WebSocket connection opened.", "info", connected);
+
+                if (!OwnsCall())
+                    return;
+
+                await SendRealtimeConfigureAsync(connected, callToken);
+
+                if (!OwnsCall())
+                    return;
+
+                // Live socket/audio processing must not inherit the view's dispatcher context.
+                _ = connected is ILiveVoiceSession
+                    ? Task.Run(() => ReceiveLoopAsync(connected, callToken), callToken)
+                    : ReceiveLoopAsync(connected, callToken);
+            }
+            else
+            {
+                ConnectionStatus = DisconnectedStatus;
+                await AppendMessageAsync("Failed to connect.", ErrorType);
+                await CloseAsync("Connection unavailable");
             }
         }
 
@@ -727,105 +760,28 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             try
             {
-                bool OwnsCapturedCall() => ReferenceEquals(session, _realtimeSession) && ReferenceEquals(cts, _cts);
-
-                if (!_ending || !OwnsCapturedCall())
+                if (!_ending || !OwnsCapturedCall(session, cts))
                     return;
 
                 if (session == null)
                     cts?.Cancel();
 
                 Exception? cleanupFailure = null;
-
                 try
                 {
                     if (session != null)
-                    {
-                        try
-                        {
-                            if (session is ILiveVoiceSession)
-                            {
-                                using var reportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-
-                                try
-                                {
-                                    // Snapshot/enqueue progress before stopping RTC tracks; stop locally
-                                    // before waiting for any remote write or final-report deadline.
-                                    var report = LiveCall.ReportFinalPlaybackAsync(reportTimeout.Token);
-                                    LiveCall.StopAudio();
-                                    await report.WaitAsync(reportTimeout.Token);
-                                }
-                                catch (Exception exception)
-                                {
-                                    if (OwnsCapturedCall())
-                                    {
-                                        LiveCall.StopAudio();
-                                        _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
-                                    }
-                                }
-                            }
-
-                            // A failed best-effort report must not spend the End/Close budget.
-                            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-                            await session.CloseAsync(reason, timeout.Token);
-                        }
-                        catch
-                        { /* The authoritative terminal reason is reconciled separately. */
-                        }
-                        finally
-                        {
-                            cts?.Cancel();
-
-                            try
-                            {
-                                await session.DisposeAsync();
-                            }
-                            catch (Exception exception)
-                            {
-                                cleanupFailure = exception;
-
-                                if (OwnsCapturedCall())
-                                    _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
-                            }
-                        }
-                    }
+                        cleanupFailure = await CloseSessionAsync(reason, session, cts);
                 }
                 finally
                 {
                     cts?.Dispose();
 
-                    if (OwnsCapturedCall())
+                    if (OwnsCapturedCall(session, cts))
                     {
                         _realtimeSession = null;
                         _cts = null;
                         _voiceConversation = null;
-                        await _dispatcherService.RunOnUIThreadAsync(() =>
-                        {
-                            if (_realtimeSession != null || _cts != null)
-                                return;
-
-                            if (cleanupFailure != null && session is ILiveVoiceSession)
-                                LiveCall.ReportFailure("The call ended, but local cleanup could not complete.");
-                            else if (LiveCall.Enabled)
-                                LiveCall.StopAudio();
-
-                            // Finish clearing this call before enabling Start. Live keeps its history and draft.
-                            if (Interlocked.Exchange(ref _clearRealtimeOnClose, 0) != 0 && !LiveCall.Enabled)
-                            {
-                                ClearRealtimeMessages();
-                            }
-                            else
-                            {
-                                Messages.Add($"Info: WebSocket connection closed: {reason}");
-
-                                if (Messages.Count > 20)
-                                    Messages.RemoveAt(0);
-                            }
-
-                            ConnectionStatus = "Disconnected";
-                            _ending = false;
-                            _callCoordinator?.Release(this);
-                        });
+                        await _dispatcherService.RunOnUIThreadAsync(() => FinishClose(reason, session, cleanupFailure));
                     }
                 }
             }
@@ -834,6 +790,93 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _closeGate.Release();
                 await UpdatePropertiesAsync();
             }
+        }
+
+        private bool OwnsCapturedCall(IRealtimeVoiceSession? session, CancellationTokenSource? cts) =>
+            ReferenceEquals(session, _realtimeSession) && ReferenceEquals(cts, _cts);
+
+        private async Task<Exception?> CloseSessionAsync(string reason, IRealtimeVoiceSession session, CancellationTokenSource? cts)
+        {
+            Exception? cleanupFailure = null;
+            try
+            {
+                if (session is ILiveVoiceSession)
+                    await ReportFinalPlaybackAsync(session, cts);
+
+                // A failed best-effort report must not spend the End/Close budget.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                await session.CloseAsync(reason, timeout.Token);
+            }
+            catch
+            {
+                // The authoritative terminal reason is reconciled separately.
+            }
+            finally
+            {
+                cts?.Cancel();
+                try
+                {
+                    await session.DisposeAsync();
+                }
+                catch (Exception exception)
+                {
+                    cleanupFailure = exception;
+                    if (OwnsCapturedCall(session, cts))
+                        _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
+                }
+            }
+
+            return cleanupFailure;
+        }
+
+        private async Task ReportFinalPlaybackAsync(IRealtimeVoiceSession session, CancellationTokenSource? cts)
+        {
+            using var reportTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+
+            try
+            {
+                // Snapshot/enqueue progress before stopping RTC tracks; stop locally
+                // before waiting for any remote write or final-report deadline.
+                var report = LiveCall.ReportFinalPlaybackAsync(reportTimeout.Token);
+                LiveCall.StopAudio();
+                await report.WaitAsync(reportTimeout.Token);
+            }
+            catch (Exception exception)
+            {
+                if (OwnsCapturedCall(session, cts))
+                {
+                    LiveCall.StopAudio();
+                    _voiceDiagnostics.Report(VoiceFailureComponent.Cleanup, exception);
+                }
+            }
+        }
+
+        private void FinishClose(string reason, IRealtimeVoiceSession? session, Exception? cleanupFailure)
+        {
+            if (_realtimeSession != null || _cts != null)
+                return;
+
+            if (cleanupFailure != null && session is ILiveVoiceSession)
+                LiveCall.ReportFailure("The call ended, but local cleanup could not complete.");
+            else if (LiveCall.Enabled)
+                LiveCall.StopAudio();
+
+            // Finish clearing this call before enabling Start. Live keeps its history and draft.
+            if (Interlocked.Exchange(ref _clearRealtimeOnClose, 0) != 0 && !LiveCall.Enabled)
+            {
+                ClearRealtimeMessages();
+            }
+            else
+            {
+                Messages.Add($"Info: WebSocket connection closed: {reason}");
+
+                if (Messages.Count > 20)
+                    Messages.RemoveAt(0);
+            }
+
+            ConnectionStatus = DisconnectedStatus;
+            _ending = false;
+            _callCoordinator?.Release(this);
         }
 
         private void OnChatUpdated(object? sender, ChatUpdatedEvent args)
@@ -848,10 +891,27 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
+        private void CancelCurrentCall()
+        {
+            // CloseAsync owns the lifetime until the socket and audio have finished draining.
+            var lifetime = _cts;
+            if (lifetime == null)
+                return;
+
+            try
+            {
+                lifetime.Cancel();
+            }
+            catch (ObjectDisposedException) when (lifetime.IsCancellationRequested)
+            {
+                // An overlapping hangup has already cancelled and released this call.
+            }
+        }
+
         private void OnLogout(object? sender, LogoutRequestedEvent args)
         {
             Interlocked.Increment(ref _catalogRequest);
-            _cts?.Cancel();
+            CancelCurrentCall();
             _ = CloseAsync("Signed out");
             LiveCall.Begin(null);
             MessageText = "";
@@ -877,9 +937,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _events.ChatUpdated -= OnChatUpdated;
             }
 
-            var cts = Interlocked.Exchange(ref _cts, null);
-            cts?.Cancel();
-            cts?.Dispose();
+            CancelCurrentCall();
             _ = CloseAsync("Voice session disposed");
             LiveCall.Dispose();
             _audioSession.AudioChunkCaptured -= OnAudioChunkCaptured;
@@ -976,25 +1034,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
                     {
-                        // During a local hangup this frame acknowledges the close already in progress.
-                        if (_ending || cancellationToken.IsCancellationRequested)
-                            return;
-
-                        await CloseAsync("Server closed the connection", session, clearRealtime: true);
+                        await HandleServerCloseAsync(session, cancellationToken);
                         return;
                     }
-                    else if (message.LiveEvent is { } liveEvent && LiveCall.Enabled)
-                    {
-                        await ApplyLiveEventAsync(liveEvent);
-                    }
-                    else if (message.Kind == RealtimeVoiceSessionMessageKind.Text && message.Text != null)
-                    {
-                        await HandleTextMessageAsync(message.Text);
-                    }
-                    else if (message.Kind == RealtimeVoiceSessionMessageKind.Binary && message.Binary != null)
-                    {
-                        await HandleBinaryMessageAsync(message.Binary);
-                    }
+
+                    await ProcessMessageAsync(message);
                 }
 
                 // A terminal Live event can end the logical session before a socket Close frame.
@@ -1002,33 +1046,59 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!_ending && !cancellationToken.IsCancellationRequested)
                     await CloseAsync("Server ended the voice session", session);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || _ending || _disposed)
-            {
-                // Expected during page/session teardown.
-            }
-            catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested || _ending || _disposed)
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException
+                && (cancellationToken.IsCancellationRequested || _ending || _disposed))
             {
                 // Expected during page/session teardown.
             }
             catch (Exception ex)
             {
-                if (!ReferenceEquals(session, _realtimeSession) || cancellationToken.IsCancellationRequested)
-                    return;
-
-                _voiceDiagnostics.Report(VoiceFailureComponent.Receive, ex);
-
-                if (LiveCall.Enabled)
-                {
-                    await _dispatcherService.RunOnUIThreadAsync(() =>
-                    {
-                        if (ReferenceEquals(session, _realtimeSession) && !cancellationToken.IsCancellationRequested && !_ending)
-                            LiveCall.ReportFailure(ex.Message);
-                    });
-                }
-
-                await AppendMessageAsync($"WebSocket error: {ex.Message}", "error", session);
-                await CloseAsync("Exception in ReceiveLoop", session, clearRealtime: true);
+                await HandleReceiveFailureAsync(session, ex, cancellationToken);
             }
+        }
+
+        private Task HandleServerCloseAsync(IRealtimeVoiceSession session, CancellationToken token)
+        {
+            // During a local hangup this frame acknowledges the close already in progress.
+            return _ending || token.IsCancellationRequested
+                ? Task.CompletedTask
+                : CloseAsync("Server closed the connection", session, clearRealtime: true);
+        }
+
+        private async Task ProcessMessageAsync(RealtimeVoiceSessionMessage message)
+        {
+            if (message.LiveEvent is { } liveEvent && LiveCall.Enabled)
+            {
+                await ApplyLiveEventAsync(liveEvent);
+            }
+            else if (message.Kind == RealtimeVoiceSessionMessageKind.Text && message.Text != null)
+            {
+                await HandleTextMessageAsync(message.Text);
+            }
+            else if (message.Kind == RealtimeVoiceSessionMessageKind.Binary && message.Binary != null)
+            {
+                await HandleBinaryMessageAsync(message.Binary);
+            }
+        }
+
+        private async Task HandleReceiveFailureAsync(IRealtimeVoiceSession session, Exception ex, CancellationToken cancellationToken)
+        {
+            if (!ReferenceEquals(session, _realtimeSession) || cancellationToken.IsCancellationRequested)
+                return;
+
+            _voiceDiagnostics.Report(VoiceFailureComponent.Receive, ex);
+
+            if (LiveCall.Enabled)
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (ReferenceEquals(session, _realtimeSession) && !cancellationToken.IsCancellationRequested && !_ending)
+                        LiveCall.ReportFailure(ex.Message);
+                });
+            }
+
+            await AppendMessageAsync($"WebSocket error: {ex.Message}", ErrorType, session);
+            await CloseAsync("Exception in ReceiveLoop", session, clearRealtime: true);
         }
 
         private async Task ApplyLiveEventAsync(JsonElement value)
@@ -1058,118 +1128,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     return;
                 }
 
-                var type = jsonData.GetProperty("type").GetString();
-                if (type == "error" && ConnectionStatus == "Configuring" && !_ending && _realtimeSession is { } session)
-                {
-                    SetupError = RealtimeSetupFailure.Describe(jsonData);
-                    await CloseAsync("Realtime setup failed", session);
-                    return;
-                }
-
-                if (_ending)
-                    return;
-
-                var accepted = _playback.Accept(type, jsonData, out var clearOutput);
-                if (clearOutput)
-                {
-                    _audioSession.ClearPlayer();
-                    _realtimeTranscript.FinishPreview();
-                }
-                if (!accepted)
-                    return;
-
-                var owner = _realtimeSession;
-                await AppendMessageAsync($"{type}\n{data}", "received", owner);
-                if (_ending || !ReferenceEquals(owner, _realtimeSession))
-                    return;
-
-                if (type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
-                    or "conversation.entry.completed" or "conversation.message.persisted")
-                {
-                    if (_realtimeTranscript.Apply(jsonData))
-                        Transcript = _realtimeTranscript.Text;
-                }
-
-                switch (type)
-                {
-                    case "realtime.configured":
-                        ConnectionStatus = "Ready";
-                        await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
-                        await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
-                        if (!_ending && owner != null && ReferenceEquals(owner, _realtimeSession))
-                            await _audioSession.StartRecordingAsync();
-                        break;
-                    case "session.created":
-                        await AppendMessageAsync("Provider session created.", "info");
-                        break;
-                    case "session.updated":
-                        await AppendMessageAsync("Provider session updated.", "info");
-                        break;
-                    case "response.output_audio_transcript.delta":
-                        if (TryGetStringProperty(jsonData, "delta") is { } delta && _realtimeTranscript.AppendPreview(delta))
-                            Transcript = _realtimeTranscript.Text;
-
-                        break;
-                    case "conversation.entry.delta":
-                        await ApplyMessageDeltaAsync(jsonData);
-                        break;
-                    case "conversation.entry.content_item.updated":
-                        await ApplyContentItemUpdatedAsync(jsonData);
-                        break;
-                    case "conversation.entry.completed":
-                    case "conversation.message.persisted":
-                        await ApplyCompletedMessageAsync(jsonData);
-                        break;
-                    case "response.output_audio.delta":
-                        if (jsonData.TryGetProperty("delta", out var audioDeltaProp) && audioDeltaProp.ValueKind == JsonValueKind.String)
-                        {
-                            var audioBase64 = audioDeltaProp.GetString();
-
-                            if (!string.IsNullOrWhiteSpace(audioBase64))
-                            {
-                                try
-                                {
-                                    await _audioSession.PlayAudioFromBase64(audioBase64);
-                                }
-                                catch (Exception error)
-                                {
-                                    if (ReferenceEquals(owner, _realtimeSession))
-                                    {
-                                        _playback.Interrupt();
-                                        _audioSession.ClearPlayer();
-                                        _voiceDiagnostics.Report(VoiceFailureComponent.Playback, error);
-                                    }
-                                }
-                            }
-                        }
-
-                        break;
-                    case "realtime.response.continuation.waiting_for_playback":
-                        if (_realtimeSession is { } active && _cts is { } call)
-                            _ = _playback.WaitAsync(jsonData, active, _audioSession, _voiceDiagnostics, call.Token);
-                        break;
-                    case "input_audio_buffer.speech_started":
-                        await AppendAudioMessageAsync("<< Speech Started >>", "info");
-                        break;
-                    case "response.done":
-                        _realtimeTranscript.FinishPreview();
-                        await AppendMessageAsync("Response completed.", "info");
-                        break;
-                    case "error":
-                        if (jsonData.TryGetProperty("data", out var errorData) && errorData.ValueKind == JsonValueKind.String)
-                        {
-                            await AppendMessageAsync(errorData.GetString() ?? "Realtime session error.", "error");
-                        }
-                        else
-                        {
-                            await AppendMessageAsync("Realtime session error.", "error");
-                        }
-
-                        break;
-                    default:
-                        // Unhandled type
-                        break;
-                }
+                await HandleRealtimeMessageAsync(data, jsonData);
             }
             catch (Exception ex)
             {
@@ -1177,13 +1136,174 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (LiveCall.Enabled)
                     throw;
 
-                await AppendMessageAsync($"Received invalid JSON: {data}. Error: {ex.Message}", "error");
+                await AppendMessageAsync($"Received invalid JSON: {data}. Error: {ex.Message}", ErrorType);
+            }
+        }
+
+        private async Task HandleRealtimeMessageAsync(string data, JsonElement jsonData)
+        {
+            var type = jsonData.GetProperty("type").GetString();
+            if (type == ErrorType && ConnectionStatus == "Configuring" && !_ending && _realtimeSession is { } session)
+            {
+                SetupError = RealtimeSetupFailure.Describe(jsonData);
+                await CloseAsync("Realtime setup failed", session);
+                return;
+            }
+
+            if (_ending)
+                return;
+
+            var accepted = _playback.Accept(type, jsonData, out var clearOutput);
+            if (clearOutput)
+            {
+                _audioSession.ClearPlayer();
+                _realtimeTranscript.FinishPreview();
+            }
+            if (!accepted)
+                return;
+
+            var owner = _realtimeSession;
+            var received = $"{type}\n{data}";
+            if (type == "realtime.configured" && owner != null)
+            {
+                await StartRealtimeMicrophoneAsync(owner, _cts, received);
+                return;
+            }
+
+            await AppendMessageAsync(received, ReceivedType, owner);
+            if (_ending || !ReferenceEquals(owner, _realtimeSession))
+                return;
+
+            if ((type is "conversation.entry.delta" or "conversation.entry.content_item.updated"
+                or "conversation.entry.completed" or "conversation.message.persisted")
+                && _realtimeTranscript.Apply(jsonData))
+            {
+                Transcript = _realtimeTranscript.Text;
+            }
+
+            await DispatchRealtimeEventAsync(type, jsonData, owner);
+        }
+
+        private async Task StartRealtimeMicrophoneAsync(IRealtimeVoiceSession owner, CancellationTokenSource? lifetime, string received)
+        {
+            // Retire the previous worker's failure callback before yielding to any UI work.
+            var attempt = Interlocked.Increment(ref _microphoneAttempt);
+            bool OwnsAttempt() => !_disposed && !_ending && OwnsCapturedCall(owner, lifetime)
+                && lifetime?.IsCancellationRequested != true && attempt == Volatile.Read(ref _microphoneAttempt);
+
+            async Task ReportFailureAsync(Exception error)
+            {
+                try
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (!OwnsAttempt())
+                            return;
+
+                        // The connection can still send text and play responses.
+                        _voiceDiagnostics.Report(VoiceFailureComponent.Capture, error);
+                        ConnectionStatus = MicrophoneUnavailableStatus;
+                    });
+                }
+                catch (Exception dispatchError)
+                {
+                    // A device callback can arrive after the window stops accepting UI work.
+                    _voiceDiagnostics.Report(VoiceFailureComponent.Presentation, dispatchError);
+                }
+            }
+
+            await AppendMessageAsync(received, ReceivedType, owner);
+            if (!OwnsAttempt())
+                return;
+
+            ConnectionStatus = ReadyStatus;
+            await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
+            await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
+            if (!OwnsAttempt())
+                return;
+
+            try
+            {
+                await _audioSession.StartRecordingAsync(error => _ = ReportFailureAsync(error));
+            }
+            catch (Exception error)
+            {
+                await ReportFailureAsync(error);
+            }
+        }
+
+        private async Task DispatchRealtimeEventAsync(string? type, JsonElement jsonData, IRealtimeVoiceSession? owner)
+        {
+            switch (type)
+            {
+                case "session.created":
+                    await AppendMessageAsync("Provider session created.", "info");
+                    break;
+                case "session.updated":
+                    await AppendMessageAsync("Provider session updated.", "info");
+                    break;
+                case "response.output_audio_transcript.delta":
+                    if (TryGetStringProperty(jsonData, DeltaType) is { } delta && _realtimeTranscript.AppendPreview(delta))
+                        Transcript = _realtimeTranscript.Text;
+
+                    break;
+                case "conversation.entry.delta":
+                    await ApplyMessageDeltaAsync(jsonData);
+                    break;
+                case "conversation.entry.content_item.updated":
+                    await ApplyContentItemUpdatedAsync(jsonData);
+                    break;
+                case "conversation.entry.completed":
+                case "conversation.message.persisted":
+                    await ApplyCompletedMessageAsync(jsonData);
+                    break;
+                case "response.output_audio.delta":
+                    await PlayRealtimeAudioAsync(jsonData, owner);
+                    break;
+                case "realtime.response.continuation.waiting_for_playback":
+                    if (_realtimeSession is { } active && _cts is { } call)
+                        _ = _playback.WaitAsync(jsonData, active, _audioSession, _voiceDiagnostics, call.Token);
+                    break;
+                case "input_audio_buffer.speech_started":
+                    await AppendAudioMessageAsync("<< Speech Started >>", "info");
+                    break;
+                case "response.done":
+                    _realtimeTranscript.FinishPreview();
+                    await AppendMessageAsync("Response completed.", "info");
+                    break;
+                case ErrorType:
+                    await AppendMessageAsync(TryGetStringProperty(jsonData, "data") ?? "Realtime session error.", ErrorType);
+                    break;
+                default:
+                    // Unhandled type
+                    break;
+            }
+        }
+
+        private async Task PlayRealtimeAudioAsync(JsonElement jsonData, IRealtimeVoiceSession? owner)
+        {
+            var audioBase64 = TryGetStringProperty(jsonData, DeltaType);
+            if (string.IsNullOrWhiteSpace(audioBase64))
+                return;
+
+            try
+            {
+                await _audioSession.PlayAudioFromBase64(audioBase64);
+            }
+            catch (Exception error)
+            {
+                if (ReferenceEquals(owner, _realtimeSession))
+                {
+                    _playback.Interrupt();
+                    _audioSession.ClearPlayer();
+                    _voiceDiagnostics.Report(VoiceFailureComponent.Playback, error);
+                }
             }
         }
 
         private async Task ApplyMessageDeltaAsync(JsonElement jsonData)
         {
-            if (!jsonData.TryGetProperty("delta", out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
+            if (!jsonData.TryGetProperty(DeltaType, out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
             {
                 return;
             }
@@ -1195,9 +1315,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
             }
 
-            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), "intermediate_text", StringComparison.Ordinal) ? "intermediate_text" : "text";
+            var contentType = string.Equals(TryGetStringProperty(jsonData, "contentType"), IntermediateTextType, StringComparison.Ordinal) ? IntermediateTextType : "text";
 
-            if (string.Equals(contentType, "intermediate_text", StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            if (string.Equals(contentType, IntermediateTextType, StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             {
                 return;
             }
@@ -1225,7 +1345,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             contentItem.ContentItemId ??= TryGetStringProperty(jsonData, "contentItemId") ?? TryGetStringProperty(jsonData, "messageId");
 
-            if (string.Equals(contentItem.Type, "intermediate_text", StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
+            if (string.Equals(contentItem.Type, IntermediateTextType, StringComparison.Ordinal) && !_userSettingsService.Get<bool>(UserSettings.ShowIntermediateMessages))
             {
                 return;
             }
@@ -1235,7 +1355,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task ApplyIntermediateDeltaAsync(JsonElement jsonData)
         {
-            if (!jsonData.TryGetProperty("delta", out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
+            if (!jsonData.TryGetProperty(DeltaType, out var deltaProperty) || deltaProperty.ValueKind != JsonValueKind.String)
             {
                 return;
             }
@@ -1244,11 +1364,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var delta = deltaProperty.GetString() ?? string.Empty;
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                var item = DisplayContent.LastOrDefault(content => content.Type == "intermediate_text" && (string.IsNullOrEmpty(contentItemId) || content.ContentItemId == contentItemId));
+                var item = DisplayContent.LastOrDefault(content => content.Type == IntermediateTextType && (string.IsNullOrEmpty(contentItemId) || content.ContentItemId == contentItemId));
 
                 if (item == null)
                 {
-                    DisplayContent.Add(new MessageContentItem { Type = "intermediate_text", ContentItemId = contentItemId, Text = delta, });
+                    DisplayContent.Add(new MessageContentItem { Type = IntermediateTextType, ContentItemId = contentItemId, Text = delta, });
 
                     return;
                 }
@@ -1282,7 +1402,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             var contentItems = JsonSerializer.Deserialize<List<MessageContentItem>>(contentProperty.GetRawText()) ?? new List<MessageContentItem>();
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                foreach (var contentItem in contentItems.Where(item => item.Type == "intermediate_text" && !string.IsNullOrWhiteSpace(item.Text)))
+                foreach (var contentItem in contentItems.Where(item => item.Type == IntermediateTextType && !string.IsNullOrWhiteSpace(item.Text)))
                 {
                     UpsertDisplayContent(contentItem);
                 }
@@ -1347,7 +1467,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task HandleBinaryMessageAsync(byte[] data)
         {
-            await AppendMessageAsync($"Received binary data ({data.Length} bytes).", "received");
+            await AppendMessageAsync($"Received binary data ({data.Length} bytes).", ReceivedType);
             // Handle binary data if needed.
         }
 
@@ -1388,33 +1508,38 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception exception)
             {
-                if (!ReferenceEquals(session, _realtimeSession) || !ReferenceEquals(lifetime, _cts) || _ending || _disposed)
-                    return;
-
-                if (exception is OperationCanceledException && lifetime?.IsCancellationRequested == true)
-                    return;
-
-                var reported = false;
-                await _dispatcherService.RunOnUIThreadAsync(() =>
-                {
-                    // The failed send belongs only to its captured session/lifetime.
-                    if (!ReferenceEquals(session, _realtimeSession) || !ReferenceEquals(lifetime, _cts) || _ending || _disposed)
-                        return;
-
-                    _voiceDiagnostics.Report(VoiceFailureComponent.CaptureSend, exception);
-
-                    if (session is ILiveVoiceSession)
-                        LiveCall.ReportFailure("The microphone connection failed. The call has ended.");
-
-                    reported = true;
-                });
-
-                if (!reported)
-                    return;
-
-                await AppendMessageAsync(session is ILiveVoiceSession ? "The microphone connection failed. The call has ended." : exception.Message, "error", session);
-                await CloseAsync("capture_send_failed", session);
+                await HandleCaptureFailureAsync(session, lifetime, exception);
             }
+        }
+
+        private async Task HandleCaptureFailureAsync(IRealtimeVoiceSession session, CancellationTokenSource? lifetime, Exception exception)
+        {
+            if (!OwnsCapturedCall(session, lifetime) || _ending || _disposed)
+                return;
+
+            if (exception is OperationCanceledException && lifetime?.IsCancellationRequested == true)
+                return;
+
+            var reported = false;
+            await _dispatcherService.RunOnUIThreadAsync(() =>
+            {
+                // The failed send belongs only to its captured session/lifetime.
+                if (!OwnsCapturedCall(session, lifetime) || _ending || _disposed)
+                    return;
+
+                _voiceDiagnostics.Report(VoiceFailureComponent.CaptureSend, exception);
+
+                if (session is ILiveVoiceSession)
+                    LiveCall.ReportFailure("The microphone connection failed. The call has ended.");
+
+                reported = true;
+            });
+
+            if (!reported)
+                return;
+
+            await AppendMessageAsync(session is ILiveVoiceSession ? "The microphone connection failed. The call has ended." : exception.Message, ErrorType, session);
+            await CloseAsync("capture_send_failed", session);
         }
 
         private async Task AppendMessageAsync(string message, string type = "info",
@@ -1427,7 +1552,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Sent: "
                 },
                 {
-                    "received",
+                    ReceivedType,
                     "Received: "
                 },
                 {
@@ -1435,7 +1560,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Info: "
                 },
                 {
-                    "error",
+                    ErrorType,
                     "Error: "
                 }
             };
@@ -1470,7 +1595,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Sent: "
                 },
                 {
-                    "received",
+                    ReceivedType,
                     "Received: "
                 },
                 {
@@ -1478,7 +1603,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     "Info: "
                 },
                 {
-                    "error",
+                    ErrorType,
                     "Error: "
                 }
             };

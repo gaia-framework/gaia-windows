@@ -60,9 +60,21 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string Name => Descriptor.Name;
         public string Label => Descriptor.Required == true ? $"{Descriptor.Label} *" : Descriptor.Label;
         public string Type => Descriptor.Type;
-        public string? Description => string.IsNullOrWhiteSpace(Descriptor.Description)
-            ? Descriptor.Unit == null ? null : $"Unit: {Descriptor.Unit}."
-            : Descriptor.Description;
+        public string? Description
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Descriptor.Description))
+                {
+                    if (Descriptor.Unit == null)
+                        return null;
+
+                    return $"Unit: {Descriptor.Unit}.";
+                }
+
+                return Descriptor.Description;
+            }
+        }
         public bool IsBoolean => string.Equals(Type, "boolean", StringComparison.OrdinalIgnoreCase);
         public bool IsEnum => string.Equals(Type, "enum", StringComparison.OrdinalIgnoreCase);
         public bool IsTextOrNumber => !IsBoolean && !IsEnum;
@@ -96,29 +108,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (string.Equals(Type, "number", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
             {
-                if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericValue) || !double.IsFinite(numericValue))
-                {
-                    throw new InvalidOperationException($"{Descriptor.Label} needs a valid number.");
-                }
-
-                if (Descriptor.Min.HasValue && numericValue < Descriptor.Min.Value)
-                {
-                    throw new InvalidOperationException($"{Descriptor.Label} must be at least {Descriptor.Min.Value}.");
-                }
-
-                if (Descriptor.Max.HasValue && numericValue > Descriptor.Max.Value)
-                {
-                    throw new InvalidOperationException($"{Descriptor.Label} must be at most {Descriptor.Max.Value}.");
-                }
-
-                if (string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!double.IsInteger(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
-                        throw new InvalidOperationException($"{Descriptor.Label} needs a whole number.");
-                    return Convert.ToInt32(numericValue);
-                }
-
-                return numericValue;
+                return ParseNumber(raw);
             }
 
             if (IsEnum)
@@ -129,6 +119,33 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             return raw;
+        }
+
+        private object ParseNumber(string raw)
+        {
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var numericValue) || !double.IsFinite(numericValue))
+            {
+                throw new InvalidOperationException($"{Descriptor.Label} needs a valid number.");
+            }
+
+            if (Descriptor.Min.HasValue && numericValue < Descriptor.Min.Value)
+            {
+                throw new InvalidOperationException($"{Descriptor.Label} must be at least {Descriptor.Min.Value}.");
+            }
+
+            if (Descriptor.Max.HasValue && numericValue > Descriptor.Max.Value)
+            {
+                throw new InvalidOperationException($"{Descriptor.Label} must be at most {Descriptor.Max.Value}.");
+            }
+
+            if (string.Equals(Type, "integer", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!double.IsInteger(numericValue) || numericValue < int.MinValue || numericValue > int.MaxValue)
+                    throw new InvalidOperationException($"{Descriptor.Label} needs a whole number.");
+                return Convert.ToInt32(numericValue);
+            }
+
+            return numericValue;
         }
 
         public void LoadValue(JsonElement value)
@@ -165,8 +182,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
     public sealed class ConnectedDeviceRuleEffectFormViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
+        private const string EventDeviceTarget = "event_device";
+        private const string InvokeDeviceActionEffect = "invoke_device_action";
+        private const string NotifyEffect = "notify";
+        private const string PostMessageEffect = "post_message";
+        private const string RealtimeMediaEffect = "realtime_media";
+        private const string RunAiEffect = "run_ai";
+        private const string StartStreamOperation = "start_stream";
+        private const string WritePermission = "write";
+
         private string _id = Guid.NewGuid().ToString("N");
-        private string _type = "notify";
+        private string _type = NotifyEffect;
         private bool _enabled = true;
         private bool _required = true;
         private bool _delayEnabled;
@@ -176,17 +202,17 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private string _message = string.Empty;
         private string _instructions = string.Empty;
         private bool _includeEventMedia;
-        private string _targetKind = "event_device";
+        private string _targetKind = EventDeviceTarget;
         private ConnectedDeviceViewModel? _targetDevice;
         private string _action = string.Empty;
         private ObservableCollection<ConnectedDeviceRuleActionParameterFormViewModel> _parameters = new();
         private string _originalAction = string.Empty;
         private JsonElement? _originalPayload;
         private bool _actionMetadataUnavailable;
-        private string _requiredPermission = "write";
+        private string _requiredPermission = WritePermission;
         private int? _timeoutMs;
         private bool _notify = true;
-        private string _operation = "start_stream";
+        private string _operation = StartStreamOperation;
         private string _sourceId = string.Empty;
         private string _profileId = string.Empty;
         private int _maximumSeconds = 300;
@@ -196,7 +222,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private string _delivery = "notification_only";
         private static readonly string[] NotificationDeliveries = ["notification_only", "origin_conversation", "dedicated_conversation"];
         private static readonly string[] ConversationDeliveries = ["origin_conversation", "dedicated_conversation"];
-        public IReadOnlyList<string> DeliveryOptions => Type == "notify" ? NotificationDeliveries : ConversationDeliveries;
+        public IReadOnlyList<string> DeliveryOptions => Type == NotifyEffect ? NotificationDeliveries : ConversationDeliveries;
         public string Delivery { get => _delivery; set => SetProperty(ref _delivery, value); }
         public ConnectedDeviceEventRuleEffect? OriginalEffect { get; set; }
         public string? OriginalTargetDeviceId { get; set; }
@@ -211,12 +237,27 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public bool RetainEvidence { get => _retainEvidence; set => SetProperty(ref _retainEvidence, value); }
         public ObservableCollection<string> CameraSourceIds { get; } = new();
         public ObservableCollection<string> CameraProfileIds { get; } = new();
-        public IReadOnlyList<string> CameraOperations { get; } = new[] { "start_stream", "start_recording", "analyze_stream" };
+        public IReadOnlyList<string> CameraOperations { get; } = new[] { StartStreamOperation, "start_recording", "analyze_stream" };
 
         public event EventHandler? ActionTargetChanged;
 
         public string Id { get => _id; set => SetProperty(ref _id, string.IsNullOrWhiteSpace(value) ? Guid.NewGuid().ToString("N") : value); }
-        public string Type { get => _type; set { if (SetProperty(ref _type, value ?? "notify")) { if (value != "notify" && Delivery == "notification_only") Delivery = "dedicated_conversation"; OnPropertyChanged(string.Empty); ActionTargetChanged?.Invoke(this, EventArgs.Empty); } } }
+        public string Type
+        {
+            get => _type;
+            set
+            {
+                if (!SetProperty(ref _type, value ?? NotifyEffect))
+                    return;
+
+                if (value != NotifyEffect && Delivery == "notification_only")
+                    Delivery = "dedicated_conversation";
+
+                OnPropertyChanged(string.Empty);
+                ActionTargetChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
         public bool Enabled { get => _enabled; set { if (SetProperty(ref _enabled, value)) { OnPropertyChanged(nameof(EnabledText)); } } }
         public bool Required { get => _required; set { if (SetProperty(ref _required, value)) { OnPropertyChanged(nameof(BehaviorText)); } } }
         public bool DelayEnabled { get => _delayEnabled; set { if (SetProperty(ref _delayEnabled, value)) { OnPropertyChanged(nameof(HasDelay)); OnPropertyChanged(nameof(DelayText)); } } }
@@ -226,21 +267,35 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string Message { get => _message; set { if (SetProperty(ref _message, value ?? string.Empty)) { OnPropertyChanged(nameof(PreviewText)); } } }
         public string Instructions { get => _instructions; set => SetProperty(ref _instructions, value ?? string.Empty); }
         public bool IncludeEventMedia { get => _includeEventMedia; set => SetProperty(ref _includeEventMedia, value); }
-        public string TargetKind { get => _targetKind; set { if (SetProperty(ref _targetKind, value ?? "event_device")) { OnPropertyChanged(nameof(IsSpecificDeviceTarget)); OnPropertyChanged(nameof(PreviewText)); ActionTargetChanged?.Invoke(this, EventArgs.Empty); } } }
-        public ConnectedDeviceViewModel? TargetDevice { get => _targetDevice; set { if (SetProperty(ref _targetDevice, value)) { if (value != null) OriginalTargetDeviceId = value.Id; ActionTargetChanged?.Invoke(this, EventArgs.Empty); } } }
+        public string TargetKind { get => _targetKind; set { if (SetProperty(ref _targetKind, value ?? EventDeviceTarget)) { OnPropertyChanged(nameof(IsSpecificDeviceTarget)); OnPropertyChanged(nameof(PreviewText)); ActionTargetChanged?.Invoke(this, EventArgs.Empty); } } }
+        public ConnectedDeviceViewModel? TargetDevice
+        {
+            get => _targetDevice;
+            set
+            {
+                if (!SetProperty(ref _targetDevice, value))
+                    return;
+
+                if (value != null)
+                    OriginalTargetDeviceId = value.Id;
+
+                ActionTargetChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
         public string Action { get => _action; set { if (SetProperty(ref _action, value ?? string.Empty)) { OnPropertyChanged(nameof(DisplayText)); OnPropertyChanged(nameof(PreviewText)); ActionTargetChanged?.Invoke(this, EventArgs.Empty); } } }
         public ObservableCollection<ConnectedDeviceRuleActionParameterFormViewModel> Parameters { get => _parameters; set { if (SetProperty(ref _parameters, value ?? new ObservableCollection<ConnectedDeviceRuleActionParameterFormViewModel>())) { OnPropertyChanged(nameof(HasParameters)); OnPropertyChanged(nameof(HasAdvancedParameters)); OnPropertyChanged(nameof(NormalParameters)); OnPropertyChanged(nameof(AdvancedParameters)); } } }
         public string OriginalAction { get => _originalAction; set => SetProperty(ref _originalAction, value ?? string.Empty); }
         public JsonElement? OriginalPayload { get => _originalPayload; set => SetProperty(ref _originalPayload, value); }
         public bool ActionMetadataUnavailable { get => _actionMetadataUnavailable; set => SetProperty(ref _actionMetadataUnavailable, value); }
-        public string RequiredPermission { get => _requiredPermission; set => SetProperty(ref _requiredPermission, value ?? "write"); }
+        public string RequiredPermission { get => _requiredPermission; set => SetProperty(ref _requiredPermission, value ?? WritePermission); }
         public int? TimeoutMs { get => _timeoutMs; set => SetProperty(ref _timeoutMs, value); }
-        public bool IsRunAi => string.Equals(Type, "run_ai", StringComparison.OrdinalIgnoreCase);
-        public bool IsDeviceAction => string.Equals(Type, "invoke_device_action", StringComparison.OrdinalIgnoreCase);
-        public bool IsCamera => Type == "realtime_media";
+        public bool IsRunAi => string.Equals(Type, RunAiEffect, StringComparison.OrdinalIgnoreCase);
+        public bool IsDeviceAction => string.Equals(Type, InvokeDeviceActionEffect, StringComparison.OrdinalIgnoreCase);
+        public bool IsCamera => Type == RealtimeMediaEffect;
         public bool IsCameraAnalysis => IsCamera && Operation == "analyze_stream";
-        public bool IsMessageEffect => Type is "notify" or "post_message" or "run_ai";
-        public bool CanIncludeEventMedia => IsRunAi || string.Equals(Type, "post_message", StringComparison.OrdinalIgnoreCase);
+        public bool IsMessageEffect => Type is NotifyEffect or PostMessageEffect or RunAiEffect;
+        public bool CanIncludeEventMedia => IsRunAi || string.Equals(Type, PostMessageEffect, StringComparison.OrdinalIgnoreCase);
         public bool IsSpecificDeviceTarget => string.Equals(TargetKind, "device", StringComparison.OrdinalIgnoreCase);
         public bool HasDelay => DelayEnabled;
         public bool HasParameters => Parameters.Count > 0;
@@ -249,11 +304,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public bool HasAdvancedParameters => Parameters.Any(parameter => parameter.IsAdvanced);
         public string DisplayText => Type switch
         {
-            "run_ai" => "AI run",
-            "post_message" => "Message",
-            "realtime_media" => "Camera",
-            "invoke_device_action" => string.IsNullOrWhiteSpace(Action) ? "Device action" : $"Device action: {Action}",
-            "notify" => "Notification",
+            RunAiEffect => "AI run",
+            PostMessageEffect => "Message",
+            RealtimeMediaEffect => "Camera",
+            InvokeDeviceActionEffect => string.IsNullOrWhiteSpace(Action) ? "Device action" : $"Device action: {Action}",
+            NotifyEffect => "Notification",
             _ => $"Unsupported effect: {Type}",
         };
         public string BehaviorText => Required ? "Stops on failure" : "Continues on failure";
@@ -261,12 +316,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string DelayText => DelayEnabled && DelaySeconds is > 0 ? $"Delay {DelaySeconds}s" : "Immediate";
         public string PreviewText => Type switch
         {
-            "run_ai" => "Run GAIA in a dedicated conversation.",
-            "post_message" => "Post message to a dedicated conversation.",
-            "realtime_media" => $"{Operation}: {SourceId} / {ProfileId}",
-            "invoke_device_action" => string.IsNullOrWhiteSpace(Action)
-                ? "Choose a device action."
-                : $"Run {Action} on {(IsSpecificDeviceTarget ? "selected device" : "event device")}.",
+            RunAiEffect => "Run GAIA in a dedicated conversation.",
+            PostMessageEffect => "Post message to a dedicated conversation.",
+            RealtimeMediaEffect => $"{Operation}: {SourceId} / {ProfileId}",
+            InvokeDeviceActionEffect when string.IsNullOrWhiteSpace(Action) => "Choose a device action.",
+            InvokeDeviceActionEffect => $"Run {Action} on {(IsSpecificDeviceTarget ? "selected device" : "event device")}.",
             _ => string.IsNullOrWhiteSpace(Message) ? "Notify when this event happens." : $"Notify: {Message}",
         };
 
@@ -275,12 +329,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return new ConnectedDeviceRuleEffectFormViewModel
             {
                 Id = string.IsNullOrWhiteSpace(effect.Id) ? Guid.NewGuid().ToString("N") : effect.Id,
-                Type = string.IsNullOrWhiteSpace(effect.Type) ? "notify" : effect.Type,
+                Type = string.IsNullOrWhiteSpace(effect.Type) ? NotifyEffect : effect.Type,
                 OriginalEffect = effect,
                 Delivery = effect.Delivery,
                 OriginalTargetDeviceId = effect.Target?.DeviceId,
-                Notify = effect.Type == "run_ai" ? effect.NotifyOnCompletion ?? true : effect.Notify ?? true,
-                Operation = effect.Operation ?? "start_stream",
+                Notify = effect.Type == RunAiEffect ? effect.NotifyOnCompletion ?? true : effect.Notify ?? true,
+                Operation = effect.Operation ?? StartStreamOperation,
                 SourceId = effect.SourceId ?? string.Empty,
                 ProfileId = effect.ProfileId ?? string.Empty,
                 MaximumSeconds = effect.MaximumSeconds ?? 300,
@@ -296,41 +350,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Message = effect.Message ?? string.Empty,
                 Instructions = effect.Instructions ?? string.Empty,
                 IncludeEventMedia = effect.IncludeEventMedia == true,
-                TargetKind = effect.Target?.Kind ?? "event_device",
+                TargetKind = effect.Target?.Kind ?? EventDeviceTarget,
                 TargetDevice = effect.Target?.Kind == "device"
                     ? devices.FirstOrDefault(device => device.Id == effect.Target.DeviceId)
                     : null,
                 Action = effect.Action ?? string.Empty,
                 OriginalAction = effect.Action ?? string.Empty,
                 OriginalPayload = effect.Payload?.ValueKind is JsonValueKind.Undefined or null ? null : effect.Payload,
-                RequiredPermission = string.IsNullOrWhiteSpace(effect.RequiredPermission) ? "write" : effect.RequiredPermission,
+                RequiredPermission = string.IsNullOrWhiteSpace(effect.RequiredPermission) ? WritePermission : effect.RequiredPermission,
                 TimeoutMs = effect.TimeoutMs,
             };
         }
 
         public ConnectedDeviceEventRuleEffect BuildEffect(IEnumerable<ConnectedDevice> devices, string? triggerDeviceId)
         {
-            if (Type is not ("notify" or "post_message" or "run_ai" or "invoke_device_action" or "realtime_media"))
-                throw new InvalidOperationException("This rule contains an unsupported effect. Keep it unchanged using a compatible client.");
-            if (Id.Length > 80 || Label.Trim().Length > 120 || Title.Trim().Length > 160 || Message.Trim().Length > 4000 || Action.Trim().Length > 160)
-                throw new InvalidOperationException("An effect field exceeds its supported length.");
-            if (IsDeviceAction && RequiredPermission is not ("read" or "write" or "shell" or "gui"))
-                throw new InvalidOperationException("Choose a supported action permission.");
-            if (IsMessageEffect && !DeliveryOptions.Contains(Delivery)) throw new InvalidOperationException("Choose a supported message destination.");
-            if (DelayEnabled && DelaySeconds is not (>= 1 and <= 300))
-                throw new InvalidOperationException("Effect delay must be between 1 and 300 seconds.");
-            if (IsRunAi && (string.IsNullOrWhiteSpace(Instructions) || Instructions.Length > 8000))
-                throw new InvalidOperationException("AI instructions must contain 1 to 8,000 characters.");
-            if (IsDeviceAction && (string.IsNullOrWhiteSpace(Action) || TimeoutMs is < 500 or > 120000))
-                throw new InvalidOperationException("Choose an action and a timeout between 500 and 120,000 milliseconds.");
-            if ((IsDeviceAction || IsCamera) && TargetKind is not ("device" or "event_device"))
-                throw new InvalidOperationException("Choose a supported effect target.");
-            var targetId = TargetDevice?.Id ?? OriginalTargetDeviceId;
-            if ((IsDeviceAction || IsCamera) && IsSpecificDeviceTarget &&
-                !devices.Any(device => device.Id == targetId && device.Status != "revoked"))
-                throw new InvalidOperationException("The saved target is unavailable. Choose a target device or the event device.");
-            if (IsCamera && Enabled) ValidateCamera(devices, triggerDeviceId, targetId);
-            return new ConnectedDeviceEventRuleEffect
+            ValidateEffectFields();
+            ValidateEffectOptions();
+            var target = BuildEffectTarget(devices, triggerDeviceId);
+
+            var effect = new ConnectedDeviceEventRuleEffect
             {
                 Id = Id, Type = Type, Enabled = Enabled, Required = Required,
                 DelaySeconds = DelayEnabled ? DelaySeconds : null,
@@ -340,22 +378,79 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Title = IsMessageEffect && !string.IsNullOrWhiteSpace(Title) ? Title.Trim() : null,
                 Message = IsMessageEffect && !string.IsNullOrWhiteSpace(Message) ? Message.Trim() : null,
                 Instructions = IsRunAi ? Instructions.Trim() : null,
-                Notify = Type == "post_message" ? Notify : null,
+                Notify = Type == PostMessageEffect ? Notify : null,
                 NotifyOnCompletion = IsRunAi ? Notify : null,
                 IncludeEventMedia = CanIncludeEventMedia ? IncludeEventMedia : null,
-                Target = IsDeviceAction || IsCamera ? new ConnectedDeviceEventRuleEffectTarget
-                {
-                    Kind = TargetKind, DeviceId = IsSpecificDeviceTarget ? targetId : null,
-                    AdditionalProperties = OriginalEffect?.Target?.Kind == TargetKind ? OriginalEffect.Target.AdditionalProperties : null,
-                } : null,
+                Target = target,
                 Action = IsDeviceAction ? Action.Trim() : null,
                 Payload = BuildPayload(), RequiredPermission = IsDeviceAction ? RequiredPermission : null,
                 TimeoutMs = IsDeviceAction ? TimeoutMs : null,
-                Operation = IsCamera ? Operation : null, SourceId = IsCamera ? SourceId : null,
-                ProfileId = IsCamera ? ProfileId : null, MaximumSeconds = IsCamera ? MaximumSeconds : null,
-                Prompt = IsCameraAnalysis ? Prompt.Trim() : null,
-                FrameCount = IsCameraAnalysis ? FrameCount : null, RetainEvidence = IsCameraAnalysis ? RetainEvidence : null,
             };
+
+            ApplyCameraOptions(effect);
+            return effect;
+        }
+
+        private void ApplyCameraOptions(ConnectedDeviceEventRuleEffect effect)
+        {
+            if (IsCamera)
+            {
+                effect.Operation = Operation;
+                effect.SourceId = SourceId;
+                effect.ProfileId = ProfileId;
+                effect.MaximumSeconds = MaximumSeconds;
+            }
+
+            if (IsCameraAnalysis)
+            {
+                effect.Prompt = Prompt.Trim();
+                effect.FrameCount = FrameCount;
+                effect.RetainEvidence = RetainEvidence;
+            }
+        }
+
+        private ConnectedDeviceEventRuleEffectTarget? BuildEffectTarget(IEnumerable<ConnectedDevice> devices, string? triggerDeviceId)
+        {
+            var targetId = TargetDevice?.Id ?? OriginalTargetDeviceId;
+            if ((IsDeviceAction || IsCamera) && IsSpecificDeviceTarget &&
+                !devices.Any(device => device.Id == targetId && device.Status != "revoked"))
+                throw new InvalidOperationException("The saved target is unavailable. Choose a target device or the event device.");
+            if (IsCamera && Enabled) ValidateCamera(devices, triggerDeviceId);
+            ConnectedDeviceEventRuleEffectTarget? target = null;
+            if (IsDeviceAction || IsCamera)
+            {
+                target = new ConnectedDeviceEventRuleEffectTarget
+                {
+                    Kind = TargetKind,
+                    DeviceId = IsSpecificDeviceTarget ? targetId : null,
+                    AdditionalProperties = OriginalEffect?.Target?.Kind == TargetKind ? OriginalEffect.Target.AdditionalProperties : null,
+                };
+            }
+
+            return target;
+        }
+
+        private void ValidateEffectOptions()
+        {
+            if (IsRunAi && (string.IsNullOrWhiteSpace(Instructions) || Instructions.Length > 8000))
+                throw new InvalidOperationException("AI instructions must contain 1 to 8,000 characters.");
+            if (IsDeviceAction && (string.IsNullOrWhiteSpace(Action) || TimeoutMs is < 500 or > 120000))
+                throw new InvalidOperationException("Choose an action and a timeout between 500 and 120,000 milliseconds.");
+            if ((IsDeviceAction || IsCamera) && TargetKind is not ("device" or EventDeviceTarget))
+                throw new InvalidOperationException("Choose a supported effect target.");
+        }
+
+        private void ValidateEffectFields()
+        {
+            if (Type is not (NotifyEffect or PostMessageEffect or RunAiEffect or InvokeDeviceActionEffect or RealtimeMediaEffect))
+                throw new InvalidOperationException("This rule contains an unsupported effect. Keep it unchanged using a compatible client.");
+            if (Id.Length > 80 || Label.Trim().Length > 120 || Title.Trim().Length > 160 || Message.Trim().Length > 4000 || Action.Trim().Length > 160)
+                throw new InvalidOperationException("An effect field exceeds its supported length.");
+            if (IsDeviceAction && RequiredPermission is not ("read" or WritePermission or "shell" or "gui"))
+                throw new InvalidOperationException("Choose a supported action permission.");
+            if (IsMessageEffect && !DeliveryOptions.Contains(Delivery)) throw new InvalidOperationException("Choose a supported message destination.");
+            if (DelayEnabled && DelaySeconds is not (>= 1 and <= 300))
+                throw new InvalidOperationException("Effect delay must be between 1 and 300 seconds.");
         }
 
         public IEnumerable<Gaia.Sdk.Contracts.Models.RealtimeMedia.RealtimeMediaSourceDescriptor> GetCameraSources(IEnumerable<ConnectedDevice> devices, string? triggerDeviceId)
@@ -366,9 +461,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 .Where(source => source.PublisherModes.Contains("whip"));
         }
 
-        private void ValidateCamera(IEnumerable<ConnectedDevice> devices, string? triggerDeviceId, string? targetId)
+        private void ValidateCamera(IEnumerable<ConnectedDevice> devices, string? triggerDeviceId)
         {
-            if (Operation is not ("start_stream" or "start_recording" or "analyze_stream"))
+            if (Operation is not (StartStreamOperation or "start_recording" or "analyze_stream"))
                 throw new InvalidOperationException("Choose a supported camera operation.");
             if (!GetCameraSources(devices, triggerDeviceId).Any(source => source.SourceId == SourceId && source.Profiles.Any(profile => profile.Id == ProfileId)))
                 throw new InvalidOperationException("Choose a source and WHIP profile currently advertised by the target device.");
@@ -400,6 +495,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
     public sealed class ConnectedDeviceRuleConditionForm : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
+        private const string EqualsOperator = "equals";
+        private const string GreaterThanOperator = "greater_than";
+        private const string PreservedOperator = "preserved";
+
         private string _mode = "none";
         private string _path = string.Empty;
         private string _value = string.Empty;
@@ -409,27 +508,32 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string Path { get => _path; set => SetProperty(ref _path, value); }
         public string Value { get => _value; set => SetProperty(ref _value, value); }
         public string ValueType { get => _valueType; set => SetProperty(ref _valueType, value); }
-        public bool IsEditable => Mode is "equals" or "greater_than" or "less_than";
-        public bool IsPreserved => Mode == "preserved";
-        public IReadOnlyList<string> Modes { get; } = new[] { "none", "equals", "greater_than", "less_than", "preserved" };
+        public bool IsEditable => Mode is EqualsOperator or GreaterThanOperator or "less_than";
+        public bool IsPreserved => Mode == PreservedOperator;
+        public IReadOnlyList<string> Modes { get; } = new[] { "none", EqualsOperator, GreaterThanOperator, "less_than", PreservedOperator };
         public IReadOnlyList<string> ValueTypes { get; } = new[] { "string", "number", "boolean" };
         public void Load(ConnectedDeviceEventRuleCondition? condition)
         {
             Original = condition;
-            Mode = condition?.Operator switch { null => "none", "payload_equals" => "equals", "number_greater_than" => "greater_than", "number_less_than" => "less_than", _ => "preserved" };
+            Mode = condition?.Operator switch { null => "none", "payload_equals" => EqualsOperator, "number_greater_than" => GreaterThanOperator, "number_less_than" => "less_than", _ => PreservedOperator };
             Path = condition?.Path ?? string.Empty;
             var value = JsonSerializer.SerializeToElement(condition?.Value);
-            ValueType = value.ValueKind is JsonValueKind.True or JsonValueKind.False ? "boolean" : value.ValueKind == JsonValueKind.Number ? "number" : "string";
+            if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                ValueType = "boolean";
+            else if (value.ValueKind == JsonValueKind.Number)
+                ValueType = "number";
+            else
+                ValueType = "string";
             Value = value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.ToString();
-            if (condition != null && value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.Null) Mode = "preserved";
+            if (condition != null && value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.Null) Mode = PreservedOperator;
         }
         public ConnectedDeviceEventRuleCondition? Build()
         {
             if (Mode == "none") return null;
-            if (Mode == "preserved") return Original ?? throw new InvalidOperationException("There is no saved condition to preserve.");
+            if (Mode == PreservedOperator) return Original ?? throw new InvalidOperationException("There is no saved condition to preserve.");
             if (!IsEditable || string.IsNullOrWhiteSpace(Path) || Path.Trim().Length > 200) throw new InvalidOperationException("Choose a condition and a payload path of 1 to 200 characters.");
             object value = Value;
-            if (Mode != "equals" || ValueType == "number")
+            if (Mode != EqualsOperator || ValueType == "number")
             {
                 if (!double.TryParse(Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number))
                     throw new InvalidOperationException("The condition needs a valid number.");
@@ -440,13 +544,23 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!bool.TryParse(Value, out var boolean)) throw new InvalidOperationException("The condition needs true or false.");
                 value = boolean;
             }
-            var operation = Mode switch { "equals" => "payload_equals", "greater_than" => "number_greater_than", _ => "number_less_than" };
+            var operation = Mode switch { EqualsOperator => "payload_equals", GreaterThanOperator => "number_greater_than", _ => "number_less_than" };
             return new ConnectedDeviceEventRuleCondition { Operator = operation, Path = Path.Trim(), Value = value, AdditionalProperties = Original?.Operator == operation ? Original.AdditionalProperties : null };
         }
     }
 
     public sealed partial class SettingsPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
     {
+        private const string CommandsTab = "commands";
+        private const string DefaultProviderLabel = "Provider default";
+        private const string EmailDeliveryUnavailableMessage = "Account email changes require outbound email delivery on this deployment.";
+        private const string LocalAgentTab = "local_agent";
+        private const string MissingEmailLabel = "Email unavailable";
+        private const string MissingNameLabel = "Name not set";
+        private const string NotifyEffect = "notify";
+        private const string OverviewTab = "overview";
+        private const string RevokedStatus = "revoked";
+
         private readonly IDialogService? _dialogService;
         private readonly IConversationService? _conversationService;
         private int _conversationNavigationRevision;
@@ -510,8 +624,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private bool _defaultPromptNeedsValues;
         private bool _isFlyoutOpen;
         private string _sessionConnectionStatusText = "Disconnected";
-        private string _currentUserName = "Name not set";
-        private string _currentUserEmail = "Email unavailable";
+        private string _currentUserName = MissingNameLabel;
+        private string _currentUserEmail = MissingEmailLabel;
         private string _currentUserStatusText = "Loading account...";
         private AccountEmailChangeEligibleEmailDto? _selectedAccountEmailCandidate;
         private string _accountEmailChangeStatusText = "Checking account email options...";
@@ -550,7 +664,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private string _connectedDeviceEventsStatusText = string.Empty;
         private string _connectedDeviceFleetEventsStatusText = string.Empty;
         private string _connectedDeviceCommandsStatusText = string.Empty;
-        private string _selectedConnectedDevicesFleetTab = "overview";
+        private string _selectedConnectedDevicesFleetTab = OverviewTab;
         private ConnectedDeviceViewModel? _selectedConnectedDeviceEventsDevice;
         private ConnectedDeviceViewModel? _selectedConnectedDeviceCommandsDevice;
         private bool _isLoadingConnectedDeviceFleetEvents;
@@ -585,7 +699,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private bool _connectedDeviceRuleEnabled = true;
         private ConnectedDeviceViewModel? _selectedConnectedDeviceRuleDevice;
         private ConnectedDeviceRuleEffectFormViewModel? _selectedConnectedDeviceRuleEffect;
-        private string _newConnectedDeviceRuleEffectType = "notify";
+        private string _newConnectedDeviceRuleEffectType = NotifyEffect;
         private bool _isSavingConnectedDeviceRule;
         private string? _originalRuleTriggerDeviceId;
         private string? RuleTriggerDeviceId => SelectedConnectedDeviceRuleDevice?.Id ?? _originalRuleTriggerDeviceId;
@@ -614,7 +728,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string CommandFilterRuntime { get => _commandFilterRuntime; set => SetProperty(ref _commandFilterRuntime, value); }
         public IReadOnlyList<string> EventSeverities { get; } = new[] { "all", "info", "warn", "error" };
         public IReadOnlyList<string> CommandStatuses { get; } = new[] { "all", "attention", "queued", "delivered", "pending", "leased", "success", "succeeded", "failed", "error", "timeout", "blocked", "expired", "canceled" };
-        public IReadOnlyList<string> CommandRuntimes { get; } = new[] { "all", "local_agent", "embedded_http" };
+        public IReadOnlyList<string> CommandRuntimes { get; } = new[] { "all", LocalAgentTab, "embedded_http" };
         public ConnectedDeviceRuleConditionForm RuleCondition { get; } = new();
         private string _connectedDeviceEnrollmentTransport = "local_agent_websocket";
         public string ConnectedDeviceEnrollmentTransport { get => _connectedDeviceEnrollmentTransport; set => SetProperty(ref _connectedDeviceEnrollmentTransport, value); }
@@ -1002,12 +1116,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public bool IsConnectedDevicesOverviewTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, "overview", StringComparison.OrdinalIgnoreCase);
+        public bool IsConnectedDevicesOverviewTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, OverviewTab, StringComparison.OrdinalIgnoreCase);
         public bool IsConnectedDevicesDevicesTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, "devices", StringComparison.OrdinalIgnoreCase);
         public bool IsConnectedDevicesLiveTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, "live", StringComparison.OrdinalIgnoreCase);
         public bool IsConnectedDevicesRulesTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, "rules", StringComparison.OrdinalIgnoreCase);
         public bool IsConnectedDevicesEventsTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, "events", StringComparison.OrdinalIgnoreCase);
-        public bool IsConnectedDevicesCommandsTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, "commands", StringComparison.OrdinalIgnoreCase);
+        public bool IsConnectedDevicesCommandsTabSelected => string.Equals(SelectedConnectedDevicesFleetTab, CommandsTab, StringComparison.OrdinalIgnoreCase);
 
         public ObservableCollection<ConnectedDeviceEventViewModel> ConnectedDeviceEvents
         {
@@ -1251,7 +1365,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             private set => SetProperty(ref _connectedDeviceRuleActionOptions, value);
         }
 
-        public ObservableCollection<string> ConnectedDeviceRuleEffectTypeOptions { get; } = new(new[] { "notify", "post_message", "run_ai", "invoke_device_action", "realtime_media" });
+        public ObservableCollection<string> ConnectedDeviceRuleEffectTypeOptions { get; } = new(new[] { NotifyEffect, "post_message", "run_ai", "invoke_device_action", "realtime_media" });
         public ObservableCollection<string> ConnectedDeviceRuleEffectTargetOptions { get; } = new(new[] { "event_device", "device" });
         public ObservableCollection<string> ConnectedDeviceRulePermissionOptions { get; } = new(new[] { "read", "write", "shell", "gui" });
 
@@ -1483,7 +1597,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string NewConnectedDeviceRuleEffectType
         {
             get => _newConnectedDeviceRuleEffectType;
-            set => SetProperty(ref _newConnectedDeviceRuleEffectType, value ?? "notify");
+            set => SetProperty(ref _newConnectedDeviceRuleEffectType, value ?? NotifyEffect);
         }
 
         public int ConnectedDeviceRuleCooldownSeconds
@@ -2005,12 +2119,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             get
             {
                 var selected = _userSettingsService.Get<string?>(UserSettings.TtsModelKey(SelectedSpeechProvider), null);
-                return !string.IsNullOrEmpty(selected) && SpeechModels.Contains(selected) ? selected : "Provider default";
+                return !string.IsNullOrEmpty(selected) && SpeechModels.Contains(selected) ? selected : DefaultProviderLabel;
             }
             set
             {
                 if (value == null || !SpeechModels.Contains(value)) return;
-                _userSettingsService.Set(UserSettings.TtsModelKey(SelectedSpeechProvider), value == "Provider default" ? string.Empty : value);
+                _userSettingsService.Set(UserSettings.TtsModelKey(SelectedSpeechProvider), value == DefaultProviderLabel ? string.Empty : value);
                 OnPropertyChanged();
             }
         }
@@ -2301,16 +2415,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             try
             {
                 var user = await _authService.GetCurrentUserAsync();
-                CurrentUserName = NormalizeIdentityValue(user.Name, "Name not set");
-                CurrentUserEmail = NormalizeIdentityValue(user.Email, "Email unavailable");
+                CurrentUserName = NormalizeIdentityValue(user.Name, MissingNameLabel);
+                CurrentUserEmail = NormalizeIdentityValue(user.Email, MissingEmailLabel);
                 CurrentUserStatusText = "Canonical GAIA account";
                 await LoadAccountEmailChangeStatusAsync();
             }
             catch (Exception ex)
             {
                 _loggerService.Error(ex, "Failed to load current GAIA account");
-                CurrentUserName = "Name not set";
-                CurrentUserEmail = "Email unavailable";
+                CurrentUserName = MissingNameLabel;
+                CurrentUserEmail = MissingEmailLabel;
                 CurrentUserStatusText = "Account identity is temporarily unavailable";
             }
         }
@@ -2341,7 +2455,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (!IsAccountEmailChangeAvailable)
             {
-                AccountEmailChangeStatusText = "Account email changes require outbound email delivery on this deployment.";
+                AccountEmailChangeStatusText = EmailDeliveryUnavailableMessage;
                 return;
             }
 
@@ -2373,7 +2487,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (!IsAccountEmailChangeAvailable)
             {
-                AccountEmailChangeStatusText = "Account email changes require outbound email delivery on this deployment.";
+                AccountEmailChangeStatusText = EmailDeliveryUnavailableMessage;
                 return;
             }
 
@@ -2399,7 +2513,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (!IsAccountEmailChangeAvailable)
             {
-                AccountEmailChangeStatusText = "Account email changes require outbound email delivery on this deployment.";
+                AccountEmailChangeStatusText = EmailDeliveryUnavailableMessage;
                 return;
             }
 
@@ -2443,13 +2557,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             HasEligibleAccountEmails = EligibleAccountEmails.Count > 0;
             HasPendingAccountEmailChange = status.IsPending;
             IsAccountEmailChangeAvailable = status.IsAvailable;
-            AccountEmailChangeStatusText = !status.IsAvailable
-                ? "Account email changes require outbound email delivery on this deployment."
-                : status.IsPending
-                ? $"Waiting for confirmation from {status.Email ?? "the new address"}. The current email remains active until confirmation."
-                : EligibleAccountEmails.Count == 0
-                    ? "Link and verify another email-based sign-in method before changing the account email."
-                    : "Choose a verified linked email for the canonical GAIA account.";
+            if (!status.IsAvailable)
+                AccountEmailChangeStatusText = EmailDeliveryUnavailableMessage;
+            else if (status.IsPending)
+                AccountEmailChangeStatusText = $"Waiting for confirmation from {status.Email ?? "the new address"}. The current email remains active until confirmation.";
+            else if (EligibleAccountEmails.Count == 0)
+                AccountEmailChangeStatusText = "Link and verify another email-based sign-in method before changing the account email.";
+            else
+                AccountEmailChangeStatusText = "Choose a verified linked email for the canonical GAIA account.";
         }
 
         public async Task RevokeAuthorizationSessionAsync(string sessionId)
@@ -2509,8 +2624,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private void ClearCurrentUser()
         {
-            CurrentUserName = "Name not set";
-            CurrentUserEmail = "Email unavailable";
+            CurrentUserName = MissingNameLabel;
+            CurrentUserEmail = MissingEmailLabel;
             CurrentUserStatusText = "Signed out";
         }
 
@@ -2825,10 +2940,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task SelectConnectedDevicesFleetTabAsync(string? tab)
         {
-            var normalized = string.IsNullOrWhiteSpace(tab) ? "overview" : tab.Trim().ToLowerInvariant();
-            if (normalized is not ("overview" or "devices" or "live" or "rules" or "events" or "commands"))
+            var normalized = string.IsNullOrWhiteSpace(tab) ? OverviewTab : tab.Trim().ToLowerInvariant();
+            if (normalized is not (OverviewTab or "devices" or "live" or "rules" or "events" or CommandsTab))
             {
-                normalized = "overview";
+                normalized = OverviewTab;
             }
 
             SelectedConnectedDevicesFleetTab = normalized;
@@ -2837,7 +2952,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await LoadConnectedDeviceFleetEventsAsync(isLoadingMore: false);
             }
 
-            if (normalized == "commands")
+            if (normalized == CommandsTab)
             {
                 await OpenConnectedDeviceCommandsAsync(CommandFilterDevice);
             }
@@ -2857,7 +2972,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (!isLoadingMore && !EventHistoryRange.IsValid) { ConnectedDeviceFleetEventsStatusText = EventHistoryRange.Error; return; }
             var revision = isLoadingMore ? _eventsQueryRevision : ++_eventsQueryRevision;
-            if (!isLoadingMore) _eventQuery = (EventFilterDevice?.Id, EventFilterType.Trim(), EventFilterSeverity == "all" ? null : EventFilterSeverity, EventFilterHasMedia ? true : null, EventHistoryRange.From, EventHistoryRange.To);
+            if (!isLoadingMore)
+                CaptureEventsQuery();
             var query = _eventQuery;
             if (isLoadingMore)
             {
@@ -2875,32 +2991,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 var events = await _connectedDevicesService.ListFleetEventsAsync(deviceId: query.DeviceId, eventType: query.EventType, severity: query.Severity, hasMedia: query.HasMedia, limit: ConnectedDeviceEventsPageSize, offset: _connectedDeviceFleetEventsOffset, fromTime: query.From, beforeTime: query.To);
                 if (revision != _eventsQueryRevision) return;
-                var eventViewModels = events
-                    .Select(deviceEvent =>
-                    {
-                        var device = _latestConnectedDevices.FirstOrDefault(candidate => string.Equals(candidate.Id, deviceEvent.DeviceId, StringComparison.OrdinalIgnoreCase));
-                        var label = device == null ? deviceEvent.EventType : new ConnectedDeviceViewModel(device).GetEventDisplayLabel(deviceEvent.EventType);
-                        return new ConnectedDeviceEventViewModel(deviceEvent, label, device?.Label ?? device?.DeviceName);
-                    })
-                    .ToList();
-
-                if (isLoadingMore)
-                {
-                    foreach (var eventViewModel in eventViewModels)
-                    {
-                        ConnectedDeviceFleetEvents.Add(eventViewModel);
-                    }
-
-                    OnPropertyChanged(nameof(HasConnectedDeviceFleetEvents));
-                    OnPropertyChanged(nameof(HasNoConnectedDeviceFleetEvents));
-                }
-                else
-                {
-                    ConnectedDeviceFleetEvents = new ObservableCollection<ConnectedDeviceEventViewModel>(eventViewModels);
-                }
-
-                _connectedDeviceFleetEventsOffset += eventViewModels.Count;
-                HasMoreConnectedDeviceFleetEvents = eventViewModels.Count == ConnectedDeviceEventsPageSize;
+                ApplyFleetEvents(events, isLoadingMore);
             }
             catch (Exception ex)
             {
@@ -2917,6 +3008,41 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
+        private void CaptureEventsQuery()
+        {
+            _eventQuery = (EventFilterDevice?.Id, EventFilterType.Trim(), EventFilterSeverity == "all" ? null : EventFilterSeverity, EventFilterHasMedia ? true : null, EventHistoryRange.From, EventHistoryRange.To);
+        }
+
+        private void ApplyFleetEvents(IReadOnlyList<ConnectedDeviceEvent> events, bool isLoadingMore)
+        {
+            var eventViewModels = events
+                .Select(deviceEvent =>
+                {
+                    var device = _latestConnectedDevices.FirstOrDefault(candidate => string.Equals(candidate.Id, deviceEvent.DeviceId, StringComparison.OrdinalIgnoreCase));
+                    var label = device == null ? deviceEvent.EventType : new ConnectedDeviceViewModel(device).GetEventDisplayLabel(deviceEvent.EventType);
+                    return new ConnectedDeviceEventViewModel(deviceEvent, label, device?.Label ?? device?.DeviceName);
+                })
+                .ToList();
+
+            if (isLoadingMore)
+            {
+                foreach (var eventViewModel in eventViewModels)
+                {
+                    ConnectedDeviceFleetEvents.Add(eventViewModel);
+                }
+
+                OnPropertyChanged(nameof(HasConnectedDeviceFleetEvents));
+                OnPropertyChanged(nameof(HasNoConnectedDeviceFleetEvents));
+            }
+            else
+            {
+                ConnectedDeviceFleetEvents = new ObservableCollection<ConnectedDeviceEventViewModel>(eventViewModels);
+            }
+
+            _connectedDeviceFleetEventsOffset += eventViewModels.Count;
+            HasMoreConnectedDeviceFleetEvents = eventViewModels.Count == ConnectedDeviceEventsPageSize;
+        }
+
         private async Task OpenConnectedDeviceCommandsAsync(ConnectedDeviceViewModel? device)
         {
             CommandFilterDevice = device;
@@ -2925,7 +3051,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             ConnectedDeviceCommands = new ObservableCollection<ConnectedDeviceCommandHistoryItemViewModel>();
             _connectedDeviceCommandsOffset = 0;
             HasMoreConnectedDeviceCommands = true;
-            SelectedConnectedDevicesFleetTab = "commands";
+            SelectedConnectedDevicesFleetTab = CommandsTab;
             await LoadConnectedDeviceCommandsAsync(isLoadingMore: false);
         }
 
@@ -2943,7 +3069,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             if (!isLoadingMore && !CommandHistoryRange.IsValid) { ConnectedDeviceCommandsStatusText = CommandHistoryRange.Error; return; }
             var revision = isLoadingMore ? _commandsQueryRevision : ++_commandsQueryRevision;
-            if (!isLoadingMore) _commandQuery = (_selectedConnectedDeviceCommandsDevice?.Id, CommandFilterStatus == "all" ? null : CommandFilterStatus, CommandFilterAction.Trim(), CommandFilterRuntime == "all" ? null : CommandFilterRuntime, CommandHistoryRange.From, CommandHistoryRange.To);
+            if (!isLoadingMore)
+                CaptureCommandsQuery();
             var query = _commandQuery;
             if (isLoadingMore)
             {
@@ -2961,27 +3088,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 var commands = await _connectedDevicesService.ListCommandsAsync(deviceId: query.DeviceId, status: query.Status, action: query.Action, runtimeKind: query.Runtime, limit: ConnectedDeviceCommandsPageSize, offset: _connectedDeviceCommandsOffset, fromTime: query.From, beforeTime: query.To);
                 if (revision != _commandsQueryRevision) return;
-                var commandViewModels = commands.Select(command => new ConnectedDeviceCommandHistoryItemViewModel(command)).ToList();
-
-                if (isLoadingMore)
-                {
-                    foreach (var commandViewModel in commandViewModels)
-                    {
-                        ConnectedDeviceCommands.Add(commandViewModel);
-                    }
-
-                    OnPropertyChanged(nameof(HasConnectedDeviceCommands));
-                    OnPropertyChanged(nameof(HasNoConnectedDeviceCommands));
-                    OnPropertyChanged(nameof(ConnectedDeviceRecentCommandCount));
-                    OnPropertyChanged(nameof(ConnectedDeviceFailedCommandCount));
-                }
-                else
-                {
-                    ConnectedDeviceCommands = new ObservableCollection<ConnectedDeviceCommandHistoryItemViewModel>(commandViewModels);
-                }
-
-                _connectedDeviceCommandsOffset += commandViewModels.Count;
-                HasMoreConnectedDeviceCommands = commandViewModels.Count == ConnectedDeviceCommandsPageSize;
+                ApplyCommands(commands, isLoadingMore);
             }
             catch (Exception ex)
             {
@@ -2998,13 +3105,44 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
+        private void CaptureCommandsQuery()
+        {
+            _commandQuery = (_selectedConnectedDeviceCommandsDevice?.Id, CommandFilterStatus == "all" ? null : CommandFilterStatus, CommandFilterAction.Trim(), CommandFilterRuntime == "all" ? null : CommandFilterRuntime, CommandHistoryRange.From, CommandHistoryRange.To);
+        }
+
+        private void ApplyCommands(IReadOnlyList<ConnectedDeviceCommandHistoryItem> commands, bool isLoadingMore)
+        {
+            var commandViewModels = commands.Select(command => new ConnectedDeviceCommandHistoryItemViewModel(command)).ToList();
+
+            if (isLoadingMore)
+            {
+                foreach (var commandViewModel in commandViewModels)
+                {
+                    ConnectedDeviceCommands.Add(commandViewModel);
+                }
+
+                OnPropertyChanged(nameof(HasConnectedDeviceCommands));
+                OnPropertyChanged(nameof(HasNoConnectedDeviceCommands));
+                OnPropertyChanged(nameof(ConnectedDeviceRecentCommandCount));
+                OnPropertyChanged(nameof(ConnectedDeviceFailedCommandCount));
+            }
+            else
+            {
+                ConnectedDeviceCommands = new ObservableCollection<ConnectedDeviceCommandHistoryItemViewModel>(commandViewModels);
+            }
+
+            _connectedDeviceCommandsOffset += commandViewModels.Count;
+            HasMoreConnectedDeviceCommands = commandViewModels.Count == ConnectedDeviceCommandsPageSize;
+        }
+
         private string GetConnectedDevicesStatusText(int displayedDeviceCount)
         {
             if (displayedDeviceCount > 0)
             {
-                return HiddenRevokedConnectedDeviceCount > 0
-                    ? $"{HiddenRevokedConnectedDeviceCount} revoked {(HiddenRevokedConnectedDeviceCount == 1 ? "device is" : "devices are")} hidden."
-                    : string.Empty;
+                if (HiddenRevokedConnectedDeviceCount > 0)
+                    return $"{HiddenRevokedConnectedDeviceCount} revoked {(HiddenRevokedConnectedDeviceCount == 1 ? "device is" : "devices are")} hidden.";
+
+                return string.Empty;
             }
 
             if (_latestConnectedDevices.Count == 0)
@@ -3078,7 +3216,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     Label = string.IsNullOrWhiteSpace(ConnectedDeviceEnrollmentLabel) ? null : ConnectedDeviceEnrollmentLabel.Trim(),
                     DeviceKind = string.IsNullOrWhiteSpace(ConnectedDeviceEnrollmentDeviceKind) ? null : ConnectedDeviceEnrollmentDeviceKind.Trim(),
                     DeviceName = string.IsNullOrWhiteSpace(ConnectedDeviceEnrollmentDeviceName) ? null : ConnectedDeviceEnrollmentDeviceName.Trim(),
-                    RuntimeKind = IsCustomConnectedDeviceEnrollmentRuntime ? "local_agent" : SelectedConnectedDeviceRuntime?.RuntimeKind ?? "local_agent",
+                    RuntimeKind = IsCustomConnectedDeviceEnrollmentRuntime ? LocalAgentTab : SelectedConnectedDeviceRuntime?.RuntimeKind ?? LocalAgentTab,
                     Transport = ConnectedDeviceEnrollmentTransport,
                     ExpiresInMinutes = ConnectedDeviceEnrollmentExpiresInMinutes,
                 });
@@ -3168,7 +3306,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _isSavingConnectedDeviceRule = true;
                 var effects = BuildConnectedDeviceRuleEffects();
                 var condition = RuleCondition.Build();
-                if (RuleTriggerDeviceId != null && !_latestConnectedDevices.Any(device => device.Id == RuleTriggerDeviceId && device.Status != "revoked"))
+                if (RuleTriggerDeviceId != null && !_latestConnectedDevices.Any(device => device.Id == RuleTriggerDeviceId && device.Status != RevokedStatus))
                     throw new InvalidOperationException("The saved trigger device is unavailable. Choose a device or explicitly clear the binding.");
 
                 if (string.IsNullOrWhiteSpace(_connectedDeviceRuleId))
@@ -3301,7 +3439,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             if (string.IsNullOrWhiteSpace(id)) return null;
             var existing = ConnectedDevices.FirstOrDefault(device => device.Id == id);
             if (existing != null) return existing;
-            var unavailable = new ConnectedDeviceViewModel(new ConnectedDevice { Id = id, Label = "Unavailable saved device", Status = "revoked" });
+            var unavailable = new ConnectedDeviceViewModel(new ConnectedDevice { Id = id, Label = "Unavailable saved device", Status = RevokedStatus });
             return unavailable;
         }
 
@@ -3320,7 +3458,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return new ConnectedDeviceEventRuleEffect
             {
                 Id = Guid.NewGuid().ToString("N"),
-                Type = "notify",
+                Type = NotifyEffect,
                 Enabled = true,
                 Required = true,
                 DelaySeconds = null,
@@ -3333,7 +3471,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             return new ConnectedDeviceRuleEffectFormViewModel
             {
                 Id = Guid.NewGuid().ToString("N"),
-                Type = string.IsNullOrWhiteSpace(type) ? "notify" : type,
+                Type = string.IsNullOrWhiteSpace(type) ? NotifyEffect : type,
                 Enabled = true,
                 Required = true,
                 DelayEnabled = false,
@@ -3374,11 +3512,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _connectedDeviceRuleId = string.Empty;
             ConnectedDeviceRuleName = string.Empty;
             ConnectedDeviceRuleEventType = ConnectedDeviceRuleEventTypeOptions.FirstOrDefault() ?? string.Empty;
-            var defaultEffect = CreateDefaultEffectForm("notify");
+            var defaultEffect = CreateDefaultEffectForm(NotifyEffect);
             AttachRuleEffectFormHandlers(defaultEffect);
             ConnectedDeviceRuleEffects = new ObservableCollection<ConnectedDeviceRuleEffectFormViewModel> { defaultEffect };
             SelectedConnectedDeviceRuleEffect = ConnectedDeviceRuleEffects.FirstOrDefault();
-            NewConnectedDeviceRuleEffectType = "notify";
+            NewConnectedDeviceRuleEffectType = NotifyEffect;
             ConnectedDeviceRuleCooldownSeconds = 300;
             ConnectedDeviceRuleFailureBackoffSeconds = 60;
             ConnectedDeviceRuleHourlyAttemptLimit = 12;
@@ -3691,7 +3829,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 Name = CustomLocalAgentRuntimeName,
                 DisplayName = CustomLocalAgentRuntimeDisplayName,
-                RuntimeKind = "local_agent",
+                RuntimeKind = LocalAgentTab,
                 Description = "Use this for local-agent runtimes that are not listed in this backend catalog.",
             });
 
@@ -3727,7 +3865,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 : devices.Where(device => !IsRevokedDevice(device));
 
             return candidates
-                .GroupBy(device => $"{GetConnectedDeviceDisplayKey(device)}|{(IsRevokedDevice(device) ? "revoked" : "active")}")
+                .GroupBy(device => $"{GetConnectedDeviceDisplayKey(device)}|{(IsRevokedDevice(device) ? RevokedStatus : "active")}")
                 .Select(group => group
                     .OrderBy(device => GetStatusSortRank(device.Status))
                     .ThenByDescending(GetDeviceActivitySortValue)
@@ -3762,12 +3900,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return 0;
             }
 
-            return string.Equals(status, "revoked", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+            return string.Equals(status, RevokedStatus, StringComparison.OrdinalIgnoreCase) ? 2 : 1;
         }
 
         private static bool IsRevokedDevice(ConnectedDevice device)
         {
-            return string.Equals(device.Status, "revoked", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(device.Status, RevokedStatus, StringComparison.OrdinalIgnoreCase);
         }
 
         private static DateTimeOffset GetDeviceActivitySortValue(ConnectedDevice device)
@@ -3912,7 +4050,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         try
                         {
                             var current = reconcile ? (await _connectedDevicesService.ListDevicesAsync()).FirstOrDefault(candidate => candidate.Id == device.Id) : null;
-                            if (!reconcile || (current != null && current.Status != "revoked")) await _connectedDevicesService.RevokeDeviceAsync(device.Id);
+                            if (!reconcile || (current != null && current.Status != RevokedStatus)) await _connectedDevicesService.RevokeDeviceAsync(device.Id);
                             await LoadConnectedDevicesAsync();
                             return null;
                         }
@@ -4220,7 +4358,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     VoiceNames = new ObservableCollection<string>(voiceNames);
                     SpeechModels = new ObservableCollection<string>(
                         speechCatalog.Where(model => model.Type == "text_to_speech" &&
-                            string.Equals(model.Provider, selectedSpeechProvider, StringComparison.OrdinalIgnoreCase)).Select(model => model.Id).Prepend("Provider default"));
+                            string.Equals(model.Provider, selectedSpeechProvider, StringComparison.OrdinalIgnoreCase)).Select(model => model.Id).Prepend(DefaultProviderLabel));
                     var key = UserSettings.TtsModelKey(selectedSpeechProvider);
                     if (_userSettingsService.Get<string?>(key, null) == null)
                     {
@@ -4250,7 +4388,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await _dispatcherService.RunOnUIThreadAsync(() =>
                 {
                     VoiceNames = new ObservableCollection<string>();
-                    SpeechModels = new ObservableCollection<string> { "Provider default" };
+                    SpeechModels = new ObservableCollection<string> { DefaultProviderLabel };
                     OnPropertyChanged(nameof(SelectedSpeechModel));
                     OnPropertyChanged(nameof(SelectedVoiceName));
                 });
@@ -4323,7 +4461,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             return category switch
             {
-                NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and other deferred work finishing or failing.",
+                NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and video or music generation finishing or failing.",
                 NotificationPreferenceCategories.Security => "Password changes, passkeys, TOTP, and other security-sensitive account activity.",
                 NotificationPreferenceCategories.AccountRecovery => "Account recovery requests, approvals, and access restoration outcomes.",
                 NotificationPreferenceCategories.Integrations => "Integration connect, disconnect, expiry, and reconnect-required events.",

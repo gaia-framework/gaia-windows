@@ -62,14 +62,24 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
-        public string InteractiveDescription => IsLoading ? "Checking availability…" :
-            !InteractiveAvailable ? "This preview is unavailable for this account or server. Refresh to check again." :
-            InteractiveMode switch
+        public string InteractiveDescription
+        {
+            get
             {
-                1 => "Select Interactive in the composer for one reply. Charts and controls can take an extra model turn.",
-                2 => "Supported models can add charts and controls to personal chats. This can take an extra model turn.",
-                _ => "Choose On request or Automatic to allow charts and controls in personal chats. Past answers stay available."
-            };
+                if (IsLoading)
+                    return "Checking availability…";
+
+                if (!InteractiveAvailable)
+                    return "This preview is unavailable for this account or server. Refresh to check again.";
+
+                return InteractiveMode switch
+                {
+                    1 => "Select Interactive in the composer for one reply. Charts and controls can take an extra model turn.",
+                    2 => "Supported models can add charts and controls to personal chats. This can take an extra model turn.",
+                    _ => "Choose On request or Automatic to allow charts and controls in personal chats. Past answers stay available."
+                };
+            }
+        }
 
         public IAsyncRelayCommand LoadCommand { get; }
 

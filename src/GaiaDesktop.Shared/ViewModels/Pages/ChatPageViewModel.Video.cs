@@ -9,6 +9,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public partial class ChatPageViewModel
 {
+    private const string ClientMode = "client";
+    private const string RangeMode = "range";
+    private const string ServerMode = "server";
+
     private ChatComposerDraftSession.VideoReview? _videoReview;
 
     private string VideoModel => CurrentConversation?.Model ?? SelectedModel;
@@ -28,7 +32,7 @@ public partial class ChatPageViewModel
             && message.Content.Any(item => item.Type == "video")));
 
     public bool CanChooseVideoExecution => VideoCapabilities?.AllowedExecutionModes is { } modes
-        && modes.Contains("client") && modes.Contains("server");
+        && modes.Contains(ClientMode) && modes.Contains(ServerMode);
 
     private string? VideoExecution
     {
@@ -38,21 +42,21 @@ public partial class ChatPageViewModel
             if (capability?.AllowedExecutionModes is not { } modes) return null;
 
             var preference = _composerDrafts?.GetVideoExecution(VideoModel);
-            if (preference is "client" or "server" && modes.Contains(preference)) return preference;
+            if (preference is ClientMode or ServerMode && modes.Contains(preference)) return preference;
 
             var fallback = capability.DefaultExecutionMode;
-            return fallback is "client" or "server" && modes.Contains(fallback) ? fallback : null;
+            return fallback is ClientMode or ServerMode && modes.Contains(fallback) ? fallback : null;
         }
     }
 
     public bool HostedVideo
     {
-        get => VideoExecution == "server";
+        get => VideoExecution == ServerMode;
         set
         {
             if (!CanChooseVideoExecution || value == HostedVideo) return;
 
-            _composerDrafts?.SetVideoExecution(VideoModel, value ? "server" : "client");
+            _composerDrafts?.SetVideoExecution(VideoModel, value ? ServerMode : ClientMode);
         }
     }
 
@@ -89,7 +93,7 @@ public partial class ChatPageViewModel
             if (VideoCapabilities is not { } modes) return "";
             if (VideoExecution == null) return "GAIA could not verify how this model processes video.";
 
-            var defaultName = modes.DefaultExecutionMode == "server" ? "Provider hosted" : "GAIA";
+            var defaultName = modes.DefaultExecutionMode == ServerMode ? "Provider hosted" : "GAIA";
             var expiry = modes.HostedFileExpirySeconds is > 0 and int seconds
                 ? $" Hosted copies expire after {ExpiryText(seconds)}." : "";
             var detail = HostedVideo
@@ -113,13 +117,13 @@ public partial class ChatPageViewModel
 
     public bool CanReviewFullVideo => ReviewSource != null && VideoCapabilities?.ReviewModes?.Contains("full") == true;
 
-    public bool CanReviewVideoRange => ReviewSource != null && VideoCapabilities?.ReviewModes?.Contains("range") == true;
+    public bool CanReviewVideoRange => ReviewSource != null && VideoCapabilities?.ReviewModes?.Contains(RangeMode) == true;
 
     public bool CanChooseVideoReview => CanReviewFullVideo || CanReviewVideoRange;
 
     public bool ReviewFullVideo => CanReviewFullVideo && _videoReview?.Mode == "full";
 
-    public bool ReviewVideoRange => CanReviewVideoRange && _videoReview?.Mode == "range";
+    public bool ReviewVideoRange => CanReviewVideoRange && _videoReview?.Mode == RangeMode;
 
     public bool ReviewVideoAutomatically => !ReviewFullVideo && !ReviewVideoRange;
 
@@ -129,7 +133,13 @@ public partial class ChatPageViewModel
         {
             if (VideoExecution == null) return "Video processing unavailable";
             var execution = HostedVideo ? "Provider hosted" : "GAIA";
-            var review = ReviewFullVideo ? "Full timeline" : ReviewVideoRange ? RangeLabel(VideoStart, VideoEnd) : "Automatic";
+            string? review;
+            if (ReviewFullVideo)
+                review = "Full timeline";
+            else if (ReviewVideoRange)
+                review = RangeLabel(VideoStart, VideoEnd);
+            else
+                review = "Automatic";
             return CanChooseVideoReview ? $"Video · {execution} · {review}" : $"Video · {execution}";
         }
     }
@@ -142,7 +152,7 @@ public partial class ChatPageViewModel
             if (ReviewVideoRange) return "Enter seconds or a time such as 13:57 or 1:02:30.";
             if (CanChooseVideoReview) return "The model decides which moments to examine.";
 
-            return VideoCapabilities?.ReviewModes?.Any(mode => mode is "full" or "range") == true
+            return VideoCapabilities?.ReviewModes?.Any(mode => mode is "full" or RangeMode) == true
                 ? "Attach one new MP4 to review the full timeline or a specific time range." : "";
         }
     }
@@ -150,7 +160,7 @@ public partial class ChatPageViewModel
     [RelayCommand]
     private void ChooseVideoReview(string? mode)
     {
-        if (ReviewSource is not { } source || mode is not ("auto" or "full" or "range")
+        if (ReviewSource is not { } source || mode is not ("auto" or "full" or RangeMode)
             || VideoCapabilities?.ReviewModes?.Contains(mode) != true) return;
 
         _videoReview = new(source, mode, VideoStart, VideoEnd);
@@ -241,11 +251,16 @@ public partial class ChatPageViewModel
                 };
             }
 
+            string? reviewMode = null;
+            if (ReviewFullVideo)
+                reviewMode = "full";
+            else if (ReviewVideoRange)
+                reviewMode = RangeMode;
             // Keep the displayed choice even if the deployment default changes during upload.
             return new VideoUnderstandingOptions
             {
                 Execution = execution,
-                Review = ReviewFullVideo ? "full" : ReviewVideoRange ? "range" : null,
+                Review = reviewMode,
                 StartSeconds = ReviewVideoRange ? ReadSeconds(VideoStart) : null,
                 EndSeconds = ReviewVideoRange ? ReadSeconds(VideoEnd) : null,
             };

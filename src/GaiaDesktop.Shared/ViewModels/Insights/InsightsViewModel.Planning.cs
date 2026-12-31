@@ -69,6 +69,8 @@ public sealed class InsightNextCard(InsightNextAction data, InsightContinuityPan
 
     private readonly string selectedGoal = panel.Goals.FirstOrDefault(item => item.Data.Id == goalId)?.Title ?? "";
 
+    internal InsightNextCard ForPanel(InsightContinuityPanel current) => new(data, current, goalId);
+
     public string Focus
     {
         get
@@ -81,8 +83,17 @@ public sealed class InsightNextCard(InsightNextAction data, InsightContinuityPan
     public string Summary => (data.Status == "uncertain" ? "Available time is uncertain" :
         $"{Duration(data.AvailableMinutes)} available") + $" · As of {TimeZoneInfo.ConvertTime(data.AsOf, zone):g} ({zone.Id})";
 
-    public string Title => action?.Step is { Length: > 0 } step ? step : action?.Title ?? (data.Status == "no_fit"
-        ? "No outstanding step clearly fits this window." : "There isn’t enough evidence to recommend a step.");
+    public string Title
+    {
+        get
+        {
+            if (action?.Step is { Length: > 0 } step)
+                return step;
+
+            return action?.Title ?? (data.Status == "no_fit"
+                ? "No outstanding step clearly fits this window." : "There isn’t enough evidence to recommend a step.");
+        }
+    }
 
     public string Estimate => action == null ? "" : $"About {Duration(action.EstimatedMinutes)} · " +
         (action.EstimateSource switch
@@ -105,6 +116,9 @@ public sealed class InsightNextCard(InsightNextAction data, InsightContinuityPan
 public sealed class InsightComparisonCard(InsightComparison data, InsightGoalCard goal, TimeZoneInfo zone)
 {
     public InsightGoalCard Goal => goal;
+
+    internal InsightComparisonCard ForPanel(InsightContinuityPanel current) =>
+        new(data, current.Goals.First(card => card.Data.Id == goal.Data.Id), current.PlanningZone ?? TimeZoneInfo.Utc);
 
     public string Title => $"What if · {goal.Data.Title}";
 

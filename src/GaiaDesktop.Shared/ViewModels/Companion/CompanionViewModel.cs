@@ -303,13 +303,7 @@ public sealed class CompanionViewModel : ObservableObject
         queue.Clear();
         BackgroundPosition = 0;
         var showTasks = canPresent && Enabled && Background != 0;
-        foreach (var item in detached.ToArray())
-        {
-            if (!item.IsActiveViewModel || item == detachedCall && !item.IsRealtimeCallActive) Release(item);
-            else if (item.IsRealtimeCallActive) detachedCall = item;
-            else if (!item.HasCompanionWork && (!Enabled || Background == 0)) Release(item);
-            else if (showTasks && IsQueued(item)) queue.Add(item);
-        }
+        UpdateBackgroundQueue(showTasks);
 
         // Only count uninterrupted, visible time for the outcome being read.
         // A minimized window or a call can occupy the dock for hours.
@@ -331,6 +325,17 @@ public sealed class CompanionViewModel : ObservableObject
 
         if (current != null) BackgroundPosition = queue.IndexOf(current) + 1;
         return current;
+    }
+
+    private void UpdateBackgroundQueue(bool showTasks)
+    {
+        foreach (var item in detached.ToArray())
+        {
+            if (!item.IsActiveViewModel || item == detachedCall && !item.IsRealtimeCallActive) Release(item);
+            else if (item.IsRealtimeCallActive) detachedCall = item;
+            else if (!item.HasCompanionWork && (!Enabled || Background == 0)) Release(item);
+            else if (showTasks && IsQueued(item)) queue.Add(item);
+        }
     }
 
     private void Forget(ChatPageViewModel item)

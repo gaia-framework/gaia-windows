@@ -134,7 +134,7 @@ public sealed partial class SpeechPage : Page, IDisposable
     private void UpdateOutputOptions()
     {
         var canStream = Mode.SelectedIndex == 0 && Selected?.Modes.Contains("file-stream") == true;
-        var timed = IncludeTimestamps.IsChecked == true;
+        var timed = IncludeTimestamps.IsChecked ?? false;
         StreamFile.Visibility = canStream && !timed ? Visibility.Visible : Visibility.Collapsed;
         TimingOutputHint.Visibility = canStream && timed ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -155,7 +155,10 @@ public sealed partial class SpeechPage : Page, IDisposable
         Mode.IsEnabled = Model.IsEnabled = Turn.IsEnabled = TargetLanguage.IsEnabled = Start.IsEnabled = Voices.IsHitTestVisible = false;
         Notice.IsOpen = false;
         try { await action(ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Leaving the transcription page cancels the request.
+        }
         catch (Exception ex) { if (!ct.IsCancellationRequested) Message(ex.Message, true); }
         finally
         {
@@ -182,37 +185,47 @@ public sealed partial class SpeechPage : Page, IDisposable
         return content;
     });
 
-    private async void Start_Click(object sender, RoutedEventArgs e) => await Run(async ct =>
+    private async void Start_Click(object sender, RoutedEventArgs e) => await Run(ct =>
+        Mode.SelectedIndex == 0 && Selected is { } model ? TranscribeFileAsync(model, ct) : RunMicrophoneAsync(ct));
+
+    private async Task TranscribeFileAsync(TranscriptionCapabilitiesProvidersItemModelsItem model, CancellationToken ct)
     {
-        if (Mode.SelectedIndex == 0 && Selected is { } model)
+        var file = await PickAudio();
+        if (file == null) return;
+        if (model.MaxUploadBytes is { } max && (await file.GetBasicPropertiesAsync()).Size > max)
+            throw new InvalidOperationException("This file exceeds the selected model’s upload limit.");
+        var provider = _capabilities!.Providers.First(p => p.Models.Contains(model));
+        var timestamps = model.Settings.Contains("timestamps") && (IncludeTimestamps.IsChecked ?? false);
+        var options = new TranscriptionOptions(provider.Id, model.Id, Timestamps: timestamps ? true : null);
+        _fileResult = null;
+        ShowWordTimings();
+        UpdateDownload();
+        Transcript.Text = "";
+        if (!timestamps && (StreamFile.IsChecked ?? false) && model.Modes.Contains("file-stream"))
         {
-            var file = await PickAudio();
-            if (file == null) return;
-            if (model.MaxUploadBytes is { } max && (await file.GetBasicPropertiesAsync()).Size > max)
-                throw new InvalidOperationException("This file exceeds the selected model’s upload limit.");
-            var provider = _capabilities!.Providers.First(p => p.Models.Contains(model));
-            var timestamps = model.Settings.Contains("timestamps") && IncludeTimestamps.IsChecked == true;
-            var options = new TranscriptionOptions(provider.Id, model.Id, Timestamps: timestamps ? true : null);
-            _fileResult = null;
-            ShowWordTimings();
-            UpdateDownload();
-            Transcript.Text = "";
-            if (!timestamps && StreamFile.IsChecked == true && model.Modes.Contains("file-stream"))
-            {
-                await foreach (var update in _api.StreamTranscriptionAsync(Upload(file), options, ct))
-                {
-                    if (update is TranscriptDelta delta)
-                    {
-                        var prior = _fileResult ?? new Transcript("", null, null, null);
-                        SetFileResult(prior with { Text = prior.Text + delta.Delta });
-                    }
-                    if (update is TranscriptSnapshot snapshot) SetFileResult(snapshot.Result);
-                    if (update is TranscriptCompleted completed) SetFileResult(completed.Result);
-                }
-            }
-            else SetFileResult(await _api.TranscribeAsync(Upload(file), options, ct));
-            return;
+            await StreamTranscriptAsync(file, options, ct);
         }
+        else SetFileResult(await _api.TranscribeAsync(Upload(file), options, ct));
+    }
+
+    private async Task StreamTranscriptAsync(StorageFile file, TranscriptionOptions options, CancellationToken ct)
+    {
+        await foreach (var update in _api.StreamTranscriptionAsync(Upload(file), options, ct))
+        {
+            if (update is TranscriptDelta delta)
+            {
+                var prior = _fileResult ?? new Transcript("", null, null, null);
+                SetFileResult(prior with { Text = prior.Text + delta.Delta });
+            }
+            if (update is TranscriptSnapshot snapshot)
+                SetFileResult(snapshot.Result);
+            if (update is TranscriptCompleted completed)
+                SetFileResult(completed.Result);
+        }
+    }
+
+    private async Task RunMicrophoneAsync(CancellationToken ct)
+    {
         bool translate = Mode.SelectedIndex == 2;
         var services = App.Current.ServiceHost.Services;
         Transcript.Text = "";
@@ -230,11 +243,21 @@ public sealed partial class SpeechPage : Page, IDisposable
         _live = session;
         Stop.Visibility = Visibility.Visible;
         Message("Connecting microphone…", false);
-        try { await session.RunAsync(translate, Selected?.Id ?? "", Turn.SelectedItem as string ?? "manual",
-                (TargetLanguage.SelectedItem as LanguageChoice)?.Code ?? "en", OnSpeechEvent, ct); }
-        finally { _live = null; if (!translate) _liveStatus = "Disconnected"; }
-        if (!ct.IsCancellationRequested) Message("Microphone stopped.", false);
-    });
+        try
+        {
+            await session.RunAsync(translate, Selected?.Id ?? "", Turn.SelectedItem as string ?? "manual",
+                (TargetLanguage.SelectedItem as LanguageChoice)?.Code ?? "en", OnSpeechEvent, ct);
+        }
+        finally
+        {
+            _live = null;
+            if (!translate)
+                _liveStatus = "Disconnected";
+        }
+
+        if (!ct.IsCancellationRequested)
+            Message("Microphone stopped.", false);
+    }
 
     private void OnSpeechEvent(JsonElement item)
     {
@@ -242,10 +265,10 @@ public sealed partial class SpeechPage : Page, IDisposable
         var type = Field("type");
         if (type is "transcription.configured" or "realtime.translation.configured")
         {
-            if (Mode.SelectedIndex == 1) _liveStatus = "Listening";
-            Message("Listening…", false);
-            if (Mode.SelectedIndex == 1 && Turn.SelectedItem as string == "manual") Commit.Visibility = Visibility.Visible;
+            ShowListening();
+            return;
         }
+
         if (type is "transcription.partial" or "transcription.final" or "transcription.committed")
         {
             Transcript.Text = _transcript.Apply(item);
@@ -255,6 +278,15 @@ public sealed partial class SpeechPage : Page, IDisposable
             Transcript.Text = TranslationText(type, Field("delta"), Field("transcript"), ref _sourceComplete, ref _sourcePartial);
         else if (type.EndsWith("output_transcript.delta", StringComparison.Ordinal) || type.EndsWith("output_transcript.done", StringComparison.Ordinal))
             TranslatedText.Text = TranslationText(type, Field("delta"), Field("transcript"), ref _targetComplete, ref _targetPartial);
+    }
+
+    private void ShowListening()
+    {
+        if (Mode.SelectedIndex == 1)
+            _liveStatus = "Listening";
+        Message("Listening…", false);
+        if (Mode.SelectedIndex == 1 && Turn.SelectedItem as string == "manual")
+            Commit.Visibility = Visibility.Visible;
     }
 
     private static string TranslationText(string type, string delta, string transcript, ref string completed, ref string partial)

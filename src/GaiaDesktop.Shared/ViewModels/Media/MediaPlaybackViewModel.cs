@@ -34,7 +34,10 @@ public sealed class MediaPlaybackViewModel(IMediaService mediaService, string me
                 throw new InvalidOperationException("No playable media delivery is available.");
             Media = media;
         }
-        catch (OperationCanceledException) when (_disposed) { }
+        catch (OperationCanceledException) when (_disposed)
+        {
+            // Disposal cancels pending playback requests.
+        }
         catch { if (!_disposed) Error = "This media could not be loaded. Retry to request a fresh playback link."; }
         finally { IsLoading = false; }
     }

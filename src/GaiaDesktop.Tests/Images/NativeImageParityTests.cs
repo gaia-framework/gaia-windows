@@ -12,6 +12,25 @@ namespace GaiaDesktop.Tests;
 
 public sealed class NativeImageParityTests
 {
+    [Theory]
+    [InlineData("script")]
+    [InlineData("style")]
+    public void LayerEditorAllowsItsBundledContentUnderThePinnedPolicy(string tag)
+    {
+        var page = File.ReadAllText(LayerEditorPath()).ReplaceLineEndings("\n");
+        var opening = $"<{tag}>";
+        var start = page.IndexOf(opening, StringComparison.Ordinal);
+        var end = page.IndexOf($"</{tag}>", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start + opening.Length);
+
+        var content = System.Text.Encoding.UTF8.GetBytes(page[(start + opening.Length)..end]);
+        var hash = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(content));
+        Assert.Contains($"{tag}-src 'sha256-{hash}'", page, StringComparison.Ordinal);
+    }
+
+    private static string LayerEditorPath([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", "..", "GaiaDesktop.WinUI", "Assets", "LayerEditor", "gaia-layer-editor.html"));
+
     [Fact]
     public void PaintAndEraseAreBoundedOnTheSourceGrid()
     {
@@ -114,6 +133,38 @@ public sealed class NativeImageParityTests
     }
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    [Fact]
+    public void ReorderedMediaRetainsProvisionalItemsUntilTheirSavedIdsConflict()
+    {
+        var message = new GaiaDesktop.Shared.ViewModels.ChatMessageViewModel();
+        var image = new MessageContentItem { Type = "image", ContentItemId = "preview", EditSelection = new ImageEditPreview("mask") };
+        var video = new MessageContentItem { Type = "video", MediaId = "clip", Url = "old", FileName = "clip.mp4" };
+        message.Content.Add(image);
+        message.Content.Add(video);
+        var media = message.MediaItems;
+
+        message.UpdateFromDto(new ChatMessageDto
+        {
+            Content =
+            [
+                new() { Type = "video", MediaId = "clip", Url = "renewed" },
+                new() { Type = "image", ContentItemId = "preview", MediaId = "original" },
+                new() { Type = "video", MediaId = "clip", Url = "duplicate" },
+            ],
+        });
+        Assert.Same(media, message.MediaItems);
+        Assert.Collection(media, first => Assert.Same(video, first), second => Assert.Same(image, second));
+        Assert.Equal("renewed", video.Url);
+        Assert.Equal("clip.mp4", video.FileName);
+        Assert.Equal("original", image.MediaId);
+        Assert.Null(image.EditSelection);
+
+        var replacement = new MessageContentItem { Type = "image", ContentItemId = "preview", MediaId = "edited" };
+        message.UpdateFromDto(new ChatMessageDto { Content = [replacement] });
+        Assert.Same(replacement, Assert.Single(media));
+        Assert.Equal("original", image.MediaId);
+    }
 
     [Fact]
     public void ReusingASourceInAnotherMessageReplacesOrClearsItsPaintedSelection()
@@ -331,6 +382,20 @@ public sealed class NativeImageParityTests
         Assert.True(native.SupportsConversationalImageEditing);
         Assert.False(native.SupportsTools);
         Assert.Equal("llm", native.Type);
+    }
+
+    [Fact]
+    public void UpscaleUsesOnlyAdvertisedSizesWhenAvailableAndDefaultsOtherwise()
+    {
+        var request = new ImageGenerationRequest { Operation = "upscale", Size = "2048x2048", Count = 2 };
+        var caps = new ImageModelCapabilities { UpscaleSizes = ["3072x3072"] };
+
+        Assert.Null(ImageGenerationOptionsPolicy.Validate(request, null));
+        Assert.Null(ImageGenerationOptionsPolicy.Validate(request, new ImageModelCapabilities()));
+        Assert.Equal("Choose an available upscale size.", ImageGenerationOptionsPolicy.Validate(request, caps));
+
+        request.Size = "3072x3072";
+        Assert.Null(ImageGenerationOptionsPolicy.Validate(request, caps));
     }
 
     [Fact]

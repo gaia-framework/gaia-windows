@@ -21,6 +21,9 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class ProjectsPage : Page, IDisposable
 {
+    private const string DeleteLabel = "Delete";
+    private const string ProjectOnlyScope = "project-only";
+
     private readonly IServiceProvider _services = App.Current.ServiceHost.Services;
     private ProjectsClient Api => _services.GetRequiredService<ProjectsClient>();
     private CancellationTokenSource? _session;
@@ -67,7 +70,10 @@ public sealed partial class ProjectsPage : Page, IDisposable
         Progress.Visibility = Visibility.Visible;
         Error.IsOpen = false;
         try { await operation(token); }
-        catch (Exception) when (token.IsCancellationRequested) { }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            // Navigation cancelled the project operation.
+        }
         catch (Exception ex)
         {
             Error.Message = ex.Message;
@@ -110,22 +116,13 @@ public sealed partial class ProjectsPage : Page, IDisposable
         ct.ThrowIfCancellationRequested();
         _projects = projects;
         var project = projects.Find(p => p.Id == id);
-        if (_project?.Id != project?.Id) { Section.SelectedItem = ChatTab; ProjectSearch.Text = ""; }
+        if (_project?.Id != project?.Id)
+        {
+            Section.SelectedItem = ChatTab;
+            ProjectSearch.Text = "";
+        }
         _project = project;
-        Heading.Text = project?.Name ?? "Projects";
-        Description.Text = project is null
-            ? "Keep related chats, knowledge and memories together."
-            : project.MemoryMode == "project-only" ? "Project-only context" : "Default context";
-        Description.Visibility = Visibility.Visible;
-        Instructions.Visibility = string.IsNullOrWhiteSpace(project?.Instructions) ? Visibility.Collapsed : Visibility.Visible;
-
-        NewProject.Visibility = Refresh.Visibility = project is null ? Visibility.Visible : Visibility.Collapsed;
-        SearchBar.Visibility = project is null || Section.SelectedItem == ChatTab ? Visibility.Visible : Visibility.Collapsed;
-        ProjectSearch.PlaceholderText = project is null ? "Search projects" : "Search chats in this project";
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ProjectSearch, ProjectSearch.PlaceholderText);
-        SectionBar.Visibility = Back.Visibility = ProjectMenu.Visibility = project is null ? Visibility.Collapsed : Visibility.Visible;
-        Pin.Text = project?.Pinned == true ? "Unpin project" : "Pin project";
-        UpdateSectionCommands(project);
+        UpdateProjectHeading(project);
         Rows.Items.Clear();
         SetEmpty("");
         if (project is null)
@@ -154,6 +151,27 @@ public sealed partial class ProjectsPage : Page, IDisposable
         }
     }
 
+    private void UpdateProjectHeading(GaiaProject? project)
+    {
+        Heading.Text = project?.Name ?? "Projects";
+        if (project is null)
+            Description.Text = "Keep related chats, knowledge and memories together.";
+        else if (project.MemoryMode == ProjectOnlyScope)
+            Description.Text = "Project-only context";
+        else
+            Description.Text = "Default context";
+        Description.Visibility = Visibility.Visible;
+        Instructions.Visibility = string.IsNullOrWhiteSpace(project?.Instructions) ? Visibility.Collapsed : Visibility.Visible;
+
+        NewProject.Visibility = Refresh.Visibility = project is null ? Visibility.Visible : Visibility.Collapsed;
+        SearchBar.Visibility = project is null || Section.SelectedItem == ChatTab ? Visibility.Visible : Visibility.Collapsed;
+        ProjectSearch.PlaceholderText = project is null ? "Search projects" : "Search chats in this project";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ProjectSearch, ProjectSearch.PlaceholderText);
+        SectionBar.Visibility = Back.Visibility = ProjectMenu.Visibility = project is null ? Visibility.Collapsed : Visibility.Visible;
+        Pin.Text = project?.Pinned == true ? "Unpin project" : "Pin project";
+        UpdateSectionCommands(project);
+    }
+
     private async Task ShowDocuments(GaiaProject? project, CancellationToken ct)
     {
         var entries = await Api.DocumentsAsync(project, ct);
@@ -179,7 +197,8 @@ public sealed partial class ProjectsPage : Page, IDisposable
                 Open(chat);
                 return Task.CompletedTask;
             }, Chat: chat));
-        SetEmpty(Rows.Items.Count > 0 ? "" : query.Length == 0 ? "No chats in this project." : "No matching chats.");
+        var emptyText = query.Length == 0 ? "No chats in this project." : "No matching chats.";
+        SetEmpty(Rows.Items.Count > 0 ? "" : emptyText);
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e)
@@ -195,28 +214,27 @@ public sealed partial class ProjectsPage : Page, IDisposable
         var query = ProjectSearch.Text.Trim();
         foreach (var item in _projects.Where(p => p.Name.Contains(query, StringComparison.OrdinalIgnoreCase)))
             Rows.Items.Add(new ProjectPageRow(item.Name, Symbol.Folder, () => Run(token => Load(item.Id, token)),
-                item.MemoryMode == "project-only" ? "Project-only context" : "Default context", item.Pinned));
+                item.MemoryMode == ProjectOnlyScope ? "Project-only context" : "Default context", item.Pinned));
 
-        SetEmpty(Rows.Items.Count > 0 ? "" : _projects.Count == 0 ? "No projects yet." : "No matching projects.");
+        var emptyText = _projects.Count == 0 ? "No projects yet." : "No matching projects.";
+        SetEmpty(Rows.Items.Count > 0 ? "" : emptyText);
     }
 
     private void UpdateSectionCommands(GaiaProject? project)
     {
         Move.Visibility = project is not null && Section.SelectedItem == ChatTab ? Visibility.Visible : Visibility.Collapsed;
-        Create.Content = Section.SelectedItem == KnowledgeTab ? "Upload reference" : Section.SelectedItem == MemoriesTab ? "Add memory" : "New chat";
+        if (Section.SelectedItem == KnowledgeTab)
+            Create.Content = "Upload reference";
+        else if (Section.SelectedItem == MemoriesTab)
+            Create.Content = "Add memory";
+        else
+            Create.Content = "New chat";
     }
 
     private async Task ManageEntry(GaiaProject? project, ProjectEntry entry, bool document, CancellationToken ct)
     {
         var projects = await Api.ListAsync(ct);
-        var actions = new List<Option> { new("move", "Move"), new("delete", "Delete") };
-        if (document && entry.OriginalAvailable) actions.Insert(0, new("download", "Save original"));
-        if (document && KnowledgeImportStatus.CanRetry(entry)) actions.Insert(0, new("retry", "Retry processing"));
-        var ownerId = document ? entry.ProjectId ?? project?.Id : project?.Id;
-        var destinations = projects.Where(p => p.Id != ownerId).Select(p => new Option(p.Id, p.Name)).ToList();
-        if (ownerId is not null) destinations.Insert(0, new Option(null, "Personal"));
-        if (destinations.Count == 0 || document && entry.Status is not ("ready" or "failed"))
-            actions.RemoveAll(option => option.Id == "move");
+        var (actions, destinations) = EntryOptions(project, entry, document, projects);
         var action = Picker("Action", actions);
         var destination = Picker("Move to", destinations);
         void Update() => destination.Visibility = (action.SelectedItem as Option)?.Id == "move" ? Visibility.Visible : Visibility.Collapsed;
@@ -232,19 +250,11 @@ public sealed partial class ProjectsPage : Page, IDisposable
                 await Api.MoveEntryAsync(entry.Id, document, to.Id, ct);
                 break;
             case "delete":
-                if (!await Confirm("Delete this item?", entry.Title, "Delete")) return;
+                if (!await Confirm("Delete this item?", entry.Title, DeleteLabel)) return;
                 await Api.DeleteEntryAsync(entry.Id, document, ct);
                 break;
             case "download":
-                var bytes = await Api.DownloadAsync(entry.Id, ct);
-                ct.ThrowIfCancellationRequested();
-                var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(entry.Title) };
-                var ext = Path.GetExtension(entry.Title);
-                picker.FileTypeChoices.Add("Original document", [string.IsNullOrEmpty(ext) ? ".txt" : ext]);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
-                var file = await picker.PickSaveFileAsync();
-                if (file is not null)
-                    await SaveOriginalAsync(file, bytes, ct);
+                await SaveEntryAsync(entry, ct);
                 break;
             case "retry":
                 if (entry.Provider == "azure" && !await Confirm("Retry Azure analysis?", "Retrying may start another billable Azure analysis.", "Retry")) return;
@@ -252,6 +262,34 @@ public sealed partial class ProjectsPage : Page, IDisposable
                 break;
         }
         await Load(project?.Id, ct);
+    }
+
+    private async Task SaveEntryAsync(ProjectEntry entry, CancellationToken ct)
+    {
+        var bytes = await Api.DownloadAsync(entry.Id, ct);
+        ct.ThrowIfCancellationRequested();
+        var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(entry.Title) };
+        var ext = Path.GetExtension(entry.Title);
+        picker.FileTypeChoices.Add("Original document", [string.IsNullOrEmpty(ext) ? ".txt" : ext]);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!));
+        var file = await picker.PickSaveFileAsync();
+        if (file is not null)
+            await SaveOriginalAsync(file, bytes, ct);
+    }
+
+    private static (List<Option> Actions, List<Option> Destinations) EntryOptions(GaiaProject? project, ProjectEntry entry,
+        bool document, List<GaiaProject> projects)
+    {
+        var actions = new List<Option> { new("move", "Move"), new("delete", DeleteLabel) };
+        if (document && entry.OriginalAvailable) actions.Insert(0, new("download", "Save original"));
+        if (document && KnowledgeImportStatus.CanRetry(entry)) actions.Insert(0, new("retry", "Retry processing"));
+        var ownerId = document ? entry.ProjectId ?? project?.Id : project?.Id;
+        var destinations = projects.Where(p => p.Id != ownerId).Select(p => new Option(p.Id, p.Name)).ToList();
+        if (ownerId is not null) destinations.Insert(0, new Option(null, "Personal"));
+        if (destinations.Count == 0 || document && entry.Status is not ("ready" or "failed"))
+            actions.RemoveAll(option => option.Id == "move");
+
+        return (actions, destinations);
     }
 
     internal static async Task SaveOriginalAsync(Windows.Storage.StorageFile file, byte[] bytes, CancellationToken ct)
@@ -331,7 +369,7 @@ public sealed partial class ProjectsPage : Page, IDisposable
             Content = content,
             PrimaryButtonText = primary ?? "",
             CloseButtonText = primary is null ? "Close" : "Cancel",
-            DefaultButton = primary is null or "Delete" or "Move" or "Make Project-only"
+            DefaultButton = primary is null or DeleteLabel or "Move" or "Make Project-only"
                 ? ContentDialogButton.Close : ContentDialogButton.Primary,
         };
         _dialog = dialog;
@@ -366,12 +404,12 @@ public sealed partial class ProjectsPage : Page, IDisposable
             TextWrapping = TextWrapping.Wrap
         };
         var defaults = Picker("Default Assistant", new[] { new Option(null, "No Assistant") }.Concat(assistants.Select(a => new Option(a.Id, a.Name))), project?.DefaultAssistantId);
-        Option[] memoryModes = [new("default", "Default"), new("project-only", "Project-only")];
+        Option[] memoryModes = [new("default", "Default"), new(ProjectOnlyScope, "Project-only")];
         var mode = Picker("Memory", memoryModes, project?.MemoryMode ?? "default");
         var form = new StackPanel { Spacing = 10 };
         form.Children.Add(name);
         form.Children.Add(instructions);
-        mode.IsEnabled = project?.MemoryMode != "project-only";
+        mode.IsEnabled = project?.MemoryMode != ProjectOnlyScope;
         form.Children.Add(mode);
         form.Children.Add(new TextBlock
         {
@@ -388,7 +426,7 @@ public sealed partial class ProjectsPage : Page, IDisposable
         {
             if (string.IsNullOrWhiteSpace(name.Text)) { name.Header = "Project name (required)"; continue; }
             var selectedMode = ((Option)mode.SelectedItem).Id!;
-            if (project?.MemoryMode == "default" && selectedMode == "project-only" &&
+            if (project?.MemoryMode == "default" && selectedMode == ProjectOnlyScope &&
                 !await Confirm("Make this project Project-only?",
                     "Chats outside this project will lose access to its memories and adaptive identity entries. You cannot switch back.",
                     "Make Project-only"))
@@ -473,7 +511,7 @@ public sealed partial class ProjectsPage : Page, IDisposable
 
     private async void Delete_Click(object sender, RoutedEventArgs e) => await Run(async ct =>
     {
-        if (_project is not { } project || !await Confirm("Delete project?", "Default-project chats are retained. Move project references, memories and Project-only chats first.", "Delete")) return;
+        if (_project is not { } project || !await Confirm("Delete project?", "Default-project chats are retained. Move project references, memories and Project-only chats first.", DeleteLabel)) return;
         await Api.DeleteAsync(project, ct);
         await Load(null, ct);
     });

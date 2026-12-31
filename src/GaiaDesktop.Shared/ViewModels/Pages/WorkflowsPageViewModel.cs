@@ -113,7 +113,10 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             if (poll is { } refresh) await refresh.CancelAsync();
             await action(token);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A cancelled editor operation must not publish an error.
+        }
         catch (Exception error) { Feedback = error.Message; }
         finally { Busy = false; }
     }
@@ -157,13 +160,13 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         var load = workflowLoad;
         var capabilities = await service.CapabilityPageAsync(null, null, token, projectId);
         var functions = new List<WorkflowFunction>(capabilities.Functions ?? []);
-        var cursor = capabilities.NextCursor;
-        while (cursor is not null)
+        var nextPageCursor = capabilities.NextCursor;
+        while (nextPageCursor is not null)
         {
-            var page = await service.CapabilityPageAsync(cursor, null, token, projectId);
+            var page = await service.CapabilityPageAsync(nextPageCursor, null, token, projectId);
             functions.AddRange(page.Functions ?? []);
-            if (cursor == page.NextCursor) break;
-            cursor = page.NextCursor;
+            if (nextPageCursor == page.NextCursor) break;
+            nextPageCursor = page.NextCursor;
         }
 
         token.ThrowIfCancellationRequested();
@@ -422,7 +425,10 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
             if (historyRunId != latest.Id || latest.Sequence != active.Sequence || latest.Status != active.Status ||
                 latest.FirstAvailableSequence != active.FirstAvailableSequence) await InspectAsync(latest, refresh.Token);
         }
-        catch (OperationCanceledException) when (refresh.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (refresh.IsCancellationRequested)
+        {
+            // The workflow view stopped polling this run.
+        }
         catch (Exception error) { if (!refresh.IsCancellationRequested) Feedback = error.Message; }
         finally { poll = null; }
     }
@@ -438,22 +444,22 @@ public sealed partial class WorkflowsPageViewModel(WorkflowsClient service) : Ob
         var steps = await service.StepsAsync(id, token);
         var first = run.FirstAvailableSequence ?? 1;
         var sameHistory = historyRunId == id;
-        var cursor = Math.Max(first - 1, sameHistory ? eventCursor : 0);
+        var nextEventCursor = Math.Max(first - 1, sameHistory ? eventCursor : 0);
         var additions = new List<WorkflowEvent>();
         WorkflowEventPage page;
         do
         {
-            page = await service.EventsAsync(id, cursor, token);
+            page = await service.EventsAsync(id, nextEventCursor, token);
             additions.AddRange(page.Events);
-            if (page.NextCursor <= cursor) break;
-            cursor = page.NextCursor;
-        } while (cursor < page.HighWater);
+            if (page.NextCursor <= nextEventCursor) break;
+            nextEventCursor = page.NextCursor;
+        } while (nextEventCursor < page.HighWater);
         token.ThrowIfCancellationRequested();
         if (load != workflowLoad) return;
         if (!sameHistory) events = [];
         else if (events.Count > 0 && events[0].Sequence < first) events.RemoveAll(item => item.Sequence < first);
         events.AddRange(additions);
-        eventCursor = cursor;
+        eventCursor = nextEventCursor;
         historyRunId = id;
         var selectedStepId = Active?.Id == id ? SelectedStep?.Id : null;
         SelectExecution(run);

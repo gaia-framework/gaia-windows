@@ -80,7 +80,16 @@ public sealed partial class InsightsViewModel
         var groups = batch.Items
             .Where(item => InScope(item) && item.State == "active" && item.ExpiresAt > batch.AsOf)
             .DistinctBy(item => item.Id)
-            .GroupBy(item => item.Urgent ? 0 : item.Classification == "suggestion" ? 2 : 1)
+            .GroupBy(item =>
+            {
+                if (item.Urgent)
+                    return 0;
+
+                if (item.Classification == "suggestion")
+                    return 2;
+
+                return 1;
+            })
             .OrderBy(group => group.Key);
 
         foreach (var group in groups)
@@ -94,13 +103,18 @@ public sealed partial class InsightsViewModel
 
         Rows = rows;
         EmptyMessage = rows.Count == 0 ? EmptyText(Tab) : "";
-        var lastReview = batch.LastVisitAt is { } visit ? $"Last reviewed {visit.ToLocalTime():g}" : "First review";
-        var count = rows.Count == 1 ? "1 new or changed update" : $"{rows.Count} new or changed updates";
-        var rest = batch.Remaining > 0 ? $" · {batch.Remaining} more after this batch" : "";
-        ReviewSummary = $"{count} · {lastReview}{rest}";
+        ReviewSummary = CatchUpSummary(batch, rows.Count);
 
         // A checkpoint covers the entire batch. Never acknowledge a filtered or incomplete response.
         checkpoint = rows.Count > 0 && rows.Count == batch.Items.Count ? batch.Checkpoint : null;
         CanAcknowledge = !string.IsNullOrWhiteSpace(checkpoint);
+    }
+
+    private static string CatchUpSummary(InsightCatchUp batch, int visibleCount)
+    {
+        var lastReview = batch.LastVisitAt is { } visit ? $"Last reviewed {visit.ToLocalTime():g}" : "First review";
+        var count = visibleCount == 1 ? "1 new or changed update" : $"{visibleCount} new or changed updates";
+        var rest = batch.Remaining > 0 ? $" · {batch.Remaining} more after this batch" : "";
+        return $"{count} · {lastReview}{rest}";
     }
 }

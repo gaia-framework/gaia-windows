@@ -83,31 +83,19 @@ public sealed partial class InsightsPage : Page, IDisposable
             position = null;
         }
 
-        var tab = position?.Tab ?? (visit?.GoalId != null ? InsightTab.Continuity :
-            visit?.Settings == true ? InsightTab.Settings : InsightTab.Inbox);
-        await LoadAsync(tab, visit?.Scope ?? new(), position?.Id ?? visit?.InsightId ?? target);
-        if (visit?.Delivery == true && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Settings)
-            FocusSettingsSection("Delivery");
-
-        if (visit?.GoalId is { } goalId && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Continuity)
+        var tab = position?.Tab ?? (visit switch
         {
-            ContinuityPane.UpdateLayout();
-            var button = FindControl<Button>(ContinuityPane, candidate =>
-                candidate.DataContext is InsightGoalCard card && card.Data.Id == goalId);
-            button?.StartBringIntoView();
-            button?.Focus(FocusState.Programmatic);
-        }
+            { GoalId: not null } => InsightTab.Continuity,
+            { Settings: true } => InsightTab.Settings,
+            _ => InsightTab.Inbox
+        });
+        await LoadAsync(tab, visit?.Scope ?? new(), position?.Id ?? visit?.InsightId ?? target);
+        FocusDestination();
 
         if (position == null || token.IsCancellationRequested || viewModel.Selected?.Data.Id != position.Id)
             return;
 
-        while (viewModel.Rows.Count < position.Loaded && viewModel.HasMore && !token.IsCancellationRequested)
-        {
-            var count = viewModel.Rows.Count;
-            await viewModel.LoadMoreAsync(token);
-            if (viewModel.Rows.Count <= count)
-                break;
-        }
+        await RestoreLoadedRowsAsync(position.Loaded);
 
         if (token.IsCancellationRequested || !viewModel.Current || viewModel.Selected?.Data.Id != position.Id)
             return;
@@ -124,6 +112,32 @@ public sealed partial class InsightsPage : Page, IDisposable
         }
         else
             CloseItem.Focus(FocusState.Programmatic);
+    }
+
+    private async Task RestoreLoadedRowsAsync(int loaded)
+    {
+        while (viewModel.Rows.Count < loaded && viewModel.HasMore && !token.IsCancellationRequested)
+        {
+            var count = viewModel.Rows.Count;
+            await viewModel.LoadMoreAsync(token);
+            if (viewModel.Rows.Count <= count)
+                break;
+        }
+    }
+
+    private void FocusDestination()
+    {
+        if (visit?.Delivery == true && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Settings)
+            FocusSettingsSection("Delivery");
+
+        if (visit?.GoalId is { } goalId && !token.IsCancellationRequested && viewModel.Tab == InsightTab.Continuity)
+        {
+            ContinuityPane.UpdateLayout();
+            var button = FindControl<Button>(ContinuityPane, candidate =>
+                candidate.DataContext is InsightGoalCard card && card.Data.Id == goalId);
+            button?.StartBringIntoView();
+            button?.Focus(FocusState.Programmatic);
+        }
     }
 
     private static T? FindControl<T>(DependencyObject root, Predicate<T>? match = null) where T : DependencyObject
@@ -292,34 +306,22 @@ public sealed partial class InsightsPage : Page, IDisposable
         var quiet = viewModel.Tab == InsightTab.Quiet;
         var detail = viewModel.Selected != null;
         var split = detail && Workspace.ActualWidth >= 920;
-        var detailColumn = split ? 1 : 0;
-        Panels.ColumnDefinitions[1].Width = split ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumn(Detail, detailColumn);
-        Detail.Visibility = Visible(detail);
-        Detail.BorderThickness = split ? new Thickness(1, 0, 0, 0) : default;
-        Detail.Padding = split ? new Thickness(20, 0, 0, 0) : default;
-        InboxPanel.Visibility = Visible(split || !detail);
+        ArrangeDetail(detail, split);
         var width = split ? (Workspace.ActualWidth - Workspace.Padding.Left) / 2.2 : Workspace.ActualWidth;
-        var compact = width < (viewModel.CanUseContinuity ? 742 : viewModel.CanReview ? 550 : 390);
-        Tabs.Visibility = Visible(!compact);
-        CompactTabs.Visibility = Visible(compact);
-        ReviewTab.Visibility = QuietTab.Visibility = CompactReview.Visibility = CompactQuiet.Visibility = Visible(viewModel.CanReview);
+        ArrangeTabs(width);
         var continuity = viewModel.Tab == InsightTab.Continuity && viewModel.Continuity != null;
         ContinuityPane.Visibility = Visible(continuity);
         ContinuityTab.Visibility = CompactContinuity.Visibility = Visible(viewModel.CanUseContinuity);
         OpenGrouped.Visibility = Visible(viewModel.CanUseContinuity && viewModel.Tab is InsightTab.Briefing or InsightTab.CatchUp);
         ItemList.Visibility = Visible(!continuity && (!quiet || viewModel.Quiet == null));
         QuietPanel.Visibility = Visible(quiet && viewModel.Quiet != null);
-        var sideBySide = width >= 880;
-        QuietLayout.ColumnDefinitions[1].Width = sideBySide ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
-        QuietLayout.ColumnSpacing = sideBySide ? 16 : 0;
-        Grid.SetColumn(QuietEditor, sideBySide ? 1 : 0);
-        Grid.SetRow(QuietEditor, sideBySide ? 0 : 1);
-        var personalOnly = viewModel.Projects.Count == 1 && viewModel.Assistants.Count == 1 &&
-            viewModel.Scope is { ProjectId: null, AssistantId: null };
-        PersonalScope.Visibility = Visible(personalOnly);
-        Project.Visibility = Visible(!personalOnly && viewModel.Projects.Count > 0);
-        Assistant.Visibility = Visible(!personalOnly && viewModel.Assistants.Count > 0);
+        ArrangeQuietEditor(width);
+        ArrangeScope();
+        ArrangeSettingsPanel(settings);
+    }
+
+    private void ArrangeSettingsPanel(bool settings)
+    {
         Panels.Visibility = Visible(!settings);
         SettingsPanel.Visibility = Visible(settings && (viewModel.Settings != null || viewModel.CanRevokeAll));
         Heading.Text = settings ? "Insight settings" : "Insights";
@@ -331,6 +333,49 @@ public sealed partial class InsightsPage : Page, IDisposable
         StatusButton.Visibility = Visible(!settings);
         ReloadButton.Visibility = Visible(!settings || viewModel.Settings == null);
         Inbox.SelectedItem = viewModel.Rows.FirstOrDefault(row => row.Data.Id == viewModel.Selected?.Data.Id);
+    }
+
+    private void ArrangeScope()
+    {
+        var personalOnly = viewModel.Projects.Count == 1 && viewModel.Assistants.Count == 1 &&
+            viewModel.Scope is { ProjectId: null, AssistantId: null };
+        PersonalScope.Visibility = Visible(personalOnly);
+        Project.Visibility = Visible(!personalOnly && viewModel.Projects.Count > 0);
+        Assistant.Visibility = Visible(!personalOnly && viewModel.Assistants.Count > 0);
+    }
+
+    private void ArrangeQuietEditor(double width)
+    {
+        var sideBySide = width >= 880;
+        this.QuietLayout.ColumnDefinitions[1].Width = sideBySide ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
+        this.QuietLayout.ColumnSpacing = sideBySide ? 16 : 0;
+        Grid.SetColumn(this.QuietEditor, sideBySide ? 1 : 0);
+        Grid.SetRow(this.QuietEditor, sideBySide ? 0 : 1);
+    }
+
+    private void ArrangeTabs(double width)
+    {
+        var compactThreshold = viewModel switch
+        {
+            { CanUseContinuity: true } => 742,
+            { CanReview: true } => 550,
+            _ => 390
+        };
+        var compact = width < compactThreshold;
+        Tabs.Visibility = Visible(!compact);
+        CompactTabs.Visibility = Visible(compact);
+        ReviewTab.Visibility = QuietTab.Visibility = CompactReview.Visibility = CompactQuiet.Visibility = Visible(viewModel.CanReview);
+    }
+
+    private void ArrangeDetail(bool detail, bool split)
+    {
+        var detailColumn = split ? 1 : 0;
+        this.Panels.ColumnDefinitions[1].Width = split ? new GridLength(1.2, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumn(this.Detail, detailColumn);
+        this.Detail.Visibility = Visible(detail);
+        this.Detail.BorderThickness = split ? new Thickness(1, 0, 0, 0) : default;
+        this.Detail.Padding = split ? new Thickness(20, 0, 0, 0) : default;
+        this.InboxPanel.Visibility = Visible(split || !detail);
     }
 
     private static Visibility Visible(bool enabled) => enabled ? Visibility.Visible : Visibility.Collapsed;

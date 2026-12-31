@@ -88,17 +88,7 @@ public sealed partial class ChatAudioRecordingDialog : ContentDialog, IAsyncDisp
                 _wave = await _recorder.StopRecordingAudio();
                 _recording = false;
                 if (_closed) return;
-                if (_wave.Length <= 44 || _wave.Length > ChatMediaAttachment.MaximumWaveBytes(InputLimits)
-                    || (_wave.Length - 1024) / 32000.0 > Limit.TotalSeconds)
-                    throw new InvalidOperationException("Record a shorter, nonempty clip.");
-                _previewStream = _wave.AsRandomAccessStream();
-                _source = MediaSource.CreateFromStream(_previewStream, "audio/wav");
-                _player.Source = _source;
-                Playback.Visibility = Visibility.Visible;
-                Elapsed.Text = ChatMediaAttachment.Clock(_clock.Elapsed);
-                Status.Text = "Preview the recording or attach it to your message.";
-                Record.Content = "Record again";
-                IsPrimaryButtonEnabled = true;
+                ShowPreview(_wave);
             }
         }
         catch (Exception ex)
@@ -117,6 +107,21 @@ public sealed partial class ChatAudioRecordingDialog : ContentDialog, IAsyncDisp
         {
             if (!_closed) Record.IsEnabled = true;
         }
+    }
+
+    private void ShowPreview(Stream wave)
+    {
+        if (wave.Length <= 44 || wave.Length > ChatMediaAttachment.MaximumWaveBytes(InputLimits)
+            || (wave.Length - 1024) / 32000.0 > Limit.TotalSeconds)
+            throw new InvalidOperationException("Record a shorter, nonempty clip.");
+        _previewStream = wave.AsRandomAccessStream();
+        _source = MediaSource.CreateFromStream(_previewStream, "audio/wav");
+        _player.Source = _source;
+        Playback.Visibility = Visibility.Visible;
+        Elapsed.Text = ChatMediaAttachment.Clock(_clock.Elapsed);
+        Status.Text = "Preview the recording or attach it to your message.";
+        Record.Content = "Record again";
+        IsPrimaryButtonEnabled = true;
     }
 
     private void ReleasePreview()

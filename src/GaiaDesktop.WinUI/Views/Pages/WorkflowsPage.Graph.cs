@@ -17,7 +17,16 @@ namespace GaiaDesktop.WinUI.Views.Pages;
 
 public sealed partial class WorkflowsPage
 {
-    private async void EditGroup(object? sender, WorkflowDiagramRequest<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) => await Act(async token =>
+    private const string LabelKey = "label";
+
+    private async void EditGroup(
+        object? sender,
+        WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection) =>
+        await Act(token => EditGroupAsync(selection, token));
+
+    private async Task EditGroupAsync(
+        WorkflowDiagramRequestEventArgs<(string? Id, IReadOnlyList<WorkflowGraphNode> Nodes)> selection,
+        CancellationToken token)
     {
         if (!model.CanEdit) return;
 
@@ -34,7 +43,7 @@ public sealed partial class WorkflowsPage
         var members = group is null ? [] : WorkflowStepGroups.Members(group);
         members.IntersectWith(choices.Select(choice => choice.Id));
 
-        var editor = new WorkflowStepGroupDialog(id is null, group?["label"]?.ToString() ?? "", members, choices)
+        var editor = new WorkflowStepGroupDialog(id is null, group?[LabelKey]?.ToString() ?? "", members, choices)
         {
             RequestedTheme = ActualTheme,
             SecondaryButtonText = id is null ? "" : "Ungroup steps"
@@ -47,7 +56,7 @@ public sealed partial class WorkflowsPage
             ? WorkflowStepGroups.Save(definition, id, editor.Label, editor.MemberIds)
             : id is not null && WorkflowStepGroups.Remove(definition, id);
         if (changed) model.Draft = WorkflowDraftEditor.Show(definition);
-    });
+    }
 
     private void ExpandDesigner(object sender, RoutedEventArgs e)
     {
@@ -76,19 +85,19 @@ public sealed partial class WorkflowsPage
         e.Handled = true;
     }
 
-    private async void InspectNode(object? sender, WorkflowDiagramRequest<string> selection) => await Act(async token =>
+    private async void InspectNode(object? sender, WorkflowDiagramRequestEventArgs<string> selection) => await Act(async token =>
     {
         var id = selection.Value;
         var node = model.Node(id);
         if (!model.CanEdit)
         {
-            await Show(node["label"]?.ToString() ?? id, ReadText(WorkflowDraftEditor.Show(node)), null, null, token);
+            await Show(node[LabelKey]?.ToString() ?? id, ReadText(WorkflowDraftEditor.Show(node)), null, null, token);
             return;
         }
         if (await EditNodeFields(node, "Save step", token)) model.UpdateNode(id, node);
     });
 
-    private async void InsertNode(object? sender, WorkflowDiagramRequest<(string Kind, string? Selected)> request) => await Act(async token =>
+    private async void InsertNode(object? sender, WorkflowDiagramRequestEventArgs<(string Kind, string? Selected)> request) => await Act(async token =>
     {
         var node = WorkflowDraftEditor.NewStep(request.Value.Kind);
         var target = request.Value.Selected ?? (model.Targets.Count > 0 ? model.Targets[0] : null);
@@ -96,7 +105,7 @@ public sealed partial class WorkflowsPage
         if (await EditNodeFields(node, "Insert step", token, target)) model.Insert(node.ToJsonString(), target);
     });
 
-    private async void RemoveNode(object? sender, WorkflowDiagramRequest<string> selection) => await Act(async token =>
+    private async void RemoveNode(object? sender, WorkflowDiagramRequestEventArgs<string> selection) => await Act(async token =>
     {
         var id = selection.Value;
         if (await Show("Remove step?", ReadText("Remove " + id + " and its connections from this draft?"), "Remove step", null, token) == ContentDialogResult.Primary)
@@ -181,9 +190,9 @@ public sealed partial class WorkflowsPage
         var prior = WorkflowMappings.PriorOutputs(graph, before ?? node["id"]!.ToString(), model.Functions);
         if (node["kind"]?.ToString() != "tool")
         {
-            if (!node.ContainsKey("label")) node.Insert(0, "label", "");
+            if (!node.ContainsKey(LabelKey)) node.Insert(0, LabelKey, "");
             var confirmed = await EditFields("Configure " + node["kind"], node, verb, token, prior, graph["inputSchema"] as JsonObject);
-            if (string.IsNullOrWhiteSpace(node["label"]?.ToString())) node.Remove("label");
+            if (string.IsNullOrWhiteSpace(node[LabelKey]?.ToString())) node.Remove(LabelKey);
             return confirmed;
         }
         var editor = new Controls.WorkflowToolForm(node, model.Functions, prior, graph["inputSchema"] as JsonObject,

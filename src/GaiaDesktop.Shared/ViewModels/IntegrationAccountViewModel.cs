@@ -129,15 +129,33 @@ namespace GaiaDesktop.Shared.ViewModels
         public string AccountTypeTooltip => AccountType == "Organization" ? "Organization account" : "Personal account";
         public bool HasAccountType => !string.IsNullOrEmpty(AccountType);
 
-        public string AuthTypeBadge =>
-            IsAppInstallation ? "App Installation" :
-            IsAppOAuth ? "App OAuth" :
-            "OAuth";
+        public string AuthTypeBadge
+        {
+            get
+            {
+                if (IsAppInstallation)
+                    return "App Installation";
 
-        public string AuthTypeTooltip =>
-            IsAppInstallation ? "Installed via GitHub App" :
-            IsAppOAuth ? "GitHub App OAuth (used to discover installations)" :
-            "Connected via OAuth";
+                if (IsAppOAuth)
+                    return "App OAuth";
+
+                return "OAuth";
+            }
+        }
+
+        public string AuthTypeTooltip
+        {
+            get
+            {
+                if (IsAppInstallation)
+                    return "Installed via GitHub App";
+
+                if (IsAppOAuth)
+                    return "GitHub App OAuth (used to discover installations)";
+
+                return "Connected via OAuth";
+            }
+        }
 
         // UPDATED: also requires ListInstallationsCommand to exist
         public bool CanListInstallations => !IsListingInstallations && ListInstallationsCommand != null;

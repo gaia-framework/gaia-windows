@@ -254,8 +254,29 @@ public sealed record AccountAccessProviderViewModel(
     public int LinkedCount => LinkedIdentities.Count;
     public bool IsLinked => LinkedCount > 0;
     public bool HasNoLinkedIdentities => !IsLinked;
-    public string StatusText => IsLinked ? (LinkedCount == 1 ? "1 linked account" : $"{LinkedCount} linked accounts") : "Not linked";
-    public string ActionLabel => Key == "email" ? (IsLinked ? "Linked" : "Add email sign-in") : IsLinked ? "Link another" : "Link account";
+    public string StatusText
+    {
+        get
+        {
+            if (IsLinked)
+                return (LinkedCount == 1 ? "1 linked account" : $"{LinkedCount} linked accounts");
+
+            return "Not linked";
+        }
+    }
+    public string ActionLabel
+    {
+        get
+        {
+            if (Key == "email")
+                return (IsLinked ? "Linked" : "Add email sign-in");
+
+            if (IsLinked)
+                return "Link another";
+
+            return "Link account";
+        }
+    }
     public bool CanLink => Key != "email" || !IsLinked;
 }
 

@@ -236,7 +236,10 @@ public sealed class SavedImageView : UserControl
             using var dialog = new Views.Dialogs.MediaLayerDialog(media, choices, documentId) { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
             await dialog.ShowAsync();
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // The image selection changed while loading its layers.
+        }
         catch (Exception)
         {
             if (!_loaded || Media?.MediaId != id) return;
@@ -354,9 +357,7 @@ public sealed class SavedImageView : UserControl
 
         if (_identity == identity && (_image.Source != null || _loading is { IsCancellationRequested: false }))
         {
-            if (_image.Source != null) _ = UpdateLayerActionAsync();
-            if (_image.Source != null && !Equals(_requestedSelection, Media.EditSelection))
-                await LoadSelectionAsync();
+            await RefreshPreviewActionsAsync();
             return;
         }
 
@@ -366,6 +367,46 @@ public sealed class SavedImageView : UserControl
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         _loading = cancellation;
         _identity = identity;
+        BeginPreview();
+
+        try
+        {
+            await ShowPreviewAsync(cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (_loaded && ReferenceEquals(_loading, cancellation))
+                ShowUnavailable();
+        }
+        catch (Exception)
+        {
+            if (ReferenceEquals(_loading, cancellation))
+                ShowUnavailable();
+        }
+        finally
+        {
+            FinishPreviewLoad(cancellation);
+        }
+    }
+
+    private async Task RefreshPreviewActionsAsync()
+    {
+        if (_image.Source != null) _ = UpdateLayerActionAsync();
+        if (_image.Source != null && !Equals(_requestedSelection, Media?.EditSelection))
+            await LoadSelectionAsync();
+    }
+
+    private void FinishPreviewLoad(CancellationTokenSource cancellation)
+    {
+        if (!ReferenceEquals(_loading, cancellation)) return;
+
+        _loading = null;
+        _progress.IsActive = false;
+        _loadingPlaceholder.Visibility = Visibility.Collapsed;
+    }
+
+    private void BeginPreview()
+    {
         _layers.Visibility = Visibility.Collapsed;
         _layerDiscovery = null;
         _decodedType = null;
@@ -380,57 +421,43 @@ public sealed class SavedImageView : UserControl
         _progress.IsActive = true;
         _save.Visibility = Media?.HasSavedImage == true ? Visibility.Visible : Visibility.Collapsed;
         _edit.Visibility = AllowEdit ? _save.Visibility : Visibility.Collapsed;
+    }
 
-        try
-        {
-            if (Media?.HasSavedImage != true)
-            {
-                // Legacy URL-only images remain viewable, without pretending to be saved references.
-                if (Media?.ImageDeliveryUri is not { } uri)
-                    throw new InvalidDataException("Missing image address.");
+    private async Task ShowPreviewAsync(CancellationToken token)
+    {
+        var images = App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>();
+        var savedId = Media is { HasSavedImage: true } item ? item.MediaId : null;
+        OriginalImage file;
+        if (savedId != null)
+            file = await images.ReadAsync(savedId, token);
+        else if (Media?.ImageDeliveryUri is { } uri)
+            file = await images.ReadLegacyAsync(uri, token);
+        else
+            throw new InvalidDataException("Missing image address.");
 
-                var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, cancellation.Token);
-                var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                _decodedType = file.MimeType;
-                _image.Source = bitmap;
-                _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
-            }
-            else
-            {
-                var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, cancellation.Token);
-                var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                _image.Source = bitmap;
-                _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
-                _edit.IsEnabled = true;
-                _save.IsEnabled = true;
-                _decodedType = file.MimeType;
-                _ = UpdateLayerActionAsync();
-            }
+        var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, token);
+        token.ThrowIfCancellationRequested();
+        _image.Source = bitmap;
 
-            _preview.Visibility = Visibility.Visible;
-            await LoadSelectionAsync();
-        }
-        catch (OperationCanceledException)
+        // Assigning Source can synchronously recycle the control. A timeout after
+        // decoding is harmless, but only the current load owns the metadata and actions.
+        if (_loading?.Token != token)
+            return;
+
+        _decodedType = file.MimeType;
+        _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
+        if (savedId != null)
         {
-            if (_loaded && ReferenceEquals(_loading, cancellation))
-                ShowUnavailable();
+            _edit.IsEnabled = true;
+            _save.IsEnabled = true;
+            _ = UpdateLayerActionAsync();
         }
-        catch (Exception)
-        {
-            if (ReferenceEquals(_loading, cancellation))
-                ShowUnavailable();
-        }
-        finally
-        {
-            if (ReferenceEquals(_loading, cancellation))
-            {
-                _loading = null;
-                _progress.IsActive = false;
-                _loadingPlaceholder.Visibility = Visibility.Collapsed;
-            }
-        }
+
+        if (_loading?.Token != token)
+            return;
+
+        _preview.Visibility = Visibility.Visible;
+        await LoadSelectionAsync();
     }
 
     private async Task LoadSelectionAsync()
@@ -462,7 +489,10 @@ public sealed class SavedImageView : UserControl
             SelectionBitmap.Tint(bitmap, gray, new byte[width * height * 4]);
             _selectionBrush.ImageSource = bitmap;
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // A different image now owns the selection.
+        }
         catch (Exception)
         {
             if (cancellation.IsCancellationRequested || !Equals(selection, Media?.EditSelection))
@@ -501,6 +531,7 @@ public sealed class SavedImageView : UserControl
         _loading = null;
         _exportCancellation?.Cancel();
         _identity = null;
+        _decodedType = null;
         _image.Source = null;
         ClearSelectionPreview();
         _metadata.Text = _status.Text = string.Empty;
@@ -731,6 +762,7 @@ public sealed class SavedImageView : UserControl
         }
         catch (OperationCanceledException)
         {
+            // Dismissing the file picker cancels saving.
         }
         catch (Exception)
         {

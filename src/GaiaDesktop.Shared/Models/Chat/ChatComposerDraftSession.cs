@@ -21,7 +21,7 @@ public sealed class ChatComposerDraftSession : IDisposable
     private readonly HashSet<string> _fastModels = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, Draft> _drafts = new(StringComparer.Ordinal);
-    private readonly object _gate = new();
+    private readonly System.Threading.Lock _gate = new();
     private readonly IEventAggregator _events;
     private int _sessionVersion;
 

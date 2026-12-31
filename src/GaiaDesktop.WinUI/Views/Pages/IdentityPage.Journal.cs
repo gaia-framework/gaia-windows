@@ -197,9 +197,14 @@ public sealed partial class IdentityPage
         RelatedLinks.ItemsSource = ActionReceipts.ItemsSource = null;
         SetDetailSection(IdentityDetailSection.Entry);
         ArrangeWorkspace();
-        EntryBack.Content = _visit.Parents.Count > 0 ? "Back to previous entry" :
-            Sections.SelectedItem == OverviewTab ? "Back to overview" :
-            Sections.SelectedItem == ChangesTab ? "Back to profile changes" : "Back to journal";
+        if (_visit.Parents.Count > 0)
+            EntryBack.Content = "Back to previous entry";
+        else if (Sections.SelectedItem == OverviewTab)
+            EntryBack.Content = "Back to overview";
+        else if (Sections.SelectedItem == ChangesTab)
+            EntryBack.Content = "Back to profile changes";
+        else
+            EntryBack.Content = "Back to journal";
         DetailHeading.Text = row.Heading;
         DetailText.Text = row.Content;
         BeforeChange.Text = entry.PreviousContent is { } previous ? $"Previously: {previous}" : string.Empty;
@@ -218,16 +223,30 @@ public sealed partial class IdentityPage
 
     private bool _switchingEntrySection;
 
-    private IdentityDetailSection CurrentDetailSection => EntrySections.SelectedItem == EvidenceTab
-        ? IdentityDetailSection.Evidence : EntrySections.SelectedItem == RevisionsTab
-        ? IdentityDetailSection.Revisions : IdentityDetailSection.Entry;
+    private IdentityDetailSection CurrentDetailSection
+    {
+        get
+        {
+            if (EntrySections.SelectedItem == EvidenceTab)
+                return IdentityDetailSection.Evidence;
+
+            if (EntrySections.SelectedItem == RevisionsTab)
+                return IdentityDetailSection.Revisions;
+
+            return IdentityDetailSection.Entry;
+        }
+    }
 
     private void SetDetailSection(IdentityDetailSection section)
     {
         DetailProblem.IsOpen = false;
         _switchingEntrySection = true;
-        EntrySections.SelectedItem = section == IdentityDetailSection.Evidence ? EvidenceTab :
-            section == IdentityDetailSection.Revisions ? RevisionsTab : EntryTab;
+        if (section == IdentityDetailSection.Evidence)
+            EntrySections.SelectedItem = EvidenceTab;
+        else if (section == IdentityDetailSection.Revisions)
+            EntrySections.SelectedItem = RevisionsTab;
+        else
+            EntrySections.SelectedItem = EntryTab;
         EntrySection.Visibility = VisibilityFor(section == IdentityDetailSection.Entry);
         EvidenceSection.Visibility = VisibilityFor(section == IdentityDetailSection.Evidence);
         RevisionsSection.Visibility = VisibilityFor(section == IdentityDetailSection.Revisions);
@@ -264,14 +283,19 @@ public sealed partial class IdentityPage
         }
         else if (section == IdentityDetailSection.Revisions && History.ItemsSource is null)
         {
-            await ViewModel.LoadRevisionsAsync(row.Entry, _token);
-            if (_token.IsCancellationRequested || _selected != row) return;
-            var revisions = ViewModel.Revisions.Where(item => item.Entry.Id == row.Entry.Id).OrderByDescending(item => item.Entry.Revision).ToList();
-            if (revisions.Count > 0)
-                History.ItemsSource = revisions.Select((item, index) =>
-                    new IdentityRevisionRow(item, index == 0, revisions.ElementAtOrDefault(index + 1)?.Entry)).ToArray();
-            else DetailProblem.IsOpen = CurrentDetailSection == section;
+            await LoadHistoryAsync(row, section);
         }
+    }
+
+    private async Task LoadHistoryAsync(IdentityJournalRow row, IdentityDetailSection section)
+    {
+        await ViewModel.LoadRevisionsAsync(row.Entry, _token);
+        if (_token.IsCancellationRequested || _selected != row) return;
+        var revisions = ViewModel.Revisions.Where(item => item.Entry.Id == row.Entry.Id).OrderByDescending(item => item.Entry.Revision).ToList();
+        if (revisions.Count > 0)
+            History.ItemsSource = revisions.Select((item, index) =>
+                new IdentityRevisionRow(item, index == 0, revisions.ElementAtOrDefault(index + 1)?.Entry)).ToArray();
+        else DetailProblem.IsOpen = CurrentDetailSection == section;
     }
 
     private async void OnRelatedEntry(object sender, RoutedEventArgs e)

@@ -77,7 +77,7 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         List<string> details = [$"{roles} {(roles == 1 ? "role" : "roles")}"];
         if (Coordination)
         {
-            details.Add(tasks == 0 ? "Plan in chat" : $"{tasks} {(tasks == 1 ? "task" : "tasks")}");
+            details.Add(tasks switch { 0 => "Plan in chat", 1 => "1 task", _ => $"{tasks} tasks" });
             details.Add(TeamStrategy.From(team.Strategy).Name);
         }
         if (team.ProjectId != null)
@@ -122,13 +122,22 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
 
     public string SaveLabel => EditingExisting ? "Save changes" : "Create team";
 
-    public string PresetSummary => HasPreset
-        ? (Coordination ? $"{TeamStrategy.From(Selected.Strategy).Name} · {Selected.Tasks?.Count ?? 0} saved tasks · Revision {Selected.Revision}\n" : "")
-            + (Selected.ShareKnowledge == true ? "Shares successful findings in this project.\n" : "")
-            + string.Join(Environment.NewLine, Selected.Roles.Select(role =>
-            $"{role.Name} · {options.FirstOrDefault(option => option.Id == role.AssistantId)?.Label ?? "Saved assistant unavailable"}"))
-        : Selected.Id.Length > 0 ? "Choose another team or let the lead choose roles." :
-            "The lead can choose the roles this task needs.";
+    public string PresetSummary
+    {
+        get
+        {
+            if (HasPreset)
+                return (Coordination ? $"{TeamStrategy.From(Selected.Strategy).Name} · {Selected.Tasks?.Count ?? 0} saved tasks · Revision {Selected.Revision}\n" : "")
+                    + (Selected.ShareKnowledge == true ? "Shares successful findings in this project.\n" : "")
+                    + string.Join(Environment.NewLine, Selected.Roles.Select(role =>
+                    $"{role.Name} · {options.FirstOrDefault(option => option.Id == role.AssistantId)?.Label ?? "Saved assistant unavailable"}"));
+
+            if (Selected.Id.Length > 0)
+                return "Choose another team or let the lead choose roles.";
+
+            return "The lead can choose the roles this task needs.";
+        }
+    }
 
     public DelegationSettings Build(bool enabled) =>
         enabled && UseTeam ? new(true) { Mode = "team", TeamId = savedId } : new(enabled);
@@ -205,7 +214,10 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
             ApplyPresets(capabilities.Presets);
             Available = true;
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The caller cancelled the settings refresh.
+        }
         catch (Exception) when (!token.IsCancellationRequested)
         {
             Available = false;
@@ -298,12 +310,7 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         try
         {
             var template = delete ? previous : Template(previous, ReadRoles());
-            var signature = System.Text.Json.JsonSerializer.Serialize(new { delete, template });
-            if (operation != signature)
-            {
-                operation = signature;
-                operationKey = Guid.NewGuid().ToString();
-            }
+            EnsureOperationKey(delete, template);
 
             if (delete)
             {
@@ -312,10 +319,13 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
             }
             else
             {
-                var result = previous.Id.Length > 0
-                    ? await client.UpdatePresetAsync(template, operationKey!, token)
-                    : Coordination ? await client.CreateTemplateAsync(template, operationKey!, token)
-                    : await client.CreatePresetAsync(template.Name, template.Roles, operationKey!, token);
+                TeamPreset result;
+                if (previous.Id.Length > 0)
+                    result = await client.UpdatePresetAsync(template, operationKey!, token);
+                else if (Coordination)
+                    result = await client.CreateTemplateAsync(template, operationKey!, token);
+                else
+                    result = await client.CreatePresetAsync(template.Name, template.Roles, operationKey!, token);
                 savedId = result.Id;
             }
 
@@ -337,6 +347,16 @@ public sealed partial class AgentTeamSettingsViewModel : ObservableObject
         finally
         {
             Saving = false;
+        }
+    }
+
+    private void EnsureOperationKey(bool delete, TeamPreset template)
+    {
+        var signature = System.Text.Json.JsonSerializer.Serialize(new { delete, template });
+        if (operation != signature)
+        {
+            operation = signature;
+            operationKey = Guid.NewGuid().ToString();
         }
     }
 }

@@ -330,6 +330,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
             }
 
+            await NavigateAsync(notification);
+        }
+
+        private async Task NavigateAsync(NotificationCardViewModel notification)
+        {
             if (notification.IsActivity)
             {
                 if (!IsCurrentActivity(notification))
@@ -429,7 +434,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             {
                 NotificationPreferenceCategories.Watchers => "Alerts when your watcher conditions match.",
                 NotificationPreferenceCategories.Workflows => "Notifications sent by workflow steps.",
-                NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and other deferred work finishing or failing.",
+                NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and video or music generation finishing or failing.",
                 NotificationPreferenceCategories.Security => "Password changes, passkeys, TOTP, and other security-sensitive account activity.",
                 NotificationPreferenceCategories.AccountRecovery => "Account recovery requests, approvals, and access restoration outcomes.",
                 NotificationPreferenceCategories.Integrations => "Integration connect, disconnect, expiry, and reconnect-required events.",

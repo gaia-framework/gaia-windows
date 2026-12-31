@@ -944,10 +944,60 @@ public sealed partial class LiveCallViewModelTests
 
         Assert.Equal("typed-message", saved.Id);
         Assert.Equal("conversation", saved.ConversationId);
+        Assert.Collection(saved.Content,
+            item => Assert.Equal("I approve", item.Text),
+            item => Assert.Equal("image", item.MediaId),
+            item => Assert.Equal("image", item.MediaId));
         Assert.Null(saved.Realtime);
         Assert.Null(saved.Voice);
         Assert.Equal("Unsent draft", model.Input.Text);
         Assert.Equal(0, audio.Clears);
+    }
+
+    [Fact]
+    public async Task MalformedTypedContentDoesNotReserveTheMessageIdOrDiscardValidItems()
+    {
+        using var audio = new Audio();
+        using var model = new LiveCallViewModel(new Dispatcher(), audio, null);
+        model.Begin(new Session());
+        await model.ApplyAsync(Event(new { type = "voice.session.ready", recording = new { allowed = false } }));
+
+        var messages = new List<ChatMessageDto>();
+        model.MessageUpdated += (message, _, _) => messages.Add(message);
+
+        static JsonElement Typed(object content) => Event(new
+        {
+            type = "message.persisted",
+            role = "user",
+            provenance = "typed",
+            messageId = "retry",
+            content
+        });
+
+        await model.ApplyAsync(Typed("invalid"));
+        await model.ApplyAsync(Typed(new object[] { 1, new { type = "text", text = " " }, new { type = "image", mediaId = 42 } }));
+
+        Assert.Empty(model.Captions);
+        Assert.Empty(messages);
+
+        var valid = Typed(new object?[]
+        {
+            new { type = "text", text = "First" },
+            null,
+            new { type = "text", text = false },
+            new { type = "image", mediaId = "photo" },
+            new { type = "text", text = "Last" }
+        });
+        await model.ApplyAsync(valid);
+        await model.ApplyAsync(valid);
+
+        Assert.Equal("First\nLast\n1 image attached", Assert.Single(model.Captions).Text);
+        var saved = Assert.Single(messages);
+        Assert.Equal("retry", saved.Id);
+        Assert.Collection(saved.Content,
+            item => Assert.Equal("First", item.Text),
+            item => Assert.Equal("photo", item.MediaId),
+            item => Assert.Equal("Last", item.Text));
     }
 
     [Fact]

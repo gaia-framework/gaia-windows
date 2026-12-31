@@ -33,13 +33,25 @@ public sealed partial class WatcherDetailsDialog : ContentDialog
             ErrorText.Visibility = Visibility.Visible;
         }
 
+        ConfigureActions(watcher);
+
+        History.ItemsSource = checks.Select(check => new WatcherHistoryRow(check)).ToArray();
+        EmptyHistory.Visibility = checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ConfigureActions(Watcher watcher)
+    {
         var rule = watcher.Observe["kind"]?.ToString() == "device_rule";
         var completed = watcher.Status == "completed";
         var edit = rule ? WatcherAction.DeviceRules : WatcherAction.Edit;
         var editLabel = rule ? "Open device rule" : "Edit watcher";
         var toggleLabel = watcher.Status == "active" ? "Pause" : "Resume";
-        var primary = completed && !rule ? WatcherAction.WatchAgain :
-            watcher.Status is "paused" or "needs_attention" ? WatcherAction.Toggle : edit;
+        var primary = watcher.Status switch
+        {
+            "completed" when !rule => WatcherAction.WatchAgain,
+            "paused" or "needs_attention" => WatcherAction.Toggle,
+            _ => edit
+        };
         PrimaryButtonText = primary switch {
             WatcherAction.WatchAgain => "Watch again",
             WatcherAction.Toggle => toggleLabel,
@@ -54,9 +66,6 @@ public sealed partial class WatcherDetailsDialog : ContentDialog
         ToggleItem.Visibility = completed || primary == WatcherAction.Toggle ? Visibility.Collapsed : Visibility.Visible;
         DeleteSeparator.Visibility = EditItem.Visibility == Visibility.Visible || ToggleItem.Visibility == Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
-
-        History.ItemsSource = checks.Select(check => new WatcherHistoryRow(check)).ToArray();
-        EmptyHistory.Visibility = checks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void ShowWorkflowSource(string? checkId, string? notice)

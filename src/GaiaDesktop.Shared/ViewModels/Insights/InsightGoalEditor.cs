@@ -102,8 +102,15 @@ public sealed partial class InsightGoalEditor : ObservableObject
             return null;
 
         var update = new InsightGoalUpdate(Title.Trim(), state, Steps.Select(step => step.Build()).ToList(), id);
+
+        return ApplyTarget(update);
+    }
+
+    private InsightGoalUpdate? ApplyTarget(InsightGoalUpdate update)
+    {
         if (zone == null)
             return update;
+
         if (TargetDate == null)
             return originalTarget == null ? update : update with { TargetAt = null };
 
@@ -142,10 +149,22 @@ public sealed partial class InsightStepEditor(InsightMilestone? original = null,
     [NotifyPropertyChangedFor(nameof(Hint))]
     public partial string Label { get; set; } = original?.Label ?? "";
 
-    public string Hint => Label.Trim().StartsWith("npm ", StringComparison.Ordinal)
-        ? "Automatic check · Sends this package name and version to the public npm registry."
-        : InsightGoalEditor.IsTracker(Label) ? "Automatic check · Requires the selected GitHub repository."
-        : original?.Done == true && Label.Trim() != original.Label ? "Changing this milestone resets its progress." : "";
+    public string Hint
+    {
+        get
+        {
+            if (Label.Trim().StartsWith("npm ", StringComparison.Ordinal))
+                return "Automatic check · Sends this package name and version to the public npm registry.";
+
+            if (InsightGoalEditor.IsTracker(Label))
+                return "Automatic check · Requires the selected GitHub repository.";
+
+            if (original?.Done == true && Label.Trim() != original.Label)
+                return "Changing this milestone resets its progress.";
+
+            return "";
+        }
+    }
 
     public InsightMilestoneUpdate Build()
     {

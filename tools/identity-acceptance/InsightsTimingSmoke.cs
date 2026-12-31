@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -22,7 +24,7 @@ internal sealed partial class IdentityPageSmoke
         var enabled = await client.SavePreferencesAsync(saved with
         {
             Personalize = true,
-            Reliability = saved.Reliability! with { LearnBehavior = true }
+            Reliability = saved.Reliability with { LearnBehavior = true }
         });
         try
         {
@@ -33,7 +35,7 @@ internal sealed partial class IdentityPageSmoke
             }
 
             var pane = await OpenContinuityAsync(page, vm);
-            Require(vm.Continuity!.Signals.Count(signal => signal.Reason == "You snoozed this update") == 3,
+            Require(Required(vm.Continuity).Signals.Count(signal => signal.Reason == "You snoozed this update") == 3,
                 "Expected three distinct, readable snooze signals.");
             await OpenAdviceAsync(page, pane, vm);
             Require((await client.GetPreferencesAsync()).Revision == enabled.Revision,
@@ -43,7 +45,7 @@ internal sealed partial class IdentityPageSmoke
             await Until(() => !vm.Busy && vm.Continuity?.Revision == scheduled.Revision);
             foreach (var action in new[] { "Hold for briefing", "Restore normal timing", "Dismiss" })
             {
-                var revision = vm.Continuity!.Revision;
+                var revision = vm.Continuity.Revision;
                 var button = await AdviceButtonAsync(pane, action);
                 Require(button.DataContext is InsightSuggestionCard { Data.Effect: "briefing" },
                     "Expected a briefing preference.");
@@ -54,15 +56,15 @@ internal sealed partial class IdentityPageSmoke
                 await Until(() => !vm.Busy && vm.Continuity?.Revision == revision + 1);
             }
 
-            Require(vm.Continuity?.HasSuggestions == false, "Dismissed advice is still visible.");
+            Require(!(vm.Continuity?.HasSuggestions ?? true), "Dismissed advice is still visible.");
             var final = await client.GetPreferencesAsync();
             Require(final.Revision == scheduled.Revision + 3 && !final.Toast && !final.Push && !final.Voice &&
                 final.BriefingTime == "08:30" && saved.Sources.ToHashSet().SetEquals(final.Sources),
                 "The timing decision changed permissions or delivery channels.");
-            await vm.ForgetSignalsAsync(vm.Continuity!, vm.Continuity!.Signals[0], default);
-            Require(vm.Continuity!.Signals.Count == 2, "One signal was not forgotten.");
+            await vm.ForgetSignalsAsync(vm.Continuity, vm.Continuity.Signals[0], default);
+            Require(vm.Continuity.Signals.Count == 2, "One signal was not forgotten.");
             await vm.ForgetSignalsAsync(vm.Continuity, null, default);
-            Require(!vm.Continuity!.HasSignals, "Signals were not cleared for this destination.");
+            Require(!vm.Continuity.HasSignals, "Signals were not cleared for this destination.");
             await CaptureAdviceAsync(pane, "empty.png");
             Trace("Opened delivery advice without granting access. Applied, restored and dismissed a scoped briefing rule. Forgot one signal and reset the rest.");
         }
@@ -97,7 +99,7 @@ internal sealed partial class IdentityPageSmoke
         Require(review.DataContext is InsightSuggestionCard { CanApply: false, ReviewChannels: true },
             "Channel advice cannot be applied directly.");
         await CaptureAdviceAsync(pane, "advice.png");
-        var window = App.MainWindow!.AppWindow;
+        var window = Required(App.MainWindow).AppWindow;
         var size = window.Size;
         window.Resize(new(460, 900));
         await Until(() => page.ActualWidth < 500);

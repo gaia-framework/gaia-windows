@@ -548,6 +548,107 @@ public static class AdministrationRequests
     }
 }
 
+public static class AgentTeamsRequests
+{
+    /// <summary>Builds POST /api/v1/runs/{runId}/team/tasks/{key}/attempts.</summary>
+    public static HttpRequestMessage AssignTeamTask(string runId, string key, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/team/tasks/{Segment(key)}/attempts") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/agent-teams.</summary>
+    public static HttpRequestMessage CreateTeamPreset(HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, "agent-teams") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/runs/{runId}/team/tasks/{key}/decisions.</summary>
+    public static HttpRequestMessage DecideTeamTask(string runId, string key, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/team/tasks/{Segment(key)}/decisions") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds DELETE /api/v1/agent-teams/{id}.</summary>
+    public static HttpRequestMessage DeleteTeamPreset(string id, string idempotencyKey, long expectedRevision)
+    {
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var queryParts = new List<string>();
+        queryParts.Add("expectedRevision=" + Uri.EscapeDataString(expectedRevision.ToString(CultureInfo.InvariantCulture)));
+        var request = new HttpRequestMessage(HttpMethod.Delete, $"agent-teams/{Segment(id)}" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds POST /api/v1/runs/{runId}/team/edits.</summary>
+    public static HttpRequestMessage EditAgentTeam(string runId, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/team/edits") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds GET /api/v1/runs/{runId}/team.</summary>
+    public static HttpRequestMessage GetAgentTeam(string runId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}/team");
+    }
+
+    /// <summary>Builds GET /api/v1/agent-teams.</summary>
+    public static HttpRequestMessage GetAgentTeams()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "agent-teams");
+    }
+
+    /// <summary>Builds GET /api/v1/runs/{runId}/team/events.</summary>
+    public static HttpRequestMessage GetTeamEvents(string runId, long? after = null, long? limit = null)
+    {
+        var queryParts = new List<string>();
+        if (after is not null) queryParts.Add("after=" + Uri.EscapeDataString(after.Value.ToString(CultureInfo.InvariantCulture)));
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}/team/events" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds GET /api/v1/runs/{runId}/team/tasks/{key}.</summary>
+    public static HttpRequestMessage GetTeamTask(string runId, string key)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"runs/{Segment(runId)}/team/tasks/{Segment(key)}");
+    }
+
+    /// <summary>Builds POST /api/v1/runs/{runId}/team.</summary>
+    public static HttpRequestMessage PlanAgentTeam(string runId, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"runs/{Segment(runId)}/team") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+
+    /// <summary>Builds PUT /api/v1/agent-teams/{id}.</summary>
+    public static HttpRequestMessage ReplaceTeamPreset(string id, HttpContent content, string idempotencyKey)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(idempotencyKey);
+        var request = new HttpRequestMessage(HttpMethod.Put, $"agent-teams/{Segment(id)}") { Content = content };
+        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        return request;
+    }
+}
+
 public static class AssistantsRequests
 {
     /// <summary>Builds POST /api/v1/assistants.</summary>
@@ -1386,6 +1487,12 @@ public static class ConversationsRequests
         return new HttpRequestMessage(HttpMethod.Get, "conversations/recall/preferences");
     }
 
+    /// <summary>Builds GET /api/v1/conversations/{conversationId}/messages/{messageId}/interactive-state/{invocationId}.</summary>
+    public static HttpRequestMessage GetInteractiveState(string conversationId, string messageId, string invocationId)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"conversations/{Segment(conversationId)}/messages/{Segment(messageId)}/interactive-state/{Segment(invocationId)}");
+    }
+
     /// <summary>Builds GET /api/v1/conversations/{conversationId}/messages.</summary>
     public static HttpRequestMessage ListConversationMessages(string conversationId, string? sessionId = null, string? includeIntermediate = null)
     {
@@ -1408,6 +1515,34 @@ public static class ConversationsRequests
     public static HttpRequestMessage MarkConversationRead(string conversationId, HttpContent? content = null)
     {
         return new HttpRequestMessage(HttpMethod.Post, $"conversations/{Segment(conversationId)}/read") { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/conversations/{conversationId}/messages/page.</summary>
+    public static HttpRequestMessage PageConversationMessages(string conversationId, long? limit = null, string? before = null, string? after = null, string? aroundMessageId = null, string? sourceConversationId = null, string? answerMessageId = null, string? includeIntermediate = null)
+    {
+        var queryParts = new List<string>();
+        if (limit is not null) queryParts.Add("limit=" + Uri.EscapeDataString(limit.Value.ToString(CultureInfo.InvariantCulture)));
+        if (before is not null) queryParts.Add("before=" + Uri.EscapeDataString(before));
+        if (after is not null) queryParts.Add("after=" + Uri.EscapeDataString(after));
+        if (aroundMessageId is not null) queryParts.Add("aroundMessageId=" + Uri.EscapeDataString(aroundMessageId));
+        if (sourceConversationId is not null) queryParts.Add("sourceConversationId=" + Uri.EscapeDataString(sourceConversationId));
+        if (answerMessageId is not null) queryParts.Add("answerMessageId=" + Uri.EscapeDataString(answerMessageId));
+        if (includeIntermediate is not null) queryParts.Add("includeIntermediate=" + Uri.EscapeDataString(includeIntermediate));
+        return new HttpRequestMessage(HttpMethod.Get, $"conversations/{Segment(conversationId)}/messages/page" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
+    }
+
+    /// <summary>Builds PUT /api/v1/conversations/{conversationId}/messages/{messageId}/interactive-state/{invocationId}.</summary>
+    public static HttpRequestMessage PutInteractiveState(string conversationId, string messageId, string invocationId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, $"conversations/{Segment(conversationId)}/messages/{Segment(messageId)}/interactive-state/{Segment(invocationId)}") { Content = content };
+    }
+
+    /// <summary>Builds PUT /api/v1/conversations/{conversationId}/pin.</summary>
+    public static HttpRequestMessage SetConversationPin(string conversationId, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Put, $"conversations/{Segment(conversationId)}/pin") { Content = content };
     }
 
     /// <summary>Builds PUT /api/v1/conversations/{conversationId}.</summary>
@@ -1532,6 +1667,16 @@ public static class ExecutionsRequests
     }
 }
 
+public static class GAIACodeRequests
+{
+    /// <summary>Builds POST /api/v1/code/browser-bridge.</summary>
+    public static HttpRequestMessage PollCodeBrowserBridge(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "code/browser-bridge") { Content = content };
+    }
+}
+
 public static class ImagesRequests
 {
     /// <summary>Builds POST /api/v1/images/layer-documents.</summary>
@@ -1581,6 +1726,18 @@ public static class InsightsRequests
         return new HttpRequestMessage(HttpMethod.Post, "me/insights/catch-up/acknowledge") { Content = content };
     }
 
+    /// <summary>Builds DELETE /api/v1/me/insights/mail-briefings/items/{id}.</summary>
+    public static HttpRequestMessage CancelMailBriefing(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, $"me/insights/mail-briefings/items/{Segment(id)}");
+    }
+
+    /// <summary>Builds DELETE /api/v1/me/insights/mail-follow-ups/items/{id}.</summary>
+    public static HttpRequestMessage CancelMailFollowUp(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Delete, $"me/insights/mail-follow-ups/items/{Segment(id)}");
+    }
+
     /// <summary>Builds DELETE /api/v1/me/insights/history.</summary>
     public static HttpRequestMessage ClearInsightHistory()
     {
@@ -1606,6 +1763,13 @@ public static class InsightsRequests
     {
         ArgumentNullException.ThrowIfNull(content);
         return new HttpRequestMessage(HttpMethod.Post, "me/insights/quiet") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/me/insights/mail-follow-ups.</summary>
+    public static HttpRequestMessage FollowMail(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/mail-follow-ups") { Content = content };
     }
 
     /// <summary>Builds GET /api/v1/me/insights/{id}.</summary>
@@ -1695,6 +1859,18 @@ public static class InsightsRequests
         return new HttpRequestMessage(HttpMethod.Get, "me/insights" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
     }
 
+    /// <summary>Builds GET /api/v1/me/insights/mail-briefings.</summary>
+    public static HttpRequestMessage ListMailBriefings()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/mail-briefings");
+    }
+
+    /// <summary>Builds GET /api/v1/me/insights/mail-follow-ups.</summary>
+    public static HttpRequestMessage ListMailFollowUps()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "me/insights/mail-follow-ups");
+    }
+
     /// <summary>Builds POST /api/v1/me/insights/{id}/actions/preview.</summary>
     public static HttpRequestMessage PreviewInsightAction(string id, HttpContent content)
     {
@@ -1744,6 +1920,13 @@ public static class InsightsRequests
         return new HttpRequestMessage(HttpMethod.Post, $"me/insights/{Segment(id)}/response") { Content = content };
     }
 
+    /// <summary>Builds POST /api/v1/me/insights/mail-briefings.</summary>
+    public static HttpRequestMessage ScheduleMailBriefing(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "me/insights/mail-briefings") { Content = content };
+    }
+
     /// <summary>Builds POST /api/v1/me/insights/continuity.</summary>
     public static HttpRequestMessage UpdateInsightContinuity(HttpContent content)
     {
@@ -1761,6 +1944,39 @@ public static class InsightsRequests
 
 public static class IntegrationsRequests
 {
+    /// <summary>Builds POST /api/v1/integrations/desk/items/{id}/check-draft.</summary>
+    public static HttpRequestMessage CheckDeskDraft(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"integrations/desk/items/{Segment(id)}/check-draft") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/integrations/desk/items/{id}/decision.</summary>
+    public static HttpRequestMessage DecideDesk(string id, HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, $"integrations/desk/items/{Segment(id)}/decision") { Content = content };
+    }
+
+    /// <summary>Builds GET /api/v1/integrations/desk/items/{id}/download.</summary>
+    public static HttpRequestMessage DownloadDeskDocument(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"integrations/desk/items/{Segment(id)}/download");
+    }
+
+    /// <summary>Builds GET /api/v1/integrations/desk/items/{id}.</summary>
+    public static HttpRequestMessage GetDeskItem(string id)
+    {
+        return new HttpRequestMessage(HttpMethod.Get, $"integrations/desk/items/{Segment(id)}");
+    }
+
+    /// <summary>Builds POST /api/v1/integrations/desk/message-link.</summary>
+    public static HttpRequestMessage GetDeskMessageLink(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "integrations/desk/message-link") { Content = content };
+    }
+
     /// <summary>Builds GET /api/v1/integrations/google/oauth/callback.</summary>
     public static HttpRequestMessage GoogleIntegrationsCallback(string state, string? code = null, string? error = null)
     {
@@ -2074,6 +2290,12 @@ public static class IntegrationsRequests
         return new HttpRequestMessage(HttpMethod.Post, $"integrations/mcp/servers/{Segment(serverId)}/connect");
     }
 
+    /// <summary>Builds GET /api/v1/integrations/desk.</summary>
+    public static HttpRequestMessage ListDesk()
+    {
+        return new HttpRequestMessage(HttpMethod.Get, "integrations/desk");
+    }
+
     /// <summary>Builds GET /api/v1/integrations/microsoft/oauth/callback.</summary>
     public static HttpRequestMessage MicrosoftIntegrationsCallback(string state, string? code = null, string? error = null)
     {
@@ -2143,6 +2365,20 @@ public static class IntegrationsRequests
     {
         ArgumentNullException.ThrowIfNull(content);
         return new HttpRequestMessage(HttpMethod.Post, "integrations/microsoft/oauth/start") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/integrations/desk/prepare.</summary>
+    public static HttpRequestMessage PrepareDesk(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "integrations/desk/prepare") { Content = content };
+    }
+
+    /// <summary>Builds POST /api/v1/integrations/desk/search.</summary>
+    public static HttpRequestMessage SearchDesk(HttpContent content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return new HttpRequestMessage(HttpMethod.Post, "integrations/desk/search") { Content = content };
     }
 }
 
@@ -3460,14 +3696,19 @@ public static class VoiceSessionsRequests
     }
 
     /// <summary>Builds GET /api/v1/voice/sessions.</summary>
-    public static HttpRequestMessage ListVoiceSessions(string conversationId, string? before = null)
+    public static HttpRequestMessage ListVoiceSessions(string conversationId, string? pendingOnly = null, string? before = null)
     {
         ArgumentNullException.ThrowIfNull(conversationId);
         var queryParts = new List<string>();
         queryParts.Add("conversationId=" + Uri.EscapeDataString(conversationId));
+        if (pendingOnly is not null) queryParts.Add("pendingOnly=" + Uri.EscapeDataString(pendingOnly));
         if (before is not null) queryParts.Add("before=" + Uri.EscapeDataString(before));
         return new HttpRequestMessage(HttpMethod.Get, "voice/sessions" + (queryParts.Count == 0 ? "" : "?" + string.Join('&', queryParts)));
     }
+
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static HttpRequestMessage ListVoiceSessions(string conversationId, string? before = null) =>
+        ListVoiceSessions(conversationId, pendingOnly: null, before: before);
 
     /// <summary>Builds POST /api/v1/voice/sessions/{sessionId}/images.</summary>
     public static HttpRequestMessage UploadVoiceImage(string sessionId, HttpContent content)

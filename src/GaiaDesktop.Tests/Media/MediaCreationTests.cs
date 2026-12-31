@@ -17,6 +17,37 @@ public sealed partial class MediaCreationTests
         true, new() { ["imageToVideo"] = new(3, 8, 5, [3, 5, 8]) }, 8, false, false, false, null, true, true,
         new(2, 1, 0, 15, false, false));
 
+    [Theory]
+    [InlineData("generate_image", "images", "image")]
+    [InlineData("generate_video", "videos", "video")]
+    [InlineData("generate_music", "audio", "audio")]
+    public void InvalidMediaCannotDisplaceValidDuplicatesOrCountTowardTheDisplayLimit(string function, string field, string kind)
+    {
+        var result = JsonSerializer.SerializeToElement(new Dictionary<string, object[]>
+        {
+            [field] =
+            [
+                new { mediaId = "first", mimeType = "text/plain" },
+                new { mediaId = "first", type = "other" },
+                new { mediaId = "first", type = kind, mimeType = kind + "/test", fileSize = 12 },
+                new { mediaId = "first" },
+                new { mediaId = "two" },
+                new { mediaId = "three" },
+                new { mediaId = "four" },
+                new { mediaId = "five" },
+            ],
+        });
+
+        foreach (var payload in new[] { result, JsonSerializer.SerializeToElement(new { value = result }) })
+        {
+            var tool = new MessageContentItem { Type = "tool_invocation", FunctionName = function, Status = "completed", DisplayResult = payload };
+            var items = tool.ToolImages.Concat(tool.ToolVideos).Concat(tool.ToolMusic).ToArray();
+            Assert.Equal(["first", "two", "three", "four"], items.Select(item => item.MediaId));
+            Assert.Equal(12, items[0].FileSize);
+            Assert.All(items, item => Assert.Equal(kind, item.Type));
+        }
+    }
+
     [Fact]
     public void FrameReferencesKeepOrderAndRejectDuplicateRoles()
     {
@@ -51,6 +82,24 @@ public sealed partial class MediaCreationTests
         Assert.True(composer.Accepts(clip));
         composer.References.Add(new(clip, "reference"));
         Assert.Equal("extend", composer.Build("extend", null, null, null, 5, true).Operation);
+    }
+
+    [Fact]
+    public void StandaloneLastFrameRequiresExplicitModelSupport()
+    {
+        var composer = new VideoComposer { Mode = "frames" };
+        Assert.NotNull(composer.SelectionError());
+        composer.References.Add(new(new() { Id = "saved", Type = "image" }, "lastFrame"));
+        Assert.NotNull(composer.SelectionError());
+
+        composer.Model = new("fixture", "provider", "Frames", FrameCaps with { ReferenceLimits = null });
+        Assert.Equal("Choose a start frame.", composer.SelectionError());
+        composer.Model = composer.Model with
+        {
+            Capabilities = FrameCaps with { ReferenceLimits = FrameCaps.ReferenceLimits! with { StandaloneLastFrame = true } }
+        };
+        Assert.Null(composer.SelectionError());
+        Assert.Equal("adaptive", composer.Build("motion", null, null, null, 5, false).AspectRatio);
     }
 
     [Fact]
@@ -205,7 +254,11 @@ public sealed partial class MediaCreationTests
         using var http = new HttpClient(transport);
         var client = new MediaCreationClient(http, authority, authority, authority);
         var events = new EventAggregator();
-        using var renders = new VideoRenderService(client, new Toast(), events);
+        var toast = new Toast();
+        using var feed = VideoNotificationHttp(true);
+        var notices = VideoNotices(feed, toast, []);
+        await notices.RefreshAsync();
+        using var renders = new VideoRenderService(client, notices, events);
         using var cancel = new CancellationTokenSource();
         var operation = renders.RenderAsync(new("fixture", "prompt"), cancel);
         await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -213,6 +266,7 @@ public sealed partial class MediaCreationTests
         events.PublishLogoutRequested(new());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
         Assert.Equal(0, renders.Pending);
+        Assert.Empty(toast.Messages);
     }
 
     [Fact]
@@ -229,11 +283,16 @@ public sealed partial class MediaCreationTests
         });
         var authority = new Authority();
         using var http = new HttpClient(transport);
-        using var renders = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority), new Toast(), new EventAggregator());
+        var toast = new Toast();
+        using var feed = VideoNotificationHttp(true);
+        var notices = VideoNotices(feed, toast, []);
+        await notices.RefreshAsync();
+        using var renders = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority), notices, new EventAggregator());
         using var cancel = new CancellationTokenSource();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => renders.RenderAsync(new("fixture", "prompt"), cancel));
         Assert.Contains("uncertain", error.Message, StringComparison.Ordinal);
         Assert.Equal(["/videos", "/notifications"], requests);
+        Assert.Empty(toast.Messages);
     }
 
     [Fact]
@@ -385,12 +444,15 @@ public sealed partial class MediaCreationTests
     private sealed class Authority : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
         public int Refreshes { get; private set; }
-        public string ApiBaseUrl => "https://gaia.test";
+
+        public string? RefreshResult { get; init; } = "refreshed";
+
+        public string ApiBaseUrl { get; set; } = "https://gaia.test";
         public string GetAccessToken() => "fixture";
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default)
         {
             Refreshes++;
-            return Task.FromResult<string?>("refreshed");
+            return Task.FromResult(RefreshResult);
         }
     }
 

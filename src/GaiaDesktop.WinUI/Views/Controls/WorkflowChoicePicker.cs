@@ -42,35 +42,45 @@ public sealed class WorkflowChoicePicker : StackPanel
         var fetch = new Button { Content = title };
         Children.Add(fetch);
         Children.Add(feedback);
-        fetch.Click += async (_, _) =>
+        fetch.Click += async (_, _) => await ShowChoicesAsync(fetch, load, picked);
+    }
+
+    private async Task ShowChoicesAsync(Button fetch, Func<Task<IReadOnlyList<WorkflowChoice>>> load, Action<string> picked)
+    {
+        var request = generation;
+        fetch.IsEnabled = false;
+        try
         {
-            var request = generation;
-            fetch.IsEnabled = false;
-            try
+            var choices = await load();
+            if (request != generation) return;
+            feedback.Text = choices.Count == 0 ? "No matching resources are available in this workspace." : "";
+            if (choices.Count == 0) return;
+            OpenChoices(fetch, choices, picked, request);
+        }
+        catch (OperationCanceledException)
+        {
+            // A new selection supersedes this list of choices.
+        }
+        catch (Exception error) { if (request == generation) feedback.Text = error.Message; }
+        finally { fetch.IsEnabled = true; }
+    }
+
+    private void OpenChoices(Button fetch, IReadOnlyList<WorkflowChoice> choices, Action<string> picked, int request)
+    {
+        var menu = new MenuFlyout();
+        openMenu = menu;
+        menu.Closed += (_, _) => { if (openMenu == menu) openMenu = null; };
+        foreach (var choice in choices.OrderBy(item => item.Label))
+        {
+            var entry = new MenuFlyoutItem { Text = choice.Label };
+            entry.Click += (_, _) =>
             {
-                var choices = await load();
                 if (request != generation) return;
-                feedback.Text = choices.Count == 0 ? "No matching resources are available in this workspace." : "";
-                if (choices.Count == 0) return;
-                var menu = new MenuFlyout();
-                openMenu = menu;
-                menu.Closed += (_, _) => { if (openMenu == menu) openMenu = null; };
-                foreach (var choice in choices.OrderBy(item => item.Label))
-                {
-                    var entry = new MenuFlyoutItem { Text = choice.Label };
-                    entry.Click += (_, _) =>
-                    {
-                        if (request != generation) return;
-                        picked(choice.Id);
-                        feedback.Text = choice.Label;
-                    };
-                    menu.Items.Add(entry);
-                }
-                menu.ShowAt(fetch);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception error) { if (request == generation) feedback.Text = error.Message; }
-            finally { fetch.IsEnabled = true; }
-        };
+                picked(choice.Id);
+                feedback.Text = choice.Label;
+            };
+            menu.Items.Add(entry);
+        }
+        menu.ShowAt(fetch);
     }
 }

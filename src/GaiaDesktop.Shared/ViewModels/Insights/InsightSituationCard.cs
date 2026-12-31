@@ -65,6 +65,10 @@ public sealed record InsightRelation(string Value, string Label);
 
 public sealed record InsightSituationConnection(InsightSituation Situation, InsightSituationLink Data)
 {
+    private const string ConfirmedState = "confirmed";
+    private const string SuggestedState = "suggested";
+    private const string VerifiedState = "verified";
+
     public InsightRelatedItem Link { get; } = new(Data.ItemId, "Open insight", $"Open {Data.Title} for {Situation.Title}");
 
     private static readonly InsightRelation[] Choices =
@@ -82,35 +86,35 @@ public sealed record InsightSituationConnection(InsightSituation Situation, Insi
 
     public InsightRelation Selection { get; set; } = Choices.FirstOrDefault(option => option.Value == Data.Relation) ?? Choices[0];
 
-    public bool CanChoose => Data.ItemRevision is >= 0 && Data.Relationship is "suggested" or "available" or "verified" or "confirmed";
+    public bool CanChoose => Data.ItemRevision is >= 0 && Data.Relationship is SuggestedState or "available" or VerifiedState or ConfirmedState;
 
     public bool CanConfirm => CanChoose ||
-        (!Data.NeedsReview && Data.ItemRevision == null && Data.Relationship is "suggested" or "available");
+        (!Data.NeedsReview && Data.ItemRevision == null && Data.Relationship is SuggestedState or "available");
 
     public string ReviewNotice => Data.NeedsReview ? "Evidence changed. Review the insight before confirming this link again." : "";
 
-    public bool CanExclude => Data.Relationship is "verified" or "confirmed" or "suggested";
+    public bool CanExclude => Data.Relationship is VerifiedState or ConfirmedState or SuggestedState;
 
     public bool CanRestore => Data.Relationship == "excluded";
 
     public string ConfirmLabel => Data.Relationship switch
     {
         _ when Data.NeedsReview => "Confirm again",
-        "confirmed" or "verified" => "Save relationship",
-        "suggested" => "Confirm link",
+        ConfirmedState or VerifiedState => "Save relationship",
+        SuggestedState => "Confirm link",
         _ => "Link"
     };
 
-    public string ExcludeLabel => Data.Relationship == "suggested" ? "Not related" : "Unlink";
+    public string ExcludeLabel => Data.Relationship == SuggestedState ? "Not related" : "Unlink";
 
     public string Reason => string.Equals(Data.Reason.TrimEnd('.', ' '), Status, StringComparison.OrdinalIgnoreCase)
         ? "" : Data.Reason;
 
     public string Status => Data.Relationship switch
     {
-        "verified" => "Verified",
-        "confirmed" => "Linked by you",
-        "suggested" => "Possible connection",
+        VerifiedState => "Verified",
+        ConfirmedState => "Linked by you",
+        SuggestedState => "Possible connection",
         "excluded" => "Excluded",
         _ => "Available"
     };

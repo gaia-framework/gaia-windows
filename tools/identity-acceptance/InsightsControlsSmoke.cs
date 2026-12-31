@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,7 +19,7 @@ internal sealed partial class IdentityPageSmoke
         InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
     {
         var status = await client.GetStatusAsync();
-        Require(!status.Shadow && saved.Shadow == false && saved.RespectAvailability == false &&
+        Require(!status.Shadow && !(saved.Shadow ?? true) && !(saved.RespectAvailability ?? true) &&
             saved.HasFocusUntil && saved.FocusUntil == null && !saved.Toast && !saved.Push && !saved.Voice,
             "Use a disposable Insights owner with idle delivery controls and all channels disabled.");
         Invoke((Button)page.FindName("SettingsButton"));
@@ -39,14 +41,14 @@ internal sealed partial class IdentityPageSmoke
         }
 
         await ToggleSettingAsync(shadow, vm);
-        await Until(() => vm.Settings!.Shadow);
+        await Until(() => vm.Settings is { Shadow: true });
         await Shot(page, "preview-only.png");
         tabs.SelectedItem = "Connected sources";
         await Shot(page, "connected-sources.png");
         tabs.SelectedItem = "Delivery and escalation";
         await Until(() => limit.ActualHeight > 0);
         limit.Value = 0;
-        await Until(() => vm.Settings!.DailyLimit == 0);
+        await Until(() => vm.Settings?.DailyLimit == 0);
         tabs.SelectedItem = "Availability and interruptions";
         focus.SelectedIndex = 1;
         availability.IsChecked = true;
@@ -59,14 +61,14 @@ internal sealed partial class IdentityPageSmoke
         tabs.SelectedItem = "Background activity and diagnostics";
         await Until(() => model.ActualHeight > 0);
         model.Value = 0;
-        await Until(() => vm.Settings!.DailyModelLimit == 0);
+        await Until(() => vm.Settings?.DailyModelLimit == 0);
         await Shot(page, "compact-feedback.png");
         Require(model.Maximum == status.ModelRequestCeiling && !reflections.IsEnabled,
             "Unexpected model budget or reflections permission.");
         var updated = await SaveAsync();
         try
         {
-            Require(updated.Shadow == true && updated.RespectAvailability == true &&
+            Require((updated.Shadow ?? false) && (updated.RespectAvailability ?? false) &&
                 updated.FocusUntil > vm.Now.AddMinutes(58) && updated.DailyModelLimit == 0 &&
                 updated.DailyLimit == 0 && saved.Sources.ToHashSet().SetEquals(updated.Sources),
                 "Settings did not round trip or changed source permissions.");
@@ -106,6 +108,21 @@ internal sealed partial class IdentityPageSmoke
         Invoke(Desc<Button>(picker).First(b => b.Content as string == "Preview reminder"));
         await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Confirm");
         var preview = OpenDialog(frame)!;
+        await VerifyReminderPreviewAsync(preview, vm);
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONFIRM") == "true")
+        {
+            Invoke(Desc<Button>(preview).First(b => b.Content as string == "Confirm"));
+            await Until(() => !vm.Busy);
+            Require(vm.Receipt is { ConversationId.Length: > 0 } && ReferenceEquals(frame.Content, page),
+                "Expected a linked reminder chat and no navigation away from Insights.");
+            Trace("Confirmed one test reminder. A chat was linked and the current page stayed open.");
+        }
+        else
+            preview.Hide();
+    }
+
+    private static async Task VerifyReminderPreviewAsync(ContentDialog preview, InsightsViewModel vm)
+    {
         await Shot(preview, "reminder-preview.png");
         Require(preview.DefaultButton == ContentDialogButton.Close && vm.Receipt == null, "Preview scheduled a reminder.");
         var details = Desc<Expander>(preview).Single(box => box.Header as string == "Exact parameters (JSON)");
@@ -120,15 +137,5 @@ internal sealed partial class IdentityPageSmoke
         await Shot(preview, "reminder-parameters.png");
         details.IsExpanded = false;
         Require(vm.Receipt == null, "Inspecting parameters must never approve the action.");
-        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_CONFIRM") == "true")
-        {
-            Invoke(Desc<Button>(preview).First(b => b.Content as string == "Confirm"));
-            await Until(() => !vm.Busy);
-            Require(vm.Receipt is { ConversationId.Length: > 0 } && ReferenceEquals(frame.Content, page),
-                "Expected a linked reminder chat and no navigation away from Insights.");
-            Trace("Confirmed one test reminder. A chat was linked and the current page stayed open.");
-        }
-        else
-            preview.Hide();
     }
 }

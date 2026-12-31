@@ -17,11 +17,7 @@ public sealed partial class ActivityClient
         string? planId = null, CancellationToken token = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(revision);
-        if ((assignmentId == null ? 0 : 1) + (routineId == null ? 0 : 1) + (steps == null ? 0 : 1) != 1)
-            throw new ArgumentException("Choose exactly one assignment, routine or draft.");
-
-        if (planId != null && steps == null)
-            throw new ArgumentException("A saved plan needs its reviewed steps.", nameof(planId));
+        ValidateAdviceSubject(assignmentId, routineId, steps, planId);
 
         var response = await SendScopedAsync<ActivityAdviceResult>(HttpMethod.Post, Delegations + "/advice", new
         {
@@ -34,13 +30,27 @@ public sealed partial class ActivityClient
             steps = steps == null ? null : ActivityChange.Lines(steps, 16, 300)
         }, token);
 
-        if (response.Revision != revision || response.Advice is { } item &&
-            (!Guid.TryParseExact(item.Id, "D", out _) || string.IsNullOrWhiteSpace(item.Title) ||
-             string.IsNullOrWhiteSpace(item.Detail) || item.Examples is not { Count: > 0 } ||
-             item.Examples.Any(example => example == null || string.IsNullOrWhiteSpace(example.Title) ||
-                 !Guid.TryParseExact(example.AssignmentId, "D", out _))))
+        if (response.Revision != revision || response.Advice is { } item && !IsCompleteAdvice(item))
             throw new JsonException("The advice is incomplete or out of date.");
 
         return response;
     }
+
+    private static void ValidateAdviceSubject(string? assignmentId, string? routineId,
+        IReadOnlyList<string>? steps, string? planId)
+    {
+        if ((assignmentId == null ? 0 : 1) + (routineId == null ? 0 : 1) + (steps == null ? 0 : 1) != 1)
+            throw new ArgumentException("Choose exactly one assignment, routine or draft.");
+
+        if (planId != null && steps == null)
+            throw new ArgumentException("A saved plan needs its reviewed steps.", nameof(planId));
+    }
+
+    private static bool IsCompleteAdvice(ActivityAdvice item) =>
+        Guid.TryParseExact(item.Id, "D", out _) &&
+        !string.IsNullOrWhiteSpace(item.Title) &&
+        !string.IsNullOrWhiteSpace(item.Detail) &&
+        item.Examples is { Count: > 0 } &&
+        item.Examples.All(example => example != null && !string.IsNullOrWhiteSpace(example.Title) &&
+            Guid.TryParseExact(example.AssignmentId, "D", out _));
 }

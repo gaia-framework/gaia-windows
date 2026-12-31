@@ -140,10 +140,14 @@ public sealed record InsightSuggestionCard(InsightSuggestion Data)
 /// <summary>Immutable view of one server revision. Commands must originate from this exact view.</summary>
 public sealed class InsightContinuityPanel
 {
+    private readonly int preferencesRevision;
+    private bool awaitingPreferencesRefresh;
+
     public InsightContinuityPanel(InsightContinuity data, InsightPreferences saved, string destination,
         bool voiceAvailable = true)
     {
         Revision = data.Revision;
+        preferencesRevision = saved.Revision;
         Destination = destination;
         if (data.SpokenBriefings.HasValue)
             Briefings = new(data, saved, voiceAvailable);
@@ -172,20 +176,40 @@ public sealed class InsightContinuityPanel
             .Select(group => new InsightGroupCard(group, Links(group.ItemIds, group.Title))).ToList();
         Goals = data.Goals.Select(goal => GoalCard(goal, saved, data.BackgroundInvestigations)).ToList();
         Signals = data.Signals.Select(signal => new InsightSignalCard(signal)).ToList();
-        Suggestions = saved.Reliability is { } policy
-            ? data.Suggestions.Where(option => option.Effect switch
-            {
-                null => policy.LearnOutcomes,
-                "channels" or "briefing" => policy.LearnOutcomes || policy.LearnBehavior == true,
-                _ => false
-            }).Select(suggestion => new InsightSuggestionCard(suggestion)).ToList() : [];
+        Suggestions = SuggestionCards(data, saved.Reliability);
         Reflections = data.Reflections.Where(text => !string.IsNullOrWhiteSpace(text)).ToList();
-        CatchUpNote = Groups.Count > 0 || HasSituations ? "" : data.SmartCatchUp
-            ? "No related updates to group right now." : "Turn on Smart catch up to see related updates together.";
+        CatchUpNote = EmptyCatchUpNote(data.SmartCatchUp);
+        Choices = LearningChoices(data, saved);
+    }
 
+    private static List<InsightSuggestionCard> SuggestionCards(InsightContinuity data, InsightReliability? policy)
+    {
+        if (policy == null)
+            return [];
+
+        return data.Suggestions.Where(option => option.Effect switch
+        {
+            null => policy.LearnOutcomes,
+            "channels" or "briefing" => policy.LearnOutcomes || policy.LearnBehavior == true,
+            _ => false
+        }).Select(suggestion => new InsightSuggestionCard(suggestion)).ToList();
+    }
+
+    private string EmptyCatchUpNote(bool smartCatchUp)
+    {
+        if (Groups.Count > 0 || HasSituations)
+            return "";
+
+        return smartCatchUp
+            ? "No related updates to group right now."
+            : "Turn on Smart catch up to see related updates together.";
+    }
+
+    private static IReadOnlyList<InsightLearningChoice> LearningChoices(InsightContinuity data, InsightPreferences saved)
+    {
         var canReview = saved.ReflectOnFeedback == true && saved.Personalize &&
             saved.Sources.Contains("identity") && saved.Sources.Contains("learned");
-        Choices =
+        return
         [
             new("Smart catch up", "Group related changes and items on hold into short briefings.",
                 data.SmartCatchUp, true, new(SmartCatchUp: !data.SmartCatchUp)),
@@ -264,8 +288,19 @@ public sealed class InsightContinuityPanel
 
     public bool CanCreate => Goals.Count < 12;
 
-    public string GoalNote => Goals.Count == 0 ? "Add a goal with milestones to follow progress in this view."
-        : CanCreate ? "" : "This view has 12 goals. Delete one before adding another.";
+    public string GoalNote
+    {
+        get
+        {
+            if (Goals.Count == 0)
+                return "Add a goal with milestones to follow progress in this view.";
+
+            if (CanCreate)
+                return "";
+
+            return "This view has 12 goals. Delete one before adding another.";
+        }
+    }
 
     public bool HasSignals => Signals.Count > 0;
 
@@ -278,6 +313,48 @@ public sealed class InsightContinuityPanel
     public bool Contains(string id) => HasSituationItem(id) ||
         Groups.Any(group => group.Links.Any(link => link.Id == id)) ||
         Goals.Any(goal => goal.Links.Any(link => link.Id == id));
+
+    internal void RecordLocalWrite(InsightContinuityPanel previous)
+    {
+        // Each successful save advances the shared account revision once. A jump may include
+        // another writer's changes, so only follow consecutive saves from a synchronized panel.
+        awaitingPreferencesRefresh = Revision == previous.Revision + 1 &&
+            (previous.preferencesRevision == previous.Revision || previous.awaitingPreferencesRefresh);
+    }
+
+    private bool MatchesPreferences(InsightContinuityPanel previous) =>
+        preferencesRevision == previous.preferencesRevision ||
+        (previous.awaitingPreferencesRefresh && preferencesRevision == Revision);
+
+    internal void RestorePreview(InsightContinuityPanel? previous)
+    {
+        if (Planning == null || previous?.Planning is not { HasResult: true } preview)
+            return;
+
+        // Milestones and authorized evidence can change without a new continuity revision.
+        // Keep the original as-of result, but bind its commands to the refreshed cards.
+        if (Revision != previous.Revision || !MatchesPreferences(previous) ||
+            PlanningZone?.Id != previous.PlanningZone?.Id || !(WorkSchedule ?? []).SequenceEqual(previous.WorkSchedule ?? []))
+            return;
+
+        if (Goals.Count != previous.Goals.Count || !Goals.Zip(previous.Goals, SameGoal).All(same => same) ||
+            !Evidence().SequenceEqual(previous.Evidence()) || !GroupItems().SequenceEqual(previous.GroupItems()))
+            return;
+
+        Planning.Next = preview.Next?.ForPanel(this);
+        Planning.Comparison = preview.Comparison?.ForPanel(this);
+    }
+
+    private static bool SameGoal(InsightGoalCard current, InsightGoalCard previous) =>
+        current.Data.Id == previous.Data.Id && current.Data.Title == previous.Data.Title &&
+        current.Data.State == previous.Data.State && current.Data.TargetAt == previous.Data.TargetAt &&
+        current.Data.Steps.SequenceEqual(previous.Data.Steps) && current.Data.Matches.SequenceEqual(previous.Data.Matches) &&
+        current.TrackingNote == previous.TrackingNote;
+
+    private IEnumerable<(string, InsightSituationLink)> Evidence() =>
+        Situations.SelectMany(situation => situation.Data.Links.Select(link => (situation.Data.Id, link)));
+
+    private IEnumerable<string> GroupItems() => Groups.SelectMany(group => group.Data.ItemIds);
 
     private InsightGoalCard GoalCard(InsightGoal goal, InsightPreferences saved, bool background)
     {

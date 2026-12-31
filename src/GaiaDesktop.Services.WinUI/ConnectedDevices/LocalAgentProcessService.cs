@@ -21,6 +21,9 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
 {
     public sealed class LocalAgentProcessService : ILocalAgentProcessService, IDisposable
     {
+        private const string AlreadyRunningMessage = "Local Agent is already running.";
+        private const string StoppedMessage = "Local Agent stopped.";
+
         private const string MissingRuntimeMessage = "Local Agent is not available in this desktop build. The required local runtime was not found. See the project documentation for setup or install a full GAIA Desktop package.";
         private const string DesktopLocalAgentLabelPrefix = "GAIA Desktop local agent on ";
         private const string LifecycleEventPrefix = "LOCAL_AGENT_LIFECYCLE ";
@@ -94,6 +97,31 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             }
         }
 
+        public async Task<(Uri Endpoint, Guid Device)?> GetTransferDeviceAsync(bool requireOnline,
+            CancellationToken cancellationToken = default)
+        {
+            var subject = TryGetUserDeviceKey(_tokenStorageService.GetToken());
+            if (subject == null || !ReadStoredDeviceIdsByUser().TryGetValue(subject, out var stored)
+                || !Guid.TryParse(stored, out var id) || !Uri.TryCreate(_appSettingsService.ApiBaseUrl, UriKind.Absolute, out var endpoint))
+                return null;
+            var devices = await _connectedDevicesService.ListDevicesAsync(cancellationToken);
+            lock (_syncRoot)
+            {
+                if (_process != null && !HasProcessExited(_process) || _state is LocalAgentProcessState.Starting
+                    or LocalAgentProcessState.Reconnecting or LocalAgentProcessState.Stopping ||
+                    subject != TryGetUserDeviceKey(_tokenStorageService.GetToken()) ||
+                    _appSettingsService.ApiBaseUrl != endpoint.OriginalString) return null;
+            }
+            return devices.Any(device => string.Equals(device.Id, stored, StringComparison.OrdinalIgnoreCase) &&
+                device.RuntimeKind == "local_agent" && !IsRevoked(device) && (!requireOnline || IsOnline(device)))
+                ? (endpoint, id) : null;
+        }
+
+        private bool ReservedForTray()
+            => Guid.TryParse(GetStoredDeviceIdForCurrentUser(), out var id) &&
+               Uri.TryCreate(_appSettingsService.ApiBaseUrl, UriKind.Absolute, out var endpoint)
+               && Gaia.Sdk.Code.WindowsAgentStatus.IsReserved(endpoint, id);
+
         public void SyncStateFromDevices(IReadOnlyList<ConnectedDevice> devices)
         {
             if (!IsAvailable)
@@ -115,7 +143,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
 
             if (stopRequested)
             {
-                SetState(LocalAgentProcessState.Stopped, "Local Agent stopped.");
+                SetState(LocalAgentProcessState.Stopped, StoppedMessage);
                 return;
             }
 
@@ -127,7 +155,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                     _activeDeviceId = onlineDesktopDevice.Id;
                 }
 
-                SetState(LocalAgentProcessState.Running, "Local Agent is already running.");
+                SetState(LocalAgentProcessState.Running, AlreadyRunningMessage);
                 return;
             }
 
@@ -149,7 +177,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             {
                 if (_process != null && !HasProcessExited(_process))
                 {
-                    return new LocalAgentStartResult { Success = true, Message = "Local Agent is already running." };
+                    return new LocalAgentStartResult { Success = true, Message = AlreadyRunningMessage };
                 }
 
                 _stopRequested = false;
@@ -162,7 +190,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                 }
             }
 
-            var token = await ResolveAccessTokenAsync(cancellationToken);
+            var token = await ResolveAccessTokenAsync();
             if (string.IsNullOrWhiteSpace(token))
             {
                 const string message = "Sign in to GAIA Desktop before starting Local Agent.";
@@ -171,6 +199,8 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             }
 
             _currentUserDeviceKey = TryGetUserDeviceKey(token);
+            if (ReservedForTray())
+                return new LocalAgentStartResult { Success = false, Message = "Manage this device from the Local Agent tray." };
             var storedDeviceId = await ResolveStoredDeviceIdAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(storedDeviceId))
             {
@@ -188,8 +218,8 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                     _activeDeviceId = alreadyOnline.Id;
                 }
 
-                SetState(LocalAgentProcessState.Running, "Local Agent is already running.");
-                return new LocalAgentStartResult { Success = true, Message = "Local Agent is already running." };
+                SetState(LocalAgentProcessState.Running, AlreadyRunningMessage);
+                return new LocalAgentStartResult { Success = true, Message = AlreadyRunningMessage };
             }
 
             var access = ResolveAccess(options);
@@ -246,23 +276,10 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
 
             if (process == null || HasProcessExited(process))
             {
-                if (!string.IsNullOrWhiteSpace(activeDeviceId))
-                {
-                    await DisconnectDeviceQuietlyAsync(activeDeviceId, cancellationToken);
-                    SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, "Local Agent stopped.");
+                if (ReservedForTray())
                     return;
-                }
 
-                var storedDeviceId = GetStoredDeviceIdForCurrentUser();
-                var onlineDevice = await FindOnlineDesktopDeviceAsync(storedDeviceId, cancellationToken);
-                if (onlineDevice != null)
-                {
-                    await DisconnectDeviceQuietlyAsync(onlineDevice.Id, cancellationToken);
-                    SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, "Local Agent stopped.");
-                    return;
-                }
-
-                SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, "Local Agent is not running.");
+                await StopDetachedDeviceAsync(activeDeviceId, cancellationToken);
                 return;
             }
 
@@ -289,6 +306,13 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                 DisposeProcess(process);
             }
 
+            await DisconnectStoppedDeviceAsync(activeDeviceId, cancellationToken);
+
+            SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, StoppedMessage);
+        }
+
+        private async Task DisconnectStoppedDeviceAsync(string? activeDeviceId, CancellationToken cancellationToken)
+        {
             var deviceIdToDisconnect = activeDeviceId ?? GetStoredDeviceIdForCurrentUser();
             if (!string.IsNullOrWhiteSpace(deviceIdToDisconnect))
             {
@@ -302,8 +326,27 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                     await DisconnectDeviceQuietlyAsync(onlineDevice.Id, cancellationToken);
                 }
             }
+        }
 
-            SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, "Local Agent stopped.");
+        private async Task StopDetachedDeviceAsync(string? activeDeviceId, CancellationToken cancellationToken)
+        {
+            if (!string.IsNullOrWhiteSpace(activeDeviceId))
+            {
+                await DisconnectDeviceQuietlyAsync(activeDeviceId, cancellationToken);
+                SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, StoppedMessage);
+                return;
+            }
+
+            var storedDeviceId = GetStoredDeviceIdForCurrentUser();
+            var onlineDevice = await FindOnlineDesktopDeviceAsync(storedDeviceId, cancellationToken);
+            if (onlineDevice != null)
+            {
+                await DisconnectDeviceQuietlyAsync(onlineDevice.Id, cancellationToken);
+                SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, StoppedMessage);
+                return;
+            }
+
+            SetState(IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable, "Local Agent is not running.");
         }
 
         public void Dispose()
@@ -379,7 +422,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             return process;
         }
 
-        private async Task<string> ResolveAccessTokenAsync(CancellationToken cancellationToken)
+        private async Task<string> ResolveAccessTokenAsync()
         {
             var token = _tokenStorageService.GetToken();
             if (!string.IsNullOrWhiteSpace(token) && !_tokenStorageService.IsCloseToExpiry())
@@ -404,11 +447,13 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
 
         private static string MergeNodeOptions(string? existing)
         {
-            return string.IsNullOrWhiteSpace(existing)
-                ? "--use-system-ca"
-                : existing.Contains("--use-system-ca", StringComparison.OrdinalIgnoreCase)
-                    ? existing
-                    : $"{existing} --use-system-ca";
+            if (string.IsNullOrWhiteSpace(existing))
+                return "--use-system-ca";
+
+            if (existing.Contains("--use-system-ca", StringComparison.OrdinalIgnoreCase))
+                return existing;
+
+            return $"{existing} --use-system-ca";
         }
 
         private static void AddDenyFlag(ProcessStartInfo startInfo, bool allowed, string flag)
@@ -477,7 +522,7 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
             {
                 SetState(
                     IsAvailable ? LocalAgentProcessState.Stopped : LocalAgentProcessState.Unavailable,
-                    "Local Agent stopped.",
+                    StoppedMessage,
                     LocalAgentProcessReason.Normal,
                     LocalAgentProcessSeverity.Info);
                 return;
@@ -795,69 +840,75 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
                 _reconnectCts = cancellationTokenSource;
             }
 
-            _ = Task.Run(async () =>
+            _ = Task.Run(() => ReconnectAsync(options, cancellationTokenSource), cancellationTokenSource.Token);
+        }
+
+        private async Task<LocalAgentStartResult> RestartAgentAsync(LocalAgentStartOptions options, CancellationTokenSource cancellationTokenSource)
+        {
+            lock (_syncRoot)
             {
-                while (!cancellationTokenSource.IsCancellationRequested)
+                _isReconnectStart = true;
+            }
+
+            try
+            {
+                return await StartAsync(options, cancellationTokenSource.Token);
+            }
+            finally
+            {
+                lock (_syncRoot)
                 {
-                    var attempt = Interlocked.Increment(ref _reconnectAttempt);
-                    var delay = CalculateReconnectDelay(attempt);
-                    SetState(
-                        LocalAgentProcessState.Reconnecting,
-                        $"Local Agent reconnecting in {Math.Round(delay.TotalSeconds)}s.",
-                        LocalAgentProcessReason.WebSocketClosed,
-                        LocalAgentProcessSeverity.Warning,
-                        new Dictionary<string, string>
-                        {
-                            ["attempt"] = attempt.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
-                            ["delaySeconds"] = Math.Round(delay.TotalSeconds).ToString(global::System.Globalization.CultureInfo.InvariantCulture),
-                        });
+                    _isReconnectStart = false;
+                }
+            }
+        }
 
-                    try
+        private async Task ReconnectAsync(LocalAgentStartOptions options, CancellationTokenSource cancellationTokenSource)
+        {
+            while (!cancellationTokenSource.IsCancellationRequested)
+            {
+                var attempt = Interlocked.Increment(ref _reconnectAttempt);
+                var delay = CalculateReconnectDelay(attempt);
+                SetState(
+                    LocalAgentProcessState.Reconnecting,
+                    $"Local Agent reconnecting in {Math.Round(delay.TotalSeconds)}s.",
+                    LocalAgentProcessReason.WebSocketClosed,
+                    LocalAgentProcessSeverity.Warning,
+                    new Dictionary<string, string>
                     {
-                        await Task.Delay(delay, cancellationTokenSource.Token);
-                        if (cancellationTokenSource.IsCancellationRequested)
-                        {
-                            return;
-                        }
+                        ["attempt"] = attempt.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+                        ["delaySeconds"] = Math.Round(delay.TotalSeconds).ToString(global::System.Globalization.CultureInfo.InvariantCulture),
+                    });
 
-                        LocalAgentStartResult result;
-                        lock (_syncRoot)
-                        {
-                            _isReconnectStart = true;
-                        }
-
-                        try
-                        {
-                            result = await StartAsync(options, cancellationTokenSource.Token);
-                        }
-                        finally
-                        {
-                            lock (_syncRoot)
-                            {
-                                _isReconnectStart = false;
-                            }
-                        }
-
-                        if (result.Success)
-                        {
-                            return;
-                        }
-
-                        if (IsPermanentLocalAgentStartFailure(result.Message))
-                        {
-                            return;
-                        }
-                    }
-                    catch (OperationCanceledException)
+                try
+                {
+                    await Task.Delay(delay, cancellationTokenSource.Token);
+                    if (cancellationTokenSource.IsCancellationRequested)
                     {
                         return;
                     }
-                    catch (Exception ex)
+
+                    var result = await RestartAgentAsync(options, cancellationTokenSource);
+
+                    if (result.Success)
                     {
-                        _loggerService.Error(ex, "Local-agent reconnect attempt failed.");
+                        return;
+                    }
+
+                    if (IsPermanentLocalAgentStartFailure(result.Message))
+                    {
+                        return;
                     }
                 }
-            }, cancellationTokenSource.Token);
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _loggerService.Error(ex, "Local-agent reconnect attempt failed.");
+                }
+            }
         }
 
         private static TimeSpan CalculateReconnectDelay(int attempt)

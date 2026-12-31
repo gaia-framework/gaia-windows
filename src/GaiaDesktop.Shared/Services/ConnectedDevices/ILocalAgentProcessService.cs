@@ -101,6 +101,8 @@ namespace GaiaDesktop.Shared.Services.ConnectedDevices
         bool IsAvailable { get; }
         bool IsRunning { get; }
 
+        Task<(System.Uri Endpoint, System.Guid Device)?> GetTransferDeviceAsync(bool requireOnline,
+            CancellationToken cancellationToken = default) => Task.FromResult<(System.Uri, System.Guid)?>(null);
         void SyncStateFromDevices(IReadOnlyList<ConnectedDevice> devices);
         Task<LocalAgentStartResult> StartAsync(LocalAgentStartOptions options, CancellationToken cancellationToken = default);
         Task StopAsync(CancellationToken cancellationToken = default);

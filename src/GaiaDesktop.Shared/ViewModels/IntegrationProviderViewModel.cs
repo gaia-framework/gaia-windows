@@ -54,11 +54,38 @@ namespace GaiaDesktop.Shared.ViewModels
 
         public bool ShowDetails => !IsManagedProvider || IsDetailOpen;
         public bool ShowSummary => IsManagedProvider && !IsDetailOpen;
-        public string HeaderLabel => IsManagedProvider ? IsGoogle ? "Google" : "Microsoft" : DisplayName;
+        public string HeaderLabel
+        {
+            get
+            {
+                if (IsManagedProvider)
+                {
+                    if (IsGoogle)
+                        return "Google";
+
+                    return "Microsoft";
+                }
+
+                return DisplayName;
+            }
+        }
         public string ManageLabel => $"{(HasAccounts || HasAccountLoadError ? "Manage" : "Connect")} {(IsGoogle ? "Google" : "Microsoft")}";
-        public string SummaryStatus => HasAccountLoadError ? "Account status unavailable"
-            : ManagedAuthorizationUnavailable ? "New authorization is unavailable. Existing connections can still be managed."
-            : Accounts.Any(account => account.ReconnectRequired) ? "Reconnect required" : string.Empty;
+        public string SummaryStatus
+        {
+            get
+            {
+                if (HasAccountLoadError)
+                    return "Account status unavailable";
+
+                if (ManagedAuthorizationUnavailable)
+                    return "New authorization is unavailable. Existing connections can still be managed.";
+
+                if (Accounts.Any(account => account.ReconnectRequired))
+                    return "Reconnect required";
+
+                return string.Empty;
+            }
+        }
         public bool HasSummaryStatus => SummaryStatus.Length > 0;
         public bool ShowSummaryStatus => ShowSummary && HasSummaryStatus;
 
@@ -70,12 +97,33 @@ namespace GaiaDesktop.Shared.ViewModels
         public ObservableCollection<GoogleCapabilityViewModel> GoogleCapabilities { get; } = [];
         public System.Collections.Generic.IReadOnlyList<IntegrationCapabilityGroup> CapabilityGroups => IntegrationCapabilityGroup.Create(GoogleCapabilities);
         public const string GooglePrivacyDisclosure = "Google integrations are separate from signing in to GAIA. Select only the access you want. When you use Gmail or Drive tools, requested content is sent to your selected AI provider and retained in conversation history. It may be saved as memory or recalled in later chats according to your existing memory and conversation recall settings. Every Gmail send requires your approval. Google credentials stay on GAIA’s backend. Disconnect to remove GAIA’s access. Disconnecting does not delete previous conversation history or saved memories.";
-        public string PrivacyDisclosure => IsManagedProvider ? $"{DisplayName} connections are separate from signing in to GAIA. Requested email, files and calendar content goes to your selected AI provider and remains in conversation history. Existing memory and recall settings apply. Every email send and calendar change requires approval of exact details. Credentials stay on the backend. Disconnect removes future access; previous history and saved memories remain. Calendar changes require review of identity, before and after values, recurrence and notification choices." + (IsGoogle ? " Google revocation may also affect other grants in the same GAIA Google project." : " Personal and work or school Microsoft accounts are supported; organization consent policies apply.") : string.Empty;
+        public string PrivacyDisclosure
+        {
+            get
+            {
+                if (IsManagedProvider)
+                    return $"{DisplayName} connections are separate from signing in to GAIA. Requested email, files and calendar content goes to your selected AI provider and remains in conversation history. Existing memory and recall settings apply. Every email send and calendar change requires approval of exact details. Credentials stay on the backend. Disconnect removes future access; previous history and saved memories remain. Calendar changes require review of identity, before and after values, recurrence and notification choices." + (IsGoogle ? " Google revocation may also affect other grants in the same GAIA Google project." : " Personal and work or school Microsoft accounts are supported; organization consent policies apply.");
+
+                return string.Empty;
+            }
+        }
 
         public bool HasAccounts => Accounts.Count > 0;
         public bool HasNoAccounts => !HasAccountLoadError && Accounts.Count == 0;
 
-        public string AccountsCountLabel => HasAccountLoadError ? "Status unavailable" : Accounts.Count == 1 ? "1 account" : $"{Accounts.Count} accounts";
+        public string AccountsCountLabel
+        {
+            get
+            {
+                if (HasAccountLoadError)
+                    return "Status unavailable";
+
+                if (Accounts.Count == 1)
+                    return "1 account";
+
+                return $"{Accounts.Count} accounts";
+            }
+        }
 
         public bool HasPrimary => Accounts.Any(a => a.IsPrimary);
         public string? PrimaryAccountUsername => Accounts.FirstOrDefault(a => a.IsPrimary)?.AccountUsername;

@@ -53,17 +53,41 @@ public sealed partial class IdentityPage : Page, IDisposable
         ViewModel.To = _visit.Through is { } end ? new DateTimeOffset(end.LocalDateTime.Date.AddDays(1)) : null;
         await ViewModel.InitializeAsync(_assistantId, _token, _identityName);
         if (_token.IsCancellationRequested) return;
-        var locations = ViewModel.Scopes.Where(scope => scope.Id is not null).ToList();
-        ProfileLocation.ItemsSource = ChangesLocation.ItemsSource = locations;
-        ProfileLocation.SelectedItem = ChangesLocation.SelectedItem = locations.Find(s => s.Id == (_visit.ProfileProject ?? "personal"));
-        Location.SelectedItem = ViewModel.Scopes.FirstOrDefault(s => s.Id == _visit.Scope);
-        Search.Text = _visit.Query ?? string.Empty;
-        SelectTag(Kind, _visit.Kind);
-        SelectTag(Author, _visit.Author);
-        SelectTag(EntryStatus, _visit.Status);
-        FromDate.Date = _visit.From;
-        ThroughDate.Date = _visit.Through;
-        Sections.SelectedItem = _visit.Section == "Changes" ? ChangesTab : _visit.Section == "Journal" ? JournalTab : OverviewTab;
+        RestoreFilters();
+        await RestorePagesAsync();
+        if (_token.IsCancellationRequested) return;
+        ShowList();
+        if (_visit.Selected is { } selected)
+        {
+            await ViewModel.LoadDetailAsync(selected.Id, _token);
+            if (_token.IsCancellationRequested) return;
+            if (ViewModel.Detail is { } detail)
+            {
+                ShowEntry(FindSnapshot(selected, detail.Entry));
+                await OpenDetailSectionAsync(selected.Section, detail);
+                if (_token.IsCancellationRequested) return;
+                RestoreDraft(selected.Revision, detail.Entry.Revision);
+            }
+        }
+        _listOffset = _visit.ListOffset;
+        Workspace.UpdateLayout();
+        Scroller.ChangeView(null, _listOffset, null, true);
+        DetailScroller.ChangeView(null, _visit.DetailOffset, null, true);
+        _initializing = false;
+        SyncState();
+    }
+
+    private void RestoreDraft(long previous, long current)
+    {
+        if (_visit.Draft is not null && previous == current)
+        {
+            Editor.Visibility = Visibility.Visible;
+            Correction.Text = _visit.Draft;
+        }
+    }
+
+    private async Task RestorePagesAsync()
+    {
         while (ViewModel.Entries.Count < _visit.Rows && ViewModel.HasMore && !_token.IsCancellationRequested)
         {
             var count = ViewModel.Entries.Count;
@@ -80,30 +104,26 @@ public sealed partial class IdentityPage : Page, IDisposable
                 if (ViewModel.Changes.Count == count) break;
             }
         }
-        if (_token.IsCancellationRequested) return;
-        ShowList();
-        if (_visit.Selected is { } selected)
-        {
-            await ViewModel.LoadDetailAsync(selected.Id, _token);
-            if (_token.IsCancellationRequested) return;
-            if (ViewModel.Detail is { } detail)
-            {
-                ShowEntry(FindSnapshot(selected, detail.Entry));
-                await OpenDetailSectionAsync(selected.Section, detail);
-                if (_token.IsCancellationRequested) return;
-                if (_visit.Draft is not null && selected.Revision == detail.Entry.Revision)
-                {
-                    Editor.Visibility = Visibility.Visible;
-                    Correction.Text = _visit.Draft;
-                }
-            }
-        }
-        _listOffset = _visit.ListOffset;
-        Workspace.UpdateLayout();
-        Scroller.ChangeView(null, _listOffset, null, true);
-        DetailScroller.ChangeView(null, _visit.DetailOffset, null, true);
-        _initializing = false;
-        SyncState();
+    }
+
+    private void RestoreFilters()
+    {
+        var locations = ViewModel.Scopes.Where(scope => scope.Id is not null).ToList();
+        ProfileLocation.ItemsSource = ChangesLocation.ItemsSource = locations;
+        ProfileLocation.SelectedItem = ChangesLocation.SelectedItem = locations.Find(s => s.Id == (_visit.ProfileProject ?? "personal"));
+        Location.SelectedItem = ViewModel.Scopes.FirstOrDefault(s => s.Id == _visit.Scope);
+        Search.Text = _visit.Query ?? string.Empty;
+        SelectTag(Kind, _visit.Kind);
+        SelectTag(Author, _visit.Author);
+        SelectTag(EntryStatus, _visit.Status);
+        FromDate.Date = _visit.From;
+        ThroughDate.Date = _visit.Through;
+        if (_visit.Section == "Changes")
+            Sections.SelectedItem = ChangesTab;
+        else if (_visit.Section == "Journal")
+            Sections.SelectedItem = JournalTab;
+        else
+            Sections.SelectedItem = OverviewTab;
     }
 
     private static void SelectTag(ComboBox box, string? value) =>
@@ -124,7 +144,12 @@ public sealed partial class IdentityPage : Page, IDisposable
         _visit.Selected = _selected is null ? null : Snapshot(_selected.Entry);
 
         _visit.Draft = Editor.Visibility == Visibility.Visible ? Correction.Text : null;
-        _visit.Section = Sections.SelectedItem == ChangesTab ? "Changes" : Sections.SelectedItem == JournalTab ? "Journal" : "Overview";
+        if (Sections.SelectedItem == ChangesTab)
+            _visit.Section = "Changes";
+        else if (Sections.SelectedItem == JournalTab)
+            _visit.Section = "Journal";
+        else
+            _visit.Section = "Overview";
         _visit.ListOffset = Scroller.Visibility == Visibility.Visible ? Scroller.VerticalOffset : _listOffset;
         _visit.DetailOffset = DetailScroller.VerticalOffset;
         _confirmation?.Hide();
@@ -205,21 +230,7 @@ public sealed partial class IdentityPage : Page, IDisposable
             { Mode: IdentityMode.Use } => "Uses existing experiences. New conversations do not enter this journal.",
             _ => "Adaptive Identity is off. You can still review retained entries.",
         };
-        WorkerState.Visibility = VisibilityFor(settings?.Worker is not null);
-        if (settings?.Worker is { } worker)
-        {
-            var state = worker.Status switch { "running" => "Running", "stale" => "Last heartbeat is overdue", _ => "Unavailable" };
-            var seen = worker.LastSeenAt is { } at ? $" · Last seen {at.ToLocalTime():g}" : string.Empty;
-            var pending = worker.OldestPendingAgeMs is { } age ? $" · Oldest pending reflection {Math.Max(0, age / 60000)} min" : string.Empty;
-            WorkerState.Text = $"Reflection worker · {state}{seen}{pending}";
-        }
-        VoiceSupport.Visibility = VisibilityFor(settings?.VoiceRoutes is not null);
-        if (settings?.VoiceRoutes is { } routes)
-        {
-            VoiceRoutes.Text = string.Join("\n\n", DescribeRoute("Managed calls", routes.Managed),
-                DescribeRoute("Realtime gateway", routes.Gateway), DescribeRoute("Direct provider calls", routes.Direct),
-                "Your identity mode and chat settings apply on every route. Fresh calls exclude adaptive identity.");
-        }
+        ShowRuntimeStatus(settings);
         ReflectButton.IsEnabled = settings?.Mode == IdentityMode.Learn && ViewModel.CanSelectMode(IdentityMode.Learn);
         OlderButton.Visibility = VisibilityFor(ViewModel.HasMore);
         JournalEmpty.Visibility = VisibilityFor(ViewModel.JournalLoaded && ViewModel.Entries.Count == 0);
@@ -232,6 +243,25 @@ public sealed partial class IdentityPage : Page, IDisposable
             : "No reflection has been recorded in this location.";
         OpenReflection.Visibility = VisibilityFor(ViewModel.LatestReflection is not null);
         _ready = true;
+    }
+
+    private void ShowRuntimeStatus(IdentitySettings? settings)
+    {
+        this.WorkerState.Visibility = VisibilityFor(settings?.Worker is not null);
+        if (settings?.Worker is { } worker)
+        {
+            var state = worker.Status switch { "running" => "Running", "stale" => "Last heartbeat is overdue", _ => "Unavailable" };
+            var seen = worker.LastSeenAt is { } at ? $" · Last seen {at.ToLocalTime():g}" : string.Empty;
+            var pending = worker.OldestPendingAgeMs is { } age ? $" · Oldest pending reflection {Math.Max(0, age / 60000)} min" : string.Empty;
+            this.WorkerState.Text = $"Reflection worker · {state}{seen}{pending}";
+        }
+        this.VoiceSupport.Visibility = VisibilityFor(settings?.VoiceRoutes is not null);
+        if (settings?.VoiceRoutes is { } routes)
+        {
+            this.VoiceRoutes.Text = string.Join("\n\n", DescribeRoute("Managed calls", routes.Managed),
+                DescribeRoute("Realtime gateway", routes.Gateway), DescribeRoute("Direct provider calls", routes.Direct),
+                "Your identity mode and chat settings apply on every route. Fresh calls exclude adaptive identity.");
+        }
     }
 
     private static Visibility VisibilityFor(bool value) => value ? Visibility.Visible : Visibility.Collapsed;

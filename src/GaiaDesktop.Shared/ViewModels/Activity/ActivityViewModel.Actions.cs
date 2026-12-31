@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.ViewModels.Activity;
 
 public sealed partial class ActivityViewModel
 {
+    private const string ReleaseAction = "release";
+
     private sealed record PendingRequest(string Id, int Revision, string Command, Guid RequestId);
 
     private PendingRequest? pending;
@@ -65,7 +67,7 @@ public sealed partial class ActivityViewModel
             return assignment.Status == "proposed" && (IsSingleReminder(assignment) || IsRelease(assignment));
 
         if (command == "start")
-            return assignment.Permission is not ("selected" or "release") && ActivityDraft.Permissions(Capabilities).Contains(assignment.Permission) &&
+            return assignment.Permission is not ("selected" or ReleaseAction) && ActivityDraft.Permissions(Capabilities).Contains(assignment.Permission) &&
                 assignment.Steps.All(s => EvidenceOnly(s) || assignment.Permission == "review" && AllowedChange(assignment, s));
 
         if (command != "approve")
@@ -74,12 +76,12 @@ public sealed partial class ActivityViewModel
         var next = assignment.Steps.FirstOrDefault(step => step.Status is not ("verified" or "confirmed"));
         return assignment.Status == "review" && next != null && AllowedChange(assignment, next) &&
             (assignment.Permission == "review" || IsSingleReminder(assignment) ||
-             assignment.Permission == "release" && ReleaseOperation.Find(next.Kind) != null);
+             assignment.Permission == ReleaseAction && ReleaseOperation.Find(next.Kind) != null);
     }
 
     private bool IsRelease(Assignment plan)
     {
-        if (plan is not { Permission: "release", Replaces: null } || Capabilities?.Releases != true)
+        if (plan is not { Permission: ReleaseAction, Replaces: null } || Capabilities?.Releases != true)
             return false;
 
         return plan.Steps.Any(s => ReleaseOperation.Find(s.Kind) != null) && plan.Steps.All(step =>
@@ -88,7 +90,7 @@ public sealed partial class ActivityViewModel
     }
 
     private static bool EvidenceOnly(DelegationStep step) =>
-        step.Kind is "pr" or "release" or "npm" or "artifact" or "consumer" or "checks" or "asset" or "lock"
+        step.Kind is "pr" or ReleaseAction or "npm" or "artifact" or "consumer" or "checks" or "asset" or "lock"
             or "provenance" or "patch" or "ready" or "merged" or "sync" or "published" or "dependency" or "build"
             or "workspace" or "appointment" or "wait" or "manual";
 
@@ -152,9 +154,7 @@ public sealed partial class ActivityViewModel
 
         var start = command == "start";
         var proposal = ReferenceEquals(reviewed, Proposal);
-        if (!(proposal || ReferenceEquals(reviewed, Selected?.Assignment)) ||
-            !reviewed.Actions.Contains(command) || ActivityDecision.For(command) == null ||
-            !Allows(reviewed, command) || start && reviewed.Status != "proposed")
+        if (!IsDecisionCurrent(reviewed, command, proposal, start))
         {
             Message = "This decision has changed. Refresh and review it again.";
             return Task.CompletedTask;
@@ -174,19 +174,31 @@ public sealed partial class ActivityViewModel
             if (proposal)
                 DiscardDraft();
 
-            Section = result.Status switch
-            {
-                "completed" when result.NeedsYou => ActivitySection.Now,
-                "completed" when result.NextCheckAt != null => ActivitySection.Monitoring,
-                "completed" or "stopped" or "failed" or "expired" => ActivitySection.History,
-                "monitoring" or "paused" => ActivitySection.Monitoring,
-                "waiting" when !result.NeedsYou => ActivitySection.Monitoring,
-                _ => ActivitySection.Now
-            };
+            Section = SectionForDecision(result);
 
             SelectAssignment(result, start ? null : id);
             await ReadAsync(token, result.SourceId);
         }, token, decision: true);
+    }
+
+    private bool IsDecisionCurrent(Assignment reviewed, string command, bool proposal, bool start)
+    {
+        return (proposal || ReferenceEquals(reviewed, Selected?.Assignment)) &&
+            reviewed.Actions.Contains(command) && ActivityDecision.For(command) != null &&
+            Allows(reviewed, command) && (!start || reviewed.Status == "proposed");
+    }
+
+    private static ActivitySection SectionForDecision(Assignment result)
+    {
+        return result.Status switch
+        {
+            "completed" when result.NeedsYou => ActivitySection.Now,
+            "completed" when result.NextCheckAt != null => ActivitySection.Monitoring,
+            "completed" or "stopped" or "failed" or "expired" => ActivitySection.History,
+            "monitoring" or "paused" => ActivitySection.Monitoring,
+            "waiting" when !result.NeedsYou => ActivitySection.Monitoring,
+            _ => ActivitySection.Now
+        };
     }
 
     public Task ShareAsync(Assignment selected, CancellationToken token)

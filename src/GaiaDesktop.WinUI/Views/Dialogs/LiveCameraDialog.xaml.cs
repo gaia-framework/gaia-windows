@@ -98,9 +98,15 @@ public sealed partial class LiveCameraDialog : ContentDialog
     {
         MicIcon.Glyph = Owner.MicrophoneMuted ? "\uEC54" : "\uE720";
         OutputIcon.Glyph = Owner.OutputMuted ? "\uE74F" : "\uE767";
-        Caption.Text = string.IsNullOrWhiteSpace(Owner.CaptionPreview)
-            ? Owner.MicrophoneMuted ? "Microphone muted" : "Listening"
-            : Owner.CaptionPreview;
+        if (string.IsNullOrWhiteSpace(Owner.CaptionPreview))
+        {
+            if (Owner.MicrophoneMuted)
+                Caption.Text = "Microphone muted";
+            else
+                Caption.Text = "Listening";
+        }
+        else
+            Caption.Text = Owner.CaptionPreview;
     }
 
     private void CaptionResized(object sender, SizeChangedEventArgs args) =>

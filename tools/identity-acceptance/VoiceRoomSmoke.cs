@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -86,7 +88,7 @@ internal sealed partial class IdentityPageSmoke
         await view.ExecuteScriptAsync("window.testRoom.stop()");
         await WaitForDeviceAsync(view, "evidence?.length > 0");
         var encoded = JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync("window.testRoom.evidence"));
-        var recording = Convert.FromBase64String(encoded!);
+        var recording = Convert.FromBase64String(Required(encoded));
         Require(recording.Length > 2000, "Missing LiveKit response audio.");
         var file = Path.Combine(DirectoryPath, File.Exists(Path.Combine(DirectoryPath, "reply.webm")) ? "clarified.webm" : "reply.webm");
         await File.WriteAllBytesAsync(file, recording);

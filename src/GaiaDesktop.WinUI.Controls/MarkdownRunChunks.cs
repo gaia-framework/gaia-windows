@@ -26,22 +26,11 @@ internal sealed class MarkdownRunChunks(CancellationToken cancellationToken)
                 merge = false;
             }
 
-            int count = text.Length - offset;
-            int remaining = MaxCharacters - _characters;
-            if (count > remaining)
+            int count = FittingPrefixLength(text[offset..]);
+            if (count == 0)
             {
-                count = FindBreak(text[offset..], remaining);
-                if (count == 0)
-                {
-                    if (_characters > 0)
-                    {
-                        EndChunk();
-                        continue;
-                    }
-
-                    // Keep a single unusually long grapheme intact.
-                    count = StringInfo.GetNextTextElementLength(text[offset..]);
-                }
+                EndChunk();
+                continue;
             }
 
             if (merge)
@@ -58,6 +47,19 @@ internal sealed class MarkdownRunChunks(CancellationToken cancellationToken)
             _characters += count;
             offset += count;
         }
+    }
+
+    private int FittingPrefixLength(ReadOnlySpan<char> text)
+    {
+        int remaining = MaxCharacters - _characters;
+        if (text.Length <= remaining)
+        {
+            return text.Length;
+        }
+
+        int count = FindBreak(text, remaining);
+        // An empty chunk must always consume at least one whole grapheme.
+        return count == 0 && _characters == 0 ? StringInfo.GetNextTextElementLength(text) : count;
     }
 
     public int EndChunk()

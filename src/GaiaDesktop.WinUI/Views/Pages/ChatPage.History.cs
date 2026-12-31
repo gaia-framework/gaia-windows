@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Windows.Foundation;
+using ChatMessage = Gaia.Sdk.Contracts.Models.Chat.ChatMessage;
 
 namespace GaiaDesktop.WinUI.Views.Pages;
 
@@ -209,87 +210,96 @@ public sealed partial class ChatPage
                 return;
 
             if (answer.ConversationSources?.Contains(source) != true)
-                ShowUnavailable();
+                ShowUnavailableSource(panel, dialog, answer, source);
             else
-                UpdateNavigation();
+                UpdateSourceNavigation(dialog, answer, source);
         }
 
-        void UpdateNavigation()
-        {
-            var multiple = answer.ConversationSources is { Length: > 1 };
-            dialog.SecondaryButtonText = multiple ? "Next source" : "";
-            dialog.IsSecondaryButtonEnabled = multiple;
-            dialog.Title = multiple && answer.ConversationSources is { } choices
-                ? $"{Array.IndexOf(choices, source) + 1} of {choices.Length} · {source.Title}"
-                : source.Title;
-        }
-
-        void ShowUnavailable()
-        {
-            panel.Children.Clear();
-            dialog.Title = "Source unavailable";
-            dialog.PrimaryButtonText = "";
-            var hasAlternative = answer.ConversationSources?.Any(choice => choice != source) == true;
-            dialog.IsSecondaryButtonEnabled = hasAlternative;
-            dialog.SecondaryButtonText = hasAlternative ? "Next source" : "";
-            panel.Children.Add(new TextBlock
-            {
-                Text = hasAlternative
-                    ? "This message couldn’t be loaded. You can still check the next source."
-                    : "This message couldn’t be loaded. Return to the answer to check the available sources.",
-                TextWrapping = TextWrapping.Wrap
-            });
-        }
-
-        async Task RenderAsync(bool expanded)
-        {
-            var selected = source;
-            dialog.IsPrimaryButtonEnabled = false;
-            dialog.IsSecondaryButtonEnabled = false;
-            panel.Children.Clear();
-            panel.Children.Add(new TextBlock { Text = "Loading source…" });
-
-            var page = await ChatViewModel.PreviewSourceAsync(answer, selected, expanded ? 50 : 5);
-            if (_sourceDialog != dialog || _conversationReleased || !IsLoaded || selected != source)
-                return;
-
-            if (page == null || answer.ConversationSources?.Contains(source) != true)
-            {
-                ShowUnavailable();
-                return;
-            }
-
-            panel.Children.Clear();
-            UpdateNavigation();
-            dialog.IsPrimaryButtonEnabled = !expanded;
-            dialog.PrimaryButtonText = expanded ? "" : "Show context";
-            var anchor = AddSourceMessages(panel, page.Messages, source, expanded);
-            if (anchor == null)
-            {
-                ShowUnavailable();
-                return;
-            }
-
-            scroll.UpdateLayout();
-            anchor.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
-        }
+        Task RenderAsync(bool expanded) => RenderSourceAsync(dialog, scroll, panel, answer, () => source, expanded);
     }
 
-    private static TextBlock? AddSourceMessages(StackPanel panel, IEnumerable<Gaia.Sdk.Contracts.Models.Chat.ChatMessage> messages,
-        ConversationSource source, bool expanded)
+    private static void UpdateSourceNavigation(ContentDialog dialog, ChatMessageViewModel answer, ConversationSource source)
+    {
+        var multiple = answer.ConversationSources is { Length: > 1 };
+        dialog.SecondaryButtonText = multiple ? "Next source" : "";
+        dialog.IsSecondaryButtonEnabled = multiple;
+        dialog.Title = multiple && answer.ConversationSources is { } choices
+            ? $"{Array.IndexOf(choices, source) + 1} of {choices.Length} · {source.Title}"
+            : source.Title;
+    }
+
+    private static void ShowUnavailableSource(StackPanel panel, ContentDialog dialog, ChatMessageViewModel answer, ConversationSource source)
+    {
+        panel.Children.Clear();
+        dialog.Title = "Source unavailable";
+        dialog.PrimaryButtonText = "";
+        var hasAlternative = answer.ConversationSources?.Any(choice => choice != source) == true;
+        dialog.IsSecondaryButtonEnabled = hasAlternative;
+        dialog.SecondaryButtonText = hasAlternative ? "Next source" : "";
+        panel.Children.Add(new TextBlock
+        {
+            Text = hasAlternative
+                ? "This message couldn’t be loaded. You can still check the next source."
+                : "This message couldn’t be loaded. Return to the answer to check the available sources.",
+            TextWrapping = TextWrapping.Wrap
+        });
+    }
+
+    private async Task RenderSourceAsync(ContentDialog dialog, ScrollViewer scroll, StackPanel panel,
+        ChatMessageViewModel answer, Func<ConversationSource> currentSource, bool expanded)
+    {
+        var source = currentSource();
+        dialog.IsPrimaryButtonEnabled = false;
+        dialog.IsSecondaryButtonEnabled = false;
+        panel.Children.Clear();
+        panel.Children.Add(new TextBlock { Text = "Loading source…" });
+
+        var page = await ChatViewModel.PreviewSourceAsync(answer, source, expanded ? 50 : 5);
+        if (_sourceDialog != dialog || _conversationReleased || !IsLoaded || source != currentSource())
+            return;
+
+        if (page == null || answer.ConversationSources?.Contains(source) != true)
+        {
+            ShowUnavailableSource(panel, dialog, answer, source);
+            return;
+        }
+
+        panel.Children.Clear();
+        UpdateSourceNavigation(dialog, answer, source);
+        dialog.IsPrimaryButtonEnabled = !expanded;
+        dialog.PrimaryButtonText = expanded ? "" : "Show context";
+        var anchor = AddSourceMessages(panel, page.Messages, source, expanded);
+        if (anchor == null)
+        {
+            ShowUnavailableSource(panel, dialog, answer, source);
+            return;
+        }
+
+        scroll.UpdateLayout();
+        anchor.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
+    }
+
+    private static List<ChatMessage> SourceMessages(IEnumerable<ChatMessage> messages, ConversationSource source, bool expanded)
     {
         var turn = messages.Where(message => message.Role is "user" or "assistant").ToList();
         var citation = turn.FindIndex(message => message.Id == source.MessageId);
         if (citation < 0)
-            return null;
+            return [];
+
+        if (expanded)
+            return turn;
 
         // A confirmation can be meaningless without the request it answered.
         var start = citation > 0 && turn[citation].Role == "assistant" && turn[citation - 1].Role == "user"
             ? citation - 1
             : citation;
-        var shown = expanded ? turn : turn.GetRange(start, citation - start + 1);
+        return turn.GetRange(start, citation - start + 1);
+    }
+
+    private static TextBlock? AddSourceMessages(StackPanel panel, IEnumerable<ChatMessage> messages, ConversationSource source, bool expanded)
+    {
         TextBlock? anchor = null;
-        foreach (var message in shown)
+        foreach (var message in SourceMessages(messages, source, expanded))
         {
             var cited = message.Id == source.MessageId;
             var label = message.Role == "user" ? "You" : "GAIA";

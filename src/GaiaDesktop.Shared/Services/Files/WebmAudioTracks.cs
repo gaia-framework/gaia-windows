@@ -65,16 +65,24 @@ public static class WebmAudioTracks
             if (!ReadElement(stream, end, out var field)) return false;
             if (field.Id == 0x83)
             {
-                int length = (int)(field.End - stream.Position);
-                if (audio || length is < 1 or > 8) return false;
-                long type = 0;
-                for (var i = 0; i < length; i++) type = (type << 8) | (byte)stream.ReadByte();
-                if (type != 2) return false;
+                if (audio || !ReadAudioType(stream, field.End)) return false;
                 audio = true;
             }
             stream.Position = field.End;
         }
         return audio;
+    }
+
+    private static bool ReadAudioType(Stream stream, long end)
+    {
+        int length = (int)(end - stream.Position);
+        if (length is < 1 or > 8) return false;
+
+        long type = 0;
+        for (var i = 0; i < length; i++)
+            type = (type << 8) | (byte)stream.ReadByte();
+
+        return type == 2;
     }
 
     private readonly record struct Element(long Id, long End);

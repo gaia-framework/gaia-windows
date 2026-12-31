@@ -41,64 +41,16 @@ internal static class MarkdownWidthCalculator
                 continue;
             }
 
-            double indent = Math.Clamp(block.QuoteDepth - 1, 0, 6) * 8 + (block.QuoteDepth > 0 ? 12 : 0);
-            if (block.ListLayout is { } list)
+            double indent = MeasureIndent(block, text, marker);
+            double content = block.Kind switch
             {
-                indent += 8;
-                for (int column = 0; column < list.MarkerSamples.Length; column++)
-                {
-                    double gutter = text.Measure(list.MarkerSamples[column], marker);
-                    if (column == list.MarkerSamples.Length - 1 && block.ListMarker is { } actual)
-                    {
-                        gutter = Math.Max(gutter, text.Measure(actual, marker));
-                    }
-                    indent += gutter + 3;
-                }
-            }
-
-            double content;
-            switch (block.Kind)
-            {
-                case MarkdownBlockKind.Code:
-                    content = 30 + text.Measure(block.Runs, code);
-                    if (block.CodeHeader is { } header)
-                    {
-                        // 2 DIP surface stroke, 18 DIP toolbar padding, 8 DIP spacing,
-                        // and the icon button (15 DIP glyph, 16 padding, 2 stroke).
-                        string language = string.IsNullOrWhiteSpace(header.Language) ? "Plain text" : header.Language;
-                        content = Math.Max(content, 28 + Math.Max(32, 18 + font.RoundUp(15 * font.Scale)) + text.Measure(language, label));
-                    }
-                    break;
-                case MarkdownBlockKind.Rule:
-                    content = RuleMinWidth;
-                    break;
-                case MarkdownBlockKind.TableRow when block is MarkdownTableRowBlock table:
-                    bands ??= [];
-                    if (!bands.TryGetValue(table.Band, out var sizes))
-                    {
-                        sizes = new double[table.Band.ColumnCount];
-                        bands.Add(table.Band, sizes);
-                    }
-                    var cellFace = block.IsHeader ? body with { Weight = 600 } : body;
-                    content = CellSpacing * (sizes.Length - 1);
-                    double available = Math.Max(0, maxWidth - indent);
-                    for (int i = 0; i < block.Cells.Count; i++)
-                    {
-                        if (sizes[i] < available)
-                        {
-                            double preferred = 2 * CellPadding + text.Measure(block.Cells[i].Runs, cellFace);
-                            sizes[i] = Math.Min(available, Math.Max(sizes[i], preferred));
-                        }
-                        content += sizes[i];
-                    }
-                    break;
-                case MarkdownBlockKind.Heading:
-                    content = text.Measure(block.Runs, new MarkdownTextWidth.Typeface(HeadingFontSize(block.HeadingLevel), 600));
-                    break;
-                default:
-                    content = text.Measure(block.Runs, body);
-                    break;
-            }
+                MarkdownBlockKind.Code => MeasureCode(block, text, font, code, label),
+                MarkdownBlockKind.Rule => RuleMinWidth,
+                MarkdownBlockKind.TableRow when block is MarkdownTableRowBlock table =>
+                    MeasureTableRow(table, text, body, Math.Max(0, maxWidth - indent), bands ??= []),
+                MarkdownBlockKind.Heading => text.Measure(block.Runs, new MarkdownTextWidth.Typeface(HeadingFontSize(block.HeadingLevel), 600)),
+                _ => text.Measure(block.Runs, body)
+            };
 
             width = Math.Min(maxWidth, Math.Max(width, indent + content));
         }
@@ -116,6 +68,70 @@ internal static class MarkdownWidthCalculator
         return new MarkdownIntrinsicWidth(width, columns);
     }
 
+    private static double MeasureIndent(MarkdownDisplayBlock block, MarkdownTextWidth text, MarkdownTextWidth.Typeface marker)
+    {
+        double indent = Math.Clamp(block.QuoteDepth - 1, 0, 6) * 8 + (block.QuoteDepth > 0 ? 12 : 0);
+        if (block.ListLayout is not { } list)
+        {
+            return indent;
+        }
+
+        indent += 8;
+        for (int column = 0; column < list.MarkerSamples.Length; column++)
+        {
+            double gutter = text.Measure(list.MarkerSamples[column], marker);
+            if (column == list.MarkerSamples.Length - 1 && block.ListMarker is { } actual)
+            {
+                gutter = Math.Max(gutter, text.Measure(actual, marker));
+            }
+
+            indent += gutter + 3;
+        }
+
+        return indent;
+    }
+
+    private static double MeasureCode(MarkdownDisplayBlock block, MarkdownTextWidth text, MarkdownWidthFont font,
+        MarkdownTextWidth.Typeface code, MarkdownTextWidth.Typeface label)
+    {
+        double content = 30 + text.Measure(block.Runs, code);
+        if (block.CodeHeader is not { } header)
+        {
+            return content;
+        }
+
+        // 2 DIP surface stroke, 18 DIP toolbar padding, 8 DIP spacing,
+        // and the icon button (15 DIP glyph, 16 padding, 2 stroke).
+        string language = string.IsNullOrWhiteSpace(header.Language) ? "Plain text" : header.Language;
+        double toolbar = 28 + Math.Max(32, 18 + font.RoundUp(15 * font.Scale)) + text.Measure(language, label);
+        return Math.Max(content, toolbar);
+    }
+
+    private static double MeasureTableRow(MarkdownTableRowBlock table, MarkdownTextWidth text, MarkdownTextWidth.Typeface body,
+        double available, Dictionary<MarkdownTableBand, double[]> bands)
+    {
+        if (!bands.TryGetValue(table.Band, out var sizes))
+        {
+            sizes = new double[table.Band.ColumnCount];
+            bands.Add(table.Band, sizes);
+        }
+
+        var cellFace = table.IsHeader ? body with { Weight = 600 } : body;
+        double content = CellSpacing * (sizes.Length - 1);
+        for (int i = 0; i < table.Cells.Count; i++)
+        {
+            if (sizes[i] < available)
+            {
+                double preferred = 2 * CellPadding + text.Measure(table.Cells[i].Runs, cellFace);
+                sizes[i] = Math.Min(available, Math.Max(sizes[i], preferred));
+            }
+
+            content += sizes[i];
+        }
+
+        return content;
+    }
+
     internal static double MeasurePlainText(ReadOnlyMemory<char> source, MarkdownWidthFont font, double maxWidth, CancellationToken token,
         MarkdownTextWidth? shared = null)
     {
@@ -127,17 +143,8 @@ internal static class MarkdownWidthCalculator
         while (!source.IsEmpty && width < maxWidth)
         {
             token.ThrowIfCancellationRequested();
-            // A wide completed word in a long open streaming line can establish
-            // the cap without copying and shaping the entire growing suffix.
-            if (double.IsFinite(maxWidth) && source.Length > 1024)
-            {
-                var prefix = source.Span[..1024];
-                if (prefix.IndexOfAny('\r', '\n') < 0 && prefix.LastIndexOfAny(' ', '\t') is > 0 and var boundary &&
-                    text.Measure(source[..boundary], face) >= maxWidth)
-                {
-                    return maxWidth;
-                }
-            }
+            if (PrefixReachesLimit(source, text, face, maxWidth))
+                return maxWidth;
 
             int end = source.Span.IndexOfAny('\r', '\n');
             if (end < 0)
@@ -150,5 +157,15 @@ internal static class MarkdownWidthCalculator
             source = source[(end + newlineLength)..];
         }
         return Math.Min(width, maxWidth);
+    }
+
+    private static bool PrefixReachesLimit(ReadOnlyMemory<char> source, MarkdownTextWidth text, MarkdownTextWidth.Typeface face, double maxWidth)
+    {
+        // A complete word can establish the cap before shaping the growing streaming suffix.
+        if (!double.IsFinite(maxWidth) || source.Length <= 1024) return false;
+
+        var prefix = source.Span[..1024];
+        return prefix.IndexOfAny('\r', '\n') < 0 && prefix.LastIndexOfAny(' ', '\t') is > 0 and var boundary
+            && text.Measure(source[..boundary], face) >= maxWidth;
     }
 }

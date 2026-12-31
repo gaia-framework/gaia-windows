@@ -102,6 +102,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.ApproveRunToolCallsResponse> ApproveRunToolCallsAsync(string runId, string approvalRequestId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ApproveRunToolCallsResponse>(() => RunsRequests.ApproveRunToolCalls(runId, approvalRequestId), cancellationToken: cancellationToken);
 
+    public Task<Wire.AssignTeamTaskResponse> AssignTeamTaskAsync(string runId, string key, Wire.AssignTeamTaskBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AssignTeamTaskResponse>(() => AgentTeamsRequests.AssignTeamTask(runId, key, JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
+
     public Task<HttpResponseMessage> AuthAuthorizeAppleAsync(string redirectUri, string? linkToken = null, string? clientId = null, CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => AuthenticationRequests.AuthAuthorizeApple(redirectUri, linkToken, clientId), useBearer: false, redirectStatus: 302, cancellationToken: cancellationToken);
 
@@ -264,6 +267,12 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.BeginMediaUploadResponse> BeginMediaUploadAsync(Wire.BeginMediaUploadBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.BeginMediaUploadResponse>(() => MediaRequests.BeginMediaUpload(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.CancelMailBriefingResponse> CancelMailBriefingAsync(string id, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.CancelMailBriefingResponse>(() => InsightsRequests.CancelMailBriefing(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.CancelMailFollowUpResponse> CancelMailFollowUpAsync(string id, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.CancelMailFollowUpResponse>(() => InsightsRequests.CancelMailFollowUp(id), cancellationToken: cancellationToken);
+
     public Task<Wire.CancelRunResponse> CancelRunAsync(string runId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CancelRunResponse>(() => RunsRequests.CancelRun(runId), cancellationToken: cancellationToken);
 
@@ -278,6 +287,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.CaptureRealtimeMediaSnapshotResponse> CaptureRealtimeMediaSnapshotAsync(string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CaptureRealtimeMediaSnapshotResponse>(() => RealtimeMediaRequests.CaptureRealtimeMediaSnapshot(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.CheckDeskDraftResponse> CheckDeskDraftAsync(string id, Dictionary<string, JsonElement> body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.CheckDeskDraftResponse>(() => IntegrationsRequests.CheckDeskDraft(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.CheckInEmbeddedDeviceResponse> CheckInEmbeddedDeviceAsync(Wire.CheckInEmbeddedDeviceBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CheckInEmbeddedDeviceResponse>(() => ConnectedDevicesRequests.CheckInEmbeddedDevice(JsonContent.Create(body, options: GaiaJson.Options)), useBearer: false, cancellationToken: cancellationToken);
@@ -426,6 +438,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CoreTaskDefinition> CreateTaskAsync(Wire.CreateTaskBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreTaskDefinition>(() => TasksRequests.CreateTask(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.AgentTeamPreset> CreateTeamPresetAsync(Wire.CreateTeamPresetBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeamPreset>(() => AgentTeamsRequests.CreateTeamPreset(JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
+
     public Task<Wire.CreateWatcherResponse> CreateWatcherAsync(Wire.CreateWatcherBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CreateWatcherResponse>(() => WatchersRequests.CreateWatcher(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
@@ -435,8 +450,14 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CreateWorkflowBindingResponse> CreateWorkflowBindingAsync(string id, Wire.CreateWorkflowBindingBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CreateWorkflowBindingResponse>(() => WorkflowsRequests.CreateWorkflowBinding(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.DeskItem> DecideDeskAsync(string id, Wire.DecideDeskBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.DeskItem>(() => IntegrationsRequests.DecideDesk(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<Wire.DecideRunCompanionResponse> DecideRunCompanionAsync(string runId, Wire.DecideRunCompanionBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.DecideRunCompanionResponse>(() => RunsRequests.DecideRunCompanion(runId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
+    public Task<Wire.AgentTeam> DecideTeamTaskAsync(string runId, string key, Wire.DecideTeamTaskBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeam>(() => AgentTeamsRequests.DecideTeamTask(runId, key, JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
 
     public Task<Wire.DecideToolOperationApprovalResponse> DecideToolOperationApprovalAsync(string id, Wire.DecideToolOperationApprovalBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.DecideToolOperationApprovalResponse>(() => WorkflowsRequests.DecideToolOperationApproval(id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
@@ -486,6 +507,9 @@ public sealed partial class GaiaProtocolClient
     public Task DeleteTaskAsync(string taskId, CancellationToken cancellationToken = default) =>
         SendEmptyAsync(() => TasksRequests.DeleteTask(taskId), cancellationToken: cancellationToken);
 
+    public Task DeleteTeamPresetAsync(string id, string idempotencyKey, long expectedRevision, CancellationToken cancellationToken = default) =>
+        SendEmptyAsync(() => AgentTeamsRequests.DeleteTeamPreset(id, idempotencyKey, expectedRevision), cancellationToken: cancellationToken);
+
     public Task DeleteWatcherAsync(string id, CancellationToken cancellationToken = default) =>
         SendEmptyAsync(() => WatchersRequests.DeleteWatcher(id), cancellationToken: cancellationToken);
 
@@ -498,6 +522,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CoreLocalAgentSession> DisconnectLocalAgentSessionAsync(string sessionId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreLocalAgentSession>(() => LocalAgentSessionsRequests.DisconnectLocalAgentSession(sessionId), cancellationToken: cancellationToken);
 
+    public Task<HttpResponseMessage> DownloadDeskDocumentAsync(string id, CancellationToken cancellationToken = default) =>
+        SendResponseAsync(() => IntegrationsRequests.DownloadDeskDocument(id), cancellationToken: cancellationToken);
+
     public Task<HttpResponseMessage> DownloadKnowledgeDocumentAsync(string id, CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => EmbeddingsRequests.DownloadKnowledgeDocument(id), cancellationToken: cancellationToken);
 
@@ -506,6 +533,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<HttpResponseMessage> DownloadMediaImageAsync(string id, CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => MediaRequests.DownloadMediaImage(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.AgentTeam> EditAgentTeamAsync(string runId, Wire.EditAgentTeamBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeam>(() => AgentTeamsRequests.EditAgentTeam(runId, JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
 
     public Task<Wire.AdaptiveJournalEntry> EditAssistantIdentityEntryAsync(string assistantId, string id, Wire.EditAssistantIdentityEntryBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.AdaptiveJournalEntry>(() => AdaptiveIdentityRequests.EditAssistantIdentityEntry(assistantId, id, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
@@ -540,6 +570,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.CoreSharedExecutionBudgetOutput> ExtendRunSharedBudgetAsync(string runId, Wire.ExtendRunSharedBudgetBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreSharedExecutionBudgetOutput>(() => RunsRequests.ExtendRunSharedBudget(runId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.FollowMailResponse> FollowMailAsync(Wire.FollowMailBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.FollowMailResponse>(() => InsightsRequests.FollowMail(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task ForgetAssistantIdentityEntryAsync(string assistantId, string id, long? revision = null, CancellationToken cancellationToken = default) =>
         SendEmptyAsync(() => AdaptiveIdentityRequests.ForgetAssistantIdentityEntry(assistantId, id, revision), cancellationToken: cancellationToken);
 
@@ -567,6 +600,12 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.GetActivitySummaryResponse> GetActivitySummaryAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetActivitySummaryResponse>(() => ActivityRequests.GetActivitySummary(), cancellationToken: cancellationToken);
+
+    public Task<Wire.AgentTeam> GetAgentTeamAsync(string runId, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeam>(() => AgentTeamsRequests.GetAgentTeam(runId), cancellationToken: cancellationToken);
+
+    public Task<Wire.GetAgentTeamsResponse> GetAgentTeamsAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetAgentTeamsResponse>(() => AgentTeamsRequests.GetAgentTeams(), cancellationToken: cancellationToken);
 
     public Task<HttpResponseMessage> GetApiReferenceAsync(CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => APIReferenceRequests.GetApiReference(), useBearer: false, cancellationToken: cancellationToken);
@@ -610,6 +649,12 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.GetDelegationCapabilitiesResponse> GetDelegationCapabilitiesAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetDelegationCapabilitiesResponse>(() => ActivityRequests.GetDelegationCapabilities(), cancellationToken: cancellationToken);
 
+    public Task<Wire.DeskItem> GetDeskItemAsync(string id, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.DeskItem>(() => IntegrationsRequests.GetDeskItem(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.GetDeskMessageLinkResponse> GetDeskMessageLinkAsync(Wire.GetDeskMessageLinkBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetDeskMessageLinkResponse>(() => IntegrationsRequests.GetDeskMessageLink(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<Wire.GetFreshChatDefaultResponse> GetFreshChatDefaultAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetFreshChatDefaultResponse>(() => MemoriesRequests.GetFreshChatDefault(), cancellationToken: cancellationToken);
 
@@ -648,6 +693,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.GetInsightStatusResponse> GetInsightStatusAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetInsightStatusResponse>(() => InsightsRequests.GetInsightStatus(), cancellationToken: cancellationToken);
+
+    public Task<Wire.GetInteractiveStateResponse> GetInteractiveStateAsync(string conversationId, string messageId, string invocationId, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetInteractiveStateResponse>(() => ConversationsRequests.GetInteractiveState(conversationId, messageId, invocationId), cancellationToken: cancellationToken);
 
     public Task<Wire.CoreLocalAgentSession> GetLocalAgentSessionAsync(string sessionId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreLocalAgentSession>(() => LocalAgentSessionsRequests.GetLocalAgentSession(sessionId), cancellationToken: cancellationToken);
@@ -723,6 +771,12 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.CoreTaskExecution> GetTaskExecutionAsync(string taskId, string executionId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.CoreTaskExecution>(() => TasksRequests.GetTaskExecution(taskId, executionId), cancellationToken: cancellationToken);
+
+    public Task<Wire.GetTeamEventsResponse> GetTeamEventsAsync(string runId, long? after = null, long? limit = null, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.GetTeamEventsResponse>(() => AgentTeamsRequests.GetTeamEvents(runId, after, limit), cancellationToken: cancellationToken);
+
+    public Task<Wire.AgentTeamTask> GetTeamTaskAsync(string runId, string key, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeamTask>(() => AgentTeamsRequests.GetTeamTask(runId, key), cancellationToken: cancellationToken);
 
     public Task<Wire.GetToolOperationApprovalResponse> GetToolOperationApprovalAsync(string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.GetToolOperationApprovalResponse>(() => WorkflowsRequests.GetToolOperationApproval(id), cancellationToken: cancellationToken);
@@ -928,6 +982,9 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.ListDelegationAppointmentsResponse> ListDelegationAppointmentsAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListDelegationAppointmentsResponse>(() => ActivityRequests.ListDelegationAppointments(), cancellationToken: cancellationToken);
 
+    public Task<Wire.ListDeskResponse> ListDeskAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ListDeskResponse>(() => IntegrationsRequests.ListDesk(), cancellationToken: cancellationToken);
+
     public Task<Wire.ListDeviceAuditResponse> ListDeviceAuditAsync(string deviceId, long? limit = null, long? offset = null, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListDeviceAuditResponse>(() => ConnectedDevicesRequests.ListDeviceAudit(deviceId, limit, offset), cancellationToken: cancellationToken);
 
@@ -981,6 +1038,12 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.ListLocalAgentSessionsResponse> ListLocalAgentSessionsAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListLocalAgentSessionsResponse>(() => LocalAgentSessionsRequests.ListLocalAgentSessions(), cancellationToken: cancellationToken);
+
+    public Task<Wire.ListMailBriefingsResponse> ListMailBriefingsAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ListMailBriefingsResponse>(() => InsightsRequests.ListMailBriefings(), cancellationToken: cancellationToken);
+
+    public Task<Wire.ListMailFollowUpsResponse> ListMailFollowUpsAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ListMailFollowUpsResponse>(() => InsightsRequests.ListMailFollowUps(), cancellationToken: cancellationToken);
 
     public Task<Wire.ListMediaResponse> ListMediaAsync(string? cursor = null, double? limit = null, string? type = null, string? origin = null, string? query = null, string? sort = null, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListMediaResponse>(() => MediaRequests.ListMedia(cursor, limit, type, origin, query, sort), cancellationToken: cancellationToken);
@@ -1051,8 +1114,12 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.ListVoiceModelsResponse> ListVoiceModelsAsync(CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListVoiceModelsResponse>(() => VoiceSessionsRequests.ListVoiceModels(), cancellationToken: cancellationToken);
 
+    public Task<Wire.ListVoiceSessionsResponse> ListVoiceSessionsAsync(string conversationId, string? pendingOnly = null, string? before = null, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ListVoiceSessionsResponse>(() => VoiceSessionsRequests.ListVoiceSessions(conversationId, pendingOnly, before), cancellationToken: cancellationToken);
+
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public Task<Wire.ListVoiceSessionsResponse> ListVoiceSessionsAsync(string conversationId, string? before = null, CancellationToken cancellationToken = default) =>
-        ReadAsync<Wire.ListVoiceSessionsResponse>(() => VoiceSessionsRequests.ListVoiceSessions(conversationId, before), cancellationToken: cancellationToken);
+        ListVoiceSessionsAsync(conversationId, pendingOnly: null, before: before, cancellationToken: cancellationToken);
 
     public Task<Wire.ListWatcherChecksResponse> ListWatcherChecksAsync(string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ListWatcherChecksResponse>(() => WatchersRequests.ListWatcherChecks(id), cancellationToken: cancellationToken);
@@ -1213,11 +1280,23 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.OrganizeMemoriesResponse> OrganizeMemoriesAsync(Wire.OrganizeMemoriesBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.OrganizeMemoriesResponse>(() => MemoriesRequests.OrganizeMemories(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
+    public Task<Wire.PageConversationMessagesResponse> PageConversationMessagesAsync(string conversationId, long? limit = null, string? before = null, string? after = null, string? aroundMessageId = null, string? sourceConversationId = null, string? answerMessageId = null, string? includeIntermediate = null, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.PageConversationMessagesResponse>(() => ConversationsRequests.PageConversationMessages(conversationId, limit, before, after, aroundMessageId, sourceConversationId, answerMessageId, includeIntermediate), cancellationToken: cancellationToken);
+
     public Task PauseTaskAsync(string taskId, CancellationToken cancellationToken = default) =>
         SendEmptyAsync(() => TasksRequests.PauseTask(taskId), cancellationToken: cancellationToken);
 
     public Task<Wire.PauseWatcherResponse> PauseWatcherAsync(string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.PauseWatcherResponse>(() => WatchersRequests.PauseWatcher(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.AgentTeam> PlanAgentTeamAsync(string runId, Wire.PlanAgentTeamBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeam>(() => AgentTeamsRequests.PlanAgentTeam(runId, JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
+
+    public Task<Wire.PollCodeBrowserBridgeResponse> PollCodeBrowserBridgeAsync(Wire.PollCodeBrowserBridgeBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.PollCodeBrowserBridgeResponse>(() => GAIACodeRequests.PollCodeBrowserBridge(JsonContent.Create(body, options: GaiaJson.Options)), useBearer: false, cancellationToken: cancellationToken);
+
+    public Task<Wire.DeskItem> PrepareDeskAsync(Wire.PrepareDeskBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.DeskItem>(() => IntegrationsRequests.PrepareDesk(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.PreviewAssistantIdentityForgetResponse> PreviewAssistantIdentityForgetAsync(string assistantId, string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.PreviewAssistantIdentityForgetResponse>(() => AdaptiveIdentityRequests.PreviewAssistantIdentityForget(assistantId, id), cancellationToken: cancellationToken);
@@ -1242,6 +1321,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.PublishWorkflowResponse> PublishWorkflowAsync(string id, Wire.PublishWorkflowBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.PublishWorkflowResponse>(() => WorkflowsRequests.PublishWorkflow(id, JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
+
+    public Task<Wire.PutInteractiveStateResponse> PutInteractiveStateAsync(string conversationId, string messageId, string invocationId, Wire.PutInteractiveStateBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.PutInteractiveStateResponse>(() => ConversationsRequests.PutInteractiveState(conversationId, messageId, invocationId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task PutMediaUploadPartAsync(string uploadId, string index, Func<HttpContent> createContent, CancellationToken cancellationToken = default) =>
         SendEmptyAsync(() => MediaRequests.PutMediaUploadPart(uploadId, index, createContent()), cancellationToken: cancellationToken);
@@ -1281,6 +1363,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.Media> RemoveMediaFromLibraryAsync(string id, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.Media>(() => MediaRequests.RemoveMediaFromLibrary(id), cancellationToken: cancellationToken);
+
+    public Task<Wire.AgentTeamPreset> ReplaceTeamPresetAsync(string id, Wire.ReplaceTeamPresetBody body, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.AgentTeamPreset>(() => AgentTeamsRequests.ReplaceTeamPreset(id, JsonContent.Create(body, options: GaiaJson.Options), idempotencyKey), cancellationToken: cancellationToken);
 
     public Task<Wire.ReplaceWorkflowDraftResponse> ReplaceWorkflowDraftAsync(string id, Wire.ReplaceWorkflowDraftBody body, string ifMatch, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ReplaceWorkflowDraftResponse>(() => WorkflowsRequests.ReplaceWorkflowDraft(id, JsonContent.Create(body, options: GaiaJson.Options), ifMatch), cancellationToken: cancellationToken);
@@ -1342,6 +1427,12 @@ public sealed partial class GaiaProtocolClient
     public Task<Wire.ConnectedDeviceCredentialRotation> RotateOwnedDeviceCredentialAsync(string deviceId, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.ConnectedDeviceCredentialRotation>(() => ConnectedDevicesRequests.RotateOwnedDeviceCredential(deviceId), cancellationToken: cancellationToken);
 
+    public Task<Wire.ScheduleMailBriefingResponse> ScheduleMailBriefingAsync(Wire.ScheduleMailBriefingBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.ScheduleMailBriefingResponse>(() => InsightsRequests.ScheduleMailBriefing(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
+    public Task<Wire.SearchDeskResponse> SearchDeskAsync(Wire.SearchDeskBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.SearchDeskResponse>(() => IntegrationsRequests.SearchDesk(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
     public Task<List<Wire.SearchEmbeddingsResponseItem>> SearchEmbeddingsAsync(Wire.SearchEmbeddingsBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<List<Wire.SearchEmbeddingsResponseItem>>(() => EmbeddingsRequests.SearchEmbeddings(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
@@ -1350,6 +1441,9 @@ public sealed partial class GaiaProtocolClient
 
     public Task<Wire.SetAssistantIdentityResponse> SetAssistantIdentityAsync(string assistantId, Wire.SetAssistantIdentityBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.SetAssistantIdentityResponse>(() => AdaptiveIdentityRequests.SetAssistantIdentity(assistantId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
+
+    public Task<Wire.CoreConversation> SetConversationPinAsync(string conversationId, Wire.SetConversationPinBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.CoreConversation>(() => ConversationsRequests.SetConversationPin(conversationId, JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
 
     public Task<Wire.SetDelegationPolicyResponse> SetDelegationPolicyAsync(Wire.SetDelegationPolicyBody body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.SetDelegationPolicyResponse>(() => ActivityRequests.SetDelegationPolicy(JsonContent.Create(body, options: GaiaJson.Options)), cancellationToken: cancellationToken);
@@ -1561,6 +1655,10 @@ public sealed partial class GaiaProtocolClient
     public Task<HttpResponseMessage> WebhooksReceiveGithubAsync(Wire.WebhooksReceiveGithubBody body, string xGithubEvent, string xGithubDelivery, CancellationToken cancellationToken = default) =>
         SendResponseAsync(() => WebhooksRequests.WebhooksReceiveGithub(JsonContent.Create(body, options: GaiaJson.Options), xGithubEvent, xGithubDelivery), useBearer: false, cancellationToken: cancellationToken);
 
+    public Task<Wire.WorkspacesAuthorizeIsolatedCloneResponse> WorkspacesAuthorizeIsolatedCloneAsync(Wire.WorkspacesAuthorizeIsolatedCloneBody body, CancellationToken cancellationToken = default) =>
+        ReadAsync<Wire.WorkspacesAuthorizeIsolatedCloneResponse>(() => WorkspacesRequests.WorkspacesAuthorizeIsolatedClone(JsonContent.Create(body, options: GaiaJson.Options)), useBearer: false, cancellationToken: cancellationToken);
+
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public Task<Wire.WorkspacesAuthorizeIsolatedCloneResponse> WorkspacesAuthorizeIsolatedCloneAsync(Dictionary<string, JsonElement> body, CancellationToken cancellationToken = default) =>
         ReadAsync<Wire.WorkspacesAuthorizeIsolatedCloneResponse>(() => WorkspacesRequests.WorkspacesAuthorizeIsolatedClone(JsonContent.Create(body, options: GaiaJson.Options)), useBearer: false, cancellationToken: cancellationToken);
 

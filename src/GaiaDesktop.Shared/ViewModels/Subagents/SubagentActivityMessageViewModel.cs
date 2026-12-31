@@ -34,7 +34,12 @@ public sealed class SubagentActivityMessageViewModel : ChatMessageViewModel
     public void UpdateParent(string? title, string status, DateTimeOffset? delegatedAt)
     {
         var text = string.Join(" ", (title ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        _parentTitle = text.Length > 100 ? text[..100] + "…" : text.Length > 0 ? text : $"Parent task {ParentRunId[..Math.Min(8, ParentRunId.Length)]}";
+        if (text.Length > 100)
+            _parentTitle = text[..100] + "…";
+        else if (text.Length > 0)
+            _parentTitle = text;
+        else
+            _parentTitle = $"Parent task {ParentRunId[..Math.Min(8, ParentRunId.Length)]}";
         _parentStatus = status;
         _delegatedAt = delegatedAt;
         OnPropertyChanged(nameof(ParentTitle));

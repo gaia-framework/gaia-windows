@@ -272,6 +272,52 @@ public partial class ChatPageViewModel
         var reset = request.Before == null && request.After == null;
         var incoming = page.Messages.DistinctBy(m => m.Id).ToDictionary(m => m.Id);
         var next = new Slice(incoming.Keys.ToArray(), page.OlderCursor, page.NewerCursor, page.AtLatest, page.LatestMessageSequence);
+        InsertHistorySlice(request, reset, next);
+
+        var active = first ? null : Messages.ElementAtOrDefault(newMessageIndex);
+        var existing = HistoryRowsById(first);
+        var visible = new List<ChatMessageViewModel>();
+        var included = new HashSet<string>();
+        foreach (var key in _slices.SelectMany(slice => slice.Ids))
+        {
+            if (!included.Add(key))
+                continue;
+
+            if (existing.TryGetValue(key, out var row) && (!incoming.ContainsKey(key) || IsProtectedHistoryRow(row)))
+                visible.Add(row);
+            else if (incoming.TryGetValue(key, out var message))
+                visible.Add(BuildHistoryRow(message));
+        }
+
+        if (!first)
+        {
+            // Retain command identities, captured audio and in-flight local placeholders.
+            foreach (var row in Messages.Where(row => !included.Contains(row.Id) && IsProtectedHistoryRow(row)))
+            {
+                visible.Add(row);
+            }
+        }
+
+        Messages = new(visible);
+        if (active != null)
+            newMessageIndex = visible.IndexOf(active);
+        _newMessages = HasUnloadedMessages();
+        NotifyHistory();
+    }
+
+    private Dictionary<string, ChatMessageViewModel> HistoryRowsById(bool first)
+    {
+        return first ? [] : Messages.Where(row => !string.IsNullOrEmpty(row.Id)).DistinctBy(row => row.Id)
+            .ToDictionary(row => row.Id);
+    }
+
+    private bool IsProtectedHistoryRow(ChatMessageViewModel row) => row.IsTransientRunMessage || row.IsStreamingText || row.IsAwaitingResponse ||
+        row is ToolApprovalMessageViewModel || row.Content.Any(item => item.HasPendingApprovalPending) ||
+        (row == _activeRunAssistantMessage && HasActiveRun) ||
+        (HasActiveRun && row.IsUser && row.Id.Length == 0) || (IsRealtimeCallActive && liveMessagePositions.ContainsKey(row.Id));
+
+    private void InsertHistorySlice(MessagePageRequest request, bool reset, Slice next)
+    {
         if (reset)
         {
             _slices.Clear();
@@ -283,43 +329,6 @@ public partial class ChatPageViewModel
         _slices.Insert(older ? 0 : _slices.Count, next);
         if (_slices.Count > 4)
             _slices.RemoveAt(older ? _slices.Count - 1 : 0);
-
-        var active = first ? null : Messages.ElementAtOrDefault(newMessageIndex);
-        var existing = first ? [] : Messages.Where(row => !string.IsNullOrEmpty(row.Id)).DistinctBy(row => row.Id)
-            .ToDictionary(row => row.Id);
-        var visible = new List<ChatMessageViewModel>();
-        var included = new HashSet<string>();
-        foreach (var key in _slices.SelectMany(slice => slice.Ids))
-        {
-            if (!included.Add(key))
-                continue;
-
-            if (existing.TryGetValue(key, out var row) && (!incoming.ContainsKey(key) || Protected(row)))
-                visible.Add(row);
-            else if (incoming.TryGetValue(key, out var message))
-                visible.Add(BuildHistoryRow(message));
-        }
-
-        if (!first)
-        {
-            // Retain command identities, captured audio and in-flight local placeholders.
-            foreach (var row in Messages)
-            {
-                if (!included.Contains(row.Id) && Protected(row))
-                    visible.Add(row);
-            }
-        }
-
-        Messages = new(visible);
-        if (active != null)
-            newMessageIndex = visible.IndexOf(active);
-        _newMessages = HasUnloadedMessages();
-        NotifyHistory();
-
-        bool Protected(ChatMessageViewModel row) => row.IsTransientRunMessage || row.IsStreamingText || row.IsAwaitingResponse ||
-            row is ToolApprovalMessageViewModel || row.Content.Any(item => item.HasPendingApprovalPending) ||
-            (row == _activeRunAssistantMessage && HasActiveRun) ||
-            (HasActiveRun && row.IsUser && row.Id.Length == 0) || (IsRealtimeCallActive && liveMessagePositions.ContainsKey(row.Id));
     }
 
     public Task ObserveVisibleMessageAsync(ChatMessageViewModel row)

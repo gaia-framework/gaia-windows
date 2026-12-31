@@ -40,6 +40,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
     public sealed partial class ChatPage : Page
     {
+        private const string ImageType = "image";
+
         private async void OpenDesk(object sender, RoutedEventArgs args)
             => await GaiaDesktop.WinUI.Views.Dialogs.DeskDialog.ShowDeskAsync(this,
                 (sender as FrameworkElement)?.Tag as string);
@@ -91,59 +93,77 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var openTeam = activity?.Team != null || (activity == null && parents.Count > 0);
             var conversation = ChatViewModel.CurrentConversation.Id;
 
-            async Task<bool> ShowWorkersAsync(string? assignmentId)
-            {
-                if (ChatViewModel.ConversationSubagents.Count == 0) return false;
-                var dialog = new Dialogs.SubagentDetailsDialog(ChatViewModel.ConversationSubagents,
-                    (DataTemplateSelector)Resources["ChatMessageTemplateSelector"], conversationOverview: true,
-                    inspectionParentRunId: parentId, focusedWorkerIds: focus, teamInspection: openTeam, initialAssignment: assignmentId)
-                { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-                RoutedEventHandler closeOnUnload = (_, _) => dialog.Hide();
-                Unloaded += closeOnUnload;
-                try { return await dialog.ShowAsync() == ContentDialogResult.Primary; }
-                finally
-                {
-                    Unloaded -= closeOnUnload;
-                    dialog.EndInspection();
-                }
-            }
-
             if (!openTeam)
             {
-                await ShowWorkersAsync(null);
+                await ShowWorkersAsync(parentId, focus, openTeam, null);
                 return;
             }
 
             using var team = new Dialogs.AgentTeamDialog(parents, parentId, ChatViewModel.ConversationSubagents,
                 canInspectRuns: ChatViewModel.Inspector is { Valid: true })
             { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
-            RoutedEventHandler closeTeam = (_, _) => team.Hide();
-            void CheckParent(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+            while (HasCurrentTeam(conversation))
             {
-                if (conversation != ChatViewModel.CurrentConversation.Id || ChatViewModel.SubagentTaskGroups.Count == 0) team.Hide();
-            }
-            while (IsLoaded && conversation == ChatViewModel.CurrentConversation.Id && ChatViewModel.SubagentTaskGroups.Count > 0)
-            {
-                Unloaded += closeTeam;
-                ChatViewModel.SubagentTaskGroups.CollectionChanged += CheckParent;
-                try { await team.ShowAsync(); }
-                finally
-                {
-                    Unloaded -= closeTeam;
-                    ChatViewModel.SubagentTaskGroups.CollectionChanged -= CheckParent;
-                }
+                await ShowTeamAsync(team, conversation);
                 if (!IsLoaded || conversation != ChatViewModel.CurrentConversation.Id) return;
                 if (team.InspectionId is { } inspectionId && ChatViewModel.Inspector is { Valid: true } inspector)
                 {
                     await inspector.OpenAsync(inspectionId);
                     return;
                 }
-                if (team.WorkerId == null || !ChatViewModel.ConversationSubagents.Any(item => item.Id == team.WorkerId)) return;
+                if (FindConversationWorker(team.WorkerId) is not { } workerId) return;
                 parentId = team.ParentRunId;
-                focus = [team.WorkerId];
-                if (!await ShowWorkersAsync(team.ChildRunId)) return;
+                focus = [workerId];
+                if (!await ShowWorkersAsync(parentId, focus, openTeam, team.ChildRunId)) return;
             }
         }
+
+        private async Task ShowTeamAsync(Dialogs.AgentTeamDialog team, string? conversation)
+        {
+            RoutedEventHandler closeTeam = (_, _) => team.Hide();
+            void CheckParent(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+            {
+                if (conversation != ChatViewModel.CurrentConversation.Id || ChatViewModel.SubagentTaskGroups.Count == 0) team.Hide();
+            }
+
+            Unloaded += closeTeam;
+            ChatViewModel.SubagentTaskGroups.CollectionChanged += CheckParent;
+            try
+            {
+                await team.ShowAsync();
+            }
+            finally
+            {
+                Unloaded -= closeTeam;
+                ChatViewModel.SubagentTaskGroups.CollectionChanged -= CheckParent;
+            }
+        }
+
+        private async Task<bool> ShowWorkersAsync(string? parentId, HashSet<string>? focus, bool openTeam, string? assignmentId)
+        {
+            if (ChatViewModel.ConversationSubagents.Count == 0) return false;
+            var dialog = new Dialogs.SubagentDetailsDialog(ChatViewModel.ConversationSubagents,
+                (DataTemplateSelector)Resources["ChatMessageTemplateSelector"], conversationOverview: true,
+                inspectionParentRunId: parentId, focusedWorkerIds: focus, teamInspection: openTeam, initialAssignment: assignmentId)
+            { XamlRoot = XamlRoot, RequestedTheme = ActualTheme };
+            RoutedEventHandler closeOnUnload = (_, _) => dialog.Hide();
+            Unloaded += closeOnUnload;
+            try
+            {
+                return await dialog.ShowAsync() == ContentDialogResult.Primary;
+            }
+            finally
+            {
+                Unloaded -= closeOnUnload;
+                dialog.EndInspection();
+            }
+        }
+
+        private bool HasCurrentTeam(string? conversation) =>
+            IsLoaded && conversation == ChatViewModel.CurrentConversation.Id && ChatViewModel.SubagentTaskGroups.Count > 0;
+
+        private string? FindConversationWorker(string? workerId) =>
+            ChatViewModel.ConversationSubagents.FirstOrDefault(item => item.Id == workerId)?.Id;
 
         private void InteractiveLoaded(object sender, RoutedEventArgs e)
         {
@@ -171,7 +191,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         public ChatPage()
         {
             this.InitializeComponent();
-            
+
             this.DataContext =
                 App.Current.ServiceHost.Services.GetRequiredService<ChatPageViewModel>();
             _userSessionService = App.Current.ServiceHost.Services.GetRequiredService<IUserSessionService>();
@@ -189,6 +209,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void RunStatusPageLoaded(object sender, RoutedEventArgs args)
         {
+            UpdateCodingBar();
             _runStatusWindow = App.MainWindow?.AppWindow;
             if (App.MainWindow != null)
                 App.MainWindow.Activated += ActivationChanged;
@@ -247,6 +268,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             if (_conversationReleased) return;
             _conversationReleased = true;
+            CodingBar.Close();
             EndHistoryView();
             if (Companion.Detach(ChatViewModel))
             {
@@ -268,9 +290,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private async void ChatImageDeliveryFailed(object sender, ExceptionRoutedEventArgs e)
         {
-            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: "image" } item })
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: ImageType } item } element)
             {
-                await RetryMediaDeliveryAsync((FrameworkElement)sender, item);
+                await RetryMediaDeliveryAsync(element, item);
             }
         }
 
@@ -285,7 +307,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void ChatImageDeliveryOpened(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: "image" } item })
+            if (sender is FrameworkElement { IsLoaded: true, DataContext: MessageContentItem { Type: ImageType } item })
             {
                 FindLoadingIndicator(sender)?.Complete();
                 ChatViewModel.MarkMediaDeliverySucceeded(item);
@@ -432,22 +454,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
             Common.Behaviors.DialogViewportBehavior.SetContentWidth(dialog, 440);
             Common.Behaviors.DialogViewportBehavior.SetContentHeight(dialog, 420);
             string? cursor = null;
-            async System.Threading.Tasks.Task LoadPage()
+            var pickerToken = lifetime.Token;
+            async Task LoadPage()
             {
-                more.IsEnabled = false;
-                try
-                {
-                    var page = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Media.IMediaService>()
-                        .ListAsync(new() { Type = "image", Cursor = cursor, Limit = 100 }, lifetime.Token);
-                    if (lifetime.IsCancellationRequested) return;
-                    foreach (var image in page.Items) images.Add(image);
-                    cursor = page.NextCursor;
-                    more.Visibility = cursor == null ? Visibility.Collapsed : Visibility.Visible;
-                    status.Text = images.Count == 0 ? "No saved images." : "";
-                }
-                catch (Exception) { if (!lifetime.IsCancellationRequested) status.Text = "Could not load saved images."; }
-                finally { more.IsEnabled = true; }
+                if (!pickerToken.IsCancellationRequested)
+                    cursor = await LoadSavedImagesAsync(images, more, status, cursor, pickerToken);
             }
+
             picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedItems.Count > 0;
             dialog.Opened += async (_, _) => await LoadPage();
             more.Click += async (_, _) => await LoadPage();
@@ -466,8 +479,34 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             if (!IsLoaded || result != ContentDialogResult.Primary) return;
             foreach (var image in picker.SelectedItems.OfType<Gaia.Sdk.Contracts.Dto.Media.MediaDto>())
-                ImageUseForEdit(sender, new MessageContentItem { Type = "image", MediaId = image.Id, FileName = image.FileName,
+                ImageUseForEdit(sender, new MessageContentItem { Type = ImageType, MediaId = image.Id, FileName = image.FileName,
                     MimeType = image.MimeType, FileSize = image.FileSize });
+        }
+
+        private static async Task<string?> LoadSavedImagesAsync(ObservableCollection<Gaia.Sdk.Contracts.Dto.Media.MediaDto> images,
+            Button more, TextBlock status, string? cursor, System.Threading.CancellationToken token)
+        {
+            more.IsEnabled = false;
+            try
+            {
+                var page = await App.Current.ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Services.Media.IMediaService>()
+                    .ListAsync(new() { Type = ImageType, Cursor = cursor, Limit = 100 }, token);
+                if (token.IsCancellationRequested) return cursor;
+                foreach (var image in page.Items) images.Add(image);
+                cursor = page.NextCursor;
+                more.Visibility = cursor == null ? Visibility.Collapsed : Visibility.Visible;
+                status.Text = images.Count == 0 ? "No saved images." : "";
+            }
+            catch (Exception)
+            {
+                if (!token.IsCancellationRequested) status.Text = "Could not load saved images.";
+            }
+            finally
+            {
+                more.IsEnabled = true;
+            }
+
+            return cursor;
         }
 
         private async void ImageToolSettings(object sender, RoutedEventArgs e)
@@ -727,24 +766,30 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
             finally
             {
-                _isInitializingChat = false;
-                ConversationLoadingRing.IsActive = false;
-                ConversationLoadingPanel.Visibility = Visibility.Collapsed;
-                if (ChatViewModel.IsActiveViewModel && !ConversationLoadError.IsOpen)
+                FinishChatLoad();
+            }
+        }
+
+        private void FinishChatLoad()
+        {
+            _isInitializingChat = false;
+            UpdateCodingBar();
+            ConversationLoadingRing.IsActive = false;
+            ConversationLoadingPanel.Visibility = Visibility.Collapsed;
+            if (ChatViewModel.IsActiveViewModel && !ConversationLoadError.IsOpen)
+            {
+                ChatListView.Opacity = 1;
+                ChatListView.IsEnabled = true;
+                ComposerHost.IsEnabled = true;
+                ChatCommands.IsEnabled = true;
+                AttachChatScrollViewer();
+                if (_identityCitationId is { } id) RevealIdentityCitation(id);
+                else ScheduleScrollToBottom();
+                if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion or DeskMailChat)
                 {
-                    ChatListView.Opacity = 1;
-                    ChatListView.IsEnabled = true;
-                    ComposerHost.IsEnabled = true;
-                    ChatCommands.IsEnabled = true;
-                    AttachChatScrollViewer();
-                    if (_identityCitationId is { } id) RevealIdentityCitation(id);
-                    else ScheduleScrollToBottom();
-                    if (_navigationParameter is MessageContentItem { HasSavedImage: true } or InsightDiscussion or DeskMailChat)
-                    {
-                        InputTextBox.Focus(FocusState.Programmatic);
-                        if (_navigationParameter is DeskMailChat)
-                            InputTextBox.Select(InputTextBox.Text.Length, 0);
-                    }
+                    InputTextBox.Focus(FocusState.Programmatic);
+                    if (_navigationParameter is DeskMailChat)
+                        InputTextBox.Select(InputTextBox.Text.Length, 0);
                 }
             }
         }
@@ -773,6 +818,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
             _ = ChatViewModel.DiscoverInteractiveAsync();
             ChatViewModel.SetComputerTarget(null);
             ToolTipService.SetToolTip(ComputerActionsButton, "Computer options");
+            await OpenChatDestinationAsync();
+        }
+
+        private async Task OpenChatDestinationAsync()
+        {
             switch (_navigationParameter)
             {
                 case DeskMailChat:
@@ -786,24 +836,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     }
                     break;
                 case GaiaDesktop.Shared.Models.Chat.ComputerChatTarget target:
-                    if (target.ConversationId is { } conversationId)
-                    {
-                        var client = App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Conversations.IConversationsClient>();
-                        var saved = await client.GetConversationByIdAsync(conversationId);
-                        if (saved is null || !ChatViewModel.IsActiveViewModel) return;
-
-                        ChatViewModel.InitializeChat(ConversationDto.FromConversation(saved));
-                        await ChatViewModel.LoadMessages(recoverInBackground: true);
-                    }
-                    else
-                    {
-                        await ChatViewModel.InitializeInstantChat();
-                    }
-                    if (ChatViewModel.IsActiveViewModel)
-                    {
-                        ChatViewModel.SetComputerTarget(target);
-                        ToolTipService.SetToolTip(ComputerActionsButton, "Computer options · Computer selected");
-                    }
+                    await InitializeComputerChatAsync(target);
                     break;
                 case MessageContentItem { HasSavedImage: true } image:
                     await ChatViewModel.InitializeInstantChat(isolatedDraft: true, isolatedDraftId: image.MediaId);
@@ -833,6 +866,28 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
+        private async Task InitializeComputerChatAsync(GaiaDesktop.Shared.Models.Chat.ComputerChatTarget target)
+        {
+            if (target.ConversationId is { } conversationId)
+            {
+                var client = App.Current.ServiceHost.Services.GetRequiredService<Gaia.Sdk.Conversations.IConversationsClient>();
+                var saved = await client.GetConversationByIdAsync(conversationId);
+                if (saved is null || !ChatViewModel.IsActiveViewModel) return;
+
+                ChatViewModel.InitializeChat(ConversationDto.FromConversation(saved));
+                await ChatViewModel.LoadMessages(recoverInBackground: true);
+            }
+            else
+            {
+                await ChatViewModel.InitializeInstantChat();
+            }
+            if (ChatViewModel.IsActiveViewModel)
+            {
+                ChatViewModel.SetComputerTarget(target);
+                ToolTipService.SetToolTip(ComputerActionsButton, "Computer options · Computer selected");
+            }
+        }
+
         private async void PickComputer_Click(object sender, RoutedEventArgs e)
         {
             var conversation = ChatViewModel.CurrentConversation?.Id;
@@ -842,40 +897,10 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 var services = App.Current.ServiceHost.Services;
                 var client = services.GetRequiredService<Gaia.Sdk.Computers.ComputersClient>();
-                var page = await client.ListAsync(conversation);
-                var computers = page.Computers.Where(item => item.CanSelect).ToList();
-                var cursor = page.NextCursor;
-                var seen = new HashSet<string>();
-                while (cursor is not null && seen.Add(cursor))
-                {
-                    var next = await client.ListAsync(conversation, cursor);
-                    computers.AddRange(next.Computers.Where(item => item.CanSelect));
-                    cursor = next.NextCursor;
-                }
+                var (page, computers) = await ReadComputerChoicesAsync(client, conversation);
                 if (!ChatViewModel.IsActiveViewModel) return;
 
-                var options = new List<ListViewItem>
-                {
-                    ComputerChoice(
-                        page.DefaultComputerId is null ? "Installation default" : "Account default",
-                        computers.FirstOrDefault(item => item.Id == page.DefaultComputerId)?.Name,
-                        null),
-                };
-                foreach (var computer in computers.DistinctBy(item => item.Id))
-                {
-                    var resources = computer.Resources;
-                    var description = resources is null ? null :
-                        $"{resources.WorkspaceCpuMillis / 1000d:g} vCPU · {resources.WorkspaceMemoryBytes / (1024 * 1024)} MiB per workspace";
-                    options.Add(ComputerChoice(computer.Name, description, computer.Id));
-                }
-                var current = ChatViewModel.ComputerTarget;
-                var selectedId = current is not null && current.ConversationId == conversation
-                    ? current.ComputerId : page.ConversationComputerId;
-                var choices = new ListView
-                {
-                    ItemsSource = options, MinWidth = 240, MaxHeight = 320, SelectionMode = ListViewSelectionMode.Single,
-                };
-                choices.SelectedItem = options.FirstOrDefault(item => (string?)item.Tag == selectedId) ?? options[0];
+                var choices = CreateComputerList(page, computers, conversation);
                 var dialog = new ContentDialog
                 {
                     Title = "Run tools on", Content = choices, PrimaryButtonText = "Select",
@@ -907,6 +932,51 @@ namespace GaiaDesktop.WinUI.Views.Pages
             {
                 ComputerPickerItem.IsEnabled = true;
             }
+        }
+
+        private ListView CreateComputerList(Gaia.Sdk.Computers.ComputerInventory page,
+            List<Gaia.Sdk.Computers.Computer> computers, string? conversation)
+        {
+            var options = new List<ListViewItem>
+            {
+                ComputerChoice(
+                    page.DefaultComputerId is null ? "Installation default" : "Account default",
+                    computers.FirstOrDefault(item => item.Id == page.DefaultComputerId)?.Name,
+                    null),
+            };
+            foreach (var computer in computers.DistinctBy(item => item.Id))
+            {
+                var resources = computer.Resources;
+                var description = resources is null ? null :
+                    $"{resources.WorkspaceCpuMillis / 1000d:g} vCPU · {resources.WorkspaceMemoryBytes / (1024 * 1024)} MiB per workspace";
+                options.Add(ComputerChoice(computer.Name, description, computer.Id));
+            }
+            var current = ChatViewModel.ComputerTarget;
+            var selectedId = current is not null && current.ConversationId == conversation
+                ? current.ComputerId : page.ConversationComputerId;
+            var choices = new ListView
+            {
+                ItemsSource = options, MinWidth = 240, MaxHeight = 320, SelectionMode = ListViewSelectionMode.Single,
+            };
+            choices.SelectedItem = options.FirstOrDefault(item => (string?)item.Tag == selectedId) ?? options[0];
+            return choices;
+        }
+
+        private static async Task<(Gaia.Sdk.Computers.ComputerInventory Page, List<Gaia.Sdk.Computers.Computer> Computers)> ReadComputerChoicesAsync(
+            Gaia.Sdk.Computers.ComputersClient client, string? conversation)
+        {
+            var page = await client.ListAsync(conversation);
+            var computers = page.Computers.Where(item => item.CanSelect).ToList();
+            var cursor = page.NextCursor;
+            var seen = new HashSet<string>();
+            while (cursor is not null && seen.Add(cursor))
+            {
+                var next = await client.ListAsync(conversation, cursor);
+                computers.AddRange(next.Computers.Where(item => item.CanSelect));
+                cursor = next.NextCursor;
+            }
+
+            return (page, computers);
         }
 
         private static ListViewItem ComputerChoice(string title, string? detail, string? id)
@@ -1111,8 +1181,24 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
+        private void UpdateCodingBar()
+        {
+            if (!IsLoaded || _isInitializingChat || _conversationReleased) return;
+            var personal = ChatViewModel.IsActiveViewModel && !ChatViewModel.ShowJumpToLatest &&
+                !ChatViewModel.IsRealtimeCallActive && !ChatViewModel.HasDiscussionDraft &&
+                !ConversationLoadError.IsOpen && _identityCitationId == null;
+            CodingBar.Show(ChatViewModel.Coding, personal ? ChatViewModel.CurrentConversation : null,
+                ChatViewModel.Messages, ChatViewModel.IsTyping);
+        }
+
         private void ChatViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName is nameof(ChatPageViewModel.CurrentConversation) or nameof(ChatPageViewModel.Messages)
+                or nameof(ChatPageViewModel.ShowJumpToLatest) or nameof(ChatPageViewModel.IsRealtimeCallActive)
+                or nameof(ChatPageViewModel.HasDiscussionDraft)
+                or nameof(ChatPageViewModel.IsTyping))
+                UpdateCodingBar();
+
             if (e.PropertyName == nameof(ChatPageViewModel.CurrentConversation) &&
                 _sourceAnswer != null && (_sourceAnswer.ConversationId != ChatViewModel.CurrentConversation?.Id ||
                 ChatViewModel.CurrentConversation?.Fresh == true))
@@ -1125,10 +1211,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 ScheduleScrollToBottom();
             }
             if (e.PropertyName == nameof(ChatPageViewModel.ShowToolInvocations))
-            {
-                foreach (var header in _toolHeaders.ToArray())
-                    header.Visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
-            }
+                UpdateToolHeaderVisibility();
+
             if (e.PropertyName == nameof(ChatPageViewModel.Messages))
             {
                 TrackMessagesCollection(ChatViewModel.TimelineMessages);
@@ -1138,6 +1222,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     ScheduleScrollToBottom();
                 }
             }
+        }
+
+        private void UpdateToolHeaderVisibility()
+        {
+            var visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var header in _toolHeaders.ToArray())
+                header.Visibility = visibility;
         }
 
         private void TrackMessagesCollection(INotifyCollectionChanged? messages)

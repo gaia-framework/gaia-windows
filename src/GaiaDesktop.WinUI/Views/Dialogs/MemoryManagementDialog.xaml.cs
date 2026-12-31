@@ -512,10 +512,10 @@ public sealed partial class MemoryManagementDialog : ContentDialog
         SavedPane.IsEnabled = true;
         SetEditError(null);
 
-        if (_returnFocus is not null && IsLoaded)
+        if (_returnFocus is not null && IsLoaded
+            && (!_returnFocus.IsLoaded || !_returnFocus.Focus(FocusState.Programmatic)))
         {
-            if (!_returnFocus.IsLoaded || !_returnFocus.Focus(FocusState.Programmatic))
-                MemorySections.Focus(FocusState.Programmatic);
+            MemorySections.Focus(FocusState.Programmatic);
         }
 
         _returnFocus = null;

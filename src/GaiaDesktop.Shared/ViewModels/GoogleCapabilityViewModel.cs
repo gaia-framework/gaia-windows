@@ -14,9 +14,10 @@ public partial class GoogleCapabilityViewModel : ObservableObject
         Description = capability.Description;
         _savedEnabled = enabled;
         // The status describes the canonical saved state, independently of checkbox edits.
-        StatusText = granted.HasValue
-            ? $"Saved access: {(enabled ? "Enabled" : "Off")} · {providerName} permission: {(granted.Value ? "Granted" : "Not granted")}"
-            : string.Empty;
+        if (granted.HasValue)
+            StatusText = $"Saved access: {(enabled ? "Enabled" : "Off")} · {providerName} permission: {(granted.Value ? "Granted" : "Not granted")}";
+        else
+            StatusText = string.Empty;
         IsSelected = enabled;
     }
 

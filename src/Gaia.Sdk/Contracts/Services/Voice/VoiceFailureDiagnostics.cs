@@ -32,7 +32,7 @@ public interface IVoiceFailureMetrics
 /// <summary>At most four typed diagnostics per call. Never formats exception messages or payloads.</summary>
 public sealed class VoiceFailureDiagnostics(ILoggerService? logger)
 {
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private int count;
     private long generation;
 
@@ -69,6 +69,7 @@ public sealed class VoiceFailureDiagnostics(ILoggerService? logger)
             }
             catch
             {
+                // Diagnostics are best effort during microphone cleanup.
             }
         }
     }

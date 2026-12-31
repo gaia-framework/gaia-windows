@@ -308,7 +308,13 @@ namespace GaiaDesktop.WinUI
 
         public void Dispose()
         {
-            if (_disposed)
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!disposing || _disposed)
             {
                 return;
             }
@@ -323,7 +329,6 @@ namespace GaiaDesktop.WinUI
             _backgroundLocalAgentStartCts = null;
 
             ServiceHost.Dispose();
-            GC.SuppressFinalize(this);
         }
 
     }

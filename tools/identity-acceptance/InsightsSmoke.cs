@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -90,6 +92,12 @@ internal sealed partial class IdentityPageSmoke
             await VerifyControlsAsync(window, frame, page, vm, client, saved);
             return;
         }
+        await VerifyInboxAsync(window, frame, surface, page, vm, client, saved);
+    }
+
+    private async Task VerifyInboxAsync(Window window, Frame frame, Grid surface, InsightsPage page,
+        InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         Require(Desc<TextBlock>(page).Any(text => text.Text == vm.DeliverySummary && text.ActualHeight > 0),
             "Inbox is missing the current delivery channels.");
         var personal = (StackPanel)page.FindName("PersonalScope");
@@ -118,7 +126,7 @@ internal sealed partial class IdentityPageSmoke
         var item = (ListViewItem)inbox.ContainerFromIndex(0);
         ((IInvokeProvider)new ListViewItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
         await Until(() => vm.Selected != null);
-        Require(vm.Selected!.Citations.Count > 0, "Missing supporting evidence.");
+        Require(vm.Selected?.Citations.Count > 0, "Missing supporting evidence.");
         await Shot(page, "review-detail.png");
         window.AppWindow.Resize(new(460, 540));
         surface.RequestedTheme = ElementTheme.Light;
@@ -135,6 +143,20 @@ internal sealed partial class IdentityPageSmoke
         await Shot(page, "compact-catch-up.png");
         Require(compact.Visibility == Visibility.Visible, "Missing compact selector.");
         await SelectAsync(InsightTab.Quiet);
+        await VerifyDeliverySimulationAsync(window, page, surface, vm, client, saved);
+        await VerifyDeliveryEditorAsync(window, page, surface, vm, client, saved);
+
+        await SelectAsync(InsightTab.CatchUp);
+        Require(vm.CanAcknowledge, "Opening the batch should not acknowledge it.");
+        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_REVIEW") == "true")
+            await VerifyReviewEventAsync(page, vm, client);
+        else
+            await VerifyDiscussionAsync(frame, page, vm);
+    }
+
+    private static async Task VerifyDeliverySimulationAsync(Window window, InsightsPage page, Grid surface,
+        InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         Require(vm.Quiet != null, "Quiet view failed.");
         await Shot(page, "compact-quiet.png");
         var limit = (NumberBox)page.FindName("PreviewLimit");
@@ -142,8 +164,8 @@ internal sealed partial class IdentityPageSmoke
         limit.Value = replacement;
         await Until(() => vm.Quiet?.DailyLimit == replacement);
         Invoke((Button)page.FindName("CompareButton"));
-        await Until(() => !vm.Busy && (vm.Quiet?.HasPreview == true || vm.Message.Length > 0));
-        Require(vm.Quiet?.HasPreview == true, "Expected a delivery simulation.");
+        await Until(() => !vm.Busy && ((vm.Quiet?.HasPreview ?? false) || vm.Message.Length > 0));
+        Require(vm.Quiet?.HasPreview ?? false, "Expected a delivery simulation.");
         await Shot(page, "compact-comparison.png");
         window.AppWindow.Resize(new(1280, 900));
         await Shot(page, "comparison.png");
@@ -151,11 +173,59 @@ internal sealed partial class IdentityPageSmoke
         await Shot(page, "dark-comparison.png");
         Invoke((Button)page.FindName("SettingsButton"));
         await Until(() => vm.Settings != null);
-        Require(vm.Settings!.DailyLimit == saved.DailyLimit && (await client.GetPreferencesAsync()).Revision == saved.Revision,
+        Require(vm.Settings?.DailyLimit == saved.DailyLimit && (await client.GetPreferencesAsync()).Revision == saved.Revision,
             "The simulation changed saved preferences.");
+    }
+
+    private static async Task VerifyDeliveryEditorAsync(Window window, InsightsPage page, Grid surface,
+        InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         var settingsTabs = (ListView)page.FindName("SettingsTabs");
         var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
         await Shot(page, "general-settings.png");
+        saved = await VerifyDateQuestionsAsync(window, page, surface, editor, vm, client, saved);
+
+        var pause = (ToggleSwitch)editor.FindName("Pause");
+        await ToggleSettingAsync(pause, vm);
+        await Until(() => vm.Settings is { Paused: true });
+        await Shot(page, "pause-controls.png");
+        await ToggleSettingAsync(pause, vm);
+        await Until(() => vm.Settings is { Paused: false });
+        settingsTabs.SelectedItem = "Connected sources";
+        await Shot(page, "sources-and-scope.png");
+        surface.RequestedTheme = ElementTheme.Light;
+        settingsTabs.SelectedItem = "Delivery and escalation";
+        await Shot(page, "delivery-and-quiet-hours.png");
+        window.AppWindow.Resize(new(460, 840));
+        await Shot(page, "compact-delivery.png");
+        settingsTabs.SelectedItem = "Background activity and diagnostics";
+        await Shot(page, "compact-model-permissions.png");
+        var modelLimit = (NumberBox)editor.FindName("ModelLimit");
+        var status = await client.GetStatusAsync();
+        if (status.ModelRequestCeiling is { } ceiling)
+        {
+            Require(modelLimit.ActualHeight > 0 && modelLimit.Maximum == ceiling &&
+                modelLimit.Value == Math.Min(ceiling, saved.DailyModelLimit ?? ceiling), "Incorrect daily model budget.");
+            modelLimit.Value = 0;
+            await Until(() => vm.Settings?.DailyModelLimit == 0);
+            window.AppWindow.Resize(new(1280, 900));
+            await Shot(page, "model-budget-zero.png");
+            window.AppWindow.Resize(new(460, 840));
+        }
+        else
+            Require(modelLimit.ActualHeight == 0, "Daily model budget should be hidden on a legacy server.");
+        settingsTabs.SelectedItem = "General behavior";
+        await Shot(page, "compact-controls.png");
+        Require((await client.GetPreferencesAsync()).Revision == saved.Revision,
+            "Unsaved channel choices changed permissions.");
+        Invoke(Desc<Button>(page).First(button => button.Content as string == "Cancel"));
+        await Until(() => !vm.Busy && vm.Tab == InsightTab.Quiet);
+        Trace("Compact and desktop delivery previews left settings unchanged.");
+    }
+
+    private static async Task<InsightPreferences> VerifyDateQuestionsAsync(Window window, InsightsPage page, Grid surface,
+        InsightPreferencesView editor, InsightsViewModel vm, InsightsClient client, InsightPreferences saved)
+    {
         var dateQuestions = (StackPanel)editor.FindName("DateQuestions");
         var clarify = (CheckBox)editor.FindName("ClarifyDates");
         var saveDates = Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_DATES") == "true";
@@ -171,8 +241,8 @@ internal sealed partial class IdentityPageSmoke
             if (clarify.IsEnabled)
             {
                 clarify.IsChecked = !prior;
-                await Until(() => vm.Settings!.ClarifyDates != prior);
-                var draft = vm.Settings!.ToRequest();
+                await Until(() => vm.Settings is { } settings && settings.ClarifyDates != prior);
+                var draft = vm.Settings?.ToRequest() ?? throw new InvalidOperationException("Date preferences are missing.");
                 Require(draft.ClarifyDates == !prior && draft.Voice == saved.Voice &&
                     draft.Push == saved.Push && draft.Toast == saved.Toast, "Date questions changed other channels.");
                 window.AppWindow.Resize(new(460, 900));
@@ -192,49 +262,8 @@ internal sealed partial class IdentityPageSmoke
             Trace(saveDates ? "Saved, reloaded and restored inline date questions with other permissions unchanged."
                 : "Checked inline date questions without saving or enabling alerts.");
         }
-        var pause = (ToggleSwitch)editor.FindName("Pause");
-        await ToggleSettingAsync(pause, vm);
-        await Until(() => vm.Settings!.Paused);
-        await Shot(page, "pause-controls.png");
-        await ToggleSettingAsync(pause, vm);
-        await Until(() => !vm.Settings!.Paused);
-        settingsTabs.SelectedItem = "Connected sources";
-        await Shot(page, "sources-and-scope.png");
-        surface.RequestedTheme = ElementTheme.Light;
-        settingsTabs.SelectedItem = "Delivery and escalation";
-        await Shot(page, "delivery-and-quiet-hours.png");
-        window.AppWindow.Resize(new(460, 840));
-        await Shot(page, "compact-delivery.png");
-        settingsTabs.SelectedItem = "Background activity and diagnostics";
-        await Shot(page, "compact-model-permissions.png");
-        var modelLimit = (NumberBox)editor.FindName("ModelLimit");
-        var status = await client.GetStatusAsync();
-        if (status.ModelRequestCeiling is { } ceiling)
-        {
-            Require(modelLimit.ActualHeight > 0 && modelLimit.Maximum == ceiling &&
-                modelLimit.Value == Math.Min(ceiling, saved.DailyModelLimit ?? ceiling), "Incorrect daily model budget.");
-            modelLimit.Value = 0;
-            await Until(() => vm.Settings!.DailyModelLimit == 0);
-            window.AppWindow.Resize(new(1280, 900));
-            await Shot(page, "model-budget-zero.png");
-            window.AppWindow.Resize(new(460, 840));
-        }
-        else
-            Require(modelLimit.ActualHeight == 0, "Daily model budget should be hidden on a legacy server.");
-        settingsTabs.SelectedItem = "General behavior";
-        await Shot(page, "compact-controls.png");
-        Require((await client.GetPreferencesAsync()).Revision == saved.Revision,
-            "Unsaved channel choices changed permissions.");
-        Invoke(Desc<Button>(page).First(button => button.Content as string == "Cancel"));
-        await Until(() => !vm.Busy && vm.Tab == InsightTab.Quiet);
-        Trace("Compact and desktop delivery previews left settings unchanged.");
 
-        await SelectAsync(InsightTab.CatchUp);
-        Require(vm.CanAcknowledge, "Opening the batch should not acknowledge it.");
-        if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_REVIEW") == "true")
-            await VerifyReviewEventAsync(page, vm, client);
-        else
-            await VerifyDiscussionAsync(frame, page, vm);
+        return saved;
     }
 
     private static async Task ToggleSettingAsync(ToggleSwitch control, InsightsViewModel vm)
@@ -257,12 +286,12 @@ internal sealed partial class IdentityPageSmoke
         var master = (ToggleSwitch)editor.FindName("Master");
         Require(!master.IsOn, "Opening setup silently enabled Insights.");
         await ToggleSettingAsync(master, vm);
-        await Until(() => vm.Settings!.Enabled);
+        await Until(() => vm.Settings is { Enabled: true });
         Invoke((Button)editor.FindName("ChooseSources"));
         await Until(() => tabs.SelectedItem as string == "Connected sources");
         var memory = Desc<CheckBox>(editor).First(box => box.DataContext is InsightOption { Id: "memory" } && box.IsEnabled);
         memory.IsChecked = true;
-        await Until(() => vm.Settings!.ToRequest().Sources.SequenceEqual(["memory"]));
+        await Until(() => vm.Settings is { } settings && settings.ToRequest().Sources.SequenceEqual(["memory"]));
         await Shot(page, "setup-source.png");
         tabs.SelectedItem = "General behavior";
         window.AppWindow.Resize(new(460, 860));
@@ -272,7 +301,7 @@ internal sealed partial class IdentityPageSmoke
         ((IInvokeProvider)new HyperlinkButtonAutomationPeer(delivery).GetPattern(PatternInterface.Invoke)).Invoke();
         await Until(() => tabs.SelectedItem as string == "Delivery and escalation");
         await Shot(page, "setup-delivery.png");
-        var draft = vm.Settings!.ToRequest();
+        var draft = Required(vm.Settings).ToRequest();
         Require(!draft.Push && !draft.Toast && !draft.Voice && !draft.Personalize && !draft.Model,
             "Choosing memory should not opt into alerts, personalization or model use.");
         Invoke(Desc<Button>(page).First(button => button.Content as string == "Cancel"));
@@ -291,7 +320,7 @@ internal sealed partial class IdentityPageSmoke
         Invoke((Button)page.FindName("SaveSettings"));
         await Until(() => !vm.Busy && vm.Settings != null && !ReferenceEquals(vm.Settings, before));
         var saved = await client.GetPreferencesAsync();
-        Require(saved.Revision > original.Revision && saved.ClarifyDates == desired && vm.Settings!.ClarifyDates == desired,
+        Require(saved.Revision > original.Revision && saved.ClarifyDates == desired && vm.Settings?.ClarifyDates == desired,
             "Saved inline questions did not reload.");
         Require(saved.Voice == original.Voice && saved.Push == original.Push && saved.Toast == original.Toast &&
             saved.Model == original.Model && saved.Semantic == original.Semantic && saved.DailyLimit == original.DailyLimit &&
@@ -307,7 +336,7 @@ internal sealed partial class IdentityPageSmoke
         var item = (ListViewItem)inbox.ContainerFromIndex(0);
         ((IInvokeProvider)new ListViewItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();
         await Until(() => !vm.Busy && vm.Selected != null);
-        var summary = vm.Selected!.Summary;
+        var summary = Required(vm.Selected).Summary;
         var discuss = (Button)page.FindName("DiscussButton");
         Invoke(discuss);
         await Until(() => OpenDialog(frame) != null);
@@ -328,10 +357,10 @@ internal sealed partial class IdentityPageSmoke
         var editor = (TextBox)composer.FindName("InputTextBox");
         var quoted = System.Text.Json.JsonSerializer.Serialize(summary, DraftText);
         await Until(() => editor.Text.Contains(quoted, StringComparison.Ordinal));
-        Require(draft.CurrentConversation.Id == null && draft.CurrentConversation.Fresh == false && draft.Messages.Count == 0,
+        Require(draft.CurrentConversation.Id == null && !(draft.CurrentConversation.Fresh ?? true) && draft.Messages.Count == 0,
             "Draft should be unsent and separate from existing chats.");
         await Shot(composer, "discuss-unsent-draft.png");
-        App.MainWindow!.AppWindow.Resize(new(1100, 740));
+        Required(App.MainWindow).AppWindow.Resize(new(1100, 740));
         await Shot(composer, "discuss-wide-draft.png");
         editor.Text = "Edited locally";
         await Until(() => draft.UserInput == "Edited locally");

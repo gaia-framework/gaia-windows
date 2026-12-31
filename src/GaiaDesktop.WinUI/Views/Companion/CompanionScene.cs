@@ -120,61 +120,73 @@ internal sealed class CompanionScene(Grid host)
             await view.EnsureCoreWebView2Async().AsTask().WaitAsync(deadline.Token);
 
             if (browser != view) return;
-            var core = view.CoreWebView2;
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.IsZoomControlEnabled = false;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
-            core.NewWindowRequested += (_, args) => args.Handled = true;
-            core.NavigationStarting += (_, args) => args.Cancel = args.Uri != Origin;
-            core.DownloadStarting += (_, args) => args.Cancel = true;
-            core.ProcessFailed += (_, _) =>
-            {
-                if (browser == view) Fail();
-            };
-            core.SetVirtualHostNameToFolderMapping("gaia-companion.example", Path.Combine(AppContext.BaseDirectory, "Companion"),
-                CoreWebView2HostResourceAccessKind.DenyCors);
-            core.Navigate(Origin);
-
-            var warming = false;
-            while (true)
-            {
-                await Task.Delay(120, deadline.Token);
-                if (browser != view) return;
-                var status = await core.ExecuteScriptAsync("window.gaiaCompanion?.status()").AsTask().WaitAsync(deadline.Token);
-                if (browser != view) return;
-                // WebView2 has responded. Allow slow graphics to initialize once,
-                // without extending the deadline on each poll.
-                if (!warming && status == "\"loading\"")
-                {
-                    warming = true;
-                    deadline.CancelAfter(TimeSpan.FromSeconds(30));
-                }
-                if (status == "\"ready\"")
-                {
-                    Ready = true;
-                    view.Opacity = 1;
-                    poster!.Visibility = Visibility.Collapsed;
-                    return;
-                }
-
-                if (status == "\"still\"")
-                {
-                    Fail(retry: false);
-                    return;
-                }
-                if (status == "\"failed\"") break;
-            }
-            Fail();
+            var core = ConfigureBrowser(view);
+            await WaitForSceneAsync(view, core, deadline);
         }
         catch (Exception)
         {
             if (browser == view) Fail();
         }
+    }
+
+    private async Task WaitForSceneAsync(WebView2 view, CoreWebView2 core, System.Threading.CancellationTokenSource deadline)
+    {
+        var warming = false;
+        while (true)
+        {
+            await Task.Delay(120, deadline.Token);
+            if (browser != view) return;
+            // Bound the wait even if WebView2 cannot cancel the script itself.
+            var status = await core.ExecuteScriptAsync("window.gaiaCompanion?.status()")
+                .AsTask(System.Threading.CancellationToken.None).WaitAsync(deadline.Token);
+            if (browser != view) return;
+            // WebView2 has responded. Allow slow graphics to initialize once,
+            // without extending the deadline on each poll.
+            if (!warming && status == "\"loading\"")
+            {
+                warming = true;
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+            }
+            if (status == "\"ready\"")
+            {
+                Ready = true;
+                view.Opacity = 1;
+                poster!.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (status == "\"still\"")
+            {
+                Fail(retry: false);
+                return;
+            }
+            if (status == "\"failed\"") break;
+        }
+        Fail();
+    }
+
+    private CoreWebView2 ConfigureBrowser(WebView2 view)
+    {
+        var core = view.CoreWebView2;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.AreDefaultScriptDialogsEnabled = false;
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
+        core.NewWindowRequested += (_, args) => args.Handled = true;
+        core.NavigationStarting += (_, args) => args.Cancel = args.Uri != Origin;
+        core.DownloadStarting += (_, args) => args.Cancel = true;
+        core.ProcessFailed += (_, _) =>
+        {
+            if (browser == view) Fail();
+        };
+        core.SetVirtualHostNameToFolderMapping("gaia-companion.example", Path.Combine(AppContext.BaseDirectory, "Companion"),
+            CoreWebView2HostResourceAccessKind.DenyCors);
+        core.Navigate(Origin);
+        return core;
     }
 
     private void Fail(bool retry = true)

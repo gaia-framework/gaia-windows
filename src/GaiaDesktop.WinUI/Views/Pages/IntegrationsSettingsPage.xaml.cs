@@ -27,6 +27,14 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         public IntegrationsSettingsPageViewModel ViewModel => (IntegrationsSettingsPageViewModel)DataContext;
 
+        private CodeGithubVisit? codeVisit;
+
+        protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            codeVisit = e.Parameter as CodeGithubVisit;
+        }
+
         private async void Page_Loaded(object sender, RoutedEventArgs e)
         {
             var xamlRootProvider = App.Current.ServiceHost.Services.GetService<IXamlRootProvider>();
@@ -37,6 +45,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
 
             await ViewModel.LoadCommand.ExecuteAsync(null);
+            if (IsLoaded && codeVisit is { Current: true } &&
+                ViewModel.Integrations.FirstOrDefault(item => item.ProviderKey.Equals("github", StringComparison.OrdinalIgnoreCase)) is { } github)
+            {
+                ViewModel.OpenProvider(github);
+                ToolTipService.SetToolTip(BackButton, "Return to Code");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BackButton, "Return to Code");
+            }
         }
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
@@ -72,6 +87,12 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void BackButton_Click(object sender, RoutedEventArgs e)
         {
+            if (codeVisit is { Current: true } && Frame.CanGoBack)
+            {
+                Frame.GoBack();
+                return;
+            }
+
             if (ViewModel.IsProviderDetail)
             {
                 ViewModel.ShowOverview();

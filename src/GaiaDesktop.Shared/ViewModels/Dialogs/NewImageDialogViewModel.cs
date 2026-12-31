@@ -20,6 +20,9 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
 {
     public class NewImageDialogViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
+        private const string CutoutAction = "cutout";
+        private const string UpscaleAction = "upscale";
+
         private readonly IUserSettingsService _userSettingsService;
         private readonly IImageService _imageService;
         private readonly IEventAggregator _eventAggregator;
@@ -41,19 +44,19 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public bool IsSourceOperation => Operation != null && Operation != "Generate";
         private string OperationTitle(string? value) => value switch
         {
-            "upscale" => "Upscale a saved image",
+            UpscaleAction => "Upscale a saved image",
             "layers" => "Separate raster layers",
-            "cutout" when SelectedModel.StartsWith("ideogram/", StringComparison.Ordinal) => "Remove background",
-            "cutout" => "Isolate a subject",
+            CutoutAction when SelectedModel.StartsWith("ideogram/", StringComparison.Ordinal) => "Remove background",
+            CutoutAction => "Isolate a subject",
             _ => "Generate image",
         };
         public string PromptLabel => Operation switch
         {
-            "cutout" => "Subject to keep (optional)",
+            CutoutAction => "Subject to keep (optional)",
             "layers" => "Layer instructions (optional)",
             _ => "Prompt",
         };
-        public bool ShowPrompt => Operation != "upscale" && !(Operation == "cutout" && SelectedModel.StartsWith("ideogram/", StringComparison.Ordinal));
+        public bool ShowPrompt => Operation != UpscaleAction && !(Operation == CutoutAction && SelectedModel.StartsWith("ideogram/", StringComparison.Ordinal));
         public IReadOnlyList<string> Operations => [OperationTitle(null), .. (Capabilities?.SourceOperations ?? []).Select(OperationTitle).Distinct()];
         public string SelectedOperationTitle
         {
@@ -85,7 +88,10 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 _cursor = page.NextCursor;
                 OnPropertyChanged(nameof(HasMoreSources));
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The source picker is no longer waiting for this request.
+            }
             catch (Exception)
             {
                 ErrorMessage = "Could not load saved images.";
@@ -117,15 +123,27 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         public IReadOnlyList<string> Qualities => Capabilities?.Qualities ?? [];
         public IReadOnlyList<string> Backgrounds => Capabilities?.Backgrounds ?? [];
         public IReadOnlyList<string> Formats => Capabilities?.OutputFormats ?? [];
-        public IReadOnlyList<string> Sizes => Operation == "upscale"
-            ? Capabilities?.UpscaleSizes is { Count: > 0 } sizes ? sizes : ["2048x2048", "4096x4096", "8192x8192"]
-            : Capabilities?.Sizes ?? [];
+        public IReadOnlyList<string> Sizes
+        {
+            get
+            {
+                if (Operation == UpscaleAction)
+                {
+                    if (Capabilities?.UpscaleSizes is { Count: > 0 } sizes)
+                        return sizes;
+
+                    return ["2048x2048", "4096x4096", "8192x8192"];
+                }
+
+                return Capabilities?.Sizes ?? [];
+            }
+        }
         public int MaximumCount => Math.Clamp(Capabilities?.MaxOutputImages ?? 1, 1, 4);
         public bool CanSetCount => !IsSourceOperation && MaximumCount > 1;
         public bool CanSetQuality => !IsSourceOperation && Qualities.Count > 0;
         public bool CanSetBackground => !IsSourceOperation && Backgrounds.Count > 0;
         public bool CanSetFormat => !IsSourceOperation && Formats.Count > 0;
-        public bool CanSetSize => Operation == "upscale" || (!IsSourceOperation && (Sizes.Count > 0 || Capabilities?.CustomSize != null));
+        public bool CanSetSize => Operation == UpscaleAction || (!IsSourceOperation && (Sizes.Count > 0 || Capabilities?.CustomSize != null));
         public bool CanSetCustomSize => !IsSourceOperation && Capabilities?.CustomSize != null;
         public bool CanCompress => Capabilities?.OutputCompression == true && OutputFormat is "jpeg" or "webp";
         public void CancelGeneration() => _generationCancellation?.Cancel();
@@ -134,7 +152,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
         {
             Quality = Background = OutputFormat = Size = null;
             Count = 1;
-            if (Operation == "upscale") Size = Sizes[0];
+            if (Operation == UpscaleAction) Size = Sizes[0];
             foreach (var property in new[] { nameof(Qualities), nameof(Backgrounds), nameof(Formats), nameof(Sizes), nameof(MaximumCount), nameof(CanSetCount), nameof(CanSetQuality), nameof(CanSetBackground), nameof(CanSetFormat), nameof(CanSetSize), nameof(CanSetCustomSize), nameof(CanCompress), nameof(IsSourceOperation), nameof(HasSourceOperations), nameof(SelectedOperationTitle), nameof(PromptLabel), nameof(ShowPrompt) }) OnPropertyChanged(property);
         }
 
@@ -157,7 +175,7 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             Prompt = "";
 
             GenerateImageCommand = new AsyncRelayCommand(GenerateImageAsync);
-            
+
             Models = new ObservableCollection<string>();
             SelectedModel = _userSettingsService.Get<string>(UserSettings.ImageModel) ?? string.Empty;
         }
@@ -270,18 +288,12 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             {
                 using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(180));
                 _generationCancellation = cancellation;
-                var request = new ImageGenerationRequest
-                {
-                    Prompt = Operation == "upscale" ? "Upscale image" : ShowPrompt ? Prompt.Trim() : "",
-                    Operation = IsSourceOperation ? Operation : null,
-                    SourceMediaId = IsSourceOperation ? SourceImage?.Id : null,
-                    Model = SelectedModel == ServerDefault ? "" : SelectedModel,
-                    Count = CanSetCount ? (int)Count : null, Size = string.IsNullOrWhiteSpace(Size) ? null : Size.Trim(),
-                    Quality = Quality, Background = Background, OutputFormat = OutputFormat,
-                    OutputCompression = CanCompress ? (int)Compression : null,
-                };
+                var request = BuildImageRequest();
                 if (!double.IsInteger(Count) || !double.IsInteger(Compression))
-                { ErrorMessage = "Image count and compression must be whole numbers."; return; }
+                {
+                    ErrorMessage = "Image count and compression must be whole numbers.";
+                    return;
+                }
                 ErrorMessage = ImageGenerationOptionsPolicy.Validate(request, Capabilities);
                 if (HasError) return;
                 var imageGenerationResponse = await _imageService.GenerateImagesAsync(request, cancellation.Token);
@@ -313,5 +325,22 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 IsGenerating = false;
             }
         }
+
+        private ImageGenerationRequest BuildImageRequest() =>
+            new()
+            {
+                Prompt = Operation switch
+                {
+                    UpscaleAction => "Upscale image",
+                    _ when ShowPrompt => Prompt.Trim(),
+                    _ => ""
+                },
+                Operation = IsSourceOperation ? Operation : null,
+                SourceMediaId = IsSourceOperation ? SourceImage?.Id : null,
+                Model = SelectedModel == ServerDefault ? "" : SelectedModel,
+                Count = CanSetCount ? (int)Count : null, Size = string.IsNullOrWhiteSpace(Size) ? null : Size.Trim(),
+                Quality = Quality, Background = Background, OutputFormat = OutputFormat,
+                OutputCompression = CanCompress ? (int)Compression : null,
+            };
     }
 }

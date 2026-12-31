@@ -169,25 +169,7 @@ public sealed partial class InsightsViewModel(
     {
         var service = await client.GetStatusAsync(token);
         Check(token);
-        status = service;
-        checkedAt = time.GetUtcNow();
-        CanRefresh = false;
-        ShowSetup = false;
-        CanReview = service.ReviewEnabled == true;
-        CanUseContinuity = service is { ContinuityEnabled: true, Available: true, Shadow: false };
-        if (!CanUseContinuity && Tab == InsightTab.Continuity)
-        {
-            ResetContent();
-            Tab = InsightTab.Inbox;
-            target = null;
-        }
-        if (!CanReview && Tab is InsightTab.CatchUp or InsightTab.Quiet)
-        {
-            ResetContent();
-            Tab = InsightTab.Inbox;
-            target = null;
-            Message = "This server doesn’t support that view. Showing your inbox.";
-        }
+        target = ApplyServerCapabilities(service, target);
 
         if (!service.Available && Tab != InsightTab.Quiet)
         {
@@ -225,31 +207,33 @@ public sealed partial class InsightsViewModel(
 
         if (Tab == InsightTab.Settings)
         {
-            ResetContent();
-            var sources = await client.GetSourcesAsync(token);
-            Check(token);
-            Settings = new(saved, sources, service.ModelEnabled,
-                !service.Shadow && service.NotificationsEnabled != false,
-                !service.Shadow && service.VoiceEnabled != false, service.ModelRequestCeiling,
-                service.NotificationCeiling, service.ServerShadow ?? (service.Shadow && saved.Shadow != true), () => Now,
-                service.ActionsEnabled && service.AutomaticRemindersEnabled != false);
-            await LoadAssignmentSettingsAsync(Settings, token);
-            Health = "Saved status · " + Health;
+            await LoadSettingsAsync(service, saved, token);
             return;
         }
 
         if (Tab != InsightTab.Quiet && (service.Shadow || !saved.Enabled || saved.Paused))
         {
-            ResetContent();
-            Projects = [];
-            Assistants = [];
-            initialized = false;
-            ShowSetup = Tab == InsightTab.Inbox && !saved.Enabled && !service.Shadow;
-            if (!ShowSetup)
-                EmptyMessage = InactiveText(service, saved);
+            ShowInactiveState(service, saved);
             return;
         }
 
+        await LoadDestinationAsync(service, saved, target, fromAlert, token);
+    }
+
+    private void ShowInactiveState(InsightStatus service, InsightPreferences saved)
+    {
+        ResetContent();
+        Projects = [];
+        Assistants = [];
+        initialized = false;
+        ShowSetup = Tab == InsightTab.Inbox && !saved.Enabled && !service.Shadow;
+        if (!ShowSetup)
+            EmptyMessage = InactiveText(service, saved);
+    }
+
+    private async Task LoadDestinationAsync(InsightStatus service, InsightPreferences saved, string? target,
+        bool fromAlert, CancellationToken token)
+    {
         await LoadFiltersAsync(saved, token);
         if (!HasDestination())
         {
@@ -273,6 +257,45 @@ public sealed partial class InsightsViewModel(
             await ReadItemAsync(target, token, fromAlert);
         else
             CloseDetail();
+    }
+
+    private async Task LoadSettingsAsync(InsightStatus service, InsightPreferences saved, CancellationToken token)
+    {
+        ResetContent();
+        var sources = await client.GetSourcesAsync(token);
+        Check(token);
+        Settings = new(saved, sources, service.ModelEnabled,
+            !service.Shadow && service.NotificationsEnabled != false,
+            !service.Shadow && service.VoiceEnabled != false, service.ModelRequestCeiling,
+            service.NotificationCeiling, service.ServerShadow ?? (service.Shadow && saved.Shadow != true), () => Now,
+            service.ActionsEnabled && service.AutomaticRemindersEnabled != false);
+        await LoadAssignmentSettingsAsync(Settings, token);
+        Health = "Saved status · " + Health;
+    }
+
+    private string? ApplyServerCapabilities(InsightStatus service, string? target)
+    {
+        status = service;
+        checkedAt = time.GetUtcNow();
+        CanRefresh = false;
+        ShowSetup = false;
+        CanReview = service.ReviewEnabled == true;
+        CanUseContinuity = service is { ContinuityEnabled: true, Available: true, Shadow: false };
+        if (!CanUseContinuity && Tab == InsightTab.Continuity)
+        {
+            ResetContent();
+            Tab = InsightTab.Inbox;
+            target = null;
+        }
+        if (!CanReview && Tab is InsightTab.CatchUp or InsightTab.Quiet)
+        {
+            ResetContent();
+            Tab = InsightTab.Inbox;
+            target = null;
+            Message = "This server doesn’t support that view. Showing your inbox.";
+        }
+
+        return target;
     }
 
     private bool HasDestination() =>
@@ -394,6 +417,11 @@ public sealed partial class InsightsViewModel(
             return;
         }
 
+        ShowItem(item);
+    }
+
+    private void ShowItem(Insight item)
+    {
         if (Selected?.Data.Id != item.Id || Selected.Data.Revision != item.Revision || item.State != "active")
             Receipt = null;
 
@@ -510,7 +538,13 @@ public sealed partial class InsightsViewModel(
         if (saved.Level == "minimal" && saved.BriefingTime == null)
             return "Inbox only at Minimal. You can schedule a briefing in Settings under Delivery.";
 
+        return DescribeChannels(service, saved, scope);
+    }
+
+    private static string DescribeChannels(InsightStatus service, InsightPreferences saved, InsightScope scope)
+    {
         var channels = new List<string>();
+
         if (service.NotificationsEnabled != false)
         {
             if (saved.Toast)

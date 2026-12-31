@@ -121,7 +121,7 @@ namespace GaiaDesktop.Shared.ViewModels
             OnPropertyChanged(nameof(Answers));
         }
 
-        private string _id = string.Empty;
+        private string _id;
         private string? _sourceRunId;
         private RunStatusViewModel? _runStatus;
 
@@ -652,16 +652,15 @@ namespace GaiaDesktop.Shared.ViewModels
 
         private void SynchronizeMediaItems()
         {
-            var incoming = _content.Where(item => item.Type is "image" or "audio" or "video" or "document" or "file").DistinctBy(item => !string.IsNullOrWhiteSpace(item.MediaId) ? $"{item.Type}:{item.MediaId}" : (object)item).ToList();
+            var incoming = _content
+                .Where(item => item.Type is "image" or "audio" or "video" or "document" or "file")
+                .DistinctBy(item => !string.IsNullOrWhiteSpace(item.MediaId) ? $"{item.Type}:{item.MediaId}" : (object)item)
+                .ToList();
 
             for (var index = 0; index < incoming.Count; index++)
             {
                 var candidate = incoming[index];
-                var current = _mediaItems.FirstOrDefault(item => ReferenceEquals(item, candidate)
-                    || (item.Type == candidate.Type
-                        && (string.IsNullOrWhiteSpace(item.MediaId) || string.IsNullOrWhiteSpace(candidate.MediaId) || item.MediaId == candidate.MediaId)
-                        && ((!string.IsNullOrWhiteSpace(candidate.MediaId) && item.MediaId == candidate.MediaId)
-                            || (!string.IsNullOrWhiteSpace(candidate.ContentItemId) && item.ContentItemId == candidate.ContentItemId))));
+                var current = _mediaItems.FirstOrDefault(item => MatchesMedia(item, candidate));
 
                 if (current == null)
                     _mediaItems.Insert(index, candidate);
@@ -672,14 +671,7 @@ namespace GaiaDesktop.Shared.ViewModels
                     if (oldIndex != index)
                         _mediaItems.Move(oldIndex, index);
 
-                    current.MediaId = candidate.MediaId ?? current.MediaId;
-                    current.ContentItemId = candidate.ContentItemId ?? current.ContentItemId;
-                    current.Url = candidate.Url ?? current.Url;
-                    current.UrlExpiresAt = candidate.UrlExpiresAt ?? current.UrlExpiresAt;
-                    current.EditSelection = candidate.EditSelection;
-                    current.FileName = candidate.FileName ?? current.FileName;
-                    current.MimeType = candidate.MimeType ?? current.MimeType;
-                    current.FileSize = candidate.FileSize ?? current.FileSize;
+                    UpdateMediaItem(current, candidate);
                 }
             }
 
@@ -690,6 +682,33 @@ namespace GaiaDesktop.Shared.ViewModels
             OnPropertyChanged(nameof(HasImages));
             OnPropertyChanged(nameof(IsImageMessage));
             OnPropertyChanged(nameof(ImageUrls));
+        }
+
+        private static bool MatchesMedia(MessageContentItem current, MessageContentItem candidate)
+        {
+            if (ReferenceEquals(current, candidate))
+                return true;
+
+            if (current.Type != candidate.Type)
+                return false;
+
+            // A provisional item may gain a saved ID, but two different saved IDs never match.
+            if (!string.IsNullOrWhiteSpace(current.MediaId) && !string.IsNullOrWhiteSpace(candidate.MediaId))
+                return current.MediaId == candidate.MediaId;
+
+            return !string.IsNullOrWhiteSpace(candidate.ContentItemId) && current.ContentItemId == candidate.ContentItemId;
+        }
+
+        private static void UpdateMediaItem(MessageContentItem current, MessageContentItem candidate)
+        {
+            current.MediaId = candidate.MediaId ?? current.MediaId;
+            current.ContentItemId = candidate.ContentItemId ?? current.ContentItemId;
+            current.Url = candidate.Url ?? current.Url;
+            current.UrlExpiresAt = candidate.UrlExpiresAt ?? current.UrlExpiresAt;
+            current.EditSelection = candidate.EditSelection;
+            current.FileName = candidate.FileName ?? current.FileName;
+            current.MimeType = candidate.MimeType ?? current.MimeType;
+            current.FileSize = candidate.FileSize ?? current.FileSize;
         }
 
         private void ContentItem_PropertyChanged(object? sender, PropertyChangedEventArgs e)

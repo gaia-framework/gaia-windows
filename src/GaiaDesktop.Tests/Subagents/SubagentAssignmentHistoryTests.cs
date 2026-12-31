@@ -117,6 +117,29 @@ public sealed class SubagentAssignmentHistoryTests
         Assert.Equal("Result", item.ResultNotice);
     }
 
+    [Fact]
+    public void MixedContentUsesTheFirstMatchingMessageAndKeepsTheFocusedFailure()
+    {
+        var answer = Message("answer", "assistant", "First");
+        answer.Content.Add(new() { Type = "image" });
+        answer.Content.Add(new() { Type = "text", Text = " " });
+        answer.Content.Add(new() { Type = "text", Text = "Last" });
+        var run = new RunDto
+        {
+            Id = "run", ConversationId = "child", ParentRunId = "parent", ResultMessageId = "answer",
+            TriggerMessageId = "task", Status = "failed", StatusDetail = "running", ErrorMessage = "Stopped"
+        };
+
+        var item = SubagentRunHistoryItem.Create(run, [answer, Message("answer", "assistant", "Duplicate")],
+            new Dictionary<string, SubagentParentTask>(), focusedParentRunId: "parent");
+
+        Assert.True(item.IsFocused);
+        Assert.Equal("task", item.InstructionMessageId);
+        Assert.Equal("failed", item.Status);
+        Assert.Equal("Stopped", item.Error);
+        Assert.Equal("First\n\nLast", item.Outcome);
+    }
+
     private static ChatMessage Message(string id, string role, string text) => new()
     { Id = id, ConversationId = "child", Role = role, Content = [new() { Type = "text", Text = text }] };
 }

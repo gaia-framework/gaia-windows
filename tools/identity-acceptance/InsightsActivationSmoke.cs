@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Net;
 using System.Net.Http;
@@ -27,6 +29,8 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string ObservationId = "observation";
+
     private static void ConfigureSyntheticActivation(IServiceCollection services, Access access)
     {
         var server = new ActivationServer();
@@ -67,8 +71,9 @@ internal sealed partial class IdentityPageSmoke
         public void Initialize() => throw new NotSupportedException();
         public Task ActivateAsync(string arguments) => throw new NotSupportedException();
 
-        public void ShowNotification(string title, string message, AppNotificationTarget? target = null)
+        public void ShowNotification(string title, string message, AppNotificationTarget? target = null, bool allowWhenUnfocused = false)
         {
+            Require(!allowWhenUnfocused || !IsWindowActive, "An unfocused-window alert was requested while the app was active.");
             Payload = AppNotificationService.BuildNotification(title, message, target).Payload;
             Alerts++;
         }
@@ -94,7 +99,7 @@ internal sealed partial class IdentityPageSmoke
         {
             Id = "notice", UserId = "owner", Type = "insight.available", CreatedAt = DateTimeOffset.UtcNow,
             Title = "Private title", Preview = "Private preview",
-            Action = new() { Type = "open_insight", TargetId = "observation" }
+            Action = new() { Type = "open_insight", TargetId = ObservationId }
         };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -106,7 +111,7 @@ internal sealed partial class IdentityPageSmoke
             settings.Categories["insights"] = new() { Push = true, Toast = true };
             var item = new Insight
             {
-                Id = "observation", Title = "Observatory report", Summary = "Check the observation schedule.",
+                Id = ObservationId, Title = "Observatory report", Summary = "Check the observation schedule.",
                 Why = "The report is due tomorrow.", State = State, Kind = "commitment",
                 Revision = 1, Classification = "verified", ExpiresAt = now.AddHours(2),
                 Read = CurrentDelivery != null, Priority = "critical",
@@ -153,13 +158,13 @@ internal sealed partial class IdentityPageSmoke
                         (InsightMilestone[])[new("Check the observation schedule", true, ""), new("pr owner/repo#123", false, "Awaiting a review"),
                          new("release owner/repo v1.2.3", false, "Release not found"),
                          new("npm @scope/pkg@1.2.3", true, "Published"),
-                         new("consumer owner/app @scope/pkg@1.2.3", false, "Version not verified")], (string[])["observation"]),
+                         new("consumer owner/app @scope/pkg@1.2.3", false, "Version not verified")], (string[])[ObservationId]),
                      new("paused", "Monitor the next release", "paused",
                         (InsightMilestone[])[new("release owner/repo v1.2.4", false, "Tracking stopped.")], Array.Empty<string>()),
                      new("complete", "Publish the archive", "completed",
                         (InsightMilestone[])[new("npm @scope/archive@1.0.0", false, "Tracking stopped.")], Array.Empty<string>())],
                     (InsightSignal[])[new("signal", "commitment", "You asked to see fewer similar suggestions.", now.AddDays(5))],
-                    (InsightGroup[])[new("Upcoming commitments", "The observatory report is due tomorrow.", (string[])["observation"], true)],
+                    (InsightGroup[])[new("Upcoming commitments", "The observatory report is due tomorrow.", (string[])[ObservationId], true)],
                     (string[])["This week you asked for fewer interruptions while preparing reports."])
                 {
                     Suggestions = reviewed < 3
@@ -214,13 +219,13 @@ internal sealed partial class IdentityPageSmoke
         Require(capture.Alerts == 1 && capture.ForegroundRequests == 0 && frame.Content == null, "Expected one background alert.");
         Require(!capture.Payload.Contains("Private") && !capture.Payload.Contains("Untrusted"), "Private or unverified toast text.");
         var click = XElement.Parse(capture.Payload).Attribute("launch")!.Value;
-        Require(AppNotificationTarget.Parse(click) == new AppNotificationTarget("insight", "observation") { NotificationId = "notice" },
+        Require(AppNotificationTarget.Parse(click) == new AppNotificationTarget("insight", ObservationId) { NotificationId = "notice" },
             "Windows toast should point to the authenticated target.");
         Trace("Cold background hint was verified, deduplicated and built a generic Windows toast without opening the app.");
 
         window.Activate();
         await clicks.ActivateAsync(click);
-        await Until(() => frame.Content is InsightsPage { IsLoaded: true, DataContext: InsightsViewModel { Busy: false, Selected.Data.Id: "observation" } });
+        await Until(() => frame.Content is InsightsPage { IsLoaded: true, DataContext: InsightsViewModel { Busy: false, Selected.Data.Id: ObservationId } });
         await Shot(surface, "notification-target.png");
         Trace("First click opened the matching detail in a fresh WinUI frame.");
 
@@ -252,11 +257,11 @@ internal sealed partial class IdentityPageSmoke
         server.BeforeItem = null;
         Trace("Wrong owner, dismissal, pause, replaced delivery and account or authorization changes were rejected.");
 
-        server.Notice.Action!.TargetId = null;
+        Required(server.Notice.Action).TargetId = null;
         await clicks.ActivateAsync((AppNotificationTarget.InsightsInbox with { NotificationId = "notice" }).ToArguments());
         await Until(() => frame.Content is InsightsPage { IsLoaded: true, DataContext: InsightsViewModel { Busy: false, Rows.Count: 1, Selected: null } });
         Trace("Warm digest click opened the inbox without selecting a detail.");
-        server.Notice.Action.TargetId = "observation";
+        server.Notice.Action.TargetId = ObservationId;
         feed.Reset();
         server.Shadow = true;
         await channel.ReceiveAsync(raw);

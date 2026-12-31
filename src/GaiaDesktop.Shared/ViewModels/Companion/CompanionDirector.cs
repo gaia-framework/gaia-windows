@@ -8,6 +8,9 @@ namespace GaiaDesktop.Shared.ViewModels.Companion;
 /// <summary>One optional, cancellable direction stream per call or visible chat. Never blocks playback or chat.</summary>
 public sealed class CompanionDirector(ICompanionDirectionService service) : IDisposable
 {
+    private const string AssistantRole = "assistant";
+    private const string DialogueMode = "dialogue";
+
     private readonly List<CompanionPose> recent = [];
     private readonly HashSet<string> used = [];
     private CancellationTokenSource? pending;
@@ -77,21 +80,18 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             run = id;
         }
 
-        if (waiting) used.Add("dialogue");
-        var action = waiting ? "approval" : allowDialogue && !used.Contains("dialogue") && now - changed < 9500
-            ? "dialogue" : tool;
+        if (waiting) used.Add(DialogueMode);
+        var action = TextAction(waiting, tool, allowDialogue, now);
         if (action != observed)
         {
             observed = action;
             taskChanged = now;
         }
 
-        if (action == null || used.Contains(action) || now - lastRequest < 2400
-            || action is "tool" or "researching" && (used.Contains("tool") || used.Contains("researching"))
-            || now - taskChanged < (waiting ? 450 : action == "dialogue" ? 650 : 1400)) return;
+        if (action == null || !CanRequestText(waiting, action, now)) return;
 
         used.Add(action);
-        var dialogue = action == "dialogue";
+        var dialogue = action == DialogueMode;
         _ = RequestAsync(false, id, new
         {
             style = preferences.StyleName,
@@ -101,6 +101,21 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
             personalize = dialogue ? preferences.Personalize : (bool?)null,
             activity = dialogue ? null : action
         }, now);
+    }
+
+    private string? TextAction(bool waiting, string? tool, bool allowDialogue, long now)
+    {
+        if (waiting) return "approval";
+        if (allowDialogue && !used.Contains(DialogueMode) && now - changed < 9500) return DialogueMode;
+        return tool;
+    }
+
+    private bool CanRequestText(bool waiting, string action, long now)
+    {
+        if (used.Contains(action) || now - lastRequest < 2400) return false;
+        if (action is "tool" or "researching" && (used.Contains("tool") || used.Contains("researching"))) return false;
+        var delay = (waiting, action) switch { (true, _) => 450, (_, DialogueMode) => 650, _ => 1400 };
+        return now - taskChanged >= delay;
     }
 
     public void Begin(LiveCallViewModel call)
@@ -170,16 +185,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
     public void Voice(LiveCallViewModel call, CompanionPreferences preferences, long now, bool renderReady)
     {
         if (!started) Begin(call);
-        if (clears != call.PlaybackInterrupts)
-        {
-            Interlocked.Exchange(ref audibleAt, 0);
-            clears = call.PlaybackInterrupts;
-            Stop();
-            Phase = "attend";
-            lastSpoken = 0;
-            answering = false;
-            lastUser = observed ?? lastUser;
-        }
+        if (clears != call.PlaybackInterrupts) InterruptPlayback(call);
 
         if (!call.Ready || string.IsNullOrEmpty(call.SessionId))
         {
@@ -189,43 +195,11 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
 
         var entries = call.Captions;
-        if (entries.Count < firstCaption) firstCaption = entries.Count;
-        var current = entries.Count > firstCaption ? entries[^1] : null;
-        var revision = current == null ? null : current.Id + "/" + current.Revision;
-        if (current != null && revision != speaking)
-        {
-            speaking = revision;
-            lastSpoken = now;
-            answering = current.Speaker == "assistant";
-        }
-
-        // Keep the caller turn stable even if the assistant starts before the final revision.
+        var current = ObserveCaption(entries, now);
         var caller = LastCallerIndex(entries);
         var user = caller < 0 ? null : entries[caller];
-        if (user != null && user.Id != lastUser)
-        {
-            if (user.Id != observed)
-            {
-                if (Phase == "speaking" || pending != null || Direction != null) Stop();
-                observed = user.Id;
-                replyAt = null;
-                userRevision = -1;
-            }
-            if (user.Revision != userRevision)
-            {
-                userRevision = user.Revision;
-                changed = now;
-                waitingForScene = !renderReady;
-            }
-            if (current?.Speaker == "assistant") replyAt ??= now;
-        }
-
-        // Re-entering attend interrupts a sequence. A quiet gap in playout isn't a new turn.
-        var lastAudio = Interlocked.Read(ref audibleAt);
-        var audible = !call.OutputMuted && lastAudio > 0 && now - lastAudio < 270;
-        if (audible) answering = true;
-        Phase = audible || answering && current?.Speaker == "assistant" && now - lastSpoken < 1250
-            ? "speaking" : answering ? "idle" : "attend";
+        if (user != null && user.Id != lastUser) ObserveCaller(user, current, now, renderReady);
+        UpdateVoicePhase(call, current, now);
 
         if (!renderReady)
         {
@@ -236,39 +210,109 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
 
         if (user != null && user.Id != lastUser)
-        {
-            if (waitingForScene && now - changed >= 2400)
-            {
-                lastUser = user.Id;
-                System.Diagnostics.Debug.WriteLine("Companion: expired startup caption");
-                return;
-            }
-            waitingForScene = false;
-            if (now - lastRequest < 650) return;
-            if (user.Partial ? !replyAt.HasValue || now - replyAt.Value < 250 : replyAt == null && now - changed < 350) return;
+            RequestReply(call.SessionId, preferences, now, user, entries, caller);
+        else if (call.Tasks.LastOrDefault() is { } task)
+            RequestActivity(call.SessionId, preferences, now, task);
+    }
 
+    private void InterruptPlayback(LiveCallViewModel call)
+    {
+        Interlocked.Exchange(ref audibleAt, 0);
+        clears = call.PlaybackInterrupts;
+        Stop();
+        Phase = "attend";
+        lastSpoken = 0;
+        answering = false;
+        lastUser = observed ?? lastUser;
+    }
+
+    private VoiceCaptionViewModel? ObserveCaption(ObservableCollection<VoiceCaptionViewModel> entries, long now)
+    {
+        if (entries.Count < firstCaption) firstCaption = entries.Count;
+        var current = entries.Count > firstCaption ? entries[^1] : null;
+        var revision = current == null ? null : current.Id + "/" + current.Revision;
+        if (current != null && revision != speaking)
+        {
+            speaking = revision;
+            lastSpoken = now;
+            answering = current.Speaker == AssistantRole;
+        }
+        return current;
+    }
+
+    // Keep the caller turn stable even if the assistant starts before the final revision.
+    private void ObserveCaller(VoiceCaptionViewModel user, VoiceCaptionViewModel? current, long now, bool renderReady)
+    {
+        if (user.Id != observed)
+        {
+            if (Phase == "speaking" || pending != null || Direction != null) Stop();
+            observed = user.Id;
+            replyAt = null;
+            userRevision = -1;
+        }
+        if (user.Revision != userRevision)
+        {
+            userRevision = user.Revision;
+            changed = now;
+            waitingForScene = !renderReady;
+        }
+        if (current?.Speaker == AssistantRole) replyAt ??= now;
+    }
+
+    private void UpdateVoicePhase(LiveCallViewModel call, VoiceCaptionViewModel? current, long now)
+    {
+        // Re-entering attend interrupts a sequence. A quiet gap in playout isn't a new turn.
+        var lastAudio = Interlocked.Read(ref audibleAt);
+        var audible = !call.OutputMuted && lastAudio > 0 && now - lastAudio < 270;
+        if (audible) answering = true;
+        if (audible || answering && current?.Speaker == AssistantRole && now - lastSpoken < 1250)
+            Phase = "speaking";
+        else if (answering)
+            Phase = "idle";
+        else
+            Phase = "attend";
+    }
+
+    private void RequestReply(string sessionId, CompanionPreferences preferences, long now, VoiceCaptionViewModel user,
+        ObservableCollection<VoiceCaptionViewModel> entries, int caller)
+    {
+        if (waitingForScene && now - changed >= 2400)
+        {
             lastUser = user.Id;
-            var start = Math.Max(firstCaption, caller - 3);
-            var lines = entries.Skip(start).Take(caller - start + 1)
-                .Where(item => item.Speaker is "user" or "assistant" && !string.IsNullOrWhiteSpace(item.Text))
-                .Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
-            _ = RequestAsync(true, call.SessionId, new
-            {
-                style = previous?.Style ?? preferences.StyleName,
-                previous,
-                recent = recent.ToArray(),
-                lines,
-                personalize = preferences.Personalize
-            }, now);
+            System.Diagnostics.Debug.WriteLine("Companion: expired startup caption");
             return;
         }
+        waitingForScene = false;
+        if (now - lastRequest < 650) return;
+        if (user.Partial ? !replyAt.HasValue || now - replyAt.Value < 250 : replyAt == null && now - changed < 350) return;
 
-        var task = call.Tasks.LastOrDefault();
-        if (task == null) return;
+        lastUser = user.Id;
+        var start = Math.Max(firstCaption, caller - 3);
+        var lines = entries.Skip(start).Take(caller - start + 1)
+            .Where(item => item.Speaker is "user" or AssistantRole && !string.IsNullOrWhiteSpace(item.Text))
+            .Select(item => new CompanionLine(item.Speaker, Clip(item.Text))).ToArray();
+        _ = RequestAsync(true, sessionId, new
+        {
+            style = previous?.Style ?? preferences.StyleName,
+            previous,
+            recent = recent.ToArray(),
+            lines,
+            personalize = preferences.Personalize
+        }, now);
+    }
 
+    private void RequestActivity(string sessionId, CompanionPreferences preferences, long now, VoiceTaskViewModel task)
+    {
         var tool = task.Content.LastOrDefault(item => item.IsTool)?.Item;
-        var activity = task.PendingApproval ? "approval" : task.Active ? ToolActivity(tool?.Status, tool?.FunctionName) ?? "working"
-            : task.Status is "completed" or "cancelled" or "failed" ? task.Status : null;
+        string? activity;
+        if (task.PendingApproval)
+            activity = "approval";
+        else if (task.Active)
+            activity = ToolActivity(tool?.Status, tool?.FunctionName) ?? "working";
+        else if (task.Status is "completed" or "cancelled" or "failed")
+            activity = task.Status;
+        else
+            activity = null;
         if (task.Active && !task.NeedsAttention && Phase != "speaking") Phase = "busy";
         if (activity == null) return;
         var key = task.RunId + "/" + activity;
@@ -279,7 +323,7 @@ public sealed class CompanionDirector(ICompanionDirectionService service) : IDis
         }
         if (pending != null || now - lastRequest < 2400 || now - taskChanged < 850 || !used.Add(key)) return;
 
-        _ = RequestAsync(true, call.SessionId, new
+        _ = RequestAsync(true, sessionId, new
         {
             style = previous?.Style ?? preferences.StyleName,
             previous,

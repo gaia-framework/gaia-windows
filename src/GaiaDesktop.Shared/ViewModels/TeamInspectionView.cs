@@ -121,8 +121,11 @@ public sealed class TeamInspectionView
     {
         var attempt = work.Attempt;
         var recorded = work.Task.Reviews?.Any(review => review.Attempt == attempt.Attempt && review.Decision == attempt.Decision) == true;
-        var decision = recorded || attempt.Decision == null ? null :
-            Join(TeamLabels.Activity(attempt.Decision), attempt.DecidedAt == null ? null : Time(attempt.DecidedAt));
+        string? decision;
+        if (recorded || attempt.Decision == null)
+            decision = null;
+        else
+            decision = Join(TeamLabels.Activity(attempt.Decision), attempt.DecidedAt == null ? null : Time(attempt.DecidedAt));
         var elapsed = Interval((attempt.CompletedAt - attempt.AdmittedAt)?.TotalMilliseconds);
         var waits = Join($"Approval wait {Interval(attempt.ApprovalWaitMs)}",
             attempt.PendingApproval == true ? "Approval pending" : null,

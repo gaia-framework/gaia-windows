@@ -81,23 +81,7 @@ public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient run
         using var gate = new SemaphoreSlim(4);
         var activities = await Task.WhenAll(parents.Where(parent => parent.ConversationId == conversationId).Select(async parent =>
         {
-            SubagentListResponse page;
-            if (generation.HasValue && endpoint != null && _settledParents.TryGetValue(parent.Id, out var cached)
-                && cached.Generation == generation && cached.Endpoint == endpoint)
-                page = cached.Page;
-            else
-            {
-                await gate.WaitAsync(cancellationToken);
-                try { page = await ReadWorkersAsync(parent.Id, cancellationToken); }
-                finally { gate.Release(); }
-                if (generation.HasValue && endpoint != null && parent.Status is "completed" or "failed" or "cancelled"
-                    && page.Team?.Status is not ("active" or "sealed")
-                    && page.Subagents.All(worker => worker.State == "closed") && authorization!.AuthorizationGeneration == generation)
-                {
-                    if (_settledParents.Count > 512) _settledParents.Clear();
-                    _settledParents[parent.Id] = (generation.Value, endpoint, page);
-                }
-            }
+            var page = await ReadParentWorkersAsync(parent, gate, authorization, generation, endpoint, cancellationToken);
             if (page.Subagents.Any(worker => worker.ParentConversationId is { } owner ? owner != conversationId : worker.ParentRunId != parent.Id))
                 throw new InvalidDataException("The workers do not belong to this conversation.");
             var activity = Activity(parent, page);
@@ -106,6 +90,35 @@ public sealed class SubagentsService(ISubagentsClient subagents, IRunsClient run
         if (generation.HasValue && authorization!.AuthorizationGeneration != generation)
             throw new OperationCanceledException("The signed-in account changed during activity recovery.");
         return activities.OfType<SubagentActivity>().ToList();
+    }
+
+    private async Task<SubagentListResponse> ReadParentWorkersAsync(RunDto parent, SemaphoreSlim gate,
+        IGaiaAuthorizationNotifications? authorization, long? generation, string? endpoint, CancellationToken cancellationToken)
+    {
+        if (generation.HasValue && endpoint != null && _settledParents.TryGetValue(parent.Id, out var cached)
+            && cached.Generation == generation && cached.Endpoint == endpoint)
+            return cached.Page;
+
+        SubagentListResponse page;
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            page = await ReadWorkersAsync(parent.Id, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        if (generation.HasValue && endpoint != null && parent.Status is "completed" or "failed" or "cancelled"
+            && page.Team?.Status is not ("active" or "sealed")
+            && page.Subagents.All(worker => worker.State == "closed") && authorization!.AuthorizationGeneration == generation)
+        {
+            if (_settledParents.Count > 512) _settledParents.Clear();
+            _settledParents[parent.Id] = (generation.Value, endpoint, page);
+        }
+
+        return page;
     }
 
     private async Task<SubagentListResponse> ReadWorkersAsync(string parentId, CancellationToken cancellationToken)

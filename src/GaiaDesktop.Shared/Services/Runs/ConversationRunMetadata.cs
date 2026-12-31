@@ -57,11 +57,7 @@ public sealed class ConversationRunMetadata : IDisposable
                     return;
                 }
 
-                if (update.Status == previous.Status && update.StatusDetail == previous.StatusDetail
-                    && (update.CreatedAt == null || update.CreatedAt == previous.CreatedAt)
-                    && (update.CompletedAt == null || update.CompletedAt == previous.CompletedAt)
-                    && (update.TriggerMessageId == null || update.TriggerMessageId == previous.TriggerMessageId)
-                    && (update.ResultMessageId == null || update.ResultMessageId == previous.ResultMessageId))
+                if (IsDuplicate(update, previous))
                 {
                     return;
                 }
@@ -91,6 +87,13 @@ public sealed class ConversationRunMetadata : IDisposable
             }
         }
     }
+
+    private static bool IsDuplicate(RunDto update, RunDto previous) =>
+        update.Status == previous.Status && update.StatusDetail == previous.StatusDetail
+        && (update.CreatedAt == null || update.CreatedAt == previous.CreatedAt)
+        && (update.CompletedAt == null || update.CompletedAt == previous.CompletedAt)
+        && (update.TriggerMessageId == null || update.TriggerMessageId == previous.TriggerMessageId)
+        && (update.ResultMessageId == null || update.ResultMessageId == previous.ResultMessageId);
 
     public void SetActive(bool active)
     {
@@ -124,43 +127,7 @@ public sealed class ConversationRunMetadata : IDisposable
         {
             if (!_hydrated)
             {
-                for (var attempt = 0; attempt < 3; attempt++)
-                {
-                    try
-                    {
-                        var history = await _service.ListConversationRunsAsync(_conversationId, token);
-                        token.ThrowIfCancellationRequested();
-
-                        lock (_gate)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            foreach (var run in history.Where(run => run.ConversationId == _conversationId && !string.IsNullOrEmpty(run.Id)))
-                            {
-                                if (!_pending.Contains(run.Id))
-                                {
-                                    _runs[run.Id] = run;
-                                }
-                            }
-
-                            _hydrated = true;
-                        }
-
-                        NotifyChanged();
-                        break;
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch
-                    {
-                        // This optional API must never block or fail the chat stream.
-                        if (attempt < 2)
-                        {
-                            await Task.Delay(_refreshInterval * (attempt + 1), token);
-                        }
-                    }
-                }
+                await HydrateAsync(token);
             }
 
             while (!token.IsCancellationRequested)
@@ -181,53 +148,7 @@ public sealed class ConversationRunMetadata : IDisposable
 
                 foreach (var id in ids)
                 {
-                    token.ThrowIfCancellationRequested();
-                    RunDto? before;
-
-                    lock (_gate)
-                    {
-                        before = _runs.GetValueOrDefault(id);
-                    }
-
-                    try
-                    {
-                        var run = await _service.GetRunMetadataAsync(id, token);
-                        token.ThrowIfCancellationRequested();
-
-                        if (run.Id != id || run.ConversationId != _conversationId)
-                        {
-                            throw new InvalidDataException("Run metadata identity mismatch.");
-                        }
-
-                        if (before != null && !IsActiveRun(before) && IsActiveRun(run))
-                        {
-                            throw new InvalidDataException("Run metadata has not observed the terminal event yet.");
-                        }
-
-                        lock (_gate)
-                        {
-                            // A status event arriving during the request wins; the next read resolves its timing.
-                            if (ReferenceEquals(before, _runs.GetValueOrDefault(id)))
-                            {
-                                run.TriggerMessageId ??= before?.TriggerMessageId;
-                                _runs[id] = run;
-                                _pending.Remove(id);
-                            }
-
-                            _failures.Remove(id);
-                        }
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch
-                    {
-                        lock (_gate)
-                        {
-                            _failures[id] = _failures.GetValueOrDefault(id) + 1;
-                        }
-                    }
+                    await RefreshMetadataAsync(id, token);
                 }
 
                 if (ids.Length > 0)
@@ -253,6 +174,101 @@ public sealed class ConversationRunMetadata : IDisposable
         finally
         {
             source.Dispose();
+        }
+    }
+
+    private async Task HydrateAsync(CancellationToken token)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                var history = await _service.ListConversationRunsAsync(_conversationId, token);
+                token.ThrowIfCancellationRequested();
+
+                ApplyRunHistory(history, token);
+
+                NotifyChanged();
+                break;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // This optional API must never block or fail the chat stream.
+                if (attempt < 2)
+                {
+                    await Task.Delay(_refreshInterval * (attempt + 1), token);
+                }
+            }
+        }
+    }
+
+    private async Task RefreshMetadataAsync(string id, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        RunDto? before;
+
+        lock (_gate)
+        {
+            before = _runs.GetValueOrDefault(id);
+        }
+
+        try
+        {
+            var run = await _service.GetRunMetadataAsync(id, token);
+            token.ThrowIfCancellationRequested();
+
+            if (run.Id != id || run.ConversationId != _conversationId)
+            {
+                throw new InvalidDataException("Run metadata identity mismatch.");
+            }
+
+            if (before != null && !IsActiveRun(before) && IsActiveRun(run))
+            {
+                throw new InvalidDataException("Run metadata has not observed the terminal event yet.");
+            }
+
+            lock (_gate)
+            {
+                // A status event arriving during the request wins; the next read resolves its timing.
+                if (ReferenceEquals(before, _runs.GetValueOrDefault(id)))
+                {
+                    run.TriggerMessageId ??= before?.TriggerMessageId;
+                    _runs[id] = run;
+                    _pending.Remove(id);
+                }
+
+                _failures.Remove(id);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                _failures[id] = _failures.GetValueOrDefault(id) + 1;
+            }
+        }
+    }
+
+    private void ApplyRunHistory(IEnumerable<RunDto> history, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var run in history.Where(run => run.ConversationId == _conversationId
+                && !string.IsNullOrEmpty(run.Id) && !_pending.Contains(run.Id)))
+            {
+                _runs[run.Id] = run;
+            }
+
+            _hydrated = true;
         }
     }
 

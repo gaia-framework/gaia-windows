@@ -8,6 +8,8 @@ namespace Gaia.Sdk.Contracts.Dto.Chat;
 
 public sealed class MessageWebSourcesDto
 {
+    private const string ExtractedPageKind = "extracted_page";
+
     [JsonProperty("version")]
     [JsonPropertyName("version")]
     public int Version { get; set; } = 1;
@@ -33,7 +35,7 @@ public sealed class MessageWebSourcesDto
         foreach (var entry in Entries)
         {
             if (entry?.SafeUri is not { } uri
-                || entry.ObservedKind is not ("search_result" or "extracted_page")) continue;
+                || entry.ObservedKind is not ("search_result" or ExtractedPageKind)) continue;
 
             var pageUrl = PageUrlKey(entry.Url, uri);
 
@@ -58,8 +60,11 @@ public sealed class MessageWebSourcesDto
         var authorityStart = originalUrl.IndexOf("://", StringComparison.Ordinal) + 3;
         var pathStart = originalUrl.IndexOfAny(PathDelimiters, authorityStart);
         var fragmentStart = originalUrl.IndexOf('#', authorityStart);
-        var pathAndQuery = pathStart < 0 ? string.Empty
-            : originalUrl.Substring(pathStart, (fragmentStart < 0 ? originalUrl.Length : fragmentStart) - pathStart);
+        string pathAndQuery;
+        if (pathStart < 0)
+            pathAndQuery = string.Empty;
+        else
+            pathAndQuery = originalUrl.Substring(pathStart, (fragmentStart < 0 ? originalUrl.Length : fragmentStart) - pathStart);
 
         if (pathAndQuery.Length == 0 || pathAndQuery[0] == '?') pathAndQuery = "/" + pathAndQuery;
 
@@ -68,12 +73,12 @@ public sealed class MessageWebSourcesDto
 
     private static MessageWebSourceDto SummarizePage(List<MessageWebSourceDto> group)
     {
-        var opened = group.FirstOrDefault(entry => entry.ObservedKind == "extracted_page");
+        var opened = group.FirstOrDefault(entry => entry.ObservedKind == ExtractedPageKind);
         var display = (opened ?? group[0]).Clone();
-        display.Title = group.Where(entry => entry.ObservedKind == "extracted_page").Select(DescriptiveTitle).FirstOrDefault(title => title != null)
+        display.Title = group.Where(entry => entry.ObservedKind == ExtractedPageKind).Select(DescriptiveTitle).FirstOrDefault(title => title != null)
             ?? group.Select(DescriptiveTitle).FirstOrDefault(title => title != null)
             ?? display.SafeUri!.Host;
-        display.FaviconUrl = group.Where(entry => entry.ObservedKind == "extracted_page").Select(entry => entry.SafeFaviconUri?.AbsoluteUri).FirstOrDefault(uri => uri != null)
+        display.FaviconUrl = group.Where(entry => entry.ObservedKind == ExtractedPageKind).Select(entry => entry.SafeFaviconUri?.AbsoluteUri).FirstOrDefault(uri => uri != null)
             ?? group.Select(entry => entry.SafeFaviconUri?.AbsoluteUri).FirstOrDefault(uri => uri != null);
         display.CitedInAnswer = group.Any(entry => entry.CitedInAnswer);
 
@@ -184,21 +189,32 @@ public static class WebSourceIconUrl
         if (IPAddress.IsLoopback(address)) return false;
 
         var bytes = address.GetAddressBytes();
-
-        if (address.AddressFamily == AddressFamily.InterNetwork)
+        return address.AddressFamily switch
         {
-            return bytes[0] is not (0 or 10 or 127) && bytes[0] < 224
-                && !(bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
-                && !(bytes[0] == 169 && bytes[1] == 254)
-                && !(bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-                && !(bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0 || (bytes[1] == 2)))
-                && !(bytes[0] == 198 && (bytes[1] is 18 or 19 || (bytes[1] == 51 && bytes[2] == 100)))
-                && !(bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
-        }
-
-        // Restrict IPv6 to global unicast, excluding transition and documentation ranges.
-        return address.AddressFamily == AddressFamily.InterNetworkV6 && (bytes[0] & 0xe0) == 0x20
-            && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] < 0x20)
-            && !(bytes[0] == 0x20 && bytes[1] == 0x02);
+            AddressFamily.InterNetwork => IsPublicIPv4(bytes),
+            AddressFamily.InterNetworkV6 => IsPublicIPv6(bytes),
+            _ => false
+        };
     }
+
+    private static bool IsPublicIPv4(byte[] bytes)
+    {
+        return bytes[0] switch
+        {
+            0 or 10 or 127 or >= 224 => false,
+            100 => bytes[1] is < 64 or > 127,
+            169 => bytes[1] != 254,
+            172 => bytes[1] is < 16 or > 31,
+            192 => bytes[1] is not (0 or 2 or 168),
+            198 => bytes[1] is not (18 or 19) && !(bytes[1] == 51 && bytes[2] == 100),
+            203 => !(bytes[1] == 0 && bytes[2] == 113),
+            _ => true
+        };
+    }
+
+    // Restrict IPv6 to global unicast, excluding transition and documentation ranges.
+    private static bool IsPublicIPv6(byte[] bytes) =>
+        (bytes[0] & 0xe0) == 0x20
+        && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] < 0x20)
+        && !(bytes[0] == 0x20 && bytes[1] == 0x02);
 }

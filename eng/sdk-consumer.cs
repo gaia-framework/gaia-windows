@@ -1,3 +1,5 @@
+#nullable enable
+
 using Gaia.Sdk.Assistants;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Protocol;
@@ -14,11 +16,11 @@ internal static class Program
         var host = new FixtureHost();
         var client = new AssistantsClient(http, host, host, host);
         var assistant = await client.GetAssistantAsync("workshop");
-        if (assistant.Name != "Workshop" || assistant.Delegation?.Enabled != true)
+        if (assistant.Name != "Workshop" || !(assistant.Delegation?.Enabled ?? false))
             throw new InvalidOperationException("Unexpected assistant response from the packaged client.");
 
         using var request = AssistantsRequests.GetAssistant(assistant.Id);
-        if (new Uri(http.BaseAddress, request.RequestUri!).AbsolutePath != "/api/v1/assistants/workshop")
+        if (request.RequestUri is null || new Uri(http.BaseAddress, request.RequestUri).AbsolutePath != "/api/v1/assistants/workshop")
             throw new InvalidOperationException("Incorrect protocol request path.");
 
         var protocol = new GaiaProtocolClient(http, host, host, host);

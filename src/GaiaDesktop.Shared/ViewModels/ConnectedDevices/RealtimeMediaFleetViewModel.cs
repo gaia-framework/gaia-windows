@@ -56,7 +56,10 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
                 await Task.Delay(RefreshInterval, _lifetimeToken);
             }
         }
-        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
+        {
+            // The fleet view has stopped polling.
+        }
         finally { _polling = false; }
     }
 
@@ -73,41 +76,61 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
             if (_disposed) return;
             var sessions = capabilities.Enabled ? await _media.ListSessionsAsync(100, _lifetimeToken) : Array.Empty<RealtimeMediaSession>();
             if (_disposed || revision != _revision) return;
-            _capabilities = capabilities;
-            Status = !capabilities.Enabled ? "Realtime media is disabled for this deployment."
-                : !capabilities.Ready ? "Realtime media provider is unavailable. Active streams are reconnecting." : string.Empty;
+            ApplyCapabilities(capabilities);
             ReconcileSources(devices, sessions);
-            foreach (var row in Sources.ToArray())
-            {
-                if (row.Session == null || !capabilities.Enabled) continue;
-                var sessionId = row.Session.Id;
-                var recordings = _media.ListRecordingsAsync(sessionId, cancellationToken: _lifetimeToken);
-                var analyses = _media.ListAnalysesAsync(sessionId, cancellationToken: _lifetimeToken);
-                await Task.WhenAll(recordings, analyses);
-                if (_disposed || revision != _revision || row.Session?.Id != sessionId) return;
-                row.SetResults(await recordings, await analyses);
-            }
-            if (Error == RefreshFailureMessage) Error = string.Empty;
+            await RefreshResultsAsync(capabilities, revision);
         }
-        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
+        {
+            // The view is no longer listening for status updates.
+        }
         catch { if (!_disposed && string.IsNullOrEmpty(Error)) Error = RefreshFailureMessage; }
         finally { _refreshing = false; }
+    }
+
+    private async Task RefreshResultsAsync(RealtimeMediaCapabilities capabilities, long revision)
+    {
+        foreach (var row in Sources.ToArray())
+        {
+            if (row.Session == null || !capabilities.Enabled) continue;
+            var sessionId = row.Session.Id;
+            var recordings = _media.ListRecordingsAsync(sessionId, cancellationToken: _lifetimeToken);
+            var analyses = _media.ListAnalysesAsync(sessionId, cancellationToken: _lifetimeToken);
+            await Task.WhenAll(recordings, analyses);
+            if (_disposed || revision != _revision || row.Session?.Id != sessionId) return;
+            row.SetResults(await recordings, await analyses);
+        }
+        if (Error == RefreshFailureMessage) Error = string.Empty;
+    }
+
+    private void ApplyCapabilities(RealtimeMediaCapabilities capabilities)
+    {
+        _capabilities = capabilities;
+        if (!capabilities.Enabled)
+            Status = "Realtime media is disabled for this deployment.";
+        else if (!capabilities.Ready)
+            Status = "Realtime media provider is unavailable. Active streams are reconnecting.";
+        else
+            Status = string.Empty;
     }
 
     private void ReconcileSources(IReadOnlyList<ConnectedDevice> devices, IReadOnlyList<RealtimeMediaSession> sessions)
     {
         var keys = new HashSet<string>();
         foreach (var device in devices.Where(device => device.Status != "revoked"))
-        foreach (var source in DisplaySources(device))
         {
-            var key = $"{device.Id}/{source.SourceId}";
-            keys.Add(key);
-            var row = Sources.FirstOrDefault(row => row.Key == key);
-            if (row == null) { row = new RealtimeMediaSourceViewModel(device.Id, source.SourceId); Sources.Add(row); }
-            var session = sessions.Where(session => session.DeviceId == device.Id && session.SourceId == source.SourceId)
-                .OrderByDescending(session => session.UpdatedAt).ThenByDescending(session => session.Revision).FirstOrDefault();
-            row.Update(device, source, session, _capabilities);
+            foreach (var source in DisplaySources(device))
+            {
+                var key = $"{device.Id}/{source.SourceId}";
+                keys.Add(key);
+                var row = Sources.FirstOrDefault(row => row.Key == key);
+                if (row == null) { row = new RealtimeMediaSourceViewModel(device.Id, source.SourceId); Sources.Add(row); }
+                var session = sessions.Where(session => session.DeviceId == device.Id && session.SourceId == source.SourceId)
+                    .OrderByDescending(session => session.UpdatedAt).ThenByDescending(session => session.Revision).FirstOrDefault();
+                row.Update(device, source, session, _capabilities);
+            }
         }
+
         foreach (var row in Sources.Where(row => !keys.Contains(row.Key)).ToArray()) Sources.Remove(row);
         OnPropertyChanged(nameof(HasSources));
         OnPropertyChanged(nameof(HasNoSources));
@@ -175,7 +198,10 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
         Error = string.Empty;
         row.IsBusy = true;
         try { await operation(_lifetimeToken); }
-        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
+        {
+            // The view closed before the camera operation completed.
+        }
         catch { if (!_disposed) Error = "The camera operation could not be confirmed. Refresh status before retrying."; }
         finally
         {
@@ -204,6 +230,9 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
 
 public sealed class RealtimeMediaSourceViewModel : ObservableObject
 {
+    private const string RequestedStatus = "requested";
+    private const string StartingStatus = "starting";
+
     private RealtimeMediaProfile? _selectedProfile;
     private bool _busy;
     private bool _supportsWhip;
@@ -225,27 +254,66 @@ public sealed class RealtimeMediaSourceViewModel : ObservableObject
     public RealtimeMediaAnalysis? Analysis { get; private set; }
     public CreateRealtimeMediaSessionRequest? PendingStart { get; set; }
     public bool IsBusy { get => _busy; set { if (SetProperty(ref _busy, value)) NotifyState(); } }
-    public bool IsSessionActive => Session?.State is "requested" or "provisioning" or "starting" or "live" or "reconnecting" or "stopping";
-    public bool HasPendingWork => Recording?.State is "requested" or "starting" or "recording" or "finalizing" || Analysis?.State is "queued" or "sampling" or "running";
+    public bool IsSessionActive => Session?.State is RequestedStatus or "provisioning" or StartingStatus or "live" or "reconnecting" or "stopping";
+    public bool HasPendingWork => Recording?.State is RequestedStatus or StartingStatus or "recording" or "finalizing" || Analysis?.State is "queued" or "sampling" or "running";
     private bool Available => !IsBusy;
     public bool CanStart => Available && !IsSessionActive && string.IsNullOrEmpty(StartBlocker);
     public bool HasStartBlocker => !IsSessionActive && !string.IsNullOrEmpty(StartBlocker);
-    public string StartBlocker => !_capabilities.Enabled ? "Realtime media is disabled for this deployment."
-        : DeviceStatus != "online" ? "Device is offline. Reconnect its runtime, then refresh device status."
-        : !_capabilities.Ready ? "The media service is unavailable. Ask your administrator to check LiveKit configuration and service health."
-        : string.IsNullOrEmpty(SourceId) ? "This device has not advertised a live camera source. Check its camera connection and publisher setup, then reconnect the runtime."
-        : !_supportsWhip ? "This source does not support WHIP publishing."
-        : SelectedProfile == null ? "No streaming profile is available. Check the device publisher configuration, then reconnect the runtime."
-        : string.Empty;
+    public string StartBlocker
+    {
+        get
+        {
+            if (!_capabilities.Enabled)
+                return "Realtime media is disabled for this deployment.";
+
+            if (DeviceStatus != "online")
+                return "Device is offline. Reconnect its runtime, then refresh device status.";
+
+            if (!_capabilities.Ready)
+                return "The media service is unavailable. Ask your administrator to check LiveKit configuration and service health.";
+
+            if (string.IsNullOrEmpty(SourceId))
+                return "This device has not advertised a live camera source. Check its camera connection and publisher setup, then reconnect the runtime.";
+
+            if (!_supportsWhip)
+                return "This source does not support WHIP publishing.";
+
+            if (SelectedProfile == null)
+                return "No streaming profile is available. Check the device publisher configuration, then reconnect the runtime.";
+
+            return string.Empty;
+        }
+    }
     public bool CanChooseProfile => !IsBusy && !IsSessionActive && PendingStart == null;
     public bool CanView => !IsBusy && _capabilities.Ready && Session?.State is "live" or "reconnecting";
     public bool CanAcquire => Available && _capabilities.Enabled && _capabilities.Ready && Session?.State == "live";
-    public bool CanRecord => CanAcquire && Recording?.State is not ("requested" or "starting" or "recording" or "finalizing");
+    public bool CanRecord => CanAcquire && Recording?.State is not (RequestedStatus or StartingStatus or "recording" or "finalizing");
     public bool CanAnalyze => CanAcquire && _capabilities.VisionEnabled && Analysis?.State is not ("queued" or "sampling" or "running");
-    public bool CanFinishRecording => !IsBusy && Recording?.State is "requested" or "starting" or "recording";
+    public bool CanFinishRecording => !IsBusy && Recording?.State is RequestedStatus or StartingStatus or "recording";
     public bool CanStop => !IsBusy && IsSessionActive;
-    public string StateText => Session == null ? "Not streaming" : string.IsNullOrEmpty(Session.FailureCode) ? Session.State : $"{Session.State} - {Session.FailureCode}";
-    public string RecordingText => Recording == null ? string.Empty : $"Recording: {Recording.State}{(Recording.Interrupted ? " (interrupted)" : "")}";
+    public string StateText
+    {
+        get
+        {
+            if (Session == null)
+                return "Not streaming";
+
+            if (string.IsNullOrEmpty(Session.FailureCode))
+                return Session.State;
+
+            return $"{Session.State} - {Session.FailureCode}";
+        }
+    }
+    public string RecordingText
+    {
+        get
+        {
+            if (Recording == null)
+                return string.Empty;
+
+            return $"Recording: {Recording.State}{(Recording.Interrupted ? " (interrupted)" : "")}";
+        }
+    }
     public string AnalysisText => Analysis == null ? string.Empty : $"Analysis: {Analysis.State}";
     public string ExpiryText => Session == null ? string.Empty : $"Session ends {Session.MaximumEndsAt.ToLocalTime():g}";
     public string SnapshotMediaId { get => _snapshotMediaId; set { SetProperty(ref _snapshotMediaId, value); NotifyState(); } }

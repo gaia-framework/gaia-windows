@@ -14,14 +14,20 @@ namespace GaiaDesktop.Shared.Services.Audio
         {
             add
             {
+                // Audio implementations without a failure channel do not retain listeners.
             }
 
             remove
             {
+                // The default accessor stores no handlers.
             }
         }
 
         Task StartRecordingAsync();
+
+        // Optional late failure reporting for the standalone Realtime microphone.
+        // Live calls use the independent AudioFailed event.
+        Task StartRecordingAsync(Action<Exception>? captureFailed) => StartRecordingAsync();
 
         void StopRecording();
 

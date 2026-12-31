@@ -11,17 +11,20 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public partial class ChatPageViewModel
 {
-    private static bool IsClip(string path) => ChatMediaAttachment.Kind(path) is "audio" or "video";
+    private const string AudioType = "audio";
+    private const string VideoType = "video";
+
+    private static bool IsClip(string path) => ChatMediaAttachment.Kind(path) is AudioType or VideoType;
     public IReadOnlyList<MediaUpload> MediaUploads => AttachedImages.Where(IsClip)
         .Select(path => new MediaUpload(path, _draftFiles.GetValueOrDefault(path))).ToList();
 
-    public IReadOnlyList<MediaUpload> VideoUploads => MediaUploads.Where(upload => upload.Kind == "video").ToList();
+    public IReadOnlyList<MediaUpload> VideoUploads => MediaUploads.Where(upload => upload.Kind == VideoType).ToList();
 
     public IReadOnlyList<string> PhotoUploads => AttachedImages.Where(path => !IsClip(path)).ToList();
 
-    public bool SupportsVideo => !IsRealtimeCallActive && _modelManagerService.SupportsInput(CurrentConversation?.Model ?? SelectedModel, "video");
+    public bool SupportsVideo => !IsRealtimeCallActive && _modelManagerService.SupportsInput(CurrentConversation?.Model ?? SelectedModel, VideoType);
 
-    public bool SupportsAudio => !IsRealtimeCallActive && _modelManagerService.SupportsInput(CurrentConversation?.Model ?? SelectedModel, "audio");
+    public bool SupportsAudio => !IsRealtimeCallActive && _modelManagerService.SupportsInput(CurrentConversation?.Model ?? SelectedModel, AudioType);
 
     private IReadOnlyDictionary<string, ChatFileDetails> _draftFiles = new Dictionary<string, ChatFileDetails>();
 
@@ -29,41 +32,43 @@ public partial class ChatPageViewModel
         ? null
         : _modelManagerService?.FindModel(CurrentConversation?.Model ?? SelectedModel)?.InputLimits;
 
-    public string? MediaIssue
+    public string? MediaIssue => HostedVideoIssue() ?? AttachmentIssue();
+
+    private string? AttachmentIssue()
     {
-        get
-        {
-            if (HostedVideoIssue() is { } hostedIssue) return hostedIssue;
-            if (AttachedImages.Count == 0 && SavedImageReferences.Count == 0) return null;
+        if (AttachedImages.Count == 0 && SavedImageReferences.Count == 0) return null;
 
-            var hasClips = AttachedImages.Any(IsClip);
-            if (hasClips)
-            {
-                if (IsRealtimeCallActive || HasPaintedArea)
-                    return "End the voice call or clear the painted selection to send audio or video.";
-                if (!SupportsAudio && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == "audio"))
-                    return "Choose an audio-capable model or remove the audio to send.";
-                if (!SupportsVideo && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == "video"))
-                    return "Choose a video-capable model or remove the video to send.";
-            }
+        var hasClips = AttachedImages.Any(IsClip);
+        if (hasClips && ClipCompatibilityIssue() is { } clipIssue) return clipIssue;
 
-            var limits = InputLimits;
-            var issue = ChatMediaAttachment.CountIssue(limits, AttachedImages.Select(ChatMediaAttachment.Kind), SavedImageReferences.Count);
-            if (issue != null) return issue;
+        var limits = InputLimits;
+        var issue = ChatMediaAttachment.CountIssue(limits, AttachedImages.Select(ChatMediaAttachment.Kind), SavedImageReferences.Count);
+        if (issue != null) return issue;
 
-            if (VideoRangeIssue is { } rangeIssue) return rangeIssue;
-            if (AudioRangeIssue is { } audioIssue) return audioIssue;
+        if (VideoRangeIssue is { } rangeIssue) return rangeIssue;
+        if (AudioRangeIssue is { } audioIssue) return audioIssue;
 
-            return ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget
-                ? ChatMediaAttachment.FileIssue(limits, budget, AttachedImages.Select(path => _draftFiles.GetValueOrDefault(path)))
-                : null;
-        }
+        return ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget
+            ? ChatMediaAttachment.FileIssue(limits, budget, AttachedImages.Select(path => _draftFiles.GetValueOrDefault(path)))
+            : null;
+    }
+
+    private string? ClipCompatibilityIssue()
+    {
+        if (IsRealtimeCallActive || HasPaintedArea)
+            return "End the voice call or clear the painted selection to send audio or video.";
+        if (!SupportsAudio && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == AudioType))
+            return "Choose an audio-capable model or remove the audio to send.";
+        if (!SupportsVideo && AttachedImages.Any(path => ChatMediaAttachment.Kind(path) == VideoType))
+            return "Choose a video-capable model or remove the video to send.";
+
+        return null;
     }
 
     public bool HasMediaIssue => MediaIssue != null;
 
     public bool ShowMediaSettingsAction => !IsRealtimeCallActive && !HasPaintedArea
-        && MediaUploads.Any(file => file.Kind == "audio" ? !SupportsAudio : !SupportsVideo);
+        && MediaUploads.Any(file => file.Kind == AudioType ? !SupportsAudio : !SupportsVideo);
 
     public string AttachmentSummary
     {
@@ -72,9 +77,13 @@ public partial class ChatPageViewModel
             var count = AttachedImages.Count + SavedImageReferences.Count;
             if (count == 0) return "";
 
-            return InputLimits?.MaxAttachments is > 0 and int total
-                ? $"{count} of {total} attachments"
-                : count == 1 ? "1 attachment" : $"{count} attachments";
+            if (InputLimits?.MaxAttachments is > 0 and int total)
+                return $"{count} of {total} attachments";
+
+            if (count == 1)
+                return "1 attachment";
+
+            return $"{count} attachments";
         }
     }
 
@@ -82,7 +91,7 @@ public partial class ChatPageViewModel
     {
         var limits = InputLimits;
         recordingLimits = null;
-        var kinds = AttachedImages.Select(ChatMediaAttachment.Kind).Append("audio");
+        var kinds = AttachedImages.Select(ChatMediaAttachment.Kind).Append(AudioType);
         var issue = MediaIssue ?? ChatMediaAttachment.CountIssue(limits, kinds, SavedImageReferences.Count);
         if (issue != null)
         {
@@ -135,7 +144,7 @@ public partial class ChatPageViewModel
         {
             get
             {
-                var type = Kind == "audio" ? "Audio" : "Video";
+                var type = Kind == AudioType ? "Audio" : "Video";
                 var parts = new List<string> { type };
                 var duration = Details.AudioDuration ?? Details.VideoDuration;
                 if (duration?.TotalSeconds > 0) parts.Add(ChatMediaAttachment.Clock(duration.Value));

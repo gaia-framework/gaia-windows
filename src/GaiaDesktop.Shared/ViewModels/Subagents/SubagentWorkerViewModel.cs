@@ -12,6 +12,11 @@ namespace GaiaDesktop.Shared.ViewModels.Subagents;
 
 public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
 {
+    private const string ClosedStatus = "closed";
+    private const string ClosingStatus = "closing";
+    private const string PendingStatus = "pending";
+    private const string WorkingLabel = "Working";
+
     private readonly ISubagentsService _service;
     private readonly IChatMessageViewModelFactory _messageFactory;
     private readonly IDispatcherService _dispatcher;
@@ -65,7 +70,19 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
     public long ResourceRevision => _worker.Revision;
     public bool NeedsDetailRefresh => _detailInvalidated;
     public DateTimeOffset? LastActivityAt => _worker.LastActivityAt;
-    public string FullAssignment => !string.IsNullOrWhiteSpace(_canonicalAssignment) ? _canonicalAssignment : !string.IsNullOrWhiteSpace(_fallbackTask) ? _fallbackTask : _worker.Task ?? "";
+    public string FullAssignment
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_canonicalAssignment))
+                return _canonicalAssignment;
+
+            if (!string.IsNullOrWhiteSpace(_fallbackTask))
+                return _fallbackTask;
+
+            return _worker.Task ?? "";
+        }
+    }
     public string TaskTitle => TaskPreview(FullAssignment) is { Length: > 0 } title ? title : "Delegated task";
     public string DisplayName => _name ?? TaskTitle;
     public string CurrentTask => !string.IsNullOrWhiteSpace(_worker.Task) ? _worker.Task : FullAssignment;
@@ -82,23 +99,34 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
     public string AssignmentHistoryNotice => $"{Runs.Count} assignment{(Runs.Count == 1 ? "" : "s")} shown";
     public string TaskStatusLabel => _inspectionParentRunId == null || _inspectionParentRunId == _activeParentRunId
         ? StatusLabel : Runs.FirstOrDefault(run => run.ParentRunId == _inspectionParentRunId)?.StatusLabel ?? "Assignment history";
-    public string RetentionNotice => _worker.State == "open"
-        ? StatusLabel is "Completed" or "Ready" or "Stopped" or "Needs attention"
-            ? "Retained in this conversation and available for another assignment."
-            : "Reusable in this conversation after the current assignment."
-        : "";
+    public string RetentionNotice
+    {
+        get
+        {
+            if (_worker.State == "open")
+            {
+                if (StatusLabel is "Completed" or "Ready" or "Stopped" or "Needs attention")
+                    return "Retained in this conversation and available for another assignment.";
+
+                return "Reusable in this conversation after the current assignment.";
+            }
+
+            return "";
+        }
+    }
     public string AvailabilityLabel => _worker.State switch
     {
-        "closed" => "Closed to new assignments", "closing" => "Closing to new assignments",
+        ClosedStatus => "Closed to new assignments", ClosingStatus => "Closing to new assignments",
         _ => "Retained in this conversation",
     };
     public string ReadOnlyNotice => _worker.State switch
     {
-        "closed" => "This subagent is closed. Its assignment, context and run history remain available.",
-        "closing" => "This subagent is closing. Its assignment, context and run history remain available.",
-        _ => _inspectionParentRunId != null && !CanActOnParent ? "This task's history is read-only. Open the conversation overview to work with the current parent task."
-            : _service.GetPendingFollowUp(Id) != null ? "Retry the pending instruction to recover its admission status."
-            : _activeParentRunId == null ? "Retained for the next task. Start a delegated parent task to send another instruction." : "",
+        ClosedStatus => "This subagent is closed. Its assignment, context and run history remain available.",
+        ClosingStatus => "This subagent is closing. Its assignment, context and run history remain available.",
+        _ when _inspectionParentRunId != null && !CanActOnParent => "This task's history is read-only. Open the conversation overview to work with the current parent task.",
+        _ when _service.GetPendingFollowUp(Id) != null => "Retry the pending instruction to recover its admission status.",
+        _ when _activeParentRunId == null => "Retained for the next task. Start a delegated parent task to send another instruction.",
+        _ => "",
     };
     public string LatestUpdateHeading { get; } = "Latest activity";
     public string RetainedInstruction => CanAcceptInstructions ? "" : FollowUpText;
@@ -109,40 +137,58 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         _ => Model.Contains('/') ? Model.Split('/')[0] : Model,
     };
     public string ProviderModelLabel => Model.Contains('/') ? $"{ProviderLabel} · {Model[(Model.IndexOf('/') + 1)..]}" : Model;
-    public string StatusLabel
+    public string StatusLabel => _worker.State switch
     {
-        get
+        ClosedStatus => "Closed",
+        ClosingStatus => "Closing",
+        _ => GetRunStatusLabel(),
+    };
+
+    private string GetRunStatusLabel()
+    {
+        var current = !string.IsNullOrWhiteSpace(_worker.CurrentRunId);
+        var runId = current ? _worker.CurrentRunId : _worker.LatestRunId;
+        var (status, detail) = GetRunStatus(runId, current);
+
+        return status switch
         {
-            if (_worker.State == "closed") return "Closed";
-            if (_worker.State == "closing") return "Closing";
-            var current = !string.IsNullOrWhiteSpace(_worker.CurrentRunId);
-            var runId = current ? _worker.CurrentRunId : _worker.LatestRunId;
-            // Detail reads the Run recovery after the worker overview. A null detail in that
-            // newer snapshot clears an earlier approval wait rather than falling back to it.
-            var recovered = _recoveredRunId == runId && _recoveredStatus != null;
-            var detail = recovered ? _recoveredStatusDetail : current ? _worker.CurrentRunStatusDetail : _worker.LatestRunStatusDetail;
-            var status = recovered ? _recoveredStatus : current ? _worker.CurrentRunStatus : _worker.LatestRunStatus;
-            if (status == "completed") return "Completed";
-            if (status == "cancelled") return "Stopped";
-            if (status == "failed") return "Needs attention";
-            if (detail == "queued_subagent" || status == "queued") return "Queued";
-            if (!current) return "Ready";
-            if (detail == "waiting_for_approval")
-                return _acknowledgedApproval is { } acknowledged && acknowledged.RunId == runId
-                    && acknowledged.RequestId == _recoveredPendingApprovalId ? "Confirming decision" : "Needs approval";
-            if (detail == "waiting_for_subagents") return "Waiting";
-            if (detail == "waiting_for_budget") return "Paused for budget";
-            if (detail == "waiting_for_recovery") return "Paused for recovery";
-            if (current && status is not ("completed" or "failed" or "cancelled")) return "Working";
-            return "Ready";
-        }
+            "completed" => "Completed",
+            "cancelled" => "Stopped",
+            "failed" => "Needs attention",
+            _ when detail == "queued_subagent" || status == "queued" => "Queued",
+            _ when !current => "Ready",
+            _ => GetCurrentWorkLabel(runId, detail),
+        };
     }
-    public bool IsWorking => StatusLabel == "Working";
+
+    private (string? Status, string? Detail) GetRunStatus(string? runId, bool current)
+    {
+        // Recovery is newer than the overview. Its null detail clears a previous approval wait.
+        if (_recoveredRunId == runId && _recoveredStatus != null)
+            return (_recoveredStatus, _recoveredStatusDetail);
+
+        return current
+            ? (_worker.CurrentRunStatus, _worker.CurrentRunStatusDetail)
+            : (_worker.LatestRunStatus, _worker.LatestRunStatusDetail);
+    }
+
+    private string GetCurrentWorkLabel(string? runId, string? detail) => detail switch
+    {
+        "waiting_for_approval" when _acknowledgedApproval is { } acknowledged
+            && acknowledged.RunId == runId && acknowledged.RequestId == _recoveredPendingApprovalId => "Confirming decision",
+        "waiting_for_approval" => "Needs approval",
+        "waiting_for_subagents" => "Waiting",
+        "waiting_for_budget" => "Paused for budget",
+        "waiting_for_recovery" => "Paused for recovery",
+        _ => WorkingLabel,
+    };
+
+    public bool IsWorking => StatusLabel == WorkingLabel;
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
     public string LatestVisibleUpdate => Preview(InlinePreview(_worker.LatestUpdate ?? _latestVisibleUpdate), 180) is { Length: > 0 } update ? update : StatusLabel switch
     {
         "Needs approval" => "Waiting for your decision", "Confirming decision" => "Decision recorded; waiting for Run updates",
-        "Working" => "Working on the assignment", "Queued" => "Waiting for a worker slot",
+        WorkingLabel => "Working on the assignment", "Queued" => "Waiting for a worker slot",
         "Waiting" => "Waiting for delegated work", "Completed" => "The latest assignment completed", "Stopped" => "The latest assignment stopped",
         "Closed" => "Task closed", "Closing" => "Finishing active work", "Needs attention" => "The last turn failed", _ => "Ready for an assignment",
     };
@@ -151,11 +197,24 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         get
         {
             var timestamp = _worker.LastActivityAt ?? (_worker.CreatedAt == default ? (DateTimeOffset?)null : _worker.CreatedAt);
-            return timestamp.HasValue ? $"{(_worker.LastActivityAt.HasValue ? "Last active" : "Created")} {timestamp.Value.LocalDateTime:g}" : "";
+            if (timestamp.HasValue)
+                return $"{(_worker.LastActivityAt.HasValue ? "Last active" : "Created")} {timestamp.Value.LocalDateTime:g}";
+
+            return "";
         }
     }
-    private static string Preview(string text, int limit) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is { } normalized
-        ? normalized.Length > limit ? normalized[..(limit - 1)] + "…" : normalized : "";
+    private static string Preview(string text, int limit)
+    {
+        if (string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is { } normalized)
+        {
+            if (normalized.Length > limit)
+                return normalized[..(limit - 1)] + "…";
+
+            return normalized;
+        }
+
+        return "";
+    }
 
     private static string InlinePreview(string text)
     {
@@ -258,7 +317,7 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
             && worker.LastActivityAt < _worker.LastActivityAt)
         || (worker.Revision == _worker.Revision && worker.LastActivityAt == _worker.LastActivityAt
             && (worker.UpdatedAt < _worker.UpdatedAt || worker.UpdatedAt == _worker.UpdatedAt
-                && (_worker.State == "closed" && worker.State != "closed" || _worker.State == "closing" && worker.State == "open")));
+                && (_worker.State == ClosedStatus && worker.State != ClosedStatus || _worker.State == ClosingStatus && worker.State == "open")));
 
     public void Update(SubagentDto worker)
     {
@@ -308,47 +367,67 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         {
             if (_disposed || revision != _requestRevision || IsOlder(detail.Worker)) return;
             if (detail.Recovery is { } snapshot && snapshot.RunId == _recoveredRunId && snapshot.LatestSequence < _recoveredSequence) return;
-            Update(detail.Worker);
-            _detailInvalidated = false;
-            if (detail.Recovery is { } recovery)
-            {
-                _recoveredRunId = recovery.RunId;
-                _recoveredSequence = recovery.LatestSequence;
-                _recoveredStatus = recovery.Status;
-                _recoveredPendingApprovalId = recovery.PendingApproval is { Status: "pending" } approval ? approval.ApprovalRequestId : null;
-                _recoveredStatusDetail = recovery.StatusDetail == "waiting_for_approval" && _recoveredPendingApprovalId == null ? null : recovery.StatusDetail;
-            }
-            Status = detail.Recovery?.StatusDetail ?? detail.Recovery?.Status ?? detail.Worker.State;
-            var assignment = string.Join("\n\n", detail.Messages.FirstOrDefault(message => message.Role == "user")?.Content.Where(item => item.Type == "text").Select(item => item.Text).Where(text => !string.IsNullOrWhiteSpace(text)) ?? []);
-            if (!string.IsNullOrWhiteSpace(assignment)) _fallbackTask = assignment;
-            var partialText = detail.Recovery?.PartialMessage?.ContentItems?.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
-            var savedText = detail.Messages.LastOrDefault(message => message.Role == "assistant")?.Content.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
-            _latestVisibleUpdate = partialText ?? savedText ?? "";
-            if (detail.Recovery?.PendingApproval is { Status: "pending" } pending && !IsAcknowledged(detail.Recovery))
-                _latestVisibleUpdate = pending.GatedToolCalls.FirstOrDefault()?.Summary ?? "Waiting for your decision";
-            NotifySummary();
-            var history = detail.Runs.Where(run => run.ConversationId == detail.Worker.ConversationId
-                && (run.SubagentId == null || run.SubagentId == Id)).ToList();
-            var historyIds = history.Where(run => run.ParentRunId == _inspectionParentRunId).Select(run => run.Id).ToHashSet();
-            var scoped = _inspectionParentRunId == null ? detail : detail with
+            UpdateWorkerSummary(detail);
+            ApplyWorkerHistory(detail);
+            Error = "";
+            UpdateWatch(detail, watch);
+        });
+    }
+
+    private void ApplyWorkerHistory(SubagentDetail detail)
+    {
+        var history = detail.Runs.Where(run => run.ConversationId == detail.Worker.ConversationId
+            && (run.SubagentId == null || run.SubagentId == Id)).ToList();
+        var historyIds = history.Where(run => run.ParentRunId == _inspectionParentRunId).Select(run => run.Id).ToHashSet();
+        var scoped = detail;
+        if (_inspectionParentRunId != null)
+        {
+            scoped = detail with
             {
                 Runs = history,
                 Recovery = detail.Recovery != null && historyIds.Contains(detail.Recovery.RunId) ? detail.Recovery : null,
             };
-            // Message endpoints alone cannot identify every tool/intermediate message in a task.
-            // Keep the complete worker transcript, and scope assignment history/approval controls separately.
-            _transcript.Apply(Messages, detail, _messageFactory, _configureMessages);
-            ApplyAcknowledgedToolStatus();
-            ReconcileApproval(scoped);
-            SubagentTranscriptReconciler.Reconcile(Runs, history.OrderByDescending(run => run.CreatedTimestamp)
-                .Select(run => SubagentRunHistoryItem.Create(run, detail.Messages, _parentTasks, _inspectionParentRunId)).ToList());
-            _chatRuns = history;
-            RefreshActivityMessages();
-            OnPropertyChanged(nameof(AssignmentHistoryNotice)); OnPropertyChanged(nameof(TaskStatusLabel));
-            Error = "";
-            if (detail.Recovery?.PendingApproval is { Status: "pending" } && !IsAcknowledged(detail.Recovery)) StopWatch();
-            else if (watch && IsExpanded && detail.Worker.CurrentRunId != null && detail.Recovery != null) StartWatch(detail.Recovery);
-        });
+        }
+        // Message endpoints alone cannot identify every tool/intermediate message in a task.
+        // Keep the complete worker transcript, and scope assignment history/approval controls separately.
+        _transcript.Apply(Messages, detail, _messageFactory, _configureMessages);
+        ApplyAcknowledgedToolStatus();
+        ReconcileApproval(scoped);
+        SubagentTranscriptReconciler.Reconcile(Runs, history.OrderByDescending(run => run.CreatedTimestamp)
+            .Select(run => SubagentRunHistoryItem.Create(run, detail.Messages, _parentTasks, _inspectionParentRunId)).ToList());
+        _chatRuns = history;
+        RefreshActivityMessages();
+        OnPropertyChanged(nameof(AssignmentHistoryNotice));
+        OnPropertyChanged(nameof(TaskStatusLabel));
+    }
+
+    private void UpdateWatch(SubagentDetail detail, bool watch)
+    {
+        if (detail.Recovery?.PendingApproval is { Status: PendingStatus } && !IsAcknowledged(detail.Recovery)) StopWatch();
+        else if (watch && IsExpanded && detail.Worker.CurrentRunId != null && detail.Recovery != null) StartWatch(detail.Recovery);
+    }
+
+    private void UpdateWorkerSummary(SubagentDetail detail)
+    {
+        Update(detail.Worker);
+        _detailInvalidated = false;
+        if (detail.Recovery is { } recovery)
+        {
+            _recoveredRunId = recovery.RunId;
+            _recoveredSequence = recovery.LatestSequence;
+            _recoveredStatus = recovery.Status;
+            _recoveredPendingApprovalId = recovery.PendingApproval is { Status: PendingStatus } approval ? approval.ApprovalRequestId : null;
+            _recoveredStatusDetail = recovery.StatusDetail == "waiting_for_approval" && _recoveredPendingApprovalId == null ? null : recovery.StatusDetail;
+        }
+        Status = detail.Recovery?.StatusDetail ?? detail.Recovery?.Status ?? detail.Worker.State;
+        var assignment = string.Join("\n\n", detail.Messages.FirstOrDefault(message => message.Role == "user")?.Content.Where(item => item.Type == "text").Select(item => item.Text).Where(text => !string.IsNullOrWhiteSpace(text)) ?? []);
+        if (!string.IsNullOrWhiteSpace(assignment)) _fallbackTask = assignment;
+        var partialText = detail.Recovery?.PartialMessage?.ContentItems?.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
+        var savedText = detail.Messages.LastOrDefault(message => message.Role == "assistant")?.Content.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
+        _latestVisibleUpdate = partialText ?? savedText ?? "";
+        if (detail.Recovery?.PendingApproval is { Status: PendingStatus } pending && !IsAcknowledged(detail.Recovery))
+            _latestVisibleUpdate = pending.GatedToolCalls.FirstOrDefault()?.Summary ?? "Waiting for your decision";
+        NotifySummary();
     }
 
     private void ReconcileApproval(SubagentDetail detail)
@@ -357,9 +436,9 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         var approval = recovery?.PendingApproval;
         var existing = Messages.OfType<ToolApprovalMessageViewModel>().ToList();
         foreach (var previous in existing)
-            if (approval?.Status != "pending" || IsAcknowledged(recovery!) || previous.RunId != recovery!.RunId || previous.Approval.ApprovalRequestId != approval.ApprovalRequestId)
+            if (approval?.Status != PendingStatus || IsAcknowledged(recovery!) || previous.RunId != recovery!.RunId || previous.Approval.ApprovalRequestId != approval.ApprovalRequestId)
                 Messages.Remove(previous);
-        if (approval is not { Status: "pending" } || IsAcknowledged(recovery!)) return;
+        if (approval is not { Status: PendingStatus } || IsAcknowledged(recovery!)) return;
         var card = Messages.OfType<ToolApprovalMessageViewModel>().FirstOrDefault();
         if (card != null)
         {
@@ -415,7 +494,10 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
     {
         if (!card.TryBeginRecovery()) return;
         try { await RefreshAsync(); }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // Closing the worker view stops approval recovery.
+        }
         catch (Exception error) { if (!_disposed) { Error = error.Message; card.MarkRecoveryRequired("Run recovery is unavailable. Try again."); } }
         finally { card.EndRecovery(); }
     }
@@ -480,7 +562,10 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
                 if (!_detailInvalidated) break;
             }
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            // The worker view was disposed during this request.
+        }
         catch (Exception error) { if (!_disposed) Error = error.Message; }
         finally { if (!_disposed) IsBusy = false; }
     }
@@ -503,17 +588,26 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
                 await _dispatcher.RunOnUIThreadAsync(() =>
                 {
                     if (!_disposed && !source.IsCancellationRequested && ReferenceEquals(_watch, source) && IsExpanded
-                        && _worker.CurrentRunId == recovery.RunId && StatusLabel is "Working" or "Queued" or "Waiting" or "Confirming decision")
+                        && _worker.CurrentRunId == recovery.RunId && StatusLabel is WorkingLabel or "Queued" or "Waiting" or "Confirming decision")
                         Error = "Activity updates disconnected. Refresh to reconnect.";
                 });
             }
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // Stopping the watch cancels the active subscription.
+        }
         catch (Exception error)
         {
             await _dispatcher.RunOnUIThreadAsync(() => { if (!_disposed && !source.IsCancellationRequested && ReferenceEquals(_watch, source) && IsExpanded) Error = $"{error.Message} Refresh to reconnect."; });
         }
-        finally { if (ReferenceEquals(_watch, source)) _watch = null; source.Dispose(); }
+        finally
+        {
+            if (ReferenceEquals(_watch, source))
+                _watch = null;
+
+            source.Dispose();
+        }
     }
 
     private void NotifySummary()
@@ -543,5 +637,14 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
     }
 
     private void StopWatch() { _watch?.Cancel(); _watch = null; }
-    public void Dispose() { if (_disposed) return; _disposed = true; _lifetime.Cancel(); StopWatch(); _lifetime.Dispose(); }
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _lifetime.Cancel();
+        StopWatch();
+        _lifetime.Dispose();
+    }
 }

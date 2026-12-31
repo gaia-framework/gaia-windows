@@ -55,15 +55,15 @@ public sealed partial class DeskViewModel(
 
     private bool OriginalAvailable => !CheckingAccounts || Review?.Item.Input.Provider == "local";
 
-    public bool CanUseDraft => Review?.IsDraft == true && OriginalAvailable;
+    public bool CanUseDraft => (Review?.IsDraft ?? false) && OriginalAvailable;
 
-    public bool CanEdit => OriginalAvailable && Review is { IsPending: true, Operation: not null } review
-        && !review.Item.Input.HasUnrecognizedFields()
+    public bool CanEdit => OriginalAvailable && Review is { IsPending: true, Operation: not null } currentReview
+        && !currentReview.Item.Input.HasUnrecognizedFields()
         && CanCancel;
 
     public bool CanApprove => CanCancel && Review?.ApprovalError(time.GetUtcNow()) == null;
 
-    public bool CanCancel => Review?.CanDecide(time.GetUtcNow()) == true && !DecisionBlocked;
+    public bool CanCancel => (Review?.CanDecide(time.GetUtcNow()) ?? false) && !DecisionBlocked;
 
     private static readonly string[] Providers = ["google", "microsoft"];
 
@@ -211,7 +211,7 @@ public sealed partial class DeskViewModel(
     public Task OpenAsync(string id) => RunAsync(async token =>
     {
         // A failed status check must leave the previous preview visible but non-actionable.
-        if (Review?.IsPending == true)
+        if (Review?.IsPending ?? false)
             DecisionBlocked = true;
 
         var item = await client.GetItemAsync(id, token);
@@ -301,7 +301,31 @@ public sealed partial class DeskViewModel(
 
     public Task CancelAsync() => DecideAsync(false);
 
-    private Task DecideAsync(bool approve) => RunAsync(async token =>
+    private Task DecideAsync(bool approve) => RunAsync(token => SubmitDecisionAsync(approve, token), uncertain: true);
+
+    private async Task<bool> CanSubmitDocumentAsync(DeskItem item, DeskReview displayed, CancellationToken token)
+    {
+        var copyId = item.Input.Provider == "local" ? null : item.Input.SourceDocumentId;
+        if ((item.Input.AttachmentId ?? copyId) is { } id)
+        {
+            var file = new DeskReview(await client.GetItemAsync(id, token));
+            EnsureCurrent(token);
+
+            if (file.Item.Id != id || !file.CanExport || file.Document != displayed.Document
+                || copyId != null && !file.MatchesCopy(item.Input)
+                || !displayed.CanDecide(time.GetUtcNow()))
+            {
+                Message = copyId == null
+                    ? "The attachment or review changed. Check its status before trying again."
+                    : "The original document or review changed. Check its status before trying again.";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private async Task SubmitDecisionAsync(bool approve, CancellationToken token)
     {
         var displayed = Review;
 
@@ -327,22 +351,8 @@ public sealed partial class DeskViewModel(
             return;
         }
 
-        var copyId = item.Input.Provider == "local" ? null : item.Input.SourceDocumentId;
-        if (approve && (item.Input.AttachmentId ?? copyId) is { } id)
-        {
-            var file = new DeskReview(await client.GetItemAsync(id, token));
-            EnsureCurrent(token);
-
-            if (file.Item.Id != id || !file.CanExport || file.Document != displayed.Document
-                || copyId != null && !file.MatchesCopy(item.Input)
-                || !displayed.CanDecide(time.GetUtcNow()))
-            {
-                Message = copyId == null
-                    ? "The attachment or review changed. Check its status before trying again."
-                    : "The original document or review changed. Check its status before trying again.";
-                return;
-            }
-        }
+        if (approve && !await CanSubmitDocumentAsync(item, displayed, token))
+            return;
 
         var receipt = await client.DecideAsync(item.Id, item.Revision, item.Digest, approve ? "approve" : "cancel", token);
         EnsureCurrent(token);
@@ -351,22 +361,22 @@ public sealed partial class DeskViewModel(
             throw new InvalidDataException();
 
         ShowReview(receipt);
-    }, uncertain: true);
+    }
 
     [RelayCommand]
     public Task ExportAsync() => RunAsync(async token =>
     {
-        if (Review?.CanExport != true)
+        if (!(Review?.CanExport ?? false))
             return;
 
-        var review = Review;
-        var item = review.Item;
+        var currentReview = Review;
+        var item = currentReview.Item;
         var downloaded = await client.DownloadAsync(item.Id, token);
 
         try
         {
             EnsureCurrent(token);
-            if (review.Document?.Matches(downloaded.Bytes) != true)
+            if (!(currentReview.Document?.Matches(downloaded.Bytes) ?? false))
             {
                 Message = "The download does not match the reviewed document. No file was saved.";
                 return;
@@ -409,8 +419,8 @@ public sealed partial class DeskViewModel(
 
     public void CheckReviewExpiry()
     {
-        if (!CanInteract || DecisionBlocked || Review is not { IsPending: true } review
-            || review.Item.ExpiresAt > time.GetUtcNow())
+        if (!CanInteract || DecisionBlocked || Review is not { IsPending: true } currentReview
+            || currentReview.Item.ExpiresAt > time.GetUtcNow())
             return;
 
         DecisionBlocked = true;

@@ -6,6 +6,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages;
 
 public partial class ChatPageViewModel
 {
+    private const string AssistantRole = "assistant";
+
     private ISubagentsService? _subagentsService;
     private CancellationTokenSource? _subagentsLifetime;
     private string? _activeSubagentParentRunId;
@@ -47,7 +49,10 @@ public partial class ChatPageViewModel
                     ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(15);
             }
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // Stopping recovery cancels the pending delay or request.
+        }
         finally { source.Dispose(); }
     }
 
@@ -65,12 +70,7 @@ public partial class ChatPageViewModel
             var resolveActiveParent = CurrentConversation.Delegation?.Enabled == true;
             var activeParentRunId = resolveActiveParent
                 ? await service.GetActiveParentRunIdAsync(conversationId, source.Token) : null;
-            if (activeParentRunId != null && CurrentConversation.Delegation?.Mode == "team"
-                && activities.All(item => item.ParentRun.Id != activeParentRunId))
-            {
-                var active = await service.GetActivityAsync(conversationId, activeParentRunId, source.Token);
-                if (active.TeamMode) activities = [active, .. activities];
-            }
+            activities = await IncludeActiveTeamAsync(activities, service, activeParentRunId, conversationId, source);
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
                 if (source.IsCancellationRequested || CurrentConversation.Id != conversationId || _isDisposed) return;
@@ -81,7 +81,10 @@ public partial class ChatPageViewModel
                 SynchronizeTimelineMessages();
             });
         }
-        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // The newer conversation owns the worker list.
+        }
         catch (Exception error)
         {
             await _dispatcherService.RunOnUIThreadAsync(() =>
@@ -90,6 +93,19 @@ public partial class ChatPageViewModel
             });
         }
         finally { _subagentsRefreshGate.Release(); }
+    }
+
+    private async Task<IReadOnlyList<SubagentActivity>> IncludeActiveTeamAsync(IReadOnlyList<SubagentActivity> activities,
+        ISubagentsService service, string? activeParentRunId, string conversationId, CancellationTokenSource source)
+    {
+        if (activeParentRunId != null && CurrentConversation.Delegation?.Mode == "team"
+            && activities.All(item => item.ParentRun.Id != activeParentRunId))
+        {
+            var active = await service.GetActivityAsync(conversationId, activeParentRunId, source.Token);
+            if (active.TeamMode) activities = [active, .. activities];
+        }
+
+        return activities;
     }
 
     private void ApplySubagentActivities(IReadOnlyList<SubagentActivity> activities)
@@ -106,57 +122,90 @@ public partial class ChatPageViewModel
         }
         foreach (var activity in activities)
         {
-            if (!_subagentActivities.TryGetValue(activity.ParentRun.Id, out var row))
-            {
-                _subagentActivities[activity.ParentRun.Id] = row = new(activity.ParentRun.Id) { ConversationId = CurrentConversation.Id ?? "", Role = "assistant" };
-                SubagentTaskGroups.Add(row);
-            }
-            row.ResultMessageId = activity.ParentRun.ResultMessageId;
-            row.TriggerMessageId = activity.ParentRun.TriggerMessageId;
-            var trigger = Messages.FirstOrDefault(message => message.Id == row.TriggerMessageId);
-            row.UpdateParent(trigger == null ? null : string.Join(" ", trigger.Content.Where(item => item.Type == "text").Select(item => item.Text)), activity.ParentRun.Status,
-                activity.Workers.Select(worker => (DateTimeOffset?)worker.CreatedAt).Where(time => time != default(DateTimeOffset)).Min());
-            row.SetTeam(activity.TeamMode ? new(row.ParentRunId, activity.Team?.Objective ?? row.ParentTitle,
-                activity.Team?.Status ?? row.ParentStatus, activity.Team != null) : null);
-            foreach (var worker in activity.Workers)
-            {
-                var existing = row.Workers.FirstOrDefault(candidate => candidate.Id == worker.Id);
-                if (existing == null)
-                {
-                    existing = CreateSubagentWorker(worker);
-                    row.Workers.Add(existing);
-                }
-                existing.SetActiveParent(activeParentId);
-                var changed = worker.Revision != existing.ResourceRevision || worker.LastActivityAt != existing.LastActivityAt;
-                existing.Update(worker);
-                if (existing.IsExpanded && !existing.RefreshCommand.IsRunning && (changed || existing.NeedsDetailRefresh || existing.HasError)) existing.RefreshCommand.Execute(null);
-            }
-            foreach (var existing in row.Workers.Where(candidate => !activity.Workers.Any(worker => worker.Id == candidate.Id)).ToList())
-            { existing.Dispose(); row.Workers.Remove(existing); }
+            UpdateParentActivity(activity, activeParentId);
         }
         var parents = _subagentActivities.ToDictionary(pair => pair.Key,
             pair => new SubagentParentTask(pair.Value.ParentTitle, pair.Value.ParentStatus));
         foreach (var row in _subagentActivities.Values)
             foreach (var worker in row.Workers)
-            { worker.SetInspectionParent(row.ParentRunId); worker.SetParentTasks(parents); }
+            {
+                worker.SetInspectionParent(row.ParentRunId);
+                worker.SetParentTasks(parents);
+            }
 
+        UpdateConversationWorkers(activities, parents, activeParentId);
+        OnPropertyChanged(nameof(HasConversationSubagents));
+        OnPropertyChanged(nameof(ConversationSubagentSummary));
+    }
+
+    private void UpdateConversationWorkers(IReadOnlyList<SubagentActivity> activities,
+        IReadOnlyDictionary<string, SubagentParentTask> parents, string? activeParentId)
+    {
         var canonical = activities.SelectMany(activity => activity.Workers).GroupBy(worker => worker.Id)
             .Select(group => group.OrderByDescending(worker => worker.Revision)
                 .ThenByDescending(worker => worker.LastActivityAt).ThenByDescending(worker => worker.UpdatedAt)
                 .ThenByDescending(worker => worker.State switch { "closed" => 2, "closing" => 1, _ => 0 }).First()).ToList();
         foreach (var removed in ConversationSubagents.Where(worker => !canonical.Any(item => item.Id == worker.Id)).ToList())
-        { removed.Dispose(); ConversationSubagents.Remove(removed); }
+        {
+            removed.Dispose();
+            ConversationSubagents.Remove(removed);
+        }
+
         foreach (var worker in canonical)
         {
-            var existing = ConversationSubagents.FirstOrDefault(item => item.Id == worker.Id);
-            if (existing == null) { existing = CreateSubagentWorker(worker); ConversationSubagents.Add(existing); }
+            var existing = FindOrAddWorker(ConversationSubagents, worker);
             existing.SetActiveParent(activeParentId);
             existing.SetParentTasks(parents);
             existing.Update(worker);
-            if (existing.IsExpanded && !existing.RefreshCommand.IsRunning && (existing.NeedsDetailRefresh || existing.HasError)) existing.RefreshCommand.Execute(null);
+            RefreshExpandedWorker(existing, changed: false);
         }
-        OnPropertyChanged(nameof(HasConversationSubagents));
-        OnPropertyChanged(nameof(ConversationSubagentSummary));
+    }
+
+    private void UpdateParentActivity(SubagentActivity activity, string? activeParentId)
+    {
+        if (!_subagentActivities.TryGetValue(activity.ParentRun.Id, out var row))
+        {
+            _subagentActivities[activity.ParentRun.Id] = row = new(activity.ParentRun.Id) { ConversationId = CurrentConversation.Id ?? "", Role = AssistantRole };
+            SubagentTaskGroups.Add(row);
+        }
+        row.ResultMessageId = activity.ParentRun.ResultMessageId;
+        row.TriggerMessageId = activity.ParentRun.TriggerMessageId;
+        var trigger = Messages.FirstOrDefault(message => message.Id == row.TriggerMessageId);
+        row.UpdateParent(trigger == null ? null : string.Join(" ", trigger.Content.Where(item => item.Type == "text").Select(item => item.Text)), activity.ParentRun.Status,
+            activity.Workers.Select(worker => (DateTimeOffset?)worker.CreatedAt).Where(time => time != default(DateTimeOffset)).Min());
+        row.SetTeam(activity.TeamMode ? new(row.ParentRunId, activity.Team?.Objective ?? row.ParentTitle,
+            activity.Team?.Status ?? row.ParentStatus, activity.Team != null) : null);
+
+        foreach (var worker in activity.Workers)
+        {
+            var existing = FindOrAddWorker(row.Workers, worker);
+            existing.SetActiveParent(activeParentId);
+            var changed = worker.Revision != existing.ResourceRevision || worker.LastActivityAt != existing.LastActivityAt;
+            existing.Update(worker);
+            RefreshExpandedWorker(existing, changed);
+        }
+
+        foreach (var existing in row.Workers.Where(candidate => !activity.Workers.Any(worker => worker.Id == candidate.Id)).ToList())
+        {
+            existing.Dispose();
+            row.Workers.Remove(existing);
+        }
+    }
+
+    private SubagentWorkerViewModel FindOrAddWorker(System.Collections.ObjectModel.ObservableCollection<SubagentWorkerViewModel> workers, Gaia.Sdk.Contracts.Dto.Subagents.SubagentDto worker)
+    {
+        var existing = workers.FirstOrDefault(item => item.Id == worker.Id);
+        if (existing != null) return existing;
+
+        var added = CreateSubagentWorker(worker);
+        workers.Add(added);
+        return added;
+    }
+
+    private static void RefreshExpandedWorker(SubagentWorkerViewModel worker, bool changed)
+    {
+        if (worker.IsExpanded && !worker.RefreshCommand.IsRunning && (changed || worker.NeedsDetailRefresh || worker.HasError))
+            worker.RefreshCommand.Execute(null);
     }
 
     private SubagentWorkerViewModel CreateSubagentWorker(Gaia.Sdk.Contracts.Dto.Subagents.SubagentDto worker) =>
@@ -167,9 +216,7 @@ public partial class ChatPageViewModel
         var anchored = new Dictionary<ChatMessageViewModel, List<SubagentActivityMessageViewModel>>();
         foreach (var row in _subagentActivities.Values)
         {
-            var index = visible.FindLastIndex(message => message.Role == "assistant" && !string.IsNullOrEmpty(row.ResultMessageId) && message.Id == row.ResultMessageId);
-            if (index < 0) index = visible.FindLastIndex(message => message.Role == "assistant" && message.SourceRunId == row.ParentRunId);
-            if (index < 0) index = FindLiveAcknowledgement(visible, row.TriggerMessageId);
+            var index = FindSubagentAnchor(visible, row);
             if (index >= 0)
             {
                 if (!anchored.TryGetValue(visible[index], out var activities))
@@ -183,6 +230,18 @@ public partial class ChatPageViewModel
         return visible;
     }
 
+    private static int FindSubagentAnchor(List<ChatMessageViewModel> visible, SubagentActivityMessageViewModel row)
+    {
+        if (!string.IsNullOrEmpty(row.ResultMessageId))
+        {
+            var result = visible.FindLastIndex(message => message.Role == AssistantRole && message.Id == row.ResultMessageId);
+            if (result >= 0) return result;
+        }
+
+        var parent = visible.FindLastIndex(message => message.Role == AssistantRole && message.SourceRunId == row.ParentRunId);
+        return parent >= 0 ? parent : FindLiveAcknowledgement(visible, row.TriggerMessageId);
+    }
+
     private static int FindLiveAcknowledgement(List<ChatMessageViewModel> visible, string? triggerMessageId)
     {
         if (string.IsNullOrWhiteSpace(triggerMessageId)) return -1;
@@ -192,7 +251,7 @@ public partial class ChatPageViewModel
         {
             var message = visible[index];
             if (message.Role == "user") break;
-            if (message.Role == "assistant" && message.Voice?.Kind == "spoken" && message.Voice.SessionId == sessionId)
+            if (message.Role == AssistantRole && message.Voice?.Kind == "spoken" && message.Voice.SessionId == sessionId)
                 return index;
         }
         return -1;

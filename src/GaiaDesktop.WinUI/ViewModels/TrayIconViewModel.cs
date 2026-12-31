@@ -11,7 +11,6 @@ namespace GaiaDesktop.WinUI.ViewModels
 {
     public sealed class TrayIconViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
     {
-        private readonly ITrayIconService _trayIconService;
         private readonly ILocalAgentProcessService _localAgentProcessService;
         private readonly ILocalAgentStartOptionsProvider _localAgentStartOptionsProvider;
         private readonly IDispatcherService _dispatcherService;
@@ -29,17 +28,16 @@ namespace GaiaDesktop.WinUI.ViewModels
             IDispatcherService dispatcherService,
             ILoggerService loggerService)
         {
-            _trayIconService = trayIconService;
             _localAgentProcessService = localAgentProcessService;
             _localAgentStartOptionsProvider = localAgentStartOptionsProvider;
             _dispatcherService = dispatcherService;
             _loggerService = loggerService;
 
-            OpenGaiaCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(_trayIconService.ShowMainWindow);
-            OpenConnectedDevicesCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(_trayIconService.OpenConnectedDevices);
+            OpenGaiaCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(trayIconService.ShowMainWindow);
+            OpenConnectedDevicesCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(trayIconService.OpenConnectedDevices);
             _startLocalAgentCommand = new AsyncRelayCommand(StartLocalAgentAsync, CanStartLocalAgent);
             _stopLocalAgentCommand = new AsyncRelayCommand(StopLocalAgentAsync, CanStopLocalAgent);
-            _quitCommand = new AsyncRelayCommand(_trayIconService.QuitAsync);
+            _quitCommand = new AsyncRelayCommand(trayIconService.QuitAsync);
 
             _localAgentProcessService.StateChanged += LocalAgentProcessService_StateChanged;
         }

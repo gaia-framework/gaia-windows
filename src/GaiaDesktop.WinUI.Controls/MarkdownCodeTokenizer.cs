@@ -76,7 +76,11 @@ internal static class MarkdownCodeTokenizer
             return null;
         }
 
-        string alias = info.ToLowerInvariant();
+        return ResolveLanguageAlias(info.ToLowerInvariant());
+    }
+
+    private static string? ResolveLanguageAlias(string alias)
+    {
         return alias switch
         {
             "bash" or "sh" or "shell" or "shellscript" or "zsh" => "shellscript",
@@ -154,32 +158,9 @@ internal static class MarkdownCodeTokenizer
             }
 
             state = result.RuleStack;
-            // TextMate emits sorted pairs of UTF-16 line starts and inherited attributes.
-            var tokens = result.Tokens;
-            for (int i = 0; i < tokens.Length; i += 2)
+            if (!AppendSpans(result.Tokens, line.Length, offset, spans))
             {
-                int column = tokens[i];
-                int next = i + 2 < tokens.Length ? Math.Min(tokens[i + 2], line.Length) : line.Length;
-                var kind = MarkdownGrammarRegistry.DecodeKind(tokens[i + 1]);
-                if (next <= column || kind is null)
-                {
-                    continue;
-                }
-
-                int start = offset + column;
-                int length = next - column;
-                if (spans.Count > 0 && spans[^1] is var last && last.Kind == kind && last.Start + last.Length == start)
-                {
-                    spans[^1] = last with { Length = last.Length + length };
-                }
-                else if (spans.Count < MaxSpans)
-                {
-                    spans.Add(new(start, length, kind.Value));
-                }
-                else
-                {
-                    return [];
-                }
+                return [];
             }
 
             if (end < 0)
@@ -194,5 +175,36 @@ internal static class MarkdownCodeTokenizer
 
         cancellationToken.ThrowIfCancellationRequested();
         return spans.ToArray();
+    }
+
+    // TextMate emits sorted pairs of UTF-16 line starts and inherited attributes.
+    private static bool AppendSpans(int[] tokens, int lineLength, int offset, List<MarkdownSyntaxSpan> spans)
+    {
+        for (int i = 0; i < tokens.Length; i += 2)
+        {
+            int column = tokens[i];
+            int next = i + 2 < tokens.Length ? Math.Min(tokens[i + 2], lineLength) : lineLength;
+            var kind = MarkdownGrammarRegistry.DecodeKind(tokens[i + 1]);
+            if (next <= column || kind is null)
+            {
+                continue;
+            }
+
+            int start = offset + column;
+            int length = next - column;
+            if (spans.Count > 0 && spans[^1] is var last && last.Kind == kind && last.Start + last.Length == start)
+            {
+                spans[^1] = last with { Length = last.Length + length };
+            }
+            else if (spans.Count < MaxSpans)
+            {
+                spans.Add(new(start, length, kind.Value));
+            }
+            else
+            {
+                return false;
+            }
+        }
+        return true;
     }
 }

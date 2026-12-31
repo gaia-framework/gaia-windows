@@ -16,6 +16,8 @@ namespace GaiaDesktop.WinUI.Views.Dialogs;
 
 public sealed partial class WatcherEditor
 {
+    private const string BooleanType = "boolean";
+
     private IReadOnlyList<FunctionToolSchema> functions = [];
     private IReadOnlyList<ConnectedDevice> devices = [];
     private bool catalogStarted;
@@ -156,29 +158,48 @@ public sealed partial class WatcherEditor
         SourceHelp.Text = isEvent ? deviceError ?? "" : toolError ?? fn?.Description ?? "";
         SourceHelp.Visibility = SourceHelp.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var schema = fn?.Parameters;
-        JsonObject? values = null;
-        try { values = JsonNode.Parse(Arguments.Text) as JsonObject; }
-        catch (JsonException) { /* Keep the raw draft editable while its JSON is incomplete. */ }
+        var values = ParseArguments(Arguments.Text);
         if (!isEvent && values is null) Validation.Text = "Enter a JSON object for function arguments.";
-        var simple = schema?.Properties.Count > 0 && schema.Properties.All(p =>
-            p.Value.Type is "string" or "integer" or "number" or "boolean") && values is not null
-            && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue && p.Value.ToString().Length > 0);
+        var simple = SupportsFields(schema, values);
         Raw.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
-        var fields = simple && Raw.IsChecked != true;
+        var fields = simple && !(Raw.IsChecked ?? false);
         Arguments.Visibility = !isEvent && !fields ? Visibility.Visible : Visibility.Collapsed;
         ArgumentFields.Visibility = fields ? Visibility.Visible : Visibility.Collapsed;
         InsertRequired.Visibility = !isEvent && !fields && schema?.Required.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!fields || schema is null || values is null) return;
 
+        PopulateFields(schema, values);
+    }
+
+    private static JsonObject? ParseArguments(string text)
+    {
+        try
+        {
+            return JsonNode.Parse(text) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            // Keep the raw draft editable while its JSON is incomplete.
+            return null;
+        }
+    }
+
+    private static bool SupportsFields(FunctionToolParameters? schema, JsonObject? values) =>
+        schema?.Properties.Count > 0 && schema.Properties.All(p =>
+            p.Value.Type is "string" or "integer" or "number" or BooleanType) && values is not null
+            && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue && p.Value.ToString().Length > 0);
+
+    private void PopulateFields(FunctionToolParameters schema, JsonObject values)
+    {
         foreach (var (key, field) in schema.Properties)
         {
             var header = key + (schema.Required.Contains(key) ? " (required)" : " (optional)");
             var current = values[key]?.ToString() ?? "";
-            var options = field.Type == "boolean" ? new List<string> { "true", "false" } : field.Enum;
+            var options = field.Type == BooleanType ? new List<string> { "true", "false" } : field.Enum;
             if (options?.Count > 0)
             {
                 var picker = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
-                Populate(picker, new[] { ("", "Choose a value") }.Concat(options.Select(v => (v, v))), field.Type == "boolean" ? current.ToLowerInvariant() : current);
+                Populate(picker, new[] { ("", "Choose a value") }.Concat(options.Select(v => (v, v))), field.Type == BooleanType ? current.ToLowerInvariant() : current);
                 ArgumentFields.Children.Add(picker);
                 fieldValues[key] = () => Choice(picker);
             }
@@ -196,45 +217,65 @@ public sealed partial class WatcherEditor
     private JsonObject ReadArguments(bool validate = true)
     {
         var schema = SelectedFunction?.Parameters;
+        var result = ArgumentFields.Visibility == Visibility.Visible && schema is not null
+            ? ReadArgumentFields(schema)
+            : JsonNode.Parse(Arguments.Text) as JsonObject ?? throw new FormatException("Enter a JSON object for function arguments.");
+
+        if (validate && schema is not null)
+            ValidateArguments(schema, result);
+
+        return result;
+    }
+
+    private JsonObject ReadArgumentFields(FunctionToolParameters schema)
+    {
         var result = new JsonObject();
-        if (ArgumentFields.Visibility != Visibility.Visible || schema is null)
-            result = JsonNode.Parse(Arguments.Text) as JsonObject ?? throw new FormatException("Enter a JSON object for function arguments.");
-        else foreach (var (key, read) in fieldValues)
+        foreach (var (key, read) in fieldValues)
         {
             var value = read();
-            if (value.Length == 0) continue;
-            if (schema.Properties[key].Type == "string") result[key] = value;
-            else
-            {
-                try { result[key] = JsonNode.Parse(value); }
-                catch (JsonException) { throw new FormatException($"Enter a valid {schema.Properties[key].Type} for {key}."); }
-            }
-        }
-        if (validate && schema is not null)
-        {
-            if (schema.Required.FirstOrDefault(key => !result.ContainsKey(key)) is string missing)
-                throw new FormatException($"Enter a value for {missing}.");
+            if (value.Length == 0)
+                continue;
 
-            foreach (var (key, value) in result)
+            var type = schema.Properties[key].Type;
+            try
             {
-                if (!schema.Properties.TryGetValue(key, out var field)) continue;
-                var kind = value?.GetValueKind() ?? JsonValueKind.Null;
-                var valid = field.Type switch
-                {
-                    "string" => kind == JsonValueKind.String,
-                    "boolean" => kind is JsonValueKind.True or JsonValueKind.False,
-                    "number" => kind == JsonValueKind.Number,
-                    "integer" => kind == JsonValueKind.Number && decimal.TryParse(value!.ToJsonString(),
-                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
-                        out var number) && decimal.Truncate(number) == number,
-                    "array" => kind == JsonValueKind.Array,
-                    "object" => kind == JsonValueKind.Object,
-                    _ => true
-                };
-                if (!valid) throw new FormatException($"Enter a valid {field.Type} for {key}.");
+                result[key] = type == "string" ? JsonValue.Create(value) : JsonNode.Parse(value);
+            }
+            catch (JsonException)
+            {
+                throw new FormatException($"Enter a valid {type} for {key}.");
             }
         }
+
         return result;
+    }
+
+    private static void ValidateArguments(FunctionToolParameters schema, JsonObject result)
+    {
+        if (schema.Required.FirstOrDefault(key => !result.ContainsKey(key)) is string missing)
+            throw new FormatException($"Enter a value for {missing}.");
+
+        foreach (var (key, value) in result)
+        {
+            if (!schema.Properties.TryGetValue(key, out var field))
+                continue;
+
+            var kind = value?.GetValueKind() ?? JsonValueKind.Null;
+            var valid = field.Type switch
+            {
+                "string" => kind == JsonValueKind.String,
+                BooleanType => kind is JsonValueKind.True or JsonValueKind.False,
+                "number" => kind == JsonValueKind.Number,
+                "integer" => kind == JsonValueKind.Number && decimal.TryParse(value!.ToJsonString(),
+                    System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+                    out var number) && decimal.Truncate(number) == number,
+                "array" => kind == JsonValueKind.Array,
+                "object" => kind == JsonValueKind.Object,
+                _ => true
+            };
+            if (!valid)
+                throw new FormatException($"Enter a valid {field.Type} for {key}.");
+        }
     }
 
     private void InsertRequiredClick(object sender, RoutedEventArgs args)
@@ -242,8 +283,9 @@ public sealed partial class WatcherEditor
         try
         {
             var values = ReadArguments(false);
-            foreach (var key in SelectedFunction?.Parameters.Required ?? [])
-                if (!values.ContainsKey(key)) values[key] = null;
+            var required = SelectedFunction?.Parameters.Required ?? [];
+            foreach (var key in required.Where(key => !values.ContainsKey(key)))
+                values[key] = null;
             Arguments.Text = values.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             Validation.Text = "";
         }

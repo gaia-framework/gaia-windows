@@ -108,6 +108,7 @@ public sealed partial class ComputersPage : Page, IDisposable
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            // Leaving Computers cancels pending actions.
         }
         catch (Exception) when (!token.IsCancellationRequested)
         {
@@ -240,30 +241,7 @@ public sealed partial class ComputersPage : Page, IDisposable
             AddSupportingText(ContentList, "Workspaces from your chats will appear here.");
         foreach (var workspace in _workspaces)
         {
-            var card = AddCard(workspace.RecoveryReason is not null ? "Recovery required" :
-                workspace.WaitingForCapacitySince is not null ? "Waiting for workspace capacity" :
-                DisplayName(workspace.Status));
-            var detail = workspace switch
-            {
-                { RecoveryReason: "writer_unconfirmed" } => "Waiting to confirm the previous workspace stopped. Its storage is reserved.",
-                { RecoveryReason: "storage_unavailable" } => "The original workspace storage needs an operator’s attention.",
-                { WaitingForCapacitySince: { } since } => $"Queued since {since.ToLocalTime():g}",
-                { Status: "deleted" } => null,
-                { StorageProvisioned: false } => "Workspace storage has not been confirmed.",
-                { Durable: true } => "Retained storage",
-                _ => null,
-            };
-            if (detail is not null) AddSupportingText(card, detail);
-            AddSupportingText(card, $"Created {workspace.CreatedAt.ToLocalTime():g}");
-            if (workspace.FinishedAt is { } finished)
-                AddSupportingText(card, $"Finished {finished.ToLocalTime():g}");
-            AddDetail(card, "Workspace ID", workspace.Id);
-
-            if (workspace is { Durable: true, Status: "running" } && workspace.Gui != false)
-                AddButton("Open desktop", () => OpenDesktopAsync(workspace.Id), card);
-
-            if (workspace is { Durable: true, RecoveryReason: null, Status: "retained", ConversationId: { } conversation })
-                AddButton("Continue in chat", () => OpenChatAsync(new ComputerChatTarget(conversation, computer.Id, workspace.Id)), card);
+            AddWorkspace(computer, workspace);
         }
 
         if (_workspaceCursor is { } cursor)
@@ -274,6 +252,37 @@ public sealed partial class ComputersPage : Page, IDisposable
                 _workspaces.AddRange(page.Workspaces.Where(item => _workspaces.All(row => row.Id != item.Id)));
                 _workspaceCursor = page.NextCursor;
             }));
+    }
+
+    private void AddWorkspace(Computer computer, ComputerWorkspace workspace)
+    {
+        var card = AddCard(workspace switch
+        {
+            { RecoveryReason: not null } => "Recovery required",
+            { WaitingForCapacitySince: not null } => "Waiting for workspace capacity",
+            _ => DisplayName(workspace.Status)
+        });
+        var detail = workspace switch
+        {
+            { RecoveryReason: "writer_unconfirmed" } => "Waiting to confirm the previous workspace stopped. Its storage is reserved.",
+            { RecoveryReason: "storage_unavailable" } => "The original workspace storage needs an operator’s attention.",
+            { WaitingForCapacitySince: { } since } => $"Queued since {since.ToLocalTime():g}",
+            { Status: "deleted" } => null,
+            { StorageProvisioned: false } => "Workspace storage has not been confirmed.",
+            { Durable: true } => "Retained storage",
+            _ => null,
+        };
+        if (detail is not null) AddSupportingText(card, detail);
+        AddSupportingText(card, $"Created {workspace.CreatedAt.ToLocalTime():g}");
+        if (workspace.FinishedAt is { } finished)
+            AddSupportingText(card, $"Finished {finished.ToLocalTime():g}");
+        AddDetail(card, "Workspace ID", workspace.Id);
+
+        if (workspace is { Durable: true, Status: "running" } && workspace.Gui != false)
+            AddButton("Open desktop", () => OpenDesktopAsync(workspace.Id), card);
+
+        if (workspace is { Durable: true, RecoveryReason: null, Status: "retained", ConversationId: { } conversation })
+            AddButton("Continue in chat", () => OpenChatAsync(new ComputerChatTarget(conversation, computer.Id, workspace.Id)), card);
     }
 
     private void AddDetail(StackPanel parent, string label, string? value)
@@ -340,11 +349,12 @@ public sealed partial class ComputersPage : Page, IDisposable
             Title = cancelStart
                 ? $"Cancel the start for {computer.Name}?"
                 : $"{DisplayName(action)} {computer.Name}?",
-            Content = cancelStart
-                ? "Cancels the pending start before Azure provisions a VM."
-                : action == "stop" && computer.Hosted != null
-                ? "Azure will deallocate the VM. Retained files stay on its disk."
-                : null,
+            Content = action switch
+            {
+                _ when cancelStart => "Cancels the pending start before Azure provisions a VM.",
+                "stop" when computer.Hosted != null => "Azure will deallocate the VM. Retained files stay on its disk.",
+                _ => null
+            },
             PrimaryButtonText = LifecycleLabel(computer, action),
             CloseButtonText = cancelStart ? "Keep waiting" : "Cancel",
             XamlRoot = XamlRoot,
@@ -517,8 +527,13 @@ public sealed partial class ComputersPage : Page, IDisposable
         var machine = resources.Hardware is { } hardware
             ? $"{hardware.Vcpus} vCPU · {hardware.MemoryGiB:g} GiB RAM"
             : resources.VmSize;
-        var storage = resources.DataDisk is { } disk ? $"{disk.SizeGiB} GiB retained disk" :
-            resources.WorkspaceStorageGiB is { } size ? $"{size} GiB workspace storage" : null;
+        string? storage;
+        if (resources.DataDisk is { } disk)
+            storage = $"{disk.SizeGiB} GiB retained disk";
+        else if (resources.WorkspaceStorageGiB is { } size)
+            storage = $"{size} GiB workspace storage";
+        else
+            storage = null;
         AddSupportingText(parent, string.Join(" · ", new[] { machine, storage }.Where(value => !string.IsNullOrEmpty(value))));
     }
 

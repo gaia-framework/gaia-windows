@@ -95,8 +95,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
 
                 using var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(receiveLifetime.Token);
 
-                if (!ready && !closing)
-                    readDeadline.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, (startupTimeout - Stopwatch.GetElapsedTime(configuredAt)).TotalMilliseconds)));
+                SetStartupDeadline(readDeadline);
 
                 reading = physical;
 
@@ -111,30 +110,12 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
                 if (!ReferenceEquals(physical, reading))
                     continue;
 
-                if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
-                    throw new IOException("Voice connection was interrupted.");
-
-                if (message.LiveEvent is { } liveEvent)
-                    await ApplyStateAsync(liveEvent, reading, receiveLifetime.Token).ConfigureAwait(false);
-                else if (message.Text != null)
-                {
-                    using var document = JsonDocument.Parse(message.Text);
-                    await ApplyStateAsync(document.RootElement, reading, receiveLifetime.Token).ConfigureAwait(false);
-                }
-
+                await ApplyMessageAsync(message, reading, receiveLifetime.Token).ConfigureAwait(false);
                 return message;
             }
             catch (Exception error) when (!ended && !receiveLifetime.IsCancellationRequested && IsTransportFailure(error, reading))
             {
-                if (closing)
-                {
-                    ended = true;
-                    break;
-                }
-
-                var failed = reading ?? physical;
-                diagnostic?.Invoke("receive", ReportedFailure(error, failed));
-                await InterruptAsync(failed).ConfigureAwait(false);
+                await HandleTransportFailureAsync(error, reading).ConfigureAwait(false);
             }
         }
 
@@ -142,6 +123,39 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         {
             Kind = RealtimeVoiceSessionMessageKind.Close
         };
+    }
+
+    private void SetStartupDeadline(CancellationTokenSource readDeadline)
+    {
+        if (!ready && !closing)
+            readDeadline.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(1, (startupTimeout - Stopwatch.GetElapsedTime(configuredAt)).TotalMilliseconds)));
+    }
+
+    private async Task ApplyMessageAsync(RealtimeVoiceSessionMessage message, ILiveVoiceSession reading, CancellationToken token)
+    {
+        if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
+            throw new IOException("Voice connection was interrupted.");
+
+        if (message.LiveEvent is { } liveEvent)
+            await ApplyStateAsync(liveEvent, reading, token).ConfigureAwait(false);
+        else if (message.Text != null)
+        {
+            using var document = JsonDocument.Parse(message.Text);
+            await ApplyStateAsync(document.RootElement, reading, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleTransportFailureAsync(Exception error, ILiveVoiceSession? reading)
+    {
+        if (closing)
+        {
+            ended = true;
+            return;
+        }
+
+        var failed = reading ?? physical;
+        diagnostic?.Invoke("receive", ReportedFailure(error, failed));
+        await InterruptAsync(failed).ConfigureAwait(false);
     }
 
     private async Task ApplyStateAsync(JsonElement root, ILiveVoiceSession source, CancellationToken cancellationToken)
@@ -170,19 +184,22 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
                 ready = false;
                 break;
             case "voice.error":
-                var error = root.GetProperty("payload");
-                if (error.TryGetProperty("fatal", out var fatal) && fatal.GetBoolean())
-                {
-                    var code = error.TryGetProperty("code", out var value) ? value.GetString() : null;
-
-                    if (code is "live_transport_error" or "voice_session_owned")
-                        throw new IOException("Voice connection requires replacement.");
-
-                    ended = true;
-                    ready = false;
-                }
-
+                ApplyError(root.GetProperty("payload"));
                 break;
+        }
+    }
+
+    private void ApplyError(JsonElement error)
+    {
+        if (error.TryGetProperty("fatal", out var fatal) && fatal.GetBoolean())
+        {
+            var code = error.TryGetProperty("code", out var value) ? value.GetString() : null;
+
+            if (code is "live_transport_error" or "voice_session_owned")
+                throw new IOException("Voice connection requires replacement.");
+
+            ended = true;
+            ready = false;
         }
     }
 
@@ -228,6 +245,7 @@ internal sealed class RecoveringLiveVoiceSession : IRecoveringLiveVoiceSession
         }
         catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
         {
+            // Disposal cancels the final control wait.
         }
         catch (Exception error)
         {

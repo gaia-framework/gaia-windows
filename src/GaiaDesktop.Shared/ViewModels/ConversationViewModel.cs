@@ -79,7 +79,19 @@ namespace GaiaDesktop.Shared.ViewModels
         public bool CanPin => PinRevision.HasValue && Source is not ("subagent" or "worker");
         public bool IsPinned => CanPin && PinnedAt.HasValue;
         public bool CanChangePin => CanPin && !PinPending;
-        public string PinLabel => PinPending ? "Saving…" : IsPinned ? "Unpin chat" : "Pin chat";
+        public string PinLabel
+        {
+            get
+            {
+                if (PinPending)
+                    return "Saving…";
+
+                if (IsPinned)
+                    return "Unpin chat";
+
+                return "Pin chat";
+            }
+        }
 
         private void OnPinEligibilityChanged()
         {
@@ -425,12 +437,29 @@ namespace GaiaDesktop.Shared.ViewModels
         public void UpdateFromDto(ConversationDto dto)
         {
             UpdateCapabilities(dto.PinRevision, dto.PinnedAt, dto.MessagePagingSupported);
+            UpdateSettings(dto);
+            UpdateSummary(dto);
+            UpdateReadState(dto);
+            UpdateAssistantAndSource(dto);
+        }
+
+        private void UpdateSettings(ConversationDto dto)
+        {
             if (dto.HasProjectId)
                 ProjectId = dto.ProjectId;
 
-            if (dto.Fresh.HasValue) Fresh = dto.Fresh;
-            if (dto.WorkUpdates != null) WorkUpdates = dto.WorkUpdates;
-            if (dto.HasDelegation) Delegation = dto.Delegation;
+            if (dto.Fresh.HasValue)
+                Fresh = dto.Fresh;
+
+            if (dto.WorkUpdates != null)
+                WorkUpdates = dto.WorkUpdates;
+
+            if (dto.HasDelegation)
+                Delegation = dto.Delegation;
+        }
+
+        private void UpdateSummary(ConversationDto dto)
+        {
             if (!string.IsNullOrWhiteSpace(dto.Id))
             {
                 Id = dto.Id;
@@ -462,7 +491,10 @@ namespace GaiaDesktop.Shared.ViewModels
             {
                 SummaryVersion = dto.SummaryVersion;
             }
+        }
 
+        private void UpdateReadState(ConversationDto dto)
+        {
             if (dto.LastReadMessageSequence.HasValue)
             {
                 LastReadMessageSequence = Math.Max(LastReadMessageSequence ?? 0, dto.LastReadMessageSequence.Value);
@@ -480,7 +512,10 @@ namespace GaiaDesktop.Shared.ViewModels
                 else if (dto.HasUnreadSpecified)
                     HasUnread = dto.HasUnread;
             }
+        }
 
+        private void UpdateAssistantAndSource(ConversationDto dto)
+        {
             if (dto.Instructions != null)
             {
                 Instructions = dto.Instructions;

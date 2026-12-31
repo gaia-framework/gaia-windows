@@ -17,7 +17,7 @@ using WrapPanel = CommunityToolkit.WinUI.Controls.WrapPanel;
 
 namespace GaiaDesktop.WinUI.Views.Controls;
 
-internal sealed class WorkflowDiagramRequest<T>(T value) : EventArgs
+internal sealed class WorkflowDiagramRequestEventArgs<T>(T value) : EventArgs
 {
     public T Value { get; } = value;
 }
@@ -59,9 +59,9 @@ public sealed partial class WorkflowDiagram : Grid
     private string? outcome;
     private Point origin;
 
-    internal event EventHandler<WorkflowDiagramRequest<string>>? InspectRequested;
-    internal event EventHandler<WorkflowDiagramRequest<(string Kind, string? Selected)>>? AddRequested;
-    internal event EventHandler<WorkflowDiagramRequest<string>>? RemoveRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<string>>? InspectRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<(string Kind, string? Selected)>>? AddRequested;
+    internal event EventHandler<WorkflowDiagramRequestEventArgs<string>>? RemoveRequested;
 
     public WorkflowDiagram()
     {
@@ -74,18 +74,7 @@ public sealed partial class WorkflowDiagram : Grid
         var navigation = new WrapPanel { HorizontalSpacing = 2, VerticalSpacing = 4, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(toolbar, "Workflow designer commands");
         var add = Command("Add step", "\uE710");
-        add.Click += (_, _) =>
-        {
-            if (model?.CanEdit != true) return;
-            var menu = new MenuFlyout();
-            foreach (var kind in model.AllowedKinds)
-            {
-                var entry = new MenuFlyoutItem { Text = kind };
-                entry.Click += (_, _) => AddRequested?.Invoke(this, new((kind, selected)));
-                menu.Items.Add(entry);
-            }
-            menu.ShowAt(add);
-        };
+        add.Click += (_, _) => ShowAddMenu(add);
         editing.Children.Add(add);
         editing.Children.Add(inspect);
         editing.Children.Add(wire);
@@ -138,6 +127,19 @@ public sealed partial class WorkflowDiagram : Grid
         };
     }
 
+    private void ShowAddMenu(FrameworkElement add)
+    {
+        if (model?.CanEdit != true) return;
+        var menu = new MenuFlyout();
+        foreach (var kind in model.AllowedKinds)
+        {
+            var entry = new MenuFlyoutItem { Text = kind };
+            entry.Click += (_, _) => AddRequested?.Invoke(this, new((kind, selected)));
+            menu.Items.Add(entry);
+        }
+        menu.ShowAt(add);
+    }
+
     private static Button Tool(string label, string description, string glyph, Action perform)
     {
         var button = Command(label, glyph);
@@ -186,26 +188,8 @@ public sealed partial class WorkflowDiagram : Grid
         JsonObject definition;
         try { definition = WorkflowDraftEditor.Parse(model.Draft); }
         catch (Exception) { definition = new(); }
-        graph = WorkflowGraphProjection.Read(definition);
-        searchableNodes = graph.Nodes;
-        ConfigureGroups(definition);
-        if (hiddenByGroups.Count > 0)
-        {
-            graph = new(graph.Nodes.Where(n => !hiddenByGroups.ContainsKey(n.Id)).ToList(),
-                graph.Edges.Where(edge => !hiddenByGroups.ContainsKey(edge.From) && !hiddenByGroups.ContainsKey(edge.To)).ToList());
-        }
-        if (changedWorkflow || changedAccess || !model.CanEdit ||
-            !graph.Nodes.Any(n => n.Id == from && n.Outcomes.Contains(outcome)))
-        {
-            from = null;
-            outcome = null;
-        }
-        // The selected workflow and its draft can arrive in consecutive binding updates.
-        // A shared default output ID must not keep focus when the new entry arrives.
-        var wasAtEntry = selected == entryId;
-        entryId = definition["entry"]?.ToString();
-        if (changedWorkflow || wasAtEntry || !graph.Nodes.Any(node => node.Id == selected))
-            selected = graph.Nodes.FirstOrDefault(node => node.Id == entryId)?.Id ?? (graph.Nodes.Count == 0 ? null : graph.Nodes[0].Id);
+        ProjectGraph(definition);
+        UpdateSelection(definition, changedWorkflow, changedAccess || !model.CanEdit);
         origin = new Point(Math.Min(0, graph.Nodes.Select(n => n.X).DefaultIfEmpty().Min()), Math.Min(0, graph.Nodes.Select(n => n.Y).DefaultIfEmpty().Min()));
         var fingerprint = model.Current?.Id + "|" + string.Join("|", graph.Nodes.Select(n => n.Id)) + "|" + string.Join("|", graph.Edges.Select(e => e.Label));
         var topologyChanged = fingerprint != topology;
@@ -233,6 +217,34 @@ public sealed partial class WorkflowDiagram : Grid
         else UpdateDetail();
     }
 
+    private void ProjectGraph(JsonObject definition)
+    {
+        graph = WorkflowGraphProjection.Read(definition);
+        searchableNodes = graph.Nodes;
+        ConfigureGroups(definition);
+        if (hiddenByGroups.Count > 0)
+        {
+            graph = new(graph.Nodes.Where(n => !hiddenByGroups.ContainsKey(n.Id)).ToList(),
+                graph.Edges.Where(edge => !hiddenByGroups.ContainsKey(edge.From) && !hiddenByGroups.ContainsKey(edge.To)).ToList());
+        }
+    }
+
+    private void UpdateSelection(JsonObject definition, bool changedWorkflow, bool resetConnection)
+    {
+        if (changedWorkflow || resetConnection ||
+            !graph.Nodes.Any(n => n.Id == from && n.Outcomes.Contains(outcome)))
+        {
+            from = null;
+            outcome = null;
+        }
+        // The selected workflow and its draft can arrive in consecutive binding updates.
+        // A shared default output ID must not keep focus when the new entry arrives.
+        var wasAtEntry = selected == entryId;
+        entryId = definition["entry"]?.ToString();
+        if (changedWorkflow || wasAtEntry || !graph.Nodes.Any(node => node.Id == selected))
+            selected = graph.Nodes.FirstOrDefault(node => node.Id == entryId)?.Id ?? (graph.Nodes.Count == 0 ? null : graph.Nodes[0].Id);
+    }
+
     private void ConfigureGroups(JsonObject definition)
     {
         hiddenByGroups.Clear();
@@ -244,34 +256,38 @@ public sealed partial class WorkflowDiagram : Grid
             if (group["id"]?.ToString() is not { } id) continue;
             var collapsed = viewedGroups.GetValueOrDefault(id, group["collapsed"]?.GetValue<bool>() ?? false);
             var item = new MenuFlyoutItem { Text = (collapsed ? "Expand " : "Collapse ") + (group["label"]?.ToString() ?? id) };
-            item.Click += (_, _) =>
-            {
-                if (model?.CanEdit == true)
-                {
-                    viewedGroups.Remove(id);
-                    group["collapsed"] = !collapsed;
-                    var draft = WorkflowDraftEditor.Show(definition);
-                    if (model.Draft == draft) Draw(force: true);
-                    else model.Draft = draft;
-                }
-                else
-                {
-                    viewedGroups[id] = !collapsed;
-                    Draw(force: true);
-                }
-            };
+            item.Click += (_, _) => ToggleGroup(definition, group, id, !collapsed);
             menu.Items.Add(item);
-            if (collapsed && group["nodeIds"] is JsonArray ids)
-            {
-                foreach (var nodeId in ids.OfType<JsonValue>().Select(value => value.ToString()))
-                {
-                    if (!hiddenByGroups.TryGetValue(nodeId, out var parents)) hiddenByGroups[nodeId] = parents = [];
-                    parents.Add(id);
-                }
-            }
+            if (collapsed && group["nodeIds"] is JsonArray ids) HideGroupNodes(id, ids);
         }
         groups.Visibility = menu.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         groups.Flyout = menu;
+    }
+
+    private void HideGroupNodes(string id, JsonArray ids)
+    {
+        foreach (var nodeId in ids.OfType<JsonValue>().Select(value => value.ToString()))
+        {
+            if (!hiddenByGroups.TryGetValue(nodeId, out var parents)) hiddenByGroups[nodeId] = parents = [];
+            parents.Add(id);
+        }
+    }
+
+    private void ToggleGroup(JsonObject definition, JsonObject group, string id, bool collapsed)
+    {
+        if (model?.CanEdit == true)
+        {
+            viewedGroups.Remove(id);
+            group["collapsed"] = collapsed;
+            var draft = WorkflowDraftEditor.Show(definition);
+            if (model.Draft == draft) Draw(force: true);
+            else model.Draft = draft;
+        }
+        else
+        {
+            viewedGroups[id] = collapsed;
+            Draw(force: true);
+        }
     }
 
     private Grid CreateCard(WorkflowGraphNode node, bool entry)
@@ -301,7 +317,7 @@ public sealed partial class WorkflowDiagram : Grid
         {
             var entryCommand = new MenuFlyoutItem { Text = "Set as entry" };
             entryCommand.Click += (_, _) => model?.SetEntry(node.Id);
-            var remove = new MenuFlyoutItem { Text = "Remove step", IsEnabled = model?.Targets.Count > 1 };
+            var remove = new MenuFlyoutItem { Text = "Remove step", IsEnabled = model.Targets.Count > 1 };
             remove.Click += (_, _) => RemoveRequested?.Invoke(this, new(node.Id));
             menu.Items.Add(entryCommand);
             menu.Items.Add(remove);
@@ -386,8 +402,12 @@ public sealed partial class WorkflowDiagram : Grid
         AutomationProperties.SetName(wire, action);
         wire.IsEnabled = model?.CanEdit == true && (from is not null || node?.Outcomes.Length > 0);
         UpdateSummary();
-        status.Text = from is not null ? "Select the destination for “" + outcome + "”."
-            : node is not null ? "Selected · " + node.Name : "Select a step to inspect it.";
+        if (from is not null)
+            status.Text = "Select the destination for “" + outcome + "”.";
+        else if (node is not null)
+            status.Text = "Selected · " + node.Name;
+        else
+            status.Text = "Select a step to inspect it.";
     }
 
     private void CancelConnection()

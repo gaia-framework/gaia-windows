@@ -79,6 +79,22 @@ public sealed class InteractiveAnswerTests
     }
 
     [Fact]
+    public void StatusFreeUpdateKeepsTheCompletedDisplay()
+    {
+        var call = Call("x", Node("original"));
+        var update = Call("x", Node("partial"));
+        update.Status = null;
+        var reconciler = new ToolInvocationReconciler();
+
+        Assert.True(reconciler.Merge(call, update, "run", 2));
+        Assert.Equal("original", Assert.Single(AnswerDocument.Parse(call)!.Nodes).Id);
+
+        update.Status = "completed";
+        Assert.True(reconciler.Merge(call, update, "run", 3));
+        Assert.Equal("partial", Assert.Single(AnswerDocument.Parse(call)!.Nodes).Id);
+    }
+
+    [Fact]
     public void CompletionWithoutDisplayCannotPromoteEarlyData()
     {
         var call = Call("x", Node("amount", "slider", "5|0|10|1"));
@@ -223,6 +239,37 @@ public sealed class InteractiveAnswerTests
         Assert.Equal("01", AnswerChoices.Carry(list, list with { Items = [.. list.Items.Reverse()] }, "10"));
         Assert.Equal("Tokyo", AnswerChoices.Carry(options, options with { Items = [new("label2", "Tokyo", "")] }, "2"));
         Assert.Null(AnswerChoices.Carry(slider, slider with { Value = "30|10|90|5" }, "45"));
+    }
+
+    [Fact]
+    public void SavedIndexesAndSliderValuesRequireCanonicalSpelling()
+    {
+        var choice = Node("city", "select", items: 2);
+        Assert.Equal("1", AnswerChoices.Decode(choice, "1"));
+        Assert.Null(AnswerChoices.Decode(choice, "01"));
+        Assert.Null(AnswerChoices.Decode(choice, "+1"));
+
+        var slider = Node("rate", "slider", "0|0|1|0.1");
+        Assert.Equal("0.3", AnswerChoices.Decode(slider, "0.3"));
+        Assert.Null(AnswerChoices.Decode(slider, "0.30"));
+        Assert.Null(AnswerChoices.Decode(slider, "NaN"));
+        Assert.Null(AnswerChoices.Decode(slider, "1.1"));
+    }
+
+    [Fact]
+    public void RevisionsRetainOnlySelectionsWithUniqueLabelsOnBothSides()
+    {
+        var options = Node("city", "options", items: 2);
+        var duplicate = options with { Items = [.. options.Items, new("label0", "2", "")] };
+        Assert.Null(AnswerChoices.Carry(duplicate, options, "0"));
+        Assert.Null(AnswerChoices.Carry(options, duplicate, "0"));
+
+        var list = options with { Kind = "checklist" };
+        var repeated = duplicate with { Kind = "checklist" };
+        Assert.Equal("01", AnswerChoices.Carry(repeated, list, "111"));
+        Assert.Equal("010", AnswerChoices.Carry(list, repeated, "11"));
+        Assert.Null(AnswerChoices.Carry(list, repeated, "10"));
+        Assert.Null(AnswerChoices.Carry(repeated, list, "x10"));
     }
 
     [Fact]

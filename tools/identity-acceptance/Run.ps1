@@ -32,35 +32,35 @@ param(
     [string] $VoiceScenario = "Question"
 )
 $ErrorActionPreference = 'Stop'
-if ($VoiceModel -and (!$Insights -or $LiveActivityVoice -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }) -or $ReviewSetup -or $MarkReviewed)) {
+if ($VoiceModel -and (-not $Insights -or $LiveActivityVoice -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }) -or $ReviewSetup -or $MarkReviewed)) {
     throw 'Run -VoiceModel separately with -Insights on a disposable owner.'
 }
-if (!$VoiceModel -and $VoiceScenario -ne 'Question') { throw 'Supply -VoiceModel for a voice scenario.' }
-if ($VoiceRoom -and (!$VoiceModel -or $VoiceScenario -eq 'SetupFailure')) { throw 'Supply a managed Live model for -VoiceRoom.' }
-if ($RecoverRoom -and !$VoiceRoom) { throw 'Use -RecoverRoom with -VoiceRoom.' }
-if ($VoiceScenario -eq 'FreshRoom' -and !$VoiceRoom) { throw 'Use -VoiceScenario FreshRoom with -VoiceRoom.' }
+if (-not $VoiceModel -and $VoiceScenario -ne 'Question') { throw 'Supply -VoiceModel for a voice scenario.' }
+if ($VoiceRoom -and (-not $VoiceModel -or $VoiceScenario -eq 'SetupFailure')) { throw 'Supply a managed Live model for -VoiceRoom.' }
+if ($RecoverRoom -and -not $VoiceRoom) { throw 'Use -RecoverRoom with -VoiceRoom.' }
+if ($VoiceScenario -eq 'FreshRoom' -and -not $VoiceRoom) { throw 'Use -VoiceScenario FreshRoom with -VoiceRoom.' }
 $env:GAIA_VOICE_TEST_ROOM = if ($VoiceRoom) { 'true' } else { 'false' }
 $env:GAIA_VOICE_RECOVER_ROOM = if ($RecoverRoom) { 'true' } else { 'false' }
 $env:GAIA_VOICE_TEST_MODEL = $VoiceModel
 $env:GAIA_VOICE_TEST_HANDLING = $VoiceToolHandling
 $env:GAIA_VOICE_TEST_SCENARIO = $VoiceScenario
-if ($RoundTripActivity -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' -and $_ -ne 'RoundTripActivity' }) -or $ReviewSetup -or $MarkReviewed)) {
+if ($RoundTripActivity -and (-not $Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' -and $_ -ne 'RoundTripActivity' }) -or $ReviewSetup -or $MarkReviewed)) {
     throw 'Run -RoundTripActivity separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVITY = if ($RoundTripActivity) { 'true' } else { 'false' }
-if ($LiveActivityVoice -and (!$Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }) -or $ReviewSetup -or $MarkReviewed)) {
+if ($LiveActivityVoice -and (-not $Insights -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }) -or $ReviewSetup -or $MarkReviewed)) {
     throw 'Run -LiveActivityVoice separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVITY_VOICE = if ($LiveActivityVoice) { 'true' } else { 'false' }
-if ($RoundTripHorizon -and (!$Insights -or $ReviewSetup -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
+if ($RoundTripHorizon -and (-not $Insights -or $ReviewSetup -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
     throw 'Use -RoundTripHorizon separately with -Insights on a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_HORIZON = if ($RoundTripHorizon) { 'true' } else { 'false' }
-if ($ReviewSetup -and (!$Insights -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
+if ($ReviewSetup -and (-not $Insights -or $MarkReviewed -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripReliability -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripContinuity -or $RoundTripSituations)) {
     throw 'Use -ReviewSetup separately with -Insights on a disposable owner with Insights off.'
 }
 $env:GAIA_INSIGHTS_SMOKE_SETUP = if ($ReviewSetup) { 'true' } else { 'false' }
-if ($LiveConversation -and (!$LoginFile -or $SyntheticContext -or $SyntheticInsightActivation -or $Insights -or $SyntheticConversation)) {
+if ($LiveConversation -and (-not $LoginFile -or $SyntheticContext -or $SyntheticInsightActivation -or $Insights -or $SyntheticConversation)) {
     throw 'Use -LiveConversation with a disposable loopback login.'
 }
 $env:GAIA_LIVE_CONVERSATION = if ($LiveConversation) { 'true' } else { 'false' }
@@ -69,37 +69,37 @@ if ($SyntheticConversation -and ($LoginFile -or $SyntheticContext -or $Synthetic
 }
 $env:GAIA_CONVERSATION_SMOKE = if ($SyntheticConversation) { 'true' } else { 'false' }
 if ($SyntheticContext -and ($Insights -or $LoginFile -or $SyntheticInsightActivation)) { throw 'Run -SyntheticContext alone without a login.' }
-if ($LiveContext -and (!$Insights -or !$LoginFile -or $VoiceModel -or $LiveActivityVoice -or $MarkReviewed -or $ReviewSetup -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }))) {
+if ($LiveContext -and (-not $Insights -or -not $LoginFile -or $VoiceModel -or $LiveActivityVoice -or $MarkReviewed -or $ReviewSetup -or ($PSBoundParameters.Keys | Where-Object { $_ -match '^RoundTrip' }))) {
     throw 'Use -LiveContext separately with -Insights and a disposable login.'
 }
 $env:GAIA_CONTEXT_SMOKE = if ($SyntheticContext) { 'true' } elseif ($LiveContext) { 'live' } else { 'false' }
 if ($SyntheticInsightActivation -and ($Insights -or $LoginFile)) { throw 'Run the synthetic notification check separately without a login.' }
-if (!$SyntheticConversation -and !$SyntheticInsightActivation -and !$SyntheticContext -and !$LoginFile) { throw 'Supply a disposable login file.' }
+if (-not $SyntheticConversation -and -not $SyntheticInsightActivation -and -not $SyntheticContext -and -not $LoginFile) { throw 'Supply a disposable login file.' }
 $env:GAIA_INSIGHTS_SMOKE_ACTIVATION = if ($SyntheticInsightActivation) { 'true' } else { 'false' }
-if (($RoundTripReliability -or $RoundTripRanking) -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or ($RoundTripRanking -and $RoundTripReliability))) {
+if (($RoundTripReliability -or $RoundTripRanking) -and (-not $Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or ($RoundTripRanking -and $RoundTripReliability))) {
     throw 'Use -RoundTripReliability or -RoundTripRanking separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_RELIABILITY = if ($RoundTripReliability) { 'true' } else { 'false' }
 $env:GAIA_INSIGHTS_SMOKE_RANKING = if ($RoundTripRanking) { 'true' } else { 'false' }
-if ($RoundTripTiming -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or $RoundTripRanking -or $RoundTripReliability)) {
+if ($RoundTripTiming -and (-not $Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or $RoundTripRanking -or $RoundTripReliability)) {
     throw 'Use -RoundTripTiming separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_TIMING = if ($RoundTripTiming) { 'true' } else { 'false' }
-if ($RoundTripContinuity -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $MarkReviewed)) {
+if ($RoundTripContinuity -and (-not $Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $MarkReviewed)) {
     throw 'Use -RoundTripContinuity separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_CONTINUITY = if ($RoundTripContinuity) { 'true' } else { 'false' }
-if ($RoundTripSituations -and (!$Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripReliability)) {
+if ($RoundTripSituations -and (-not $Insights -or $RoundTripDateQuestions -or $RoundTripInsightControls -or $RoundTripContinuity -or $MarkReviewed -or $RoundTripRanking -or $RoundTripTiming -or $RoundTripReliability)) {
     throw 'Use -RoundTripSituations separately with -Insights on a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_SITUATIONS = if ($RoundTripSituations) { 'true' } else { 'false' }
-if ($RoundTripQuestions -and !$RoundTripSituations) { throw 'Use -RoundTripQuestions with -Insights -RoundTripSituations.' }
+if ($RoundTripQuestions -and -not $RoundTripSituations) { throw 'Use -RoundTripQuestions with -Insights -RoundTripSituations.' }
 $env:GAIA_INSIGHTS_SMOKE_QUESTIONS = if ($RoundTripQuestions) { 'true' } else { 'false' }
 if (-not ([Uri]$Api).IsLoopback) { throw 'Use a disposable loopback server.' }
-if ($MarkReviewed -and !$Insights) { throw 'Use -MarkReviewed only with -Insights.' }
-if ($RoundTripDateQuestions -and !$Insights) { throw 'Use -RoundTripDateQuestions only with -Insights.' }
-if ($ConfirmTestReminder -and !$RoundTripInsightControls) { throw 'Use -ConfirmTestReminder only with -RoundTripInsightControls.' }
-if ($RoundTripInsightControls -and (!$Insights -or $RoundTripDateQuestions -or $MarkReviewed)) {
+if ($MarkReviewed -and -not $Insights) { throw 'Use -MarkReviewed only with -Insights.' }
+if ($RoundTripDateQuestions -and -not $Insights) { throw 'Use -RoundTripDateQuestions only with -Insights.' }
+if ($ConfirmTestReminder -and -not $RoundTripInsightControls) { throw 'Use -ConfirmTestReminder only with -RoundTripInsightControls.' }
+if ($RoundTripInsightControls -and (-not $Insights -or $RoundTripDateQuestions -or $MarkReviewed)) {
     throw 'Run -RoundTripInsightControls separately with -Insights and a disposable owner.'
 }
 $env:GAIA_INSIGHTS_SMOKE_CONTROLS = if ($RoundTripInsightControls) { 'true' } else { 'false' }
@@ -121,7 +121,7 @@ if ($VoiceRoom) {
     # The acceptance build has a private output directory. Keep the production bridge unchanged.
     $asset = Join-Path $output 'VoiceAudio/index.html'
     $page = Get-Content -LiteralPath "$root/src/GaiaDesktop.WinUI/Assets/VoiceAudio/index.html" -Raw
-    if (!$page.Contains('<script src="audio.js">')) { throw 'Unexpected audio bridge.' }
+    if (-not $page.Contains('<script src="audio.js">')) { throw 'Unexpected audio bridge.' }
     Copy-Item -LiteralPath "$PSScriptRoot/RoomDevice.js" -Destination (Join-Path $output 'VoiceAudio/RoomDevice.js')
     $page.Replace('<script src="audio.js">', '<script src="RoomDevice.js"></script><script src="audio.js">') |
         Set-Content -LiteralPath $asset -Encoding utf8

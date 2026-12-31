@@ -17,9 +17,17 @@ export function sanitizeAcceptanceEvidence(value, key = 'evidence', depth = 0) {
       return safe === undefined ? [] : [[name, safe]];
     }));
   }
+  return sanitizeScalar(value, key);
+}
+
+function sanitizeScalar(value, key) {
   if (typeof value === 'number') return counters.has(key) && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
   if (typeof value === 'boolean') return flags.has(key) ? value : undefined;
   if (typeof value !== 'string') return undefined;
+  return sanitizeLabel(value, key);
+}
+
+function sanitizeLabel(value, key) {
   if (/^(?:runId|conversationId|messageId|mediaId|toolInvocationId)$/.test(key)) return uuid.test(value) ? value : undefined;
   if (key === 'sha256') return /^[a-f0-9]{64}$/i.test(value) ? value : undefined;
   if (key === 'model' || key === 'models') return models.test(value) ? value : undefined;

@@ -11,7 +11,6 @@ using GaiaDesktop.Shared.Events;
 using Gaia.Sdk.Contracts.Services.Common;
 using GaiaDesktop.Shared.Services.Common;
 using GaiaDesktop.Shared.Services.Events;
-using GaiaDesktop.Shared.Services.Common.Navigation;
 using GaiaDesktop.Shared.Services.Conversations;
 using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Models.Dialogs;
@@ -24,11 +23,10 @@ using System.Net;
 
 namespace GaiaDesktop.Shared.ViewModels.Pages
 {
-    public class ChatsPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
+    public sealed class ChatsPageViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject, IDisposable
     {
         private readonly IDialogService _dialogService;
         private readonly IInAppNotificationService _appNotificationService;
-        private readonly IChatPageNavigationService _chatNavigationService;
         private readonly IEventAggregator _eventAggregator;
         private readonly ILoggerService _loggerService;
         private readonly IConversationService _conversationService;
@@ -56,7 +54,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ChatsPageViewModel(
             IDialogService dialogService,
             IInAppNotificationService appNotificationService,
-            IChatPageNavigationService chatNavigationService,
             IEventAggregator eventAggregator,
             ILoggerService loggerService,
             IConversationService conversationService,
@@ -74,7 +71,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             _chatAuthorization = tokens as IGaiaAuthorizationNotifications;
             _chatEndpoint = endpoint;
             _dialogService = dialogService;
-            _chatNavigationService = chatNavigationService;
             _eventAggregator = eventAggregator;
             _loggerService = loggerService;
             _conversationService = conversationService;
@@ -207,33 +203,38 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             catch (Exception error)
             {
-                if (!Current())
-                    return;
-
-                if (error is GaiaApiException { StatusCode: HttpStatusCode.Forbidden })
-                {
-                    _eventAggregator.PublishConversationDeleted(new(id));
-                    _appNotificationService.Display("This chat is no longer available.");
-                    return;
-                }
-
-                // Never retry a write automatically. The original request may have succeeded.
-                var fresh = await _conversationService.GetConversationByIdAsync(id);
-                if (!Current())
-                    return;
-
-                if (fresh?.Id == id)
-                    _eventAggregator.PublishChatUpdated(new() { Conversation = ConversationDto.FromConversation(fresh) });
-
-                if (chat.IsPinned != desired)
-                    _appNotificationService.Display(error is GaiaApiException { StatusCode: HttpStatusCode.Conflict }
-                        ? "Pin changed on another device. Check its current state and try again."
-                        : "Couldn’t confirm the pin change. Check your connection and try again.");
+                await ReconcilePinAsync(chat, id, desired, error, Current);
             }
             finally
             {
                 chat.PinPending = false;
             }
+        }
+
+        private async Task ReconcilePinAsync(ConversationViewModel chat, string id, bool desired, Exception error, Func<bool> isCurrent)
+        {
+            if (!isCurrent())
+                return;
+
+            if (error is GaiaApiException { StatusCode: HttpStatusCode.Forbidden })
+            {
+                _eventAggregator.PublishConversationDeleted(new(id));
+                _appNotificationService.Display("This chat is no longer available.");
+                return;
+            }
+
+            // Never retry a write automatically. The original request may have succeeded.
+            var fresh = await _conversationService.GetConversationByIdAsync(id);
+            if (!isCurrent())
+                return;
+
+            if (fresh?.Id == id)
+                _eventAggregator.PublishChatUpdated(new() { Conversation = ConversationDto.FromConversation(fresh) });
+
+            if (chat.IsPinned != desired)
+                _appNotificationService.Display(error is GaiaApiException { StatusCode: HttpStatusCode.Conflict }
+                    ? "Pin changed on another device. Check its current state and try again."
+                    : "Couldn’t confirm the pin change. Check your connection and try again.");
         }
 
         public bool IsChatsPaneOpen
@@ -314,15 +315,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 existingConversation.UpdateFromDto(e.Conversation);
                 row = existingConversation;
 
-                // A metadata update must not reorder conversations with identical timestamps.
-                if ((row.LastActivityAt ?? row.CreatedAt) != previousActivity)
-                {
-                    var currentIndex = Chats.IndexOf(row);
-                    var targetIndex = DetermineInsertIndex(row, currentIndex);
-
-                    if (targetIndex != currentIndex)
-                        Chats.Move(currentIndex, targetIndex);
-                }
+                ReorderIfActivityChanged(row, previousActivity);
 
                 if (SelectedChat?.Id == existingConversation.Id && !ReferenceEquals(SelectedChat, existingConversation))
                 {
@@ -331,20 +324,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
             else
             {
-                var targetConversation = ConversationViewModel.FromDto(e.Conversation);
-                if (string.IsNullOrWhiteSpace(targetConversation.Title))
-                    targetConversation.Title = "Chat";
-                if (targetConversation.CreatedAt == default)
-                    targetConversation.CreatedAt = DateTime.UtcNow;
-
-                row = targetConversation;
-                var insertIndex = DetermineInsertIndex(targetConversation, null);
-                Chats.Insert(insertIndex, targetConversation);
-
-                if (SelectedChat?.Id == targetConversation.Id)
-                {
-                    SelectedChat = targetConversation;
-                }
+                row = InsertConversation(e.Conversation);
             }
 
             row.ResolveProjectName(_projectNames);
@@ -355,6 +335,38 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             OnPropertyChanged(nameof(IsChatsEmpty));
             OnPropertyChanged(nameof(HasChats));
             OnPropertyChanged(nameof(ShouldShowEmptyState));
+        }
+
+        private ConversationViewModel InsertConversation(ConversationDto conversation)
+        {
+            var targetConversation = ConversationViewModel.FromDto(conversation);
+            if (string.IsNullOrWhiteSpace(targetConversation.Title))
+                targetConversation.Title = "Chat";
+            if (targetConversation.CreatedAt == default)
+                targetConversation.CreatedAt = DateTime.UtcNow;
+
+            var insertIndex = DetermineInsertIndex(targetConversation, null);
+            Chats.Insert(insertIndex, targetConversation);
+
+            if (SelectedChat?.Id == targetConversation.Id)
+            {
+                SelectedChat = targetConversation;
+            }
+
+            return targetConversation;
+        }
+
+        private void ReorderIfActivityChanged(ConversationViewModel row, DateTime previousActivity)
+        {
+            // A metadata update must not reorder conversations with identical timestamps.
+            if ((row.LastActivityAt ?? row.CreatedAt) != previousActivity)
+            {
+                var currentIndex = Chats.IndexOf(row);
+                var targetIndex = DetermineInsertIndex(row, currentIndex);
+
+                if (targetIndex != currentIndex)
+                    Chats.Move(currentIndex, targetIndex);
+            }
         }
 
         private void OnConversationDeleted(object? sender, ConversationDeletedEvent e)
@@ -453,7 +465,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 var result = await _dialogService.ShowDeleteDialogAsync(new DeleteConfirmationRequest(
                     "Delete chat?",
                     $"Delete '{conversation.Title}' and its messages? This action cannot be undone."));
-                if (result == true)
+                if (result)
                 {
                     if (string.IsNullOrWhiteSpace(conversation.Id))
                     {
@@ -522,40 +534,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (!IsCurrent())
                     return;
 
-                var current = Chats.ToDictionary(chat => chat.Id!);
-                var chatViewModels = conversations.Where(c => !_removed.Contains(c.Id)).DistinctBy(c => c.Id)
-                    .Select(c =>
-                    {
-                        var assistantName = !string.IsNullOrWhiteSpace(c.AssistantId)
-                            && assistantNames.TryGetValue(c.AssistantId, out var name)
-                                ? name
-                                : null;
-
-                        if (current.Remove(c.Id, out var existing))
-                        {
-                            if (existing.SummaryVersion == null || c.SummaryVersion >= existing.SummaryVersion)
-                                existing.UpdateFromConversation(c, assistantName);
-                            return existing;
-                        }
-
-                        var row = ConversationViewModel.FromConversation(c, assistantName);
-                        row.ResolveProjectName(_projectNames);
-                        return row;
-                    })
-                    .ToList();
-                if (start != _changeVersion)
-                    chatViewModels.AddRange(current.Values);
-                chatViewModels = chatViewModels.OrderByDescending(vm => vm.LastActivityAt ?? vm.CreatedAt)
-                    .ToList();
-
-                _loaded = true;
-                Chats = new ObservableCollection<ConversationViewModel>(chatViewModels);
-                if (SelectedChat != null && !Chats.Contains(SelectedChat))
-                    SelectedChat = null;
-                UpdateGroups();
-                OnPropertyChanged(nameof(IsChatsEmpty));
-                OnPropertyChanged(nameof(HasChats));
-                OnPropertyChanged(nameof(ShouldShowEmptyState));
+                ApplyConversations(conversations, assistantNames, start);
             }
             catch (Exception ex)
             {
@@ -575,6 +554,45 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 await LoadProjectNamesAsync();
         }
 
+        private void ApplyConversations(List<Gaia.Sdk.Contracts.Models.Conversations.Conversation> conversations,
+            Dictionary<string, string> assistantNames, int start)
+        {
+            var current = Chats.ToDictionary(chat => chat.Id!);
+            var chatViewModels = conversations.Where(c => !_removed.Contains(c.Id)).DistinctBy(c => c.Id)
+                .Select(c =>
+                {
+                    var assistantName = !string.IsNullOrWhiteSpace(c.AssistantId)
+                        && assistantNames.TryGetValue(c.AssistantId, out var name)
+                            ? name
+                            : null;
+
+                    if (current.Remove(c.Id, out var existing))
+                    {
+                        if (existing.SummaryVersion == null || c.SummaryVersion >= existing.SummaryVersion)
+                            existing.UpdateFromConversation(c, assistantName);
+                        return existing;
+                    }
+
+                    var row = ConversationViewModel.FromConversation(c, assistantName);
+                    row.ResolveProjectName(_projectNames);
+                    return row;
+                })
+                .ToList();
+            if (start != _changeVersion)
+                chatViewModels.AddRange(current.Values);
+            chatViewModels = chatViewModels.OrderByDescending(vm => vm.LastActivityAt ?? vm.CreatedAt)
+                .ToList();
+
+            _loaded = true;
+            Chats = new ObservableCollection<ConversationViewModel>(chatViewModels);
+            if (SelectedChat != null && !Chats.Contains(SelectedChat))
+                SelectedChat = null;
+            UpdateGroups();
+            OnPropertyChanged(nameof(IsChatsEmpty));
+            OnPropertyChanged(nameof(HasChats));
+            OnPropertyChanged(nameof(ShouldShowEmptyState));
+        }
+
         private async Task LoadProjectNamesAsync()
         {
             if (_loadingProjectNames || _isDisposed) return;
@@ -587,7 +605,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 foreach (var chat in Chats)
                     chat.ResolveProjectName(_projectNames);
             }
-            catch (OperationCanceledException) when (_isDisposed) { }
+            catch (OperationCanceledException) when (_isDisposed)
+            {
+                // Closing the page cancels the project name lookup.
+            }
             catch (Exception error)
             {
                 _loggerService.Warn($"Project names are unavailable: {error.Message}");

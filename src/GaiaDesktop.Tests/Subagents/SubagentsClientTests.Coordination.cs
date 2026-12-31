@@ -233,6 +233,47 @@ public sealed partial class SubagentsClientTests
     }
 
     [Fact]
+    public async Task TaskRequirementsKeepSchemaOrderAndShowBothAssignmentWarnings()
+    {
+        var task = new TeamTask("edit", "writer", "Edit", "Verify", [], 2, "ready",
+            [new(1, "worker", "child", "failed", [])])
+        {
+            MaxRequests = 3, MaxAttempts = 1,
+            ResultSchema = new("object", new Dictionary<string, TeamResultProperty>
+            {
+                ["value"] = new("integer"), ["done"] = new("boolean")
+            }, ["value"]),
+            RequiredFindings = ["summary"], RequiredArtifacts = ["report"],
+            ReadResources = ["notes"], Resources = ["file"], IndependentReview = true
+        };
+        var board = new TeamBoard("parent", "Review", 1, "active", [new("writer", "Writer")],
+            [task, new("hold", "writer", "Hold", "OK", [], 1, "assigned", []) { Resources = ["file"] }], 0, []);
+        using var http = new HttpClient(new Handler(request => Task.FromResult(
+            request.RequestUri!.AbsolutePath == "/agent-teams"
+                ? Json("""{"enabled":true,"coordinationVersion":1,"presets":[]}""")
+                : Json(JsonSerializer.Serialize(board, GaiaJson.Options)))));
+        var teams = new AgentTeamsClient(http, new Endpoint(), new Token(), new Refresh());
+        var workers = new SubagentsService(CreateClient(_ => throw new InvalidOperationException()), null!, null!);
+        using var model = new AgentTeamBoardViewModel(teams, workers, [new("parent", "Test", "active", true)], []);
+        Assert.Empty(model.Requirements);
+
+        await model.InitializeAsync("parent");
+
+        Assert.Equal(string.Join(Environment.NewLine,
+            "Model request limit · 3",
+            "Structured result · value (integer, required), done (boolean)",
+            "Required findings · summary",
+            "Required artifacts · report",
+            "Read-only resources · notes",
+            "Exclusive resources · file",
+            "Requires a worker independent of the prerequisite tasks.",
+            "1 of 1 attempts used",
+            "Waiting for hold to release file.",
+            "Attempt limit reached. This task cannot be reassigned."), model.Requirements);
+        Assert.False(model.CanAssign);
+    }
+
+    [Fact]
     public async Task ReservedResourcesAndReusedWorkersExplainWhyAssignmentIsUnavailable()
     {
         var board = new TeamBoard("parent", "Review", 1, "active",

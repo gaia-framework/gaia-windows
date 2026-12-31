@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,6 +10,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Gaia.Sdk.Activity;
 using Gaia.Sdk.Core;
 using GaiaDesktop.Shared.Enums;
 using GaiaDesktop.Shared.Services.Common.Navigation;
@@ -30,6 +33,11 @@ namespace GaiaDesktop.WinUI.Acceptance;
 // Compiled only by the explicit opt-in build in Run.ps1.
 internal sealed partial class IdentityPageSmoke : App
 {
+    private const string CitationName = "IdentityCitation";
+    private const string DetailTextName = "DetailText";
+    private const string EvidenceTabName = "EvidenceTab";
+    private const string ScrollerName = "Scroller";
+
     [STAThread]
     public static void Main()
     {
@@ -119,16 +127,28 @@ internal sealed partial class IdentityPageSmoke : App
 
     private sealed class TestLog : Gaia.Sdk.Contracts.Services.Common.ILoggerService
     {
-        public void Debug(string message) { }
-        public void Info(string message) { }
+        public void Debug(string message)
+        {
+            // Keep verbose diagnostics out of the acceptance receipt.
+        }
+        public void Info(string message)
+        {
+            // The acceptance receipt records explicit checkpoints only.
+        }
         public void Warn(string message)
         {
             if (RoomTest && message.StartsWith("Live RTC ", StringComparison.Ordinal))
                 Trace(message);
         }
-        public void Error(string message) { }
+        public void Error(string message)
+        {
+            // Free-form error messages can contain private test data.
+        }
         public void Error(Exception ex, string message) => Trace("Diagnostic: " + ex.GetType().Name);
-        public void Fatal(string message) { }
+        public void Fatal(string message)
+        {
+            // Free-form fatal messages can contain private test data.
+        }
         public void Fatal(Exception ex, string message) => Trace("Fatal: " + ex.GetType().Name);
     }
 
@@ -233,7 +253,7 @@ internal sealed partial class IdentityPageSmoke : App
 
             if (Environment.GetEnvironmentVariable("GAIA_INSIGHTS_SMOKE_ACTIVITY") == "true")
             {
-                await VerifyActivityBriefingAsync(navigation);
+                await VerifyActivityBriefingAsync(navigation, ServiceHost.Services.GetRequiredService<ActivityClient>());
                 return;
             }
 
@@ -246,7 +266,7 @@ internal sealed partial class IdentityPageSmoke : App
             """);
         var shell = new ShellPage();
         surface.Children.Add(shell);
-        var frame = (Frame)navigation.MainFrame!;
+        var frame = Required(navigation.MainFrame as Frame);
         var window = new Window { Content = surface, Title = "GAIA local identity acceptance" };
         typeof(App).GetProperty(nameof(MainWindow))!.SetValue(null, window);
 
@@ -270,7 +290,7 @@ internal sealed partial class IdentityPageSmoke : App
             await Task.Delay(400);
             var identity = (IdentityPage)frame.Content;
             var workspace = (Grid)identity.FindName("Workspace");
-            var scroller = (ScrollViewer)identity.FindName("Scroller");
+            var scroller = (ScrollViewer)identity.FindName(ScrollerName);
             var options = (StackPanel)identity.FindName("OptionsPane");
 
             var frameRight = frame.TransformToVisual(shell).TransformPoint(new(frame.ActualWidth, 0)).X;
@@ -305,19 +325,19 @@ internal sealed partial class IdentityPageSmoke : App
         await Task.Delay(250);
         Invoke((Button)page.FindName("ResetButton"));
         await Until(() => OpenDialog(frame) is not null);
-        var confirmation = OpenDialog(frame)!;
+        var confirmation = OpenDialog(frame) ?? throw new InvalidOperationException("Reset confirmation closed unexpectedly.");
         var description = Desc<TextBlock>(confirmation).First(t => t.Text.Contains("Affected tendencies", StringComparison.Ordinal)).Text;
         var impact = await ServiceHost.Services.GetRequiredService<Gaia.Sdk.Identity.IdentityClient>().GetImpactAsync(null);
         Require(impact.AffectedTendencies is { Count: > 0 } && impact.AffectedTendencies.All(t => description.Contains(t.Content, StringComparison.Ordinal)),
             "The fixture needs a named affected tendency rendered in the impact preview.");
         Require(confirmation.DefaultButton == ContentDialogButton.Close, "Reset must default to Cancel.");
-        Trace($"Reset preview rendered {impact.AffectedTendencies!.Count} named tendency and defaulted to Cancel.");
+        Trace($"Reset preview rendered {impact.AffectedTendencies.Count} named tendency and defaulted to Cancel.");
         await Shot(confirmation, "reset-preview.png");
         confirmation.Hide();
         await Task.Delay(250);
 
         var api = ServiceHost.Services.GetRequiredService<Gaia.Sdk.Identity.IdentityClient>();
-        var list = (ScrollViewer)page.FindName("Scroller");
+        var list = (ScrollViewer)page.FindName(ScrollerName);
         window.AppWindow.Resize(new(562, 710));
         await Until(() => list.ScrollableHeight >= 120);
         list.ChangeView(null, 120, null, true);
@@ -340,15 +360,15 @@ internal sealed partial class IdentityPageSmoke : App
         await Task.Delay(200);
         static void Section(IdentityPage view, string tab) =>
             ((SelectorBar)view.FindName("EntrySections")).SelectedItem = (SelectorBarItem)view.FindName(tab);
-        Section(page, "EvidenceTab");
+        Section(page, EvidenceTabName);
         var links = (ItemsControl)page.FindName("RelatedLinks");
         await Until(() => Desc<Button>(links).Any());
-        var before = ((TextBlock)page.FindName("DetailText")).Text;
+        var before = ((TextBlock)page.FindName(DetailTextName)).Text;
         await Shot(page, "related-evidence-dark.png");
         Invoke(Desc<Button>(links).First());
-        await Until(() => ((TextBlock)page.FindName("DetailText")).Text != before);
+        await Until(() => ((TextBlock)page.FindName(DetailTextName)).Text != before);
         Invoke((Button)page.FindName("EntryBack"));
-        await Until(() => ((TextBlock)page.FindName("DetailText")).Text == before);
+        await Until(() => ((TextBlock)page.FindName(DetailTextName)).Text == before);
         await Until(() => ((StackPanel)page.FindName("EvidenceSection")).Visibility == Visibility.Visible);
         Trace("Followed a related entry and returned to the original Evidence section.");
         var targetId = Environment.GetEnvironmentVariable("GAIA_IDENTITY_EXPECTED_ENTRY");
@@ -358,8 +378,8 @@ internal sealed partial class IdentityPageSmoke : App
         location.SelectedItem = page.ViewModel.Scopes.Single(scope => scope.Id == selected.Entry.ProjectId);
         await Until(() => !page.ViewModel.IsBusy && page.ViewModel.Entries.All(row => row.Entry.ProjectId == selected.Entry.ProjectId));
         OpenRow(page, selected.Entry.Id);
-        await Until(() => ((TextBlock)page.FindName("DetailText")).Text == selected.Content);
-        Require(((ScrollViewer)page.FindName("Scroller")).Visibility == Visibility.Visible &&
+        await Until(() => ((TextBlock)page.FindName(DetailTextName)).Text == selected.Content);
+        Require(((ScrollViewer)page.FindName(ScrollerName)).Visibility == Visibility.Visible &&
                 ((ScrollViewer)page.FindName("DetailScroller")).Visibility == Visibility.Visible, "Wide list and detail are not both visible.");
         await Shot(page, "wide-journal-detail.png");
         window.AppWindow.Resize(new(1470, 1140));
@@ -368,7 +388,7 @@ internal sealed partial class IdentityPageSmoke : App
             surface.RequestedTheme = theme;
             await Until(() => page.ActualTheme == theme);
             var themeName = theme.ToString().ToLowerInvariant();
-            Section(page, "EvidenceTab");
+            Section(page, EvidenceTabName);
             var receipts = (ItemsControl)page.FindName("ActionReceipts");
             await Until(() => receipts.Items.Count > 0 && Desc<TextBlock>(receipts).Any(block => block.Text == "Propose an identity memory"));
             Require(Desc<TextBlock>(receipts).Any(block => block.Text == "Call 1 · Completed"), "Missing action order or outcome.");
@@ -382,11 +402,11 @@ internal sealed partial class IdentityPageSmoke : App
         }
         Section(page, "EntryTab");
         window.AppWindow.Resize(new(562, 770)); await Task.Delay(350);
-        Require(((ScrollViewer)page.FindName("Scroller")).Visibility == Visibility.Collapsed, "Narrow view did not drill down.");
+        Require(((ScrollViewer)page.FindName(ScrollerName)).Visibility == Visibility.Collapsed, "Narrow view did not drill down.");
         await Shot(page, "narrow-detail.png");
         foreach (var (section, theme, capture) in new[]
         {
-            ("EvidenceTab", ElementTheme.Light, "narrow-evidence-light.png"),
+            (EvidenceTabName, ElementTheme.Light, "narrow-evidence-light.png"),
             ("RevisionsTab", ElementTheme.Dark, "narrow-revisions-dark.png"),
         })
         {
@@ -402,13 +422,13 @@ internal sealed partial class IdentityPageSmoke : App
         Invoke(Desc<Button>(page).Single(b => b.Content as string == "Correct"));
         const string draft = "Unsaved correction for local navigation verification";
         ((TextBox)page.FindName("Correction")).Text = draft;
-        Section(page, "EvidenceTab");
+        Section(page, EvidenceTabName);
         await Until(() => !page.ViewModel.IsBusy && ((StackPanel)page.FindName("EvidenceSection")).Visibility == Visibility.Visible);
         var source = (HyperlinkButton)page.FindName("OpenSourceButton");
         ((IInvokeProvider)new HyperlinkButtonAutomationPeer(source).GetPattern(PatternInterface.Invoke)).Invoke();
-        await Until(() => frame.Content is ChatPage chat && ((InfoBar)chat.FindName("IdentityCitation")).IsOpen);
+        await Until(() => frame.Content is ChatPage chat && ((InfoBar)chat.FindName(CitationName)).IsOpen);
         var citationChat = (ChatPage)frame.Content;
-        var citation = (InfoBar)citationChat.FindName("IdentityCitation");
+        var citation = (InfoBar)citationChat.FindName(CitationName);
         Require(citation.Message.Contains("Showing the message", StringComparison.Ordinal), "Source message could not be revealed.");
         var timeline = (ListView)citationChat.FindName("ChatListView");
         var sourceItem = citationChat.ChatViewModel.TimelineMessages.Single(item => item.Id == selected.Entry.MessageId);
@@ -424,12 +444,12 @@ internal sealed partial class IdentityPageSmoke : App
         await Until(() => frame.Content is IdentityPage fromChat && !fromChat.ViewModel.IsBusy && fromChat.ViewModel.Settings is not null &&
             fromChat.ViewModel.ScopeId == selected.Entry.ProjectId && fromChat.ViewModel.ProfileProjectId == selected.Entry.ProjectId);
         frame.GoBack();
-        await Until(() => frame.Content is ChatPage again && ((InfoBar)again.FindName("IdentityCitation")).IsOpen);
-        citation = (InfoBar)((ChatPage)frame.Content).FindName("IdentityCitation");
+        await Until(() => frame.Content is ChatPage again && ((InfoBar)again.FindName(CitationName)).IsOpen);
+        citation = (InfoBar)((ChatPage)frame.Content).FindName(CitationName);
         Trace("The real chat command opened this identity in the context of the cited conversation’s project.");
         Invoke(Desc<Button>(citation).Single(b => b.Content as string == "Return to identity"));
         await Until(() => frame.Content is IdentityPage restored && !restored.ViewModel.IsBusy &&
-            ((TextBlock)restored.FindName("DetailText")).Text == selected.Content);
+            ((TextBlock)restored.FindName(DetailTextName)).Text == selected.Content);
         page = (IdentityPage)frame.Content;
         Require(page.ViewModel.ScopeId == selected.Entry.ProjectId &&
                 ((SelectorBar)page.FindName("Sections")).SelectedItem == (SelectorBarItem)page.FindName("JournalTab"), "Return lost scope or journal tab.");
@@ -459,7 +479,7 @@ internal sealed partial class IdentityPageSmoke : App
         var factory = ServiceHost.Services.GetRequiredService<GaiaDesktop.Shared.Factories.Interfaces.IDialogFactory>();
         var edit = factory.ShowEditAssistantDialogAsync(assistant);
         await Until(() => OpenDialog(frame) is GaiaDesktop.WinUI.Views.Dialogs.EditAssistantDialog);
-        var editor = OpenDialog(frame)!;
+        var editor = OpenDialog(frame) ?? throw new InvalidOperationException("Assistant editor closed unexpectedly.");
         var descriptionBox = Desc<TextBox>(editor).Single(box => box.Header as string == "Description");
         const string temporaryDescription = "Unsaved assistant description in the native editor";
         descriptionBox.Text = temporaryDescription;
@@ -470,7 +490,7 @@ internal sealed partial class IdentityPageSmoke : App
         Invoke((Button)((IdentityPage)frame.Content).FindName("BackToOrigin"));
         await Until(() => OpenDialog(frame) is GaiaDesktop.WinUI.Views.Dialogs.EditAssistantDialog restoredEditor &&
             Desc<TextBox>(restoredEditor).Any(box => box.Header as string == "Description" && box.Text == temporaryDescription));
-        OpenDialog(frame)!.Hide();
+        (OpenDialog(frame) ?? throw new InvalidOperationException("Restored editor closed unexpectedly.")).Hide();
         Require(await edit is null, "Canceled assistant draft should not be saved.");
         Trace("Opened the selected named identity from the native assistant editor and returned with the unsaved description intact.");
         IdentityPageVisit.Open();
@@ -509,7 +529,11 @@ internal sealed partial class IdentityPageSmoke : App
         throw new TimeoutException("Timed out waiting for the live Windows view.");
     }
 
-    private static void Require(bool condition, string message)
+    private static T Required<T>([System.Diagnostics.CodeAnalysis.NotNull] T? value,
+        [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string? expression = null) where T : class
+        => value ?? throw new InvalidOperationException($"Missing required acceptance value: {expression}");
+
+    private static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
     }

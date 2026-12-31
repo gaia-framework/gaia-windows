@@ -52,46 +52,21 @@ public sealed class LiveSpeechSession(IGaiaEndpointProvider endpoint, IGaiaToken
         capture.AudioCaptured += Enqueue;
         capture.Failed += Fail;
         var sender = PumpAudioAsync(ct);
-        var started = false;
         using var configurationDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         configurationDeadline.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            var buffer = new byte[8192];
-            using var frame = new MemoryStream();
-            while (!ct.IsCancellationRequested)
-            {
-                var part = await _socket.ReceiveAsync(buffer.AsMemory(), started ? ct : configurationDeadline.Token);
-                if (part.MessageType == WebSocketMessageType.Close)
-                    throw new IOException("Speech connection closed.");
-                if (part.MessageType != WebSocketMessageType.Text) continue;
-                if (frame.Length + part.Count > 1024 * 1024) throw new IOException("Speech event exceeded the supported size.");
-                frame.Write(buffer, 0, part.Count);
-                if (!part.EndOfMessage) continue;
-                using var json = JsonDocument.Parse(frame.GetBuffer().AsMemory(0, (int)frame.Length));
-                frame.SetLength(0);
-                var item = json.RootElement;
-                if (authorization.Consume(item)) continue;
-                var type = item.GetProperty("type").GetString();
-                if (type is "error" or "transcription.failure")
-                    throw new InvalidOperationException(item.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
-                        ? message.GetString() : "The speech provider could not complete this session.");
-                if (type == "transcription.stopped") return;
-                if (type is "transcription.configured" or "realtime.translation.configured" && !started && Volatile.Read(ref _stopping) == 0)
-                {
-                    started = true;
-                    await capture.StartAsync();
-                    ct.ThrowIfCancellationRequested();
-                }
-                report(item);
-            }
+            await ReceiveSpeechAsync(authorization, report, ct, configurationDeadline.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && configurationDeadline.IsCancellationRequested)
         {
             throw new TimeoutException("The speech provider did not finish configuring the microphone session.");
         }
         catch (OperationCanceledException) when (_captureError != null) { throw new IOException("Microphone streaming stopped.", _captureError); }
-        catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0 && translation) { }
+        catch (OperationCanceledException) when (Volatile.Read(ref _stopping) != 0 && translation)
+        {
+            // Stopping translation cancels the pending receive.
+        }
         finally
         {
             capture.AudioCaptured -= Enqueue;
@@ -101,6 +76,55 @@ public sealed class LiveSpeechSession(IGaiaEndpointProvider endpoint, IGaiaToken
             await cancellation.CancelAsync();
             await sender;
         }
+    }
+
+    private async Task ReceiveSpeechAsync(WebSocketRenewalClient authorization, Action<JsonElement> report,
+        CancellationToken ct, CancellationToken deadline)
+    {
+        var started = false;
+        var buffer = new byte[8192];
+        using var frame = new MemoryStream();
+        while (!ct.IsCancellationRequested)
+        {
+            var part = await _socket.ReceiveAsync(buffer.AsMemory(), started ? ct : deadline);
+            if (!AppendFrame(frame, buffer, part))
+                continue;
+            using var json = JsonDocument.Parse(frame.GetBuffer().AsMemory(0, (int)frame.Length));
+            frame.SetLength(0);
+            var item = json.RootElement;
+            if (authorization.Consume(item)) continue;
+            var type = SpeechEventType(item);
+            if (type == "transcription.stopped") return;
+            if (type is "transcription.configured" or "realtime.translation.configured" && !started && Volatile.Read(ref _stopping) == 0)
+            {
+                started = true;
+                await capture.StartAsync();
+                ct.ThrowIfCancellationRequested();
+            }
+            report(item);
+        }
+    }
+
+    private static bool AppendFrame(MemoryStream frame, byte[] buffer, ValueWebSocketReceiveResult part)
+    {
+        if (part.MessageType == WebSocketMessageType.Close)
+            throw new IOException("Speech connection closed.");
+        if (part.MessageType != WebSocketMessageType.Text)
+            return false;
+        if (frame.Length + part.Count > 1024 * 1024)
+            throw new IOException("Speech event exceeded the supported size.");
+
+        frame.Write(buffer, 0, part.Count);
+        return part.EndOfMessage;
+    }
+
+    private static string? SpeechEventType(JsonElement item)
+    {
+        var type = item.GetProperty("type").GetString();
+        if (type is "error" or "transcription.failure")
+            throw new InvalidOperationException(item.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
+                ? message.GetString() : "The speech provider could not complete this session.");
+        return type;
     }
 
     internal static Uri BuildWebSocketUri(string apiBaseUrl, bool translation)
@@ -156,7 +180,10 @@ public sealed class LiveSpeechSession(IGaiaEndpointProvider endpoint, IGaiaToken
             await foreach (var pcm in _audio.Reader.ReadAllAsync(ct))
                 await SendAsync(pcm, WebSocketMessageType.Binary, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The session no longer accepts audio after cancellation.
+        }
         catch (Exception ex) { Fail(ex); }
     }
 

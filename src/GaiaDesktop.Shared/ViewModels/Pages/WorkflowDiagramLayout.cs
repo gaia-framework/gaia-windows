@@ -61,6 +61,11 @@ public static class WorkflowDiagramLayout
         }
 
         order.AddRange(nodes.Except(order));
+        return PositionColumns(order, levels);
+    }
+
+    private static Dictionary<string, WorkflowPoint> PositionColumns(List<string> order, Dictionary<string, int> levels)
+    {
         var columns = order.GroupBy(id => levels.GetValueOrDefault(id)).ToArray();
         var tallest = columns.Select(column => column.Count()).DefaultIfEmpty().Max();
         var positions = new Dictionary<string, WorkflowPoint>();

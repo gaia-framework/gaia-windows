@@ -151,6 +151,25 @@ public sealed partial class CompanionStage : UserControl
 
     private static Visibility Visible(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
 
+    private sealed class Presentation
+    {
+        public long Now { get; } = Environment.TickCount64;
+        public bool Dock { get; init; }
+        public bool Text { get; init; }
+        public bool Preview { get; init; }
+        public bool Motion { get; init; }
+        public bool Hidden { get; init; }
+        public LiveCallViewModel? Call { get; set; }
+        public string Phase { get; set; } = "idle";
+        public bool Done { get; set; }
+        public bool Show { get; set; }
+        public bool Animate { get; set; }
+        public bool KeepAlive { get; set; }
+        public CompanionDirector? Director { get; set; }
+        public string? Title { get; set; }
+        public string? Description { get; set; }
+    }
+
     private void Refresh()
     {
         if (!running || painting) return;
@@ -158,190 +177,260 @@ public sealed partial class CompanionStage : UserControl
         try
         {
             model.CheckEnded();
-            var now = Environment.TickCount64;
-            var dock = Role == "Dock";
-            var text = Role == "Text";
-            var preview = Role == "Preview";
-            var motion = !model.Still && system.AnimationsEnabled;
-            var hidden = XamlRoot?.IsHostVisible != true || text && chat?.IsRunStatusViewVisible != true || preview && !inViewport;
-            var phase = "idle";
-            var done = false;
-            var show = false;
-            var animate = false;
-            var keepAlive = false;
-            var call = voice;
-            CompanionDirector? director = null;
-            string? title = null;
-            string? description = null;
+            var state = new Presentation
+            {
+                Dock = Role == "Dock",
+                Text = Role == "Text",
+                Preview = Role == "Preview",
+                Motion = !model.Still && system.AnimationsEnabled,
+                Hidden = XamlRoot?.IsHostVisible != true || Role == "Text" && chat?.IsRunStatusViewVisible != true ||
+                    Role == "Preview" && !inViewport,
+                Call = voice
+            };
 
-            if (preview)
-            {
-                show = animate = model.Enabled;
-            }
-            else if (text && chat != null)
-            {
-                var status = chat.CompanionStatus;
-                var anchored = chat == model.Chat && model.ShowText &&
-                    DataContext is GaiaDesktop.Shared.ViewModels.ChatMessageViewModel { HasCompanion: true };
-                done = anchored && status?.IsCompleted == true;
-                var active = anchored && !done && chat.HasCompanionWork;
-                var hold = chat.CompanionHoldTitle;
-                if (working && (!active || hold != null) || hidden || !motion) model.PauseText();
-                working = active && hold == null;
-                show = animate = active || done;
-                if (show)
-                {
-                    var tool = chat.CompanionToolActivity;
-                    var waiting = chat.IsCompanionWaiting || status?.WaitingForApproval == true || tool == "approval";
-                    phase = done ? "idle" : hold != null || waiting ? "attend" : "busy";
-                    status?.Tick(DateTimeOffset.UtcNow);
-                    title = done ? "Completed" : hold ?? (waiting ? "Waiting for approval" : tool == "researching"
-                        ? "Researching" : tool == "tool" ? "Using a tool" : "Working on your request");
-                    if (!done)
-                    {
-                        var seconds = chat.CompanionWorkStartedAt > 0 ? Math.Max(0, now - chat.CompanionWorkStartedAt) / 1000 : 0;
-                        title += status?.Text.Split('·') is [_, var duration] ? $"  ·  {duration.Trim()}" : $"  ·  {seconds / 60}:{seconds % 60:00}";
-                    }
-                    if (working && motion && scene.Ready && !hidden && status != null)
-                    {
-                        director = model.TextDirector(status);
-                        director?.Text(status.RunId, waiting, tool, chat.CompanionDialogueEligible, model.Preferences, now);
-                    }
-                }
-            }
+            if (state.Preview)
+                state.Show = state.Animate = model.Enabled;
+            else if (state.Text && chat != null)
+                UpdateText(state, chat);
             else
-            {
-                var shellEntry = (DataContext as ShellPageViewModel)?.ShowVoiceChromeEntry == true;
-                if (dock)
-                {
-                    // A standalone call can become ready after leaving Voice Chat.
-                    if (shellEntry && !model.HasDetachedCall && model.Enabled && call is { Ready: true, Enabled: true })
-                        model.ObserveCall(call);
-                    item = model.BackgroundItem(now, !hidden && !(shellEntry && model.ShowVoice));
-                    keepAlive = model.HasDetached;
-                }
+                UpdateCallOrTask(state);
 
-                if (dock && item?.IsRealtimeCallActive == true)
-                {
-                    // Detached chat calls have their own owner and controls.
-                    call = item.LiveCall;
-                }
-                else
-                {
-                    if (!VoiceCompanionWindowState.OwnsCall(Role, popOut?.IsVisible == true, shellEntry) ||
-                        dock && !model.ShowVoice)
-                        call = null;
-                }
-
-                if (call is { ShowCallControls: true, Enabled: true } && (model.Enabled || dock))
-                {
-                    model.ObserveCall(call);
-                    show = dock || call.Ready || model.ShowVoice;
-                    animate = show && model.ShowVoice;
-                    if (animate && (!motion || hidden))
-                        model.VoiceDirector(call)?.Suspend();
-                    else if (animate)
-                    {
-                        director = model.VoiceDirector(call);
-                        director?.Voice(call, model.Preferences, now, scene.Ready && !hidden);
-                        phase = director?.Phase ?? "idle";
-                    }
-                    if (dock)
-                    {
-                        title = item != null ? $"Voice call   ·   {item.RealtimeCallDurationText}" : "Voice call";
-                        Mic.Command = call.MicrophoneCommand;
-                        Audio.Command = call.OutputCommand;
-                        End.Command = item?.EndRealtimeCallCommand ?? standalone?.EndSessionCommand;
-                        SetButton(Mic, call.MicrophoneLabel);
-                        SetButton(Audio, call.OutputLabel);
-                        MicIcon.Glyph = call.MicrophoneMuted ? "\uEC54" : "\uE720";
-                        AudioIcon.Glyph = call.OutputMuted ? "\uE74F" : "\uE767";
-                    }
-                    else if (animate)
-                    {
-                        title = call.Ready ? phase switch
-                        {
-                            "speaking" => "Speaking",
-                            "busy" => "Working",
-                            _ => call.MicrophoneMuted ? "Microphone muted" : "Listening"
-                        } : call.Status;
-                    }
-                    Show.IsChecked = animate;
-                    Show.IsEnabled = call.Ready;
-                }
-                else if (dock && item != null)
-                {
-                    done = !item.HasCompanionWork;
-                    var hold = item.CompanionHoldTitle;
-                    phase = done ? "idle" : hold != null || item.IsCompanionWaiting ? "attend" : "busy";
-                    title = done ? item.CompanionStatus switch
-                    {
-                        { IsCompleted: true } => "Task completed",
-                        { IsFailed: true } => "Task failed",
-                        { IsCancelled: true } => "Task cancelled",
-                        _ => "Task finished"
-                    }
-                        : hold ?? (item.IsCompanionWaiting ? "Waiting for approval" : "Working in the background");
-                    description = item.CurrentConversation?.Title;
-                    show = animate = model.Enabled;
-                }
-            }
-
-            if (PanelRoot.Visibility != Visible(show))
-            {
-                PanelRoot.Visibility = Visible(show);
-                PresentationChanged?.Invoke(show);
-            }
-            if (show)
-            {
-                var header = Heading != null;
-                PageHeading.Text = Heading ?? "";
-                PageHeading.Visibility = Visible(header);
-                var width = preview ? 114 : dock ? 60 : text ? 58 : header ? 104 : 86;
-                Actor.Width = width;
-                Actor.Height = width + (text ? 4 : 10);
-                Actor.Visibility = Visible(animate);
-                Details.Visibility = Visible(!preview);
-                Layout.ColumnSpacing = animate && !preview ? 10 : 0;
-                Layout.Margin = dock ? new Thickness(12) : preview || header ? new Thickness(0)
-                    : text ? new Thickness(0, 4, 12, 4) : animate ? new Thickness(10, 6, 16, 6) : new Thickness(0, 5, 0, 5);
-                Title.Text = title ?? "";
-                Title.Visibility = Visible(title != null);
-                Description.Text = description ?? "";
-                Description.Visibility = Visible(description != null);
-                Actions.Visibility = Visible(!text && !preview);
-                ButtonLabel.Visibility = Visible(!dock);
-                Show.Visibility = Visible(!dock || call != null && model.Enabled);
-                DockBackground.Visibility = Visible(dock);
-                Open.Visibility = Visible(dock);
-                Mic.Visibility = Audio.Visibility = End.Visibility = Visible(dock && call != null);
-                Dismiss.Visibility = Visible(dock && call == null);
-                NextUpdate.Visibility = Visible(dock && call == null && model.BackgroundCount > 1);
-                if (NextUpdate.Visibility == Visibility.Visible)
-                    Position.Text = $"{model.BackgroundPosition}/{model.BackgroundCount}";
-                if (animate && !hidden)
-                {
-                    scene.Update(new(phase, model.Preferences.StyleName, !motion, preview, director?.Interrupt ?? 0,
-                        model.MoodReset, director?.CueId ?? 0, director?.Direction, done, phase == "speaking" ? .38 : 0));
-                }
-                else scene.Close();
-            }
-            else
-            {
-                scene.Close();
-                Mic.Command = Audio.Command = End.Command = null;
-            }
-
-            if (keepAlive || show && (!preview || motion && !hidden))
-            {
-                if (!timer.IsEnabled) timer.Start();
-            }
-            else timer.Stop();
+            Present(state);
         }
         finally
         {
             painting = false;
         }
+    }
+
+    private void UpdateText(Presentation state, ChatPageViewModel current)
+    {
+        var status = current.CompanionStatus;
+        var anchored = current == model.Chat && model.ShowText &&
+            DataContext is GaiaDesktop.Shared.ViewModels.ChatMessageViewModel { HasCompanion: true };
+        state.Done = anchored && status?.IsCompleted == true;
+        var active = anchored && !state.Done && current.HasCompanionWork;
+        var hold = current.CompanionHoldTitle;
+        if (working && (!active || hold != null) || state.Hidden || !state.Motion) model.PauseText();
+        working = active && hold == null;
+        state.Show = state.Animate = active || state.Done;
+        if (!state.Show) return;
+
+        var tool = current.CompanionToolActivity;
+        var waiting = current.IsCompanionWaiting || status?.WaitingForApproval == true || tool == "approval";
+        state.Phase = WorkPhase(state.Done, hold, waiting);
+        status?.Tick(DateTimeOffset.UtcNow);
+        state.Title = state.Done ? "Completed" : WorkTitle(current.CompanionWorkStartedAt, status?.Text, hold, tool, waiting, state.Now);
+
+        if (working && state.Motion && scene.Ready && !state.Hidden && status != null)
+        {
+            state.Director = model.TextDirector(status);
+            state.Director?.Text(status.RunId, waiting, tool, current.CompanionDialogueEligible, model.Preferences, state.Now);
+        }
+    }
+
+    private static string WorkPhase(bool done, string? hold, bool waiting)
+    {
+        if (done) return "idle";
+        return hold != null || waiting ? "attend" : "busy";
+    }
+
+    private static string WorkTitle(long startedAt, string? status, string? hold, string? tool, bool waiting, long now)
+    {
+        var title = hold ?? tool switch
+        {
+            _ when waiting => "Waiting for approval",
+            "researching" => "Researching",
+            "tool" => "Using a tool",
+            _ => "Working on your request"
+        };
+        var seconds = startedAt > 0 ? Math.Max(0, now - startedAt) / 1000 : 0;
+        title += status?.Split('·') is [_, var duration] ? $"  ·  {duration.Trim()}" : $"  ·  {seconds / 60}:{seconds % 60:00}";
+        return title;
+    }
+
+    private void UpdateCallOrTask(Presentation state)
+    {
+        var shellEntry = (DataContext as ShellPageViewModel)?.ShowVoiceChromeEntry == true;
+        if (state.Dock)
+        {
+            UpdateDock(state, shellEntry);
+        }
+
+        if (state.Dock && item?.IsRealtimeCallActive == true)
+        {
+            // Detached chat calls have their own owner and controls.
+            state.Call = item.LiveCall;
+        }
+        else if (!VoiceCompanionWindowState.OwnsCall(Role, popOut?.IsVisible == true, shellEntry) ||
+                 state.Dock && !model.ShowVoice)
+        {
+            state.Call = null;
+        }
+
+        if (state.Call is { ShowCallControls: true, Enabled: true } call && (model.Enabled || state.Dock))
+            UpdateCall(state, call);
+        else if (state.Dock && item != null)
+            UpdateTask(state, item);
+    }
+
+    private void UpdateDock(Presentation state, bool shellEntry)
+    {
+        // A standalone call can become ready after leaving Voice Chat.
+        if (shellEntry && !model.HasDetachedCall && model.Enabled && state.Call is { Ready: true, Enabled: true })
+            model.ObserveCall(state.Call);
+        item = model.BackgroundItem(state.Now, !state.Hidden && !(shellEntry && model.ShowVoice));
+        state.KeepAlive = model.HasDetached;
+    }
+
+    private void UpdateCall(Presentation state, LiveCallViewModel call)
+    {
+        model.ObserveCall(call);
+        state.Show = state.Dock || call.Ready || model.ShowVoice;
+        state.Animate = state.Show && model.ShowVoice;
+        if (state.Animate && (!state.Motion || state.Hidden))
+            model.VoiceDirector(call)?.Suspend();
+        else if (state.Animate)
+        {
+            state.Director = model.VoiceDirector(call);
+            state.Director?.Voice(call, model.Preferences, state.Now, scene.Ready && !state.Hidden);
+            state.Phase = state.Director?.Phase ?? "idle";
+        }
+        if (state.Dock)
+        {
+            state.Title = item != null ? $"Voice call   ·   {item.RealtimeCallDurationText}" : "Voice call";
+            BindCallButtons(call);
+        }
+        else if (state.Animate)
+        {
+            state.Title = VoiceTitle(call, state.Phase);
+        }
+        Show.IsChecked = state.Animate;
+        Show.IsEnabled = call.Ready;
+    }
+
+    private static string VoiceTitle(LiveCallViewModel call, string phase)
+    {
+        if (!call.Ready) return call.Status;
+        return phase switch
+        {
+            "speaking" => "Speaking",
+            "busy" => "Working",
+            _ => call.MicrophoneMuted ? "Microphone muted" : "Listening"
+        };
+    }
+
+    private void BindCallButtons(LiveCallViewModel call)
+    {
+        Mic.Command = call.MicrophoneCommand;
+        Audio.Command = call.OutputCommand;
+        End.Command = item?.EndRealtimeCallCommand ?? standalone?.EndSessionCommand;
+        SetButton(Mic, call.MicrophoneLabel);
+        SetButton(Audio, call.OutputLabel);
+        MicIcon.Glyph = call.MicrophoneMuted ? "\uEC54" : "\uE720";
+        AudioIcon.Glyph = call.OutputMuted ? "\uE74F" : "\uE767";
+    }
+
+    private void UpdateTask(Presentation state, ChatPageViewModel current)
+    {
+        state.Done = !current.HasCompanionWork;
+        var hold = current.CompanionHoldTitle;
+        state.Phase = WorkPhase(state.Done, hold, current.IsCompanionWaiting);
+        if (state.Done)
+            state.Title = current.CompanionStatus switch
+            {
+                { IsCompleted: true } => "Task completed",
+                { IsFailed: true } => "Task failed",
+                { IsCancelled: true } => "Task cancelled",
+                _ => "Task finished"
+            };
+        else
+            state.Title = hold ?? (current.IsCompanionWaiting ? "Waiting for approval" : "Working in the background");
+        state.Description = current.CurrentConversation?.Title;
+        state.Show = state.Animate = model.Enabled;
+    }
+
+    private void Present(Presentation state)
+    {
+        if (PanelRoot.Visibility != Visible(state.Show))
+        {
+            PanelRoot.Visibility = Visible(state.Show);
+            PresentationChanged?.Invoke(state.Show);
+        }
+        if (state.Show)
+        {
+            UpdateLayoutAndLabels(state);
+            UpdateActions(state);
+            UpdateScene(state);
+        }
+        else
+        {
+            scene.Close();
+            Mic.Command = Audio.Command = End.Command = null;
+        }
+
+        if (state.KeepAlive || state.Show && (!state.Preview || state.Motion && !state.Hidden))
+        {
+            if (!timer.IsEnabled) timer.Start();
+        }
+        else timer.Stop();
+    }
+
+    private void UpdateScene(Presentation state)
+    {
+        if (state.Animate && !state.Hidden)
+        {
+            scene.Update(new(state.Phase, model.Preferences.StyleName, !state.Motion, state.Preview, state.Director?.Interrupt ?? 0,
+                model.MoodReset, state.Director?.CueId ?? 0, state.Director?.Direction, state.Done, state.Phase == "speaking" ? .38 : 0));
+        }
+        else scene.Close();
+    }
+
+    private void UpdateLayoutAndLabels(Presentation state)
+    {
+        var header = Heading != null;
+        PageHeading.Text = Heading ?? "";
+        PageHeading.Visibility = Visible(header);
+        int width = state switch
+        {
+            { Preview: true } => 114,
+            { Dock: true } => 60,
+            { Text: true } => 58,
+            _ => header ? 104 : 86
+        };
+        Actor.Width = width;
+        Actor.Height = width + (state.Text ? 4 : 10);
+        Actor.Visibility = Visible(state.Animate);
+        Details.Visibility = Visible(!state.Preview);
+        Layout.ColumnSpacing = state.Animate && !state.Preview ? 10 : 0;
+        if (state.Dock)
+            Layout.Margin = new Thickness(12);
+        else if (state.Preview || header)
+            Layout.Margin = new Thickness(0);
+        else if (state.Text)
+            Layout.Margin = new Thickness(0, 4, 12, 4);
+        else if (state.Animate)
+            Layout.Margin = new Thickness(10, 6, 16, 6);
+        else
+            Layout.Margin = new Thickness(0, 5, 0, 5);
+        Title.Text = state.Title ?? "";
+        Title.Visibility = Visible(state.Title != null);
+        Description.Text = state.Description ?? "";
+        Description.Visibility = Visible(state.Description != null);
+    }
+
+    private void UpdateActions(Presentation state)
+    {
+        Actions.Visibility = Visible(!state.Text && !state.Preview);
+        ButtonLabel.Visibility = Visible(!state.Dock);
+        Show.Visibility = Visible(!state.Dock || state.Call != null && model.Enabled);
+        DockBackground.Visibility = Visible(state.Dock);
+        Open.Visibility = Visible(state.Dock);
+        Mic.Visibility = Audio.Visibility = End.Visibility = Visible(state.Dock && state.Call != null);
+        Dismiss.Visibility = Visible(state.Dock && state.Call == null);
+        NextUpdate.Visibility = Visible(state.Dock && state.Call == null && model.BackgroundCount > 1);
+        if (NextUpdate.Visibility == Visibility.Visible)
+            Position.Text = $"{model.BackgroundPosition}/{model.BackgroundCount}";
     }
 
     private static void SetButton(Button button, string label)

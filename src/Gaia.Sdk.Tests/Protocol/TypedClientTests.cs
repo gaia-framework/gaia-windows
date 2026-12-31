@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Gaia.Sdk.Core;
 using Gaia.Sdk.Contracts.Models.Model;
+using Gaia.Sdk.Media;
 using Gaia.Sdk.Models;
 using Gaia.Sdk.Protocol;
 using Gaia.Sdk.Protocol.Models;
@@ -25,6 +26,47 @@ public sealed class TypedClientTests
 
     private static HttpResponseMessage Reply(string text, HttpStatusCode status = HttpStatusCode.OK)
         => new(status) { Content = new StringContent(text) };
+
+    [Fact]
+    public async Task VoiceSessionCursorKeepsItsPositionWhenPendingFilterIsAvailable()
+    {
+        var paths = new List<string>();
+        using var http = new HttpClient(new Handler(request =>
+        {
+            paths.Add(request.RequestUri?.PathAndQuery ?? throw new InvalidOperationException("Missing sessions URI."));
+            return Task.FromResult(Reply("""{"sessions":[]}"""));
+        }));
+        var host = new Host();
+        var client = new GaiaProtocolClient(http, host, host, host);
+
+        await client.ListVoiceSessionsAsync("chat", "page/2", default);
+        await client.ListVoiceSessionsAsync("chat", pendingOnly: "true", before: "page/2");
+        using var legacy = VoiceSessionsRequests.ListVoiceSessions("chat", "page/2");
+
+        Assert.Equal("voice/sessions?conversationId=chat&before=page%2F2", legacy.RequestUri?.OriginalString);
+        Assert.Equal("/custom/v1/voice/sessions?conversationId=chat&before=page%2F2", paths[0]);
+        Assert.Equal("/custom/v1/voice/sessions?conversationId=chat&pendingOnly=true&before=page%2F2", paths[1]);
+    }
+
+    [Fact]
+    public void ExistingActivityVariantsAndImageInitializersKeepTheirWireShape()
+    {
+        var plan = UpdateActivityContinuityBody.FromPlan9(new() { GoalId = "goal", Revision = 7 });
+        Assert.Equal("goal", plan.AsPlan9().GoalId);
+        var routine = UpdateActivityContinuityBody.FromPlan10(new() { RoutineId = "routine", Revision = 8 });
+        Assert.Equal("routine", routine.AsPlan10().RoutineId);
+        var assignment = UpdateActivityContinuityBody.FromPlan11(new()
+        {
+            AssignmentId = "assignment",
+            AssignmentRevision = 2,
+            Revision = 9
+        });
+        Assert.Equal(2, assignment.AsPlan11().AssignmentRevision);
+        var image = new CreateImageLayerDocumentBody { SourceMediaId = "image" };
+        Assert.Equal("""{"sourceMediaId":"image"}""", JsonSerializer.Serialize(image, GaiaJson.Options));
+        Assert.NotNull(typeof(GaiaProtocolClient).GetMethod(nameof(GaiaProtocolClient.WorkspacesAuthorizeIsolatedCloneAsync),
+            [typeof(Dictionary<string, JsonElement>), typeof(CancellationToken)]));
+    }
 
     [Fact]
     public async Task CompanionRequestsKeepVoiceCaptionsSeparateFromRunActivity()
@@ -201,6 +243,98 @@ public sealed class TypedClientTests
             { Label = "Docs", Url = "https://docs.example/mcp", Tools = ["search"], Token = "fixture" }));
         Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
         Assert.Equal("Personal MCP endpoints are disabled.", error.Message);
+    }
+
+    [Theory]
+    [InlineData("clip /?&")]
+    [InlineData(null)]
+    public async Task BothVideoNotificationMethodsKeepTheAuthenticatedRequestAndPreviewLimit(string? mediaId)
+    {
+        var preview = new string('x', 160);
+        var expected = mediaId == null
+            ? JsonSerializer.SerializeToElement(new
+            {
+                type = "media.video_failed", title = "Result", preview,
+                action = new { type = "open_url", label = "Open library", href = "/library" }
+            })
+            : JsonSerializer.SerializeToElement(new
+            {
+                type = "media.video_saved", title = "Result", preview, sourceType = "media", sourceId = mediaId,
+                action = new { type = "open_url", label = "View video", href = "/library?video=clip%20%2F%3F%26" }
+            });
+        var posts = 0;
+        using var http = new HttpClient(new Handler(async request =>
+        {
+            posts++;
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/custom/v1/notifications", request.RequestUri!.PathAndQuery);
+            Assert.Equal("Bearer first", request.Headers.Authorization?.ToString());
+            Assert.Equal("application/json", request.Content!.Headers.ContentType?.MediaType);
+            var body = JsonSerializer.Deserialize<JsonElement>(await request.Content.ReadAsStringAsync());
+            Assert.True(JsonElement.DeepEquals(expected, body));
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }));
+        var host = new Host();
+        var client = new MediaCreationClient(http, host, host, host);
+
+        await client.CreateVideoNotificationAsync("Result", preview + "extra", mediaId);
+        Assert.Equal(1, posts);
+        Assert.Null(await client.CreateVideoNotificationWithResultAsync("Result", preview + "extra", mediaId));
+        Assert.Equal(2, posts);
+    }
+
+    [Fact]
+    public async Task VideoNotificationResultReadsTheCreatedNotificationForLiveEventMatching()
+    {
+        const string created = """
+            {"id":"notice-1","userId":"owner","type":"media.video_saved","title":"Video saved","preview":"Ready",
+             "sourceType":"media","sourceId":"clip","read":false,"archived":false,"priority":"normal",
+             "action":{"type":"open_url","label":"View video","href":"/library?video=clip"},
+             "createdAt":"2026-12-15T08:00:00.000Z","updatedAt":"2026-12-15T08:00:00.000Z"}
+            """;
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(Reply(created, HttpStatusCode.Created))));
+        var host = new Host();
+        var client = new MediaCreationClient(http, host, host, host);
+
+        await client.CreateVideoNotificationAsync("Video saved", "Ready", "clip");
+        var notice = await client.CreateVideoNotificationWithResultAsync("Video saved", "Ready", "clip");
+
+        Assert.NotNull(notice);
+        Assert.Equal("notice-1", notice.Id);
+        Assert.Equal("owner", notice.UserId);
+        Assert.Equal("media.video_saved", notice.Type);
+        Assert.Equal("media", notice.SourceType);
+        Assert.Equal("clip", notice.SourceId);
+        Assert.Equal("/library?video=clip", notice.Action?.Href);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task EmptyVideoNotificationSuccessDoesNotInventAnId(string body)
+    {
+        using var http = new HttpClient(new Handler(_ => Task.FromResult(Reply(body, HttpStatusCode.Created))));
+        var host = new Host();
+        var client = new MediaCreationClient(http, host, host, host);
+
+        await client.CreateVideoNotificationAsync("Failed", "Try again", null);
+        Assert.Null(await client.CreateVideoNotificationWithResultAsync("Failed", "Try again", null));
+    }
+
+    [Fact]
+    public async Task LegacyVideoNotificationStillIgnoresNonJsonSuccessBodies()
+    {
+        var posts = 0;
+        using var http = new HttpClient(new Handler(_ =>
+        {
+            posts++;
+            return Task.FromResult(Reply("Accepted"));
+        }));
+        var host = new Host();
+        var client = new MediaCreationClient(http, host, host, host);
+
+        await client.CreateVideoNotificationAsync("Video saved", "Ready", "clip");
+        Assert.Equal(1, posts);
     }
 
     [Theory]

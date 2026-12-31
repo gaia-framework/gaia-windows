@@ -153,6 +153,20 @@ public sealed partial class InsightsTests
     }
 
     [Fact]
+    public async Task DisablingNotificationsKeepsVoiceOffersUntilTheServerRequiresInboxOnly()
+    {
+        using var api = new Fixture { PushEnabled = true, NotificationsEnabled = false, VoiceEnabled = true };
+        var vm = api.ViewModel();
+
+        await vm.LoadAsync(InsightTab.Inbox, new(), default);
+        Assert.Equal("Delivery preferences · voice offers", vm.DeliverySummary);
+
+        api.NotificationCeiling = 0;
+        await vm.LoadAsync(InsightTab.Inbox, new(), default);
+        Assert.Equal("Your server allows inbox updates only.", vm.DeliverySummary);
+    }
+
+    [Fact]
     public async Task DeliverySummaryUsesTheCurrentScopeAndClearsOnSignOut()
     {
         using var api = new Fixture { ReviewEnabled = true };
@@ -216,6 +230,19 @@ public sealed partial class InsightsTests
         await vm.LoadAsync(InsightTab.Inbox, new(), default);
         Assert.True(Assert.Single(vm.Rows).Unread);
         Assert.Equal(1, api.Writes);
+    }
+
+    [Fact]
+    public async Task PartialReviewCountsOnlyVisibleUpdatesAndCannotAcknowledgeTheBatch()
+    {
+        using var api = new Fixture { ReviewEnabled = true, PartialReview = true };
+        var vm = api.ViewModel();
+        await vm.LoadAsync(InsightTab.CatchUp, new(), default);
+        Assert.Equal("Urgent · 1", Assert.Single(vm.Rows).GroupHeading);
+        Assert.Equal("1 new or changed update · First review · 2 more after this batch", vm.ReviewSummary);
+        Assert.False(vm.CanAcknowledge);
+        await vm.AcknowledgeAsync(default);
+        Assert.Equal(0, api.Writes);
     }
 
     [Fact]
@@ -691,9 +718,13 @@ public sealed partial class InsightsTests
 
         public bool Enabled { get; init; } = true;
 
+        public int PreferencesRevision { get; set; }
+
         public bool Paused { get; init; }
 
         public bool? ReviewEnabled { get; init; }
+
+        public bool PartialReview { get; init; }
 
         public bool StaleCheckpoint { get; init; }
 
@@ -864,6 +895,7 @@ public sealed partial class InsightsTests
                     new("project:ungranted", "Unapproved", "project", "")
                 } },
                 "preferences" => new InsightPreferences { Enabled = Enabled, Paused = Paused, Voice = true, Push = PushEnabled,
+                    Revision = PreferencesRevision,
                     Reliability = Policy,
                     Shadow = Shadow,
                     ClarifyDates = ClarifyDates,
@@ -873,6 +905,10 @@ public sealed partial class InsightsTests
                         : ["memory", "project:project", "assistant:who", "learned", "activity"],
                     TimeZone = SavedTimeZone, QuietEnd = QuietEnd },
                 "catch-up" when Writes > 0 && !StaleCheckpoint => new InsightCatchUp([], now, now, null, 0),
+                "catch-up" when PartialReview => new InsightCatchUp([
+                    item with { Urgent = true, Classification = "suggestion" }, item,
+                    item with { Id = "expired", ExpiresAt = now },
+                    item with { Id = "other", AssistantId = "who" }], null, now, "partial", 2),
                 "catch-up" => new InsightCatchUp([
                     item with { Id = "suggestion", Classification = "suggestion" }, item,
                     item with { Id = "urgent", Urgent = true }], null, now, $"checkpoint-{Reviews}", 2),

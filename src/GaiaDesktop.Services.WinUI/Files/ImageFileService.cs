@@ -17,12 +17,25 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
 {
     public class ImageFileService(IWindowHandleService windowHandleService) : IImageFileService
     {
-        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseChatFilesAsync("image", null, Array.Empty<string>());
+        private const string ImageKind = "image";
+        private const string VideoKind = "video";
 
-        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseChatFilesAsync("video", null, Array.Empty<string>());
+        public Task<IEnumerable<string>> ChooseImagesAsync() => ChooseChatFilesAsync(ImageKind, null, Array.Empty<string>());
+
+        public Task<IEnumerable<string>> ChooseVideosAsync() => ChooseChatFilesAsync(VideoKind, null, Array.Empty<string>());
 
         public async Task<IEnumerable<string>> ChooseChatFilesAsync(
             string kind, ModelInputLimits? limits, IReadOnlyList<string> existingKinds)
+        {
+            var openPicker = CreatePicker(kind);
+            var files = await openPicker.PickMultipleFilesAsync();
+            if (files.Count == 0) return Array.Empty<string>();
+
+            await ValidateSelectionAsync(files, kind, limits, existingKinds);
+            return await CopySelectionAsync(files, kind);
+        }
+
+        private FileOpenPicker CreatePicker(string kind)
         {
             var openPicker = new FileOpenPicker
             {
@@ -30,30 +43,31 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 SuggestedStartLocation = kind switch
                 {
                     "audio" => PickerLocationId.MusicLibrary,
-                    "video" => PickerLocationId.VideosLibrary,
+                    VideoKind => PickerLocationId.VideosLibrary,
                     _ => PickerLocationId.PicturesLibrary,
                 },
             };
             string[] extensions = kind switch
             {
                 "audio" => [".wav", ".mp3", ".m4a", ".ogg", ".webm"],
-                "video" => [".mp4"],
+                VideoKind => [".mp4"],
                 _ => [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"],
             };
             foreach (var extension in extensions)
                 openPicker.FileTypeFilter.Add(extension);
             InitializeWithWindow.Initialize(openPicker, windowHandleService.GetWindowHandle());
+            return openPicker;
+        }
 
-            var files = await openPicker.PickMultipleFilesAsync();
-
-            if (files.Count == 0) return Array.Empty<string>();
-
+        private static async Task ValidateSelectionAsync(IReadOnlyList<StorageFile> files, string kind,
+            ModelInputLimits? limits, IReadOnlyList<string> existingKinds)
+        {
             var kinds = existingKinds.Concat(Enumerable.Repeat(kind, files.Count));
             if (ChatMediaAttachment.CountIssue(limits, kinds) is { } issue)
                 throw new InvalidOperationException(issue);
 
             // Reject an invalid batch before copying any files into the app's temporary folder.
-            var hasClips = kind != "image" || existingKinds.Any(item => item != "image");
+            var hasClips = kind != ImageKind || existingKinds.Any(item => item != ImageKind);
             if (ChatMediaAttachment.InlineBudget(limits, hasClips) is int budget)
             {
                 var details = new List<ChatFileDetails>();
@@ -72,16 +86,19 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 if (ChatMediaAttachment.FileIssue(limits, budget, details) is { } fileIssue)
                     throw new InvalidOperationException(fileIssue);
             }
+        }
 
+        private static async Task<IEnumerable<string>> CopySelectionAsync(IReadOnlyList<StorageFile> files, string kind)
+        {
             var tempFolder = ApplicationData.Current.TemporaryFolder;
             List<string> paths = [];
 
             foreach (var file in files)
             {
                 // Keep the original filename in the manifest even when reselecting after a restart.
-                var folder = kind == "image" ? tempFolder : await tempFolder.CreateFolderAsync(Guid.NewGuid().ToString("N"));
+                var folder = kind == ImageKind ? tempFolder : await tempFolder.CreateFolderAsync(Guid.NewGuid().ToString("N"));
                 var copy = await file.CopyAsync(folder, file.Name, NameCollisionOption.GenerateUniqueName);
-                var prefix = kind == "image" ? "" : folder.Name + "/";
+                var prefix = kind == ImageKind ? "" : folder.Name + "/";
                 paths.Add($"ms-appdata:///temp/{prefix}{Uri.EscapeDataString(copy.Name)}");
             }
 
@@ -90,7 +107,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
 
         public async Task<Stream> OpenChatVideoAsync(string path, CancellationToken cancellationToken)
         {
-            if (ChatMediaAttachment.Kind(path) != "video")
+            if (ChatMediaAttachment.Kind(path) != VideoKind)
                 throw new InvalidOperationException("Choose an MP4 video.");
 
             return await OpenChatClipAsync(path, cancellationToken);
@@ -102,7 +119,7 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
             var file = await OpenLocalFileAsync(path);
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (ChatMediaAttachment.Kind(file.Name) == "image")
+            if (ChatMediaAttachment.Kind(file.Name) == ImageKind)
                 throw new InvalidOperationException("Choose an audio file or MP4.");
 
             return await file.OpenStreamForReadAsync();

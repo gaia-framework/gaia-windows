@@ -52,7 +52,10 @@ namespace GaiaDesktop.Services.Audio
         /// </summary>
         public void Clear()
         {
-            while (audioQueue.TryDequeue(out _)) { }
+            while (audioQueue.TryDequeue(out _))
+            {
+                // Drain buffered audio without playing it.
+            }
             leftoverBuffer = null;
             leftoverOffset = 0;
             Interlocked.Exchange(ref queuedBytes, 0);

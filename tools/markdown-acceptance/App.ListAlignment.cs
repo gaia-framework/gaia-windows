@@ -84,7 +84,7 @@ public partial class App
             double lastX = transform.TransformPoint(new Point(last.X, last.Y)).X;
             double codeX = code.TransformToVisual(_renderer).TransformPoint(new Point()).X;
             positions.Add((firstX, lastX, codeX));
-            Log(FormattableString.Invariant($"List {example.Marker}: first instruction x={firstX:F2}, wrapped line x={lastX:F2}, code box x={codeX:F2} DIP"));
+            Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"List {example.Marker}: first instruction x={firstX:F2}, wrapped line x={lastX:F2}, code box x={codeX:F2} DIP"));
         }
 
         await CaptureViewportAsync("markdown-list-alignment.png");
@@ -120,6 +120,6 @@ public partial class App
         scroll.ChangeView(null, 0, null, true);
         _window.AppWindow.Resize(originalSize);
         await UntilAsync(() => Math.Abs(_timeline.ActualWidth - originalWidth) < 1);
-        Log(FormattableString.Invariant($"PASS native list hanging indents, marker widths, nesting, selection and code continuations ({openingX:F2}/{endingX:F2} DIP)"));
+        Log(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"PASS native list hanging indents, marker widths, nesting, selection and code continuations ({openingX:F2}/{endingX:F2} DIP)"));
     }
 }

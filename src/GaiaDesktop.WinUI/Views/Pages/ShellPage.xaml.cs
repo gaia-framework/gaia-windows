@@ -23,6 +23,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
 {
     public sealed partial class ShellPage : Page
     {
+        private const string SettingsTag = "Settings";
+
         private DispatcherQueueTimer? _notificationTimer;
         private InfoBar? _inAppNotificationBar;
         private readonly INotificationService _notificationService;
@@ -67,6 +69,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
             _isDetached = true;
             DetachActivity();
+            if (authorization != null) authorization.AuthorizationChanged -= CodeAccountChanged;
             Loaded -= Page_Loaded;
             Unloaded -= ShellPage_Unloaded;
             _eventAggregator.NotificationRaised -= EventAggregator_NotificationRaised;
@@ -85,7 +88,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
             // Sidebar destinations start a fresh visit. Journal and source excursions
             // need their return chain without retaining unrelated top-level pages.
             if (e.NavigationMode == NavigationMode.New && e.Parameter is not
-                (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion or ActivityVisit or DeskMailChat))
+                (IdentityPageVisit or IdentitySourceTarget or InsightsPageVisit or InsightDiscussion or ActivityVisit or DeskMailChat or CodeGithubVisit))
                 ContentFrame.BackStack.Clear();
 
             ViewModel.SetVoicePageActive(e.SourcePageType == typeof(VoiceChatPage));
@@ -104,8 +107,9 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(SpeechPage) => "Speech",
                 nameof(ComputersPage) => "Computers",
                 nameof(AgentTeamsPage) => "AgentTeams",
+                nameof(CodePage) => "Code",
                 nameof(ProjectsPage) => "Projects",
-                nameof(IdentityPage) => "Settings",
+                nameof(IdentityPage) => SettingsTag,
                 nameof(InsightsPage) => "Insights",
                 nameof(ActivityPage) => "Activity",
                 nameof(WatchersPage) => "Watchers",
@@ -114,11 +118,11 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 nameof(ConnectedDevicesPage) => "ConnectedDevices",
                 nameof(NotificationsPage) => "Notifications",
                 nameof(VoiceChatPage) => "VoiceChat",
-                nameof(SettingsPage) or nameof(AccountAccessPage) or nameof(ToolsSettingsPage) or nameof(IntegrationsSettingsPage) => "Settings",
+                nameof(SettingsPage) or nameof(AccountAccessPage) or nameof(ToolsSettingsPage) or nameof(IntegrationsSettingsPage) => SettingsTag,
                 _ => "InstantChat"
             };
 
-            if (tag == "Settings")
+            if (tag == SettingsTag)
             {
                 mainNav.SelectedItem = mainNav.SettingsItem;
                 return;
@@ -225,7 +229,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private async void mainNav_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
         {
-            var tag = args.IsSettingsInvoked ? "Settings" : args.InvokedItemContainer?.Tag?.ToString();
+            var tag = args.IsSettingsInvoked ? SettingsTag : args.InvokedItemContainer?.Tag?.ToString();
 
             if (tag == "PictureInPicture")
             {
@@ -280,6 +284,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             UpdateNavigationInset();
             AttachActivity();
+            if (authorization != null) authorization.AuthorizationChanged += CodeAccountChanged;
+            _ = DiscoverCodeAsync();
 
             if (App.MainWindow != null)
             {

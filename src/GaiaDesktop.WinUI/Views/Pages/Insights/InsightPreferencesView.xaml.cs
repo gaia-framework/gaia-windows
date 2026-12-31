@@ -22,17 +22,19 @@ public sealed partial class InsightPreferencesView : UserControl
     internal void ShowSection(string section)
     {
         var supported = DataContext is InsightSettings { HasReliability: true };
-        General.Visibility = Topics.Visibility = section == "General" ? Visibility.Visible : Visibility.Collapsed;
-        Priorities.Visibility = section == "Priorities" && supported ? Visibility.Visible : Visibility.Collapsed;
-        Important.Visibility = section == "Important" && supported ? Visibility.Visible : Visibility.Collapsed;
-        Permissions.Visibility = section == "Sources" ? Visibility.Visible : Visibility.Collapsed;
-        Channels.Visibility = Schedule.Visibility = section == "Delivery" ? Visibility.Visible : Visibility.Collapsed;
-        Escalation.Visibility = section == "Delivery" && supported ? Visibility.Visible : Visibility.Collapsed;
-        Availability.Visibility = section == "Availability" && DataContext is InsightSettings { HasFocus: true } or InsightSettings { HasAvailability: true }
-            ? Visibility.Visible : Visibility.Collapsed;
-        Exceptions.Visibility = section == "Availability" && supported ? Visibility.Visible : Visibility.Collapsed;
-        Standing.Visibility = section == "Standing" && supported ? Visibility.Visible : Visibility.Collapsed;
-        Learning.Visibility = section == "Learning" ? Visibility.Visible : Visibility.Collapsed;
-        Models.Visibility = section == "Models" ? Visibility.Visible : Visibility.Collapsed;
+        General.Visibility = Topics.Visibility = Visible(section == "General");
+        Priorities.Visibility = Visible(section == "Priorities" && supported);
+        Important.Visibility = Visible(section == "Important" && supported);
+        Permissions.Visibility = Visible(section == "Sources");
+        Channels.Visibility = Schedule.Visibility = Visible(section == "Delivery");
+        Escalation.Visibility = Visible(section == "Delivery" && supported);
+        Availability.Visibility = Visible(section == "Availability" &&
+            DataContext is InsightSettings { HasFocus: true } or InsightSettings { HasAvailability: true });
+        Exceptions.Visibility = Visible(section == "Availability" && supported);
+        Standing.Visibility = Visible(section == "Standing" && supported);
+        Learning.Visibility = Visible(section == "Learning");
+        Models.Visibility = Visible(section == "Models");
     }
+
+    private static Visibility Visible(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
 }

@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
+RELEASE_BRANCH = r"(release|hotfix)/" + VERSION
 SDK_PROJECT = "src/Gaia.Sdk/Gaia.Sdk.csproj"
 WINUI_MANIFEST = "src/GaiaDesktop.WinUI/Package.appxmanifest"
 WINUI_VERSION = r"[0-9]+(?:\.[0-9]+){3}"
@@ -83,6 +84,10 @@ def plan_sdk(version, stable, run_number):
 
     if stable:
         return target
+    return plan_sdk_candidate(target, tags, run_number)
+
+
+def plan_sdk_candidate(target, tags, run_number):
     if not re.fullmatch(r"[1-9][0-9]*", run_number):
         raise ValueError("Expected a positive workflow run number for the RC.")
     candidate = f"{target}-rc.{run_number}"
@@ -105,30 +110,25 @@ def check_sdk_tag(tag):
             raise ValueError(f"SDK {sdk} is already stable in this commit's history.")
         branches = git("for-each-ref", "--contains=HEAD", "--format=%(refname:strip=3)",
                        "refs/remotes/origin/release/", "refs/remotes/origin/hotfix/").splitlines()
-        if any(re.fullmatch(r"(release|hotfix)/" + VERSION, branch) for branch in branches):
+        if any(re.fullmatch(RELEASE_BRANCH, branch) for branch in branches):
             return tag[5:]
+    if in_stable_history(include_merged=bool(match[2])):
+        return tag[5:]
+    raise ValueError("SDK tag is outside the allowed release history.")
+
+
+def in_stable_history(*, include_merged):
     # Allow retries after the reviewed release branch has merged and been deleted.
     remote_refs = git("for-each-ref", "--format=%(refname)", "refs/remotes/origin").splitlines()
     for name in ("main", "master"):
         ref = "refs/remotes/origin/" + name
         if ref in remote_refs:
-            history = git("rev-list", *([] if match[2] else ["--first-parent"]), ref).splitlines()
-            if commit("HEAD") in history:
-                return tag[5:]
-            break
-    raise ValueError("SDK tag is outside the allowed release history.")
+            history = git("rev-list", *([] if include_merged else ["--first-parent"]), ref).splitlines()
+            return commit("HEAD") in history
+    return False
 
 
-def plan(args):
-    branch = args.branch
-    stable = branch in ("main", "master")
-    if branch != "develop" and not stable and not re.fullmatch(r"(release|hotfix)/" + VERSION, branch):
-        raise ValueError("Invalid GitFlow branch.")
-    sha = commit("HEAD")
-    if stable:
-        parents = git("show", "-s", "--format=%P", sha).split()
-        if len(parents) != 2 or parents[1] != args.head or not re.fullmatch(r"(release|hotfix)/" + VERSION, args.source):
-            raise ValueError("Expected a merge commit with the reviewed release or hotfix head as second parent.")
+def platform_version(branch, sha):
     # Actions checks out the event SHA detached. Give GitVersion the real branch
     # name in this disposable checkout, independent of GitHub's synthetic PR ref.
     git("switch", "-C", branch, sha)
@@ -139,6 +139,27 @@ def plan(args):
     version = info["SemVer"]
     if info["BranchName"] != branch or info["Sha"] != sha:
         raise ValueError("GitVersion calculated a different revision or branch.")
+    return version
+
+
+def check_tag_ownership(tags, sha):
+    # Check all names before either release flow can claim a tag.
+    for tag in tags:
+        if tag and git("tag", "-l", tag) and commit("refs/tags/" + tag) != sha:
+            raise ValueError(f"Tag {tag} already belongs to another commit.")
+
+
+def plan(args):
+    branch = args.branch
+    stable = branch in ("main", "master")
+    if branch != "develop" and not stable and not re.fullmatch(RELEASE_BRANCH, branch):
+        raise ValueError("Invalid GitFlow branch.")
+    sha = commit("HEAD")
+    if stable:
+        parents = git("show", "-s", "--format=%P", sha).split()
+        if len(parents) != 2 or parents[1] != args.head or not re.fullmatch(RELEASE_BRANCH, args.source):
+            raise ValueError("Expected a merge commit with the reviewed release or hotfix head as second parent.")
+    version = platform_version(branch, sha)
     if branch == "develop":
         if not re.fullmatch(VERSION + r"-alpha\.[0-9]+", version):
             raise ValueError(f"Unexpected develop version {version}.")
@@ -149,10 +170,7 @@ def plan(args):
         raise ValueError(f"GitVersion calculated {version}, expected {target} on {branch}.")
     sdk, winui = versions()
     sdk_tag = plan_sdk(sdk, stable, args.run_number)
-    # Check all names before either release flow can claim a tag.
-    for tag in [sdk_tag, "v" + version if stable else ""]:
-        if tag and git("tag", "-l", tag) and commit("refs/tags/" + tag) != sha:
-            raise ValueError(f"Tag {tag} already belongs to another commit.")
+    check_tag_ownership([sdk_tag, "v" + version if stable else ""], sha)
     result = {"platform_version": version, "winui_version": winui, "sdk_version": sdk, "sdk_tag": sdk_tag}
     if stable:
         result.update(component_changes(sdk, winui))
