@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.19.1 - 2026-12-31
+
+- Simplified form overload generation in the SDK tooling. The generated client, Gaia.Sdk 4.12.0 and Windows app package are unchanged.
+
 ## v1.19.0 - 2026-12-31
 
 - Gaia.Sdk 4.12.0 covers the Framework 1.19.0 HTTP contract. Existing callers keep their voice history cursors, Activity variant names, image initializers and dictionary-based clone requests. The new voice filter is available as the named `pendingOnly` argument.
