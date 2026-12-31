@@ -3,8 +3,10 @@
 ## Unreleased
 
 - Cancelling an SDK user-event or transcription stream now stops delivery even when more events are already buffered.
-- Saved images stay visible when the download timeout expires just after decoding.
-- If microphone capture fails in a standalone Realtime call, the app shows a warning. You can still type and hear replies. Reconnecting retries the microphone.
+- A chat attachment now respects Code tools you turn off while the file is being prepared. Turning on additional tools takes effect on the next send.
+- When a run pauses for another approval, the composer returns to Send instead of staying on Stop.
+- Saved images stay visible when the download timeout expires just after decoding. Reusing a preview clears the previous image's details and actions.
+- If microphone capture fails in a standalone Realtime call, the app shows a warning. You can still type and hear replies. Reconnecting waits briefly for Windows to release the previous recording before retrying the microphone.
 - Personal chat now shows the Code permission mode, task count and host.
   The settings panel closes when you send a message so you can follow progress.
 - A completed Assistant reply stays visible if Windows notifications are unavailable.

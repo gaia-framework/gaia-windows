@@ -425,34 +425,34 @@ public sealed class SavedImageView : UserControl
 
     private async Task ShowPreviewAsync(CancellationToken token)
     {
-        if (Media?.HasSavedImage != true)
-        {
-            // Legacy URL-only images remain viewable, without pretending to be saved references.
-            if (Media?.ImageDeliveryUri is not { } uri)
-                throw new InvalidDataException("Missing image address.");
-
-            var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, token);
-            var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, token);
-            token.ThrowIfCancellationRequested();
-            _decodedType = file.MimeType;
-            _image.Source = bitmap;
-            _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
-        }
+        var images = App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>();
+        var savedId = Media is { HasSavedImage: true } item ? item.MediaId : null;
+        OriginalImage file;
+        if (savedId != null)
+            file = await images.ReadAsync(savedId, token);
+        else if (Media?.ImageDeliveryUri is { } uri)
+            file = await images.ReadLegacyAsync(uri, token);
         else
+            throw new InvalidDataException("Missing image address.");
+
+        var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, token);
+        token.ThrowIfCancellationRequested();
+        _image.Source = bitmap;
+
+        // Assigning Source can synchronously recycle the control. A timeout after
+        // decoding is harmless, but only the current load owns the metadata and actions.
+        if (_loading?.Token != token)
+            return;
+
+        _decodedType = file.MimeType;
+        _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
+        if (savedId != null)
         {
-            var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, token);
-            var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, token);
-            token.ThrowIfCancellationRequested();
-            _image.Source = bitmap;
-            _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
             _edit.IsEnabled = true;
             _save.IsEnabled = true;
-            _decodedType = file.MimeType;
             _ = UpdateLayerActionAsync();
         }
 
-        // Decoding already succeeded. A timeout must not hide the committed bitmap,
-        // but a reset or a replacement during a UI callback owns the preview now.
         if (_loading?.Token != token)
             return;
 
@@ -531,6 +531,7 @@ public sealed class SavedImageView : UserControl
         _loading = null;
         _exportCancellation?.Cancel();
         _identity = null;
+        _decodedType = null;
         _image.Source = null;
         ClearSelectionPreview();
         _metadata.Text = _status.Text = string.Empty;

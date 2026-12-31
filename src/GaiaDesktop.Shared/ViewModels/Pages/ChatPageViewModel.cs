@@ -2664,7 +2664,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
                     nativeRequest.Interactive = options.Interactive && UseInteractive;
-                    nativeRequest.CodeTools = Coding?.ConfirmTools(CurrentConversation, options.CodeTools) ?? [];
                     nativeRequest.ImageEditSelection = draft.Selection;
                     nativeRequest.VideoUnderstanding = options.Video;
                     nativeRequest.AudioUnderstanding = options.Audio;
@@ -2674,6 +2673,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         nativeRequest.OnRunAccepted = () => ConfirmAcceptedAsync(onAccepted);
                     (placementRequest, placementTarget) = ApplyComputerPlacement(nativeRequest, conversationId);
                     ApplyToolAvailability(nativeRequest, model);
+                    ConfigureCodeTools(nativeRequest, options.CodeTools);
                 }
 
                 if (IsStreamingEnabled)
@@ -2814,6 +2814,28 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // Streaming: the UI will be updated via OnChatMessageReceived event
             await GenerateChatResponseStreamAsync(request);
             return _activeApprovalMessage == null && _pausedRun == null;
+        }
+
+        private void ConfigureCodeTools(DefaultChatRequest request, string[] requested)
+        {
+            if (Coding == null || request.SuppressClientTools || requested.Length == 0) return;
+
+            var conversation = CurrentConversation;
+            var allowed = Coding.ConfirmTools(conversation, requested);
+            if (allowed.Length == 0) return;
+
+            var version = _approvalContextVersion;
+            request.CodeTools = allowed;
+            request.ConfirmCodeToolsAsync = async () =>
+            {
+                string[] confirmed = [];
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (IsCurrentResponse(version, request.ChatId))
+                        confirmed = Coding.ConfirmTools(conversation, allowed);
+                });
+                return confirmed;
+            };
         }
 
         private void ApplyToolAvailability(DefaultChatRequest nativeRequest, string model)

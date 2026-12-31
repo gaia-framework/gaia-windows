@@ -518,6 +518,7 @@ namespace GaiaDesktop.Services.Runs
                 EnsureCurrentSession(sessionVersion);
                 await PrepareAttachmentsAsync(requestBody, chatRequest.UploadProgress, sessionVersion, upload.Token);
                 if (chatRequest.OnUploadsFinished != null) await chatRequest.OnUploadsFinished();
+                await ConfirmCodeToolsAsync(chatRequest, requestBody);
                 upload.Token.ThrowIfCancellationRequested();
             }
             finally
@@ -536,6 +537,17 @@ namespace GaiaDesktop.Services.Runs
             chatRequest.RunAccepted = true;
             if (chatRequest.OnRunAccepted != null) await chatRequest.OnRunAccepted();
             return run;
+        }
+
+        private static async Task ConfirmCodeToolsAsync(DefaultChatRequest request, CreateRunRequestDto body)
+        {
+            if (request.ConfirmCodeToolsAsync == null || body.Tools == null) return;
+
+            // Attachments may take minutes. Only withdraw Code permissions from the original selection.
+            var confirmed = await request.ConfirmCodeToolsAsync();
+            var tools = body.Tools.Where(tool => !request.CodeTools.Contains(tool.Name, StringComparer.Ordinal)
+                || confirmed.Contains(tool.Name, StringComparer.Ordinal)).ToArray();
+            body.Tools = tools.Length == 0 ? null : tools;
         }
 
         private async Task<RunDto> PollRunUntilTerminalAsync(string runId, CancellationToken cancellationToken)

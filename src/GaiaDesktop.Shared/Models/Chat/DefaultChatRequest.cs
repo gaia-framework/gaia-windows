@@ -13,6 +13,9 @@ namespace GaiaDesktop.Shared.Models.Chat
         [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
         public string[] CodeTools { get; set; } = [];
 
+        [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+        public Func<Task<string[]>>? ConfirmCodeToolsAsync { get; set; }
+
         public bool SuppressClientTools { get; set; }
         public bool SuppressImageEditing { get; set; }
         public ImageEditSelection? ImageEditSelection { get; set; }

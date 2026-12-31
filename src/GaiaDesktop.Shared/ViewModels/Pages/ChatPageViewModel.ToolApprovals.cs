@@ -430,7 +430,9 @@ public partial class ChatPageViewModel
         {
             await _dispatcherService.RunOnUIThreadAsync(() =>
             {
-                if (IsCurrentApproval(approval, version))
+                // A second checkpoint supersedes the first before its continuation returns.
+                if (IsCurrentApproval(approval, version) ||
+                    _activeApprovalMessage is { IsPending: true } next && next.RunId == approval.RunId && IsCurrentApproval(next, version))
                     IsTyping = false;
             });
         }

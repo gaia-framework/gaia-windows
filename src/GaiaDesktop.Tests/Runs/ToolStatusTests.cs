@@ -2018,6 +2018,8 @@ public sealed partial class ToolStatusTests
         var originalFrame = Assert.Single(fixture.Page.Messages.SelectMany(message => message.Content), item => item.ToolInvocationId == "frame-tool");
 
         Assert.Equal(secondRequest, second.Approval.ApprovalRequestId);
+        Assert.False(fixture.Page.IsTyping);
+        Assert.Same(fixture.Page.SendMessageCommand, fixture.Page.CurrentCommand);
         Assert.False(first.IsDecisionInFlight);
         Assert.False(first.CanSubmitDecision);
         Assert.False(first.IsTimelineVisible);
