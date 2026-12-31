@@ -52,19 +52,25 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
         {
             cancellationToken.ThrowIfCancellationRequested();
             var page = await SendScopedAsync<CodeSessionList>(HttpMethod.Get, route, null, cancellationToken, scope);
-            if (page.Sessions == null || page.Sessions.Any(item => item == null || item.Version <= 0 || !ValidId(item.Id)))
-                throw new JsonException("Invalid Code session list.");
-
-            foreach (var item in page.Sessions)
-            {
-                if (origin != null && item.Origin != origin) continue;
-                if (!tasks.TryGetValue(item.Id, out var previous) || previous.Version < item.Version)
-                    tasks[item.Id] = item;
-            }
+            AddSessionPage(tasks, page, origin);
 
             if (string.IsNullOrEmpty(page.Next)) return [.. tasks.Values];
             if (!seen.Add(page.Next)) throw new JsonException("Repeated Code session cursor.");
             route = start + (origin == null ? "?" : "&") + "cursor=" + Uri.EscapeDataString(page.Next);
+        }
+    }
+
+    private static void AddSessionPage(Dictionary<string, CodeSession> tasks, CodeSessionList page, string? origin)
+    {
+        if (page.Sessions == null) throw new JsonException("Invalid Code session list.");
+        foreach (var item in page.Sessions)
+        {
+            if (item == null || item.Version <= 0 || !ValidId(item.Id))
+                throw new JsonException("Invalid Code session list.");
+
+            if (origin != null && item.Origin != origin) continue;
+            if (!tasks.TryGetValue(item.Id, out var previous) || previous.Version < item.Version)
+                tasks[item.Id] = item;
         }
     }
 

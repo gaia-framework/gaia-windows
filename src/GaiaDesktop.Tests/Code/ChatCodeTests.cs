@@ -226,6 +226,51 @@ public sealed class ChatCodeTests
     }
 
     [Fact]
+    public async Task RefreshFailureBlocksStartsUntilRecheckedAndLossOfAccessClearsTasks()
+    {
+        using var peer = new Peer { Rows = [Session] };
+        using var http = new HttpClient(peer);
+        var model = peer.Model(http);
+        var chat = Chat();
+        await model.RefreshAsync(chat, [], true, default);
+        model.Controls = true;
+
+        peer.ReadFailure = HttpStatusCode.ServiceUnavailable;
+        await model.RefreshAsync(chat, [], false, default);
+        Assert.NotNull(model.Notice);
+        Assert.Equal(Session, model.Latest);
+        Assert.False(await model.StartAsync(Target, "check", null, null, default));
+        Assert.Empty(peer.Writes);
+
+        peer.ReadFailure = null;
+        await model.RefreshAsync(chat, [], false, default);
+        Assert.Null(model.Notice);
+        Assert.True(model.CanCreate);
+        peer.ReadFailure = HttpStatusCode.Forbidden;
+        await model.RefreshAsync(chat, [], false, default);
+        Assert.Null(model.Access);
+        Assert.Empty(model.Sessions);
+        Assert.False(model.Controls);
+    }
+
+    [Theory]
+    [InlineData("different", "calendar")]
+    [InlineData("chat", "different")]
+    public async Task UnexpectedCreateBindingPreservesDraftForReview(string origin, string target)
+    {
+        using var peer = new Peer { Created = Session with { Origin = origin, TargetId = target } };
+        using var http = new HttpClient(peer);
+        var model = peer.Model(http);
+        await model.RefreshAsync(Chat(), [Reply(Tool())], true, default);
+        var draft = Assert.IsType<ChatCodeDraft>(model.Draft);
+        Assert.False(await model.StartAsync(Target, "review", null, draft, default));
+        Assert.False(model.Starting);
+        Assert.Equal(draft, model.Draft);
+        Assert.NotNull(model.Notice);
+        Assert.Empty(model.Sessions);
+    }
+
+    [Fact]
     public async Task ReusesOnlyAnIdenticalUnconfirmedManualStart()
     {
         using var peer = new Peer { FailWrites = true };
@@ -250,6 +295,8 @@ public sealed class ChatCodeTests
         public CodeCapabilities Access { get; set; } = new(true, 1, true, true, [Target], Models: ["Quick", "Standard"])
             { ChatDelegation = true, ChatTasks = true };
         public CodeSession[] Rows { get; set; } = [];
+        public CodeSession Created { get; init; } = Session;
+        public HttpStatusCode? ReadFailure { get; set; }
         public bool FailWrites { get; init; }
         public List<string> Requests { get; } = [];
         public List<string> Writes { get; } = [];
@@ -265,6 +312,9 @@ public sealed class ChatCodeTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request.RequestUri!.PathAndQuery);
+            if (request.Method == HttpMethod.Get && ReadFailure is { } status)
+                throw new HttpRequestException("Cannot read tasks", null, status);
+
             if (request.Content != null)
             {
                 var body = JsonSerializer.Deserialize<JsonElement>(await request.Content.ReadAsStringAsync(cancellationToken));
@@ -275,7 +325,7 @@ public sealed class ChatCodeTests
             {
                 "/code/capabilities" => Access,
                 "/code/sessions?origin=chat" => new CodeSessionList(Rows),
-                "/code/sessions" => Session,
+                "/code/sessions" => Created,
                 _ => throw new InvalidOperationException()
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(payload, GaiaJson.Options)) };

@@ -26,6 +26,7 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
     private IReadOnlyList<ChatMessageViewModel> messages = [];
     private bool settings;
     private bool compact;
+    private bool stackChoices;
     private bool rendering;
     private ChatCodeDraft? review;
     private string? selected;
@@ -143,34 +144,50 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
         if (model is { Current: true } state) RenderHeader(state, TaskRow);
     }
 
-    private void RenderHeader(ChatCodeViewModel state, CodeSession? task)
-    {
-        var expanded = Panel.Visibility == Visibility.Visible;
-        var status = CodeSessionChoice.Status(task);
-        Heading.Text = (expanded, settings) switch
+    private string HeaderText(ChatCodeViewModel state, CodeSession? task, bool expanded) =>
+        (expanded, settings) switch
         {
             (true, true) => "Code settings",
             _ when state.Access == null => "Code unavailable",
             _ when state.Draft != null => "Review coding task",
             (true, _) when state.CanPrepare => "New coding task",
-            _ when task != null => compact ? status : $"Code  ·  {status}",
+            _ when task != null && compact => CodeSessionChoice.Status(task),
+            _ when task != null => $"Code  ·  {CodeSessionChoice.Status(task)}",
             _ when !state.Access.CanCreate => "Review coding tasks",
             _ when state.Origin == null => "Code tools",
-            _ => state.CanPrepare ? "Delegate a coding task" : "Set up Code"
+            _ when state.CanPrepare => "Delegate a coding task",
+            _ => "Set up Code"
         };
+
+    private void RenderHeader(ChatCodeViewModel state, CodeSession? task)
+    {
+        var expanded = Panel.Visibility == Visibility.Visible;
+        var showingForm = expanded && !settings;
+        Heading.Text = HeaderText(state, task, expanded);
         Summary.Text = state.Notice ?? state.Draft?.Prompt ?? (task == null ? "" : $"{task.Repository}  ·  {task.Title}");
         Summary.Visibility = Visible(!expanded && Summary.Text.Length > 0);
         var label = expanded || Summary.Text.Length == 0 ? Heading.Text : $"{Heading.Text}. {Summary.Text}";
         AutomationProperties.SetName(Expand, label);
-        AutomationProperties.SetItemStatus(Expand, expanded && !settings ? "Expanded" : "Collapsed");
-        var action = settings && expanded ? "Show task form" :
-            !expanded && task != null && state.CanPrepare && state.Draft == null ? "New coding task" : label;
+        AutomationProperties.SetItemStatus(Expand, showingForm ? "Expanded" : "Collapsed");
+        var action = label;
+        if (settings && expanded) action = "Show task form";
+        else if (!expanded && task != null && state.CanPrepare && state.Draft == null) action = "New coding task";
         ToolTipService.SetToolTip(Expand, action);
         AutomationProperties.SetHelpText(Expand, action);
-        Chevron.Glyph = expanded && !settings ? "\uE70E" : "\uE70D";
+        Chevron.Glyph = showingForm ? "\uE70E" : "\uE70D";
+        RenderHeaderActions(state, task, expanded);
+    }
+
+    private void RenderHeaderActions(ChatCodeViewModel state, CodeSession? task, bool expanded)
+    {
         OpenTask.Visibility = Visible(task != null && state.Access?.CanReview == true && !(compact && expanded));
-        OpenTask.Content = task?.State == "review" ? "Review" : compact ? "View" : "View task";
-        AutomationProperties.SetName(OpenTask, task == null ? "" : $"Open {task.Title} in Code. {status}");
+        OpenTask.Content = task?.State switch
+        {
+            "review" => "Review",
+            _ when compact => "View",
+            _ => "View task"
+        };
+        AutomationProperties.SetName(OpenTask, task == null ? "" : $"Open {task.Title} in Code. {CodeSessionChoice.Status(task)}");
         OpenTask.IsEnabled = !state.Starting;
         Refresh.Visibility = Visible(expanded);
         Options.Visibility = Visible(state.CanPrepare);
@@ -214,14 +231,30 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
             Manage.IsEnabled = Refresh.IsEnabled = OpenCode.IsEnabled = !state.Starting;
             OpenCode.Visibility = Visible(state.Origin != null && state.Access?.CanReview == true);
             Actions.Visibility = OpenCode.Visibility;
-            timer.Interval = TimeSpan.FromSeconds(state.Origin == null ? 60 : state.Sessions.Any(row => row.InProgress) ? 3 : 8);
-            if (state.Access != null) timer.Start();
-            else timer.Stop();
+            UpdatePolling(state);
         }
         finally
         {
             rendering = false;
         }
+    }
+
+    private void UpdatePolling(ChatCodeViewModel state)
+    {
+        if (state.Access == null)
+        {
+            timer.Stop();
+            return;
+        }
+
+        var seconds = state.Origin switch
+        {
+            null => 60,
+            _ when state.Sessions.Any(row => row.InProgress) => 3,
+            _ => 8
+        };
+        timer.Interval = TimeSpan.FromSeconds(seconds);
+        timer.Start();
     }
 
     private void RenderReview(ChatCodeViewModel state)
@@ -257,24 +290,31 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
                 models.FirstOrDefault(item => item == state.Access?.Model) ?? models.FirstOrDefault();
         }
         ModelPicker.Visibility = Visible(models.Length > 0);
+        ArrangePickers();
         UpdateStart();
     }
 
     private void ArrangeChoices(object sender, SizeChangedEventArgs args)
     {
-        var stack = args.NewSize.Width < 480;
-        Grid.SetColumnSpan(Repository, stack || ModelPicker.Visibility != Visibility.Visible ? 2 : 1);
-        Grid.SetColumn(ModelPicker, stack ? 0 : 1);
-        Grid.SetColumnSpan(ModelPicker, stack ? 2 : 1);
-        Grid.SetRow(ModelPicker, stack ? 1 : 0);
-        Choices.RowSpacing = stack ? 6 : 0;
+        stackChoices = args.NewSize.Width < 480;
+        ArrangePickers();
+    }
+
+    private void ArrangePickers()
+    {
+        var separateRows = stackChoices && ModelPicker.Visibility == Visibility.Visible;
+        Grid.SetColumnSpan(Repository, stackChoices || ModelPicker.Visibility != Visibility.Visible ? 2 : 1);
+        Grid.SetColumn(ModelPicker, separateRows ? 0 : 1);
+        Grid.SetColumnSpan(ModelPicker, separateRows ? 2 : 1);
+        Grid.SetRow(ModelPicker, separateRows ? 1 : 0);
+        Choices.RowSpacing = separateRows ? 6 : 0;
     }
 
     private void ToolsClick(object sender, RoutedEventArgs args)
     {
         if (model is not { Current: true } state) return;
-        state.Suggestions = Suggestions.IsChecked == true;
-        state.Controls = TaskControls.IsChecked == true;
+        state.Suggestions = Suggestions.IsChecked.GetValueOrDefault();
+        state.Controls = TaskControls.IsChecked.GetValueOrDefault();
     }
 
     private void HistorySelected(object sender, SelectionChangedEventArgs args)

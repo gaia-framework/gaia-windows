@@ -25,16 +25,21 @@ public sealed partial class CodePage
         Grid.SetColumn(PageActions, stacked ? 0 : 1);
         Grid.SetColumnSpan(PageActions, stacked ? 2 : 1);
         TaskActions.Orientation = RepositoryActions.Orientation = stacked ? Orientation.Vertical : Orientation.Horizontal;
+        ArrangeTaskPane(args.NewSize.Width);
+        UpdateTaskNavigation();
+    }
+
+    private void ArrangeTaskPane(double width)
+    {
         Grid.SetColumnSpan(TaskNav, compact ? 2 : 1);
         Grid.SetColumnSpan(TaskPane, compact ? 2 : 1);
         Grid.SetRow(TaskBody, compact ? 1 : 0);
         Grid.SetRowSpan(TaskBody, compact ? 1 : 2);
-        TaskPane.Width = compact ? double.NaN : Math.Clamp(args.NewSize.Width * 0.30, 284, 344);
+        TaskPane.Width = compact ? double.NaN : Math.Clamp(width * 0.30, 284, 344);
         TaskPane.BorderThickness = compact ? new Thickness(0) : new Thickness(0, 0, 1, 0);
         TaskPane.Padding = compact ? new Thickness(0) : new Thickness(0, 0, 14, 0);
         TaskNav.Margin = new Thickness(0, 0, compact ? 0 : 14, 12);
         TaskBody.Margin = compact ? new Thickness(0) : new Thickness(18, 0, 0, 0);
-        UpdateTaskNavigation();
     }
 
     private void UpdateTaskNavigation()

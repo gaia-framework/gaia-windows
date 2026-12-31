@@ -122,8 +122,7 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
         OnPropertyChanged(string.Empty);
     }
 
-    public async Task RefreshAsync(ConversationViewModel conversation, IReadOnlyList<ChatMessageViewModel> messages,
-        bool discover, CancellationToken token)
+    private bool BindForRefresh(ConversationViewModel conversation)
     {
         var id = PersonalId(conversation);
         if (!ReferenceEquals(chat, conversation) || Origin != null && Origin != id)
@@ -131,67 +130,105 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
             Close();
             chat = conversation;
             Origin = id;
-            discover = true;
-        }
-        else if (Origin == null && id != null)
-        {
-            BindSavedConversation(conversation);
-            discover |= Access == null;
+            return true;
         }
 
+        if (Origin == null && id != null)
+        {
+            BindSavedConversation(conversation);
+            return Access == null;
+        }
+
+        return false;
+    }
+
+    private bool AcceptsResponse(int ticket, CancellationToken token) =>
+        ticket == visit && !token.IsCancellationRequested && Current;
+
+    private void NotifyVisit()
+    {
+        if (Current) OnPropertyChanged(string.Empty);
+        else Close();
+    }
+
+    public async Task RefreshAsync(ConversationViewModel conversation, IReadOnlyList<ChatMessageViewModel> messages,
+        bool discover, CancellationToken token)
+    {
+        var newVisit = BindForRefresh(conversation);
         if (!Current || !Eligible(conversation))
         {
             Close();
             return;
         }
 
-        if (refreshing || Starting || (!discover && Access == null)) return;
+        var loadAccess = newVisit || discover;
+        if (refreshing || Starting || (!loadAccess && Access == null)) return;
         var ticket = visit;
         refreshing = true;
         try
         {
-            var access = discover ? await client.RefreshCapabilitiesAsync(token) : Access;
-            if (ticket != visit || token.IsCancellationRequested || !Current) return;
-            var changedPolicy = access?.ChatTaskPolicy != Access?.ChatTaskPolicy;
-            Access = access;
-            if (access?.CanReview != true)
-            {
-                ClearResults();
-                return;
-            }
-
-            if (!access.ChatDelegation || !access.CanCreate) Suggestions = false;
-            if (changedPolicy || !access.ChatTasks || !access.CanCreate) Controls = false;
-            if (changedPolicy) OnPropertyChanged(nameof(PolicyHint));
-            if (id == null) return;
-
-            var rows = await client.ListConversationAsync(id, token);
-            if (ticket != visit || token.IsCancellationRequested || !Current) return;
-            Sessions = rows.OrderByDescending(row => row.UpdatedAt).ToArray();
-            Checked = true;
-            Notice = null;
-            var draft = access is { ChatDelegation: true, CanCreate: true } ? ChatCodeDraft.Latest(id, messages) : null;
-            Draft = draft != null && draft.Id != submitted && !rows.Any(row => row.DraftId == draft.Id) ? draft : null;
+            await LoadTasksAsync(ticket, loadAccess, messages, token);
         }
         catch (Exception error) when (Expected(error))
         {
-            if (ticket != visit || token.IsCancellationRequested) return;
-            if (LostAccess(error)) ClearResults();
-            else
-            {
-                Checked = false;
-                Notice = "Couldn’t refresh coding tasks. Retry to check their status.";
-            }
+            if (AcceptsResponse(ticket, token)) RefreshFailed(error);
         }
         finally
         {
             if (ticket == visit)
             {
                 refreshing = false;
-                if (!Current) Close();
-                else OnPropertyChanged(string.Empty);
+                NotifyVisit();
             }
         }
+    }
+
+    private async Task LoadTasksAsync(int ticket, bool loadAccess,
+        IReadOnlyList<ChatMessageViewModel> messages, CancellationToken token)
+    {
+        var access = loadAccess ? await client.RefreshCapabilitiesAsync(token) : Access;
+        if (!AcceptsResponse(ticket, token)) return;
+        ApplyAccess(access);
+        if (Access == null || Origin is not { } id || !AcceptsResponse(ticket, token)) return;
+
+        var rows = await client.ListConversationAsync(id, token);
+        if (AcceptsResponse(ticket, token)) RestoreTasks(id, messages, rows);
+    }
+
+    private void ApplyAccess(CodeCapabilities? access)
+    {
+        if (access?.CanReview != true)
+        {
+            ClearResults();
+            return;
+        }
+
+        var changedPolicy = access.ChatTaskPolicy != Access?.ChatTaskPolicy;
+        Access = access;
+        if (!access.ChatDelegation || !access.CanCreate) Suggestions = false;
+        if (changedPolicy || !access.ChatTasks || !access.CanCreate) Controls = false;
+        if (changedPolicy) OnPropertyChanged(nameof(PolicyHint));
+    }
+
+    private void RestoreTasks(string id, IReadOnlyList<ChatMessageViewModel> messages, CodeSession[] rows)
+    {
+        Sessions = rows.OrderByDescending(row => row.UpdatedAt).ToArray();
+        Checked = true;
+        Notice = null;
+        var draft = Access is { ChatDelegation: true, CanCreate: true } ? ChatCodeDraft.Latest(id, messages) : null;
+        Draft = draft != null && draft.Id != submitted && !rows.Any(row => row.DraftId == draft.Id) ? draft : null;
+    }
+
+    private void RefreshFailed(Exception error)
+    {
+        if (LostAccess(error))
+        {
+            ClearResults();
+            return;
+        }
+
+        Checked = false;
+        Notice = "Couldn’t refresh coding tasks. Retry to check their status.";
     }
 
     private void ClearResults()
@@ -204,14 +241,32 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
         retry = null;
     }
 
-    public async Task<bool> StartAsync(CodeTarget target, string instructions, string? model, ChatCodeDraft? draft,
-        CancellationToken token)
+    private Submission? PrepareSubmission(CodeTarget target, string instructions, string? model, ChatCodeDraft? draft)
     {
         if (!CanCreate || Starting || Access?.Targets?.Contains(target) != true || draft != Draft ||
             string.IsNullOrWhiteSpace(instructions) || instructions.Length > 1500 ||
-            model != null && !Access.GetModelChoices().Contains(model, StringComparer.Ordinal)) return false;
+            model != null && !Access.GetModelChoices().Contains(model, StringComparer.Ordinal)) return null;
 
-        var payload = new Submission(target.Id, instructions.Trim(), model, draft?.Id);
+        return new Submission(target.Id, instructions.Trim(), model, draft?.Id);
+    }
+
+    private void ConfirmSubmission(CodeSession result, Submission payload)
+    {
+        if (result.Origin != null && result.Origin != Origin || result.TargetId != null && result.TargetId != payload.Target)
+            throw new JsonException("Unexpected task binding.");
+
+        // Mutations may omit conversation bindings. Only show rows from the filtered list.
+        submitted = payload.Draft;
+        Draft = null;
+        retry = null;
+        Notice = "Task started. Checking progress…";
+    }
+
+    public async Task<bool> StartAsync(CodeTarget target, string instructions, string? model, ChatCodeDraft? draft,
+        CancellationToken token)
+    {
+        var payload = PrepareSubmission(target, instructions, model, draft);
+        if (payload == null) return false;
         var key = retry is { } prior && prior.Data == payload ? prior.Key : Guid.NewGuid();
         retry = (payload, key);
         var ticket = ++visit;
@@ -221,21 +276,15 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
         OnPropertyChanged(string.Empty);
         try
         {
-            var result = await client.CreateConversationTaskAsync(key, Origin!, target.Id, payload.Prompt, model, draft?.Id, token);
-            if (ticket != visit || token.IsCancellationRequested || !Current) return false;
-            if (result.Origin != null && result.Origin != Origin || result.TargetId != null && result.TargetId != target.Id)
-                throw new JsonException("Unexpected task binding.");
-
-            // Mutations may omit conversation bindings. Only show rows from the filtered list.
-            submitted = draft?.Id;
-            Draft = null;
-            retry = null;
-            Notice = "Task started. Checking progress…";
+            var result = await client.CreateConversationTaskAsync(key, Origin!, payload.Target, payload.Prompt,
+                payload.Model, payload.Draft, token);
+            if (!AcceptsResponse(ticket, token)) return false;
+            ConfirmSubmission(result, payload);
             return true;
         }
         catch (Exception error) when (Expected(error))
         {
-            if (ticket != visit || token.IsCancellationRequested) return false;
+            if (!AcceptsResponse(ticket, token)) return false;
             if (LostAccess(error)) ClearResults();
             else Notice = "Couldn’t confirm the start. Refresh or retry the same instructions.";
             return false;
@@ -245,8 +294,7 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
             if (ticket == visit)
             {
                 Starting = false;
-                if (!Current) Close();
-                else OnPropertyChanged(string.Empty);
+                NotifyVisit();
             }
         }
     }

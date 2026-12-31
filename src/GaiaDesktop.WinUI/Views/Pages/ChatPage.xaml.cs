@@ -1145,10 +1145,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 ScheduleScrollToBottom();
             }
             if (e.PropertyName == nameof(ChatPageViewModel.ShowToolInvocations))
-            {
-                foreach (var header in _toolHeaders.ToArray())
-                    header.Visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
-            }
+                UpdateToolHeaderVisibility();
+
             if (e.PropertyName == nameof(ChatPageViewModel.Messages))
             {
                 TrackMessagesCollection(ChatViewModel.TimelineMessages);
@@ -1158,6 +1156,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     ScheduleScrollToBottom();
                 }
             }
+        }
+
+        private void UpdateToolHeaderVisibility()
+        {
+            var visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var header in _toolHeaders.ToArray())
+                header.Visibility = visibility;
         }
 
         private void TrackMessagesCollection(INotifyCollectionChanged? messages)

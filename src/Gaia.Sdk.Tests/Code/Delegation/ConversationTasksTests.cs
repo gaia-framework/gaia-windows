@@ -42,6 +42,19 @@ public sealed partial class CodeSessionsClientTests
     }
 
     [Theory]
+    [InlineData("{\"sessions\":null}")]
+    [InlineData("{\"sessions\":[null]}")]
+    [InlineData("{\"sessions\":[{\"id\":\"a\",\"version\":0,\"origin\":\"other\"}]}")]
+    public async Task ConversationFilterDoesNotHideInvalidPages(string page)
+    {
+        using var peer = new Peer(HttpStatusCode.OK, page);
+        using var http = new HttpClient(peer);
+        var api = new CodeSessionsClient(http, peer, peer, peer);
+        await Assert.ThrowsAsync<JsonException>(() => api.ListConversationAsync("chat"));
+        Assert.Single(peer.Requests);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ConversationStartsIncludeOnlyTheSelectedRepositoryAndUseSharedDraftIdentity(bool reviewed)
