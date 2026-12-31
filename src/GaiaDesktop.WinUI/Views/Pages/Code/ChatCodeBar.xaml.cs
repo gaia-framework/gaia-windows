@@ -27,6 +27,7 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
     private bool settings;
     private bool compact;
     private bool stackChoices;
+    private bool responding;
     private bool rendering;
     private ChatCodeDraft? review;
     private string? selected;
@@ -38,7 +39,8 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
         timer.Tick += Poll;
     }
 
-    internal void Show(ChatCodeViewModel? state, ConversationViewModel? chat, IReadOnlyList<ChatMessageViewModel> history)
+    internal void Show(ChatCodeViewModel? state, ConversationViewModel? chat, IReadOnlyList<ChatMessageViewModel> history,
+        bool isTyping = false)
     {
         var origin = ChatCodeViewModel.PersonalId(chat);
         if (state == null || chat == null || !ChatCodeViewModel.Eligible(chat))
@@ -57,6 +59,13 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
             conversation.PropertyChanged += ScopeChanged;
             if (auth != null) auth.AuthorizationChanged += AccountChanged;
         }
+
+        if (isTyping && !responding && (settings || TaskText.Text.Length == 0))
+        {
+            Panel.Visibility = Visibility.Collapsed;
+            settings = false;
+        }
+        responding = isTyping;
         messages = history;
         _ = LoadAsync(discover: model.Access == null);
     }
@@ -94,6 +103,7 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
         messages = [];
         selected = null;
         review = null;
+        responding = false;
         settings = false;
         discovery = default;
         Card.Visibility = Panel.Visibility = Visibility.Collapsed;
@@ -164,9 +174,12 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
         var expanded = Panel.Visibility == Visibility.Visible;
         var showingForm = expanded && !settings;
         Heading.Text = HeaderText(state, task, expanded);
-        Summary.Text = state.Notice ?? state.Draft?.Prompt ?? (task == null ? "" : $"{task.Repository}  ·  {task.Title}");
+        Summary.Text = state.TaskSummary(task);
         Summary.Visibility = Visible(!expanded && Summary.Text.Length > 0);
+        ToolStatus.Text = state.ToolStatus;
+        ToolStatus.Visibility = Visible(ToolStatus.Text.Length > 0 && (!compact || task == null));
         var label = expanded || Summary.Text.Length == 0 ? Heading.Text : $"{Heading.Text}. {Summary.Text}";
+        if (ToolStatus.Text.Length > 0) label += $". {ToolStatus.Text}";
         AutomationProperties.SetName(Expand, label);
         AutomationProperties.SetItemStatus(Expand, showingForm ? "Expanded" : "Collapsed");
         var action = label;
@@ -214,10 +227,11 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
             RenderReview(state);
             SettingsPanel.Visibility = Visible(settings || !state.CanPrepare);
             Suggestions.Visibility = Visible(state.Access is { CanCreate: true, ChatDelegation: true });
+            SuggestionHint.Visibility = Suggestions.Visibility;
             TaskControls.Visibility = Visible(state.Access is { CanCreate: true, ChatTasks: true });
             PolicyHint.Visibility = TaskControls.Visibility;
-            PolicyHint.Text = state.PolicyHint;
-            AutomationProperties.SetHelpText(TaskControls, state.PolicyHint);
+            PolicyHint.Text = $"Assistant can find approved repositories and read results. {state.PolicyHint} Publishing requires separate permission.";
+            AutomationProperties.SetHelpText(TaskControls, PolicyHint.Text);
             ToolsHint.Visibility = Visible(Suggestions.Visibility == Visibility.Visible || TaskControls.Visibility == Visibility.Visible);
             Suggestions.IsChecked = state.Suggestions;
             TaskControls.IsChecked = state.Controls;
@@ -250,6 +264,7 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
         var seconds = state.Origin switch
         {
             null => 60,
+            _ when responding && state.Controls => 2,
             _ when state.Sessions.Any(row => row.InProgress) => 3,
             _ => 8
         };
@@ -315,13 +330,17 @@ public sealed partial class ChatCodeBar : UserControl, IDisposable
         if (model is not { Current: true } state) return;
         state.Suggestions = Suggestions.IsChecked.GetValueOrDefault();
         state.Controls = TaskControls.IsChecked.GetValueOrDefault();
+        RenderHeader(state, TaskRow);
     }
 
     private void HistorySelected(object sender, SelectionChangedEventArgs args)
     {
         if (rendering || TaskHistory.SelectedItem is not CodeSession task) return;
         selected = task.Id;
+        Panel.Visibility = Visibility.Collapsed;
+        settings = false;
         Render();
+        OpenTask.Focus(FocusState.Programmatic);
     }
 
     private void InputChanged(object sender, TextChangedEventArgs args) => UpdateStart();

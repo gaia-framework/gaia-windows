@@ -201,6 +201,62 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public async Task LinkedTaskStopsTheObservedAttemptThenContinuesFromTheStoppedVersion()
+    {
+        const string prompt = "Run the tests";
+        var active = Running with { Origin = "chat", Attempt = "first" };
+        var stopped = active with { State = "stopped", Version = 3, Attempt = null };
+        var resumed = active with { Version = 4, Attempt = "second" };
+        var complete = Done with
+        {
+            Origin = active.Origin,
+            Version = 5,
+            Review = new("revision", "updated dates", false, [new("test", "passed", "1 passed")])
+        };
+        using var peer = new Peer(active, stopped, resumed, complete);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(active.Id, default));
+        Assert.True(await vm.StopAsync(default));
+        Assert.False(await vm.StopAsync(default));
+
+        Assert.True(await vm.SendAsync(null, prompt, default));
+        Assert.Equal(["/code/sessions/one/stop", "/code/sessions/one/turns"], peer.WritePaths);
+        var stop = JsonSerializer.Deserialize<JsonElement>(peer.Writes[0]);
+        var followUp = JsonSerializer.Deserialize<JsonElement>(peer.Writes[1]);
+        Assert.Equal(active.Attempt, stop.GetProperty("attempt").GetString());
+        Assert.Equal(active.Version, stop.GetProperty("version").GetInt64());
+        Assert.Equal(stopped.Version, followUp.GetProperty("version").GetInt64());
+        Assert.Equal(prompt, followUp.GetProperty("prompt").GetString());
+        Assert.False(followUp.TryGetProperty("attempt", out _));
+        Assert.NotEqual(stop.GetProperty("requestId").GetGuid(), followUp.GetProperty("requestId").GetGuid());
+
+        Assert.True(await vm.OpenAsync(active.Id, default));
+        Assert.Equal(active.Origin, vm.Detail?.Origin);
+        var result = Assert.IsType<CodeReview>(vm.Detail?.Review);
+        Assert.Equal(complete.Review?.Diff, result.Diff);
+        Assert.Equal("1 passed", Assert.Single(result.Checks!).Output);
+        Assert.Null(Assert.Single(vm.Sessions).Review);
+    }
+
+    [Fact]
+    public async Task ReviewOnlyAccessBlocksStopAndFollowUpWithoutHidingResults()
+    {
+        var review = Done with { Review = new("revision", "reviewable change", false, null) };
+        using var peer = new Peer(Running, review) { CanCreate = false };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(Running.Id, default));
+        Assert.False(await vm.StopAsync(default));
+        Assert.True(await vm.OpenAsync(review.Id, default));
+        Assert.Equal(review.Review.Diff, vm.Detail?.Review?.Diff);
+        Assert.False(await vm.SendAsync(null, "Retry", default));
+        Assert.Empty(peer.Writes);
+    }
+
+    [Fact]
     public async Task SearchingTasksFiltersTitlesAndMetadataWithoutChangingTheActiveTask()
     {
         using var peer = new Peer(Done);
@@ -682,6 +738,8 @@ public sealed class CodePageViewModelTests
         public HttpStatusCode? Failure { get; set; }
         public bool Local { get; init; }
 
+        public bool CanCreate { get; init; } = true;
+
         public bool CustomBranches { get; init; }
 
         public string[]? Actions { get; init; }
@@ -698,6 +756,8 @@ public sealed class CodePageViewModelTests
 
         public List<string> Writes { get; } = [];
 
+        public List<string> WritePaths { get; } = [];
+
         public string ApiBaseUrl { get; set; } = "https://test.invalid";
 
         public string? GetAccessToken() => "test";
@@ -709,12 +769,15 @@ public sealed class CodePageViewModelTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.Content != null)
+            {
+                WritePaths.Add(request.RequestUri!.AbsolutePath);
                 Writes.Add(await request.Content.ReadAsStringAsync(cancellationToken));
+            }
 
             object reply = request.RequestUri!.AbsolutePath switch
             {
                 "/code/capabilities" when Failure.HasValue => Failure.Value,
-                "/code/capabilities" => new CodeCapabilities(true, 1, true, true,
+                "/code/capabilities" => new CodeCapabilities(true, 1, CanCreate, true,
                     [new CodeTarget("calendar", "Calendar", "develop", "Local", Local: Local)],
                     Actions ?? (Local ? ["rerun", "commit"] : ["rerun"]), CanPair: true, WorktreeStatus: Local,
                     Model: "default", Models: Models, TurnModels: TurnModels, Routines: Routines, Ci: Routines)

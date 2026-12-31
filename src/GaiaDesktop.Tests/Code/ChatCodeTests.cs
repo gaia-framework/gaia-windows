@@ -117,6 +117,44 @@ public sealed class ChatCodeTests
     }
 
     [Fact]
+    public async Task FirstMessageTaskActionsAndResultsRequireTheSameVisitAndCurrentGrant()
+    {
+        using var peer = new Peer();
+        using var http = new HttpClient(peer);
+        var model = peer.Model(http);
+        var chat = new ConversationViewModel { Fresh = true };
+        peer.Access = peer.Access with { ChatTaskPolicy = "automatic" };
+        await model.RefreshAsync(chat, [], true, default);
+        model.Controls = true;
+        var requested = model.ToolsFor(chat);
+        Assert.Contains("continue_code_task_automatic", requested);
+        Assert.Contains("stop_code_task_automatic", requested);
+        Assert.Contains("get_code_task_results", requested);
+        Assert.Empty(model.ConfirmTools(chat, requested));
+
+        chat.Id = "chat";
+        model.BindSavedConversation(chat);
+        Assert.Equal(requested, model.ConfirmTools(chat, requested));
+        Assert.Empty(model.ConfirmTools(Chat(), requested));
+        model.Controls = false;
+        Assert.Empty(model.ConfirmTools(chat, requested));
+        Assert.Empty(InteractiveTools.RunNames(requested, true, new() { Settings = new() }));
+
+        model.Controls = true;
+        peer.Access = peer.Access with { CanCreate = false };
+        await model.RefreshAsync(chat, [], true, default);
+        Assert.False(model.Controls);
+        Assert.Empty(model.ConfirmTools(chat, requested));
+        peer.Access = peer.Access with { CanCreate = true };
+        await model.RefreshAsync(chat, [], true, default);
+        Assert.Empty(model.ConfirmTools(chat, requested));
+        model.Controls = true;
+        Assert.Equal(requested, model.ConfirmTools(chat, requested));
+        peer.ChangeAccount();
+        Assert.Empty(model.ConfirmTools(chat, requested));
+    }
+
+    [Fact]
     public async Task ChangedConfirmationPolicyRequiresANewOptIn()
     {
         using var peer = new Peer();
@@ -125,7 +163,9 @@ public sealed class ChatCodeTests
         var chat = Chat();
         peer.Access = peer.Access with { ChatTaskPolicy = "confirm" };
         await model.RefreshAsync(chat, [], true, default);
+        Assert.Empty(model.ToolStatus);
         model.Controls = true;
+        Assert.Equal("Confirm first", model.ToolStatus);
         Assert.Contains("confirm before", model.PolicyHint);
         var prior = model.ToolsFor(chat);
         Assert.Contains("start_code_task", prior);
@@ -133,7 +173,9 @@ public sealed class ChatCodeTests
         await model.RefreshAsync(chat, [], true, default);
         Assert.Contains("without asking", model.PolicyHint);
         Assert.Empty(model.ToolsFor(chat));
+        Assert.Empty(model.ToolStatus);
         model.Controls = true;
+        Assert.Equal("Automatic", model.ToolStatus);
         var automatic = model.ToolsFor(chat);
         Assert.Equal(["list_code_targets", "list_code_tasks", "get_code_task_status", "get_code_task_results"],
             model.ConfirmTools(chat, prior));
@@ -223,6 +265,23 @@ public sealed class ChatCodeTests
         Assert.Equal("Ready for review", model.Latest?.StateLabel);
         Assert.Equal(3, peer.Requests.Count(path => path == "/code/sessions?origin=chat"));
         Assert.Single(peer.Writes);
+    }
+
+    [Fact]
+    public async Task ChatSummaryIncludesHostAndOnlyCountsLinkedTasks()
+    {
+        var local = Session with { Id = "other", Host = "Local Agent · Studio PC" };
+        using var peer = new Peer { Rows = [Session, local, Session with { Id = "third", Origin = "elsewhere" }] };
+        using var http = new HttpClient(peer);
+        var model = peer.Model(http);
+        await model.RefreshAsync(Chat(), [], true, default);
+        model.Suggestions = true;
+        Assert.Equal("Suggestions on", model.ToolStatus);
+        Assert.Equal("2 tasks  ·  Calendar  ·  Managed Docker  ·  Calendar check", model.TaskSummary(Session));
+        Assert.Equal("2 tasks  ·  Calendar  ·  Local Agent · Studio PC  ·  Calendar check", model.TaskSummary(local));
+        model.Close();
+        Assert.Empty(model.ToolStatus);
+        Assert.Empty(model.TaskSummary(null));
     }
 
     [Fact]

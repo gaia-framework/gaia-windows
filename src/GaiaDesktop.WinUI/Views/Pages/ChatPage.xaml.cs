@@ -1122,7 +1122,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
             var personal = ChatViewModel.IsActiveViewModel && !ChatViewModel.ShowJumpToLatest &&
                 !ChatViewModel.IsRealtimeCallActive && !ChatViewModel.HasDiscussionDraft &&
                 !ConversationLoadError.IsOpen && _identityCitationId == null;
-            CodingBar.Show(ChatViewModel.Coding, personal ? ChatViewModel.CurrentConversation : null, ChatViewModel.Messages);
+            CodingBar.Show(ChatViewModel.Coding, personal ? ChatViewModel.CurrentConversation : null,
+                ChatViewModel.Messages, ChatViewModel.IsTyping);
         }
 
         private void ChatViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)

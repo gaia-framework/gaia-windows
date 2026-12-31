@@ -89,21 +89,23 @@ before choosing **Start task**. The request includes the chat ID and the
 reviewed instructions. It excludes the rest of the transcript and attachments.
 
 In a new chat, open **Code tools** before your first message. In a saved
-chat, open **Code settings**. You can separately opt into suggested drafts and
-direct task tools when the server offers them. These switches apply to the
-current chat visit. A suggestion waits for your review. Direct task tools let
-Assistant list repositories, read results and start, continue or stop work
-when asked. The settings show whether the server asks for confirmation or
-allows automatic actions. A change to this policy turns task controls off.
+chat, open **Code settings**. You can separately enable **Suggest coding
+tasks** and **Manage coding tasks from chat** when the server offers them.
+These switches apply while this chat is open. Suggestions wait for your review.
+Task management lets Assistant list approved repositories, read results and
+start, continue or stop work when asked. The settings show whether the server
+asks for confirmation or allows automatic actions. A change to this policy
+turns task controls off.
 Fresh personal chats support the same controls with memory off. Project,
 worker and custom-assistant chats are excluded.
 
-The card refreshes while the chat is open and restores linked tasks when
-you return. Use **View task** or **Review** to inspect the changes and checks
-in Code. Select **Follow up** to jump to the reply box. After sending,
-the page returns to progress and **Stop task**. The back arrow returns to
-the conversation. Use **Open in GAIA Code** to respond to a pending question
-or approval in the separate Code client.
+The card shows the selected permission mode, repository and host. It refreshes
+while the chat is open and restores linked tasks when you return. Expand it to
+switch between tasks in the same chat. Use **View task** or **Review** to
+inspect the changes and checks in Code. Select **Follow up** to jump to the
+reply box. After you send a follow-up, the page shows progress and **Stop task**.
+The back arrow returns to the conversation. Use **Open in GAIA Code** to
+respond to a pending question or approval in the separate Code client.
 
 If a repository is missing, choose **Manage GitHub** to check the connection
 in Assistant’s Integrations. Return to Code and use **Add from GitHub** if

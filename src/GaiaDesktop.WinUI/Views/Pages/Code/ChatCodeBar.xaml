@@ -9,7 +9,7 @@
             <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="2" Padding="5,3" SizeChanged="HeaderSizeChanged">
                 <Button x:Name="Expand" Click="TogglePanel" Style="{StaticResource SubtleButtonStyle}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="8,5">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
                         <FontIcon Glyph="&#xE943;" FontSize="17" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
                         <StackPanel Grid.Column="1">
                             <TextBlock x:Name="Heading" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1"
@@ -17,7 +17,10 @@
                             <TextBlock x:Name="Summary" Style="{StaticResource CaptionTextBlockStyle}" MaxLines="1"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
-                        <FontIcon x:Name="Chevron" Grid.Column="2" FontSize="11" Glyph="&#xE70D;"/>
+                        <TextBlock x:Name="ToolStatus" Grid.Column="2" Style="{StaticResource CaptionTextBlockStyle}"
+                                   VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <FontIcon x:Name="Chevron" Grid.Column="3" FontSize="11" Glyph="&#xE70D;"/>
                     </Grid>
                 </Button>
                 <Button x:Name="OpenTask" Grid.Column="1" VerticalAlignment="Center" Click="OpenTaskClick"
@@ -39,6 +42,8 @@
                             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                     <TextBlock x:Name="Feedback" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                Foreground="{ThemeResource SystemFillColorCautionBrush}"/>
+                    <ComboBox x:Name="TaskHistory" DisplayMemberPath="Title" Header="Tasks in this chat"
+                              SelectionChanged="HistorySelected" HorizontalAlignment="Stretch"/>
                     <TextBlock x:Name="Hint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <StackPanel x:Name="Review" Spacing="9">
                         <TextBox x:Name="TaskText" AcceptsReturn="True" TextWrapping="Wrap" TextChanged="InputChanged"
@@ -51,18 +56,20 @@
                                       HorizontalAlignment="Stretch" SelectionChanged="ChoiceChanged" AutomationProperties.Name="Code model"/>
                         </Grid>
                     </StackPanel>
-                    <StackPanel x:Name="SettingsPanel" Spacing="6">
-                        <TextBlock x:Name="ToolsHint" Text="For this chat while it’s open" FontWeight="SemiBold"/>
-                        <CheckBox x:Name="Suggestions" Click="ToolsClick">
-                            <TextBlock Text="Suggest a coding task for me to review" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="SettingsPanel" Spacing="3">
+                        <TextBlock x:Name="ToolsHint" Text="While this chat is open" FontWeight="SemiBold"/>
+                        <CheckBox x:Name="Suggestions" Click="ToolsClick" AutomationProperties.Name="Suggest coding tasks"
+                                  AutomationProperties.HelpText="Review the instructions and choose a repository before starting.">
+                            <TextBlock Text="Suggest coding tasks" TextWrapping="Wrap"/>
                         </CheckBox>
-                        <CheckBox x:Name="TaskControls" Click="ToolsClick">
-                            <TextBlock Text="Let Assistant list repositories, read results, start, continue and stop tasks when I ask" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="SuggestionHint" Text="Review the instructions and choose a repository before starting."
+                                   TextWrapping="Wrap" Margin="32,0,0,4" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <CheckBox x:Name="TaskControls" Click="ToolsClick" AutomationProperties.Name="Manage coding tasks from chat">
+                            <TextBlock Text="Manage coding tasks from chat" TextWrapping="Wrap"/>
                         </CheckBox>
                         <TextBlock x:Name="PolicyHint" TextWrapping="Wrap" Margin="32,0,0,4" Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ComboBox x:Name="TaskHistory" DisplayMemberPath="Title" Header="Tasks in this chat"
-                                  SelectionChanged="HistorySelected" HorizontalAlignment="Stretch"/>
                     </StackPanel>
                     <Grid x:Name="Actions" ColumnDefinitions="Auto,*" ColumnSpacing="8">
                         <Button x:Name="StartTask" Content="Start task" Click="StartClick" Style="{StaticResource AccentButtonStyle}"/>

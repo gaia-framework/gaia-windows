@@ -60,10 +60,28 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public bool CanCreate => CanPrepare && Checked;
 
+    public string ToolStatus => (Controls, Access?.ChatTaskPolicy) switch
+    {
+        (true, "automatic") => "Automatic",
+        (true, "confirm") => "Confirm first",
+        (true, _) => "Task controls on",
+        _ when Suggestions => "Suggestions on",
+        _ => ""
+    };
+
+    public string TaskSummary(CodeSession? task)
+    {
+        if (Notice != null) return Notice;
+        if (Draft != null) return Draft.Prompt;
+        if (task == null) return "";
+        var count = Sessions.Length > 1 ? $"{Sessions.Length} tasks  ·  " : "";
+        return $"{count}{task.Repository}  ·  {task.Host}  ·  {task.Title}";
+    }
+
     public string PolicyHint => Access?.ChatTaskPolicy switch
     {
         "confirm" => "You’ll be asked to confirm before Assistant starts, continues or stops a task.",
-        "automatic" => "Assistant can start, continue or stop a task without asking you to confirm again.",
+        "automatic" => "It can start, continue or stop a task without asking you to confirm again.",
         _ => "The server may allow Assistant to act without a second confirmation."
     };
 
@@ -71,7 +89,7 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
     {
         null => "Code is unavailable. Ask your administrator to enable GAIA Code for this account, then refresh.",
         { CanCreate: false } => "You can review tasks. Ask your administrator for permission to start one.",
-        _ when Origin == null => "Choose tools for your first message. To start a task manually, send a message to save this chat.",
+        _ when Origin == null => "To start a task manually, send a message to save this chat.",
         { Targets.Length: > 0 } => "Only these instructions go to the selected repository. You can review changes in Code.",
         { CanManageRepositories: true } => "Open Code to add a repository from your linked GitHub account.",
         _ => "Ask your administrator to approve a repository for Code or check your linked GitHub account."

@@ -2615,9 +2615,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                             Content = botChatResponseDto.Content,
                             ConversationId = CurrentConversation.Id ?? string.Empty
                         };
-                        var textContent = ChatContentText.CombineText(botChatMessageDto.Content);
-                        _appNotificationService.ShowNotification("New Message", string.IsNullOrWhiteSpace(textContent) ? "No message received" : textContent, string.IsNullOrWhiteSpace(CurrentConversation.Id) ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(CurrentConversation.Id));
-
                         // Replace the streamed placeholder with the canonical server DTO so the
                         // final message ID and content representation stay authoritative.
                         var botMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(botChatMessageDto);
@@ -2629,6 +2626,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                         newMessageIndex = placeholder;
                         SetActiveRunAssistantMessage(botMessageViewModel);
                         completedWithAssistantMessage = true;
+                        NotifyReply(_appNotificationService, botChatMessageDto, _loggerService.Warn);
                     }
                 }
             }
@@ -2660,6 +2658,23 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     if (completedWithAssistantMessage)
                         MarkActiveRunAssistantMessageComplete();
                 });
+            }
+        }
+
+        // The reply is already saved. Toast registration or delivery can fail independently.
+        internal static void NotifyReply(IAppNotificationService notifications, ChatMessageDto reply, Action<string> warn)
+        {
+            var text = ChatContentText.CombineText(reply.Content);
+            var target = string.IsNullOrWhiteSpace(reply.ConversationId)
+                ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(reply.ConversationId);
+            try
+            {
+                notifications.ShowNotification("New Message", string.IsNullOrWhiteSpace(text) ? "No message received" : text, target);
+            }
+            catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException
+                or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                warn("The reply was received, but Windows could not show a notification.");
             }
         }
 

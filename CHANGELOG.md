@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Personal chat now shows the Code permission mode, task count and host.
+  The settings panel closes when you send a message so you can follow progress.
+- A completed Assistant reply stays visible if Windows notifications are unavailable.
 - The optional target date in Insights stays blank until you choose a date, including after you clear and reopen a goal.
 - Video completion and failure alerts now follow the Scheduled tasks notification settings and open the Media Library.
 - Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan, including the first refresh after editing a goal.
