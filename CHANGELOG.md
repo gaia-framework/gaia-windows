@@ -2,16 +2,16 @@
 
 ## Unreleased
 
+- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
+- Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
+- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
+- Gaia.Sdk 4.12.0 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.
+
 - The Windows SDK can list repositories from the existing GAIA GitHub connection, import by repository ID and refresh or remove a managed import by target and revision when the server enables the feature.
 
 - When the server supports chat without a checkout, start in chat and choose
   a repository on a later turn. Open an existing session in GAIA Code for
   Windows or the configured web client using only its session ID.
-
-- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
-- Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
-- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
-- Gaia.Sdk 4.12.0 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.
 
 - **GAIA Code SDK.** Clients can choose a starting branch, limit additional
   repositories and select an advertised access mode when creating a task.
