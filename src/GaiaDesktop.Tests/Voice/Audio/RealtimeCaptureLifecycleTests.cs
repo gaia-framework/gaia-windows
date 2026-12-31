@@ -135,6 +135,46 @@ public sealed class RealtimeCaptureLifecycleTests
         current.Finish(false);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedStartPreservesTheDeviceErrorAndRetriesOnlyAfterSuccessfulCleanup(bool cleanupFails)
+    {
+        var failed = new Input
+        {
+            StartResult = MmResult.MemoryAllocationError,
+            OnRelease = cleanupFails ? () => throw new InvalidOperationException("Recording buffer not prepared.") : null
+        };
+        var next = new Input();
+        var inputs = new Queue<Input>([failed, next]);
+        using var service = new AudioSessionService { CreateInput = inputs.Dequeue };
+        var frames = new List<byte[]>();
+        service.AudioChunkCaptured += frames.Add;
+
+        var error = await Assert.ThrowsAsync<MmException>(() => service.StartRecordingAsync());
+        Assert.Contains("waveInPrepareHeader", error.Message, StringComparison.Ordinal);
+        Assert.Equal(1, failed.Releases);
+        failed.CaptureFrame()();
+        Assert.Empty(frames);
+
+        if (cleanupFails)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartRecordingAsync());
+            service.StopRecording();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartRecordingAsync());
+            Assert.Single(inputs);
+        }
+        else
+        {
+            await service.StartRecordingAsync();
+            Assert.Equal(1, next.Starts);
+            next.Finish(false);
+            Assert.Equal(1, next.Releases);
+        }
+
+        Assert.Equal(1, failed.Releases);
+    }
+
     private sealed class Input : IWaveIn
     {
         private int stops;
@@ -146,12 +186,18 @@ public sealed class RealtimeCaptureLifecycleTests
         public bool FailStop { get; init; }
         public int FinishOnAttempt { get; init; }
         public TaskCompletionSource RetriesExhausted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Action? OnRelease { get; init; }
+        public MmResult StartResult { get; init; }
         public MmResult CloseResult { get; init; }
         public int Releases { get; private set; }
         public int Starts { get; private set; }
         public TaskCompletionSource Retried { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void StartRecording() => Starts++;
+        public void StartRecording()
+        {
+            Starts++;
+            MmException.Try(StartResult, "waveInPrepareHeader");
+        }
 
         public void StopRecording()
         {
@@ -183,6 +229,7 @@ public sealed class RealtimeCaptureLifecycleTests
         public void Dispose()
         {
             Releases++;
+            OnRelease?.Invoke();
             MmException.Try(CloseResult, "waveInClose");
         }
     }

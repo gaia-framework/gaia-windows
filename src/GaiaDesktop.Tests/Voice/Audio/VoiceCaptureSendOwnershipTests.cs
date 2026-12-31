@@ -28,6 +28,7 @@ public sealed class VoiceCaptureSendOwnershipTests
         public bool CancelSend;
         public bool ThrowOldDispose;
         public bool BlockReport;
+        public Exception? ReceiveTermination { get; set; }
         public readonly TaskCompletionSource ReportEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource ReleaseReport = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationToken ReportToken, CloseToken;
@@ -137,6 +138,8 @@ public sealed class VoiceCaptureSendOwnershipTests
             {
                 case "get_IsOpen":
                     return true;
+                case "ReceiveAsync" when ReceiveTermination is { } termination:
+                    return Task.FromException<RealtimeVoiceSessionMessage>(termination);
                 case "ReceiveAsync" when failReceive:
                     return Task.FromException<RealtimeVoiceSessionMessage>(new IOException("Receive failed"));
                 case "SendTextAsync" when RejectText:
@@ -229,6 +232,9 @@ public sealed class VoiceCaptureSendOwnershipTests
         public void EnableFinalReport() => typeof(LiveCallViewModel).GetField("receivedSequence", Flags)!.SetValue(Live, 1L);
 
         public Task SendAsync() => (Task)PageType.GetMethod(PageType == typeof(VoiceChatViewModel) ? "SendCapturedAudioAsync" : "SendCapturedRealtimeAudioAsync", Flags)!.Invoke(Page, [new byte[1920]])!;
+
+        public Task ReceiveChatAsync(IRealtimeVoiceSession session) =>
+            (Task)PageType.GetMethod("ReceiveRealtimeVoiceLoopAsync", Flags)!.Invoke(Page, [session, Lifetimes.Single().Token])!;
 
         public Task ReceiveAsync(string message)
         {
@@ -494,6 +500,91 @@ public sealed class VoiceCaptureSendOwnershipTests
         Assert.Equal("Ready", page.ConnectionStatus);
         Assert.False(page.HasSetupError);
         Assert.Equal(2, fixture.AudioStarts);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PreviousWorkerFailureDuringRetryCannotOverrideReadyOrStartSupersededCapture(bool beforeReady, bool superseded)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        await fixture.InstallAsync(fixture.LegacySession());
+        var page = (VoiceChatViewModel)fixture.Page;
+        var configured = JsonSerializer.Serialize(new { type = "realtime.configured" });
+        await fixture.ReceiveAsync(configured);
+        var previousFailure = fixture.CaptureFailure;
+        Assert.NotNull(previousFailure);
+
+        // Pause either at the received event or after publishing Ready, before opening the microphone.
+        if (beforeReady)
+            fixture.DelayNextDispatch = true;
+        else
+            page.PropertyChanged += HoldRetry;
+
+        void HoldRetry(object? sender, System.ComponentModel.PropertyChangedEventArgs change)
+        {
+            if (change.PropertyName != nameof(page.ConnectionStatus) || page.ConnectionStatus != "Ready")
+                return;
+
+            page.PropertyChanged -= HoldRetry;
+            fixture.DelayNextDispatch = true;
+        }
+
+        var retry = fixture.ReceiveAsync(configured);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, fixture.AudioStarts);
+        previousFailure(new IOException("old worker"));
+        if (superseded)
+            await fixture.ReceiveAsync(configured);
+
+        fixture.ReleaseDispatcher();
+        await retry.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal("Ready", page.ConnectionStatus);
+        Assert.False(page.HasSetupError);
+        Assert.Equal(2, fixture.AudioStarts);
+        Assert.DoesNotContain(fixture.Diagnostics, value => value.Contains("component=Capture"));
+
+        Assert.NotNull(fixture.CaptureFailure);
+        fixture.CaptureFailure(new IOException("current worker"));
+        Assert.Equal("Microphone unavailable", page.ConnectionStatus);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisposeDuringHangupLeavesCleanupWithTheClosingCall(bool live)
+    {
+        using var fixture = new Fixture(dedicated: true);
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await fixture.InstallAsync(live ? fixture.Session(false) : fixture.LegacySession(closing.Task));
+        if (live)
+        {
+            fixture.EnableFinalReport();
+            fixture.BlockReport = true;
+        }
+
+        var page = (VoiceChatViewModel)fixture.Page;
+        page.ConnectionStatus = "Ready";
+        var lifetime = Assert.Single(fixture.Lifetimes).Token;
+        var end = page.EndSession();
+        if (live)
+            await fixture.ReportEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        else
+            Assert.Equal(1, fixture.OldCloses);
+
+        page.Dispose();
+        Assert.True(lifetime.IsCancellationRequested);
+        fixture.ReleaseReport.TrySetResult();
+        closing.SetResult();
+        await end.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Null(fixture.Current);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.False(page.CanConnect);
     }
 
     [Fact]
@@ -941,6 +1032,70 @@ public sealed class VoiceCaptureSendOwnershipTests
         Assert.Null(fixture.Current);
         Assert.False(fixture.Coordinator.IsActive);
         Assert.Equal(1, fixture.NewDisposes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChatReceiveFailureCannotNotifyOrCloseAReplacementCall(bool replace)
+    {
+        using var fixture = new Fixture(dedicated: false);
+        var session = fixture.Session(false, failReceive: true);
+        await fixture.InstallAsync(session);
+        fixture.DelayNextDispatch = true;
+        var page = (ChatPageViewModel)fixture.Page;
+        var prematureRestart = false;
+        page.PropertyChanged += (_, _) =>
+        {
+            if (ReferenceEquals(session, fixture.Current) && page.CanStartRealtimeCall)
+                prematureRestart = true;
+        };
+        var failing = fixture.ReceiveChatAsync(session);
+        await fixture.DispatcherQueued.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        if (replace)
+        {
+            await fixture.CloseAsync(session).WaitAsync(TimeSpan.FromSeconds(3));
+            await fixture.InstallAsync(fixture.Session(true));
+        }
+
+        fixture.ReleaseDispatcher();
+        await failing.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.Equal(0, fixture.NewCloses);
+        Assert.Equal(0, fixture.NewDisposes);
+        Assert.Equal(replace, fixture.Live.Ready);
+        Assert.Equal(replace ? string.Empty : "Receive failed", fixture.Live.Error);
+        if (replace)
+            Assert.Empty(fixture.Notifications);
+        else
+        {
+            Assert.Equal("Voice call disconnected: Receive failed", Assert.Single(fixture.Notifications));
+            Assert.True(page.CanStartRealtimeCall);
+        }
+
+        Assert.False(prematureRestart);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChatReleasesTheCallWhenTheTransportStopsItsOwnReceive(bool disposed)
+    {
+        using var fixture = new Fixture(dedicated: false);
+        var session = fixture.Session(false);
+        await fixture.InstallAsync(session);
+        fixture.ReceiveTermination = disposed ? new ObjectDisposedException("session") : new OperationCanceledException();
+
+        await fixture.ReceiveChatAsync(session).WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.Null(fixture.Current);
+        Assert.Empty(fixture.Notifications);
+        Assert.Equal(1, fixture.OldCloses);
+        Assert.Equal(1, fixture.OldDisposes);
+        Assert.True(((ChatPageViewModel)fixture.Page).CanStartRealtimeCall);
     }
 
     [Theory]

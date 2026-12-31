@@ -39,9 +39,12 @@ namespace GaiaDesktop.Services.Audio
         private IWaveIn? waveIn;
         private TaskCompletionSource? inputStopping;
         private bool stopRetriesPending;
+        private bool inputCleanupFailed;
         private int inputRequest;
         private Action<Exception>? onCaptureFailure;
-        private WaveOutEvent? waveOut;
+        internal Func<IWavePlayer> CreateOutput { get; init; } = static () => new WaveOutEvent();
+        private IWavePlayer? waveOut;
+        private bool outputCleanupFailed;
         // Input: PCM16(24kHz, mono)
         private readonly WaveFormat inputFormat = new WaveFormat(24000, 16, 1);
         // Intermediate after resample: PCM16(48kHz, mono)
@@ -115,6 +118,9 @@ namespace GaiaDesktop.Services.Audio
                 return;
             }
 
+            if (inputCleanupFailed)
+                throw new InvalidOperationException("The previous microphone input could not be released.");
+
             var input = CreateInput();
             waveIn = input;
             onCaptureFailure = captureFailed;
@@ -129,7 +135,7 @@ namespace GaiaDesktop.Services.Audio
             catch
             {
                 // A failed open has no recording worker to raise RecordingStopped.
-                ReleaseInput(input);
+                ReleaseInput(input, startupFailed: true);
                 throw;
             }
         }
@@ -161,7 +167,7 @@ namespace GaiaDesktop.Services.Audio
                 report?.Invoke(failure);
         }
 
-        private Action<Exception>? ReleaseInput(IWaveIn input)
+        private Action<Exception>? ReleaseInput(IWaveIn input, bool startupFailed = false)
         {
             lock (inputGate)
             {
@@ -177,6 +183,13 @@ namespace GaiaDesktop.Services.Audio
                 try
                 {
                     input.Dispose();
+                }
+                catch (Exception) when (startupFailed)
+                {
+                    // A partially prepared WinMM buffer can also make NAudio fail during disposal.
+                    // Preserve the original start error and avoid opening more handles on this session.
+                    inputCleanupFailed = true;
+                    logger?.Warn("The microphone could not be released after failing to start.");
                 }
                 catch (NAudio.MmException)
                 {
@@ -263,13 +276,19 @@ namespace GaiaDesktop.Services.Audio
             continuousPlayback?.Clear();
             lock (lockObj)
             {
-                waveOut?.Stop();
+                try
+                {
+                    waveOut?.Stop();
+                }
+                catch (NAudio.MmException)
+                {
+                    // A disconnected output can reject waveOutReset. Still release it and finish hangup.
+                    logger?.Warn("The playback device could not be reset.");
+                }
+
                 waveOut?.Dispose();
                 waveOut = null;
-                streamingWaveProvider?.Clear();
-                streamingWaveProvider = null;
-                startedPlayback = false;
-                accumulatedBytes = 0;
+                ClearPlaybackQueue();
             }
         }
 
@@ -303,6 +322,9 @@ namespace GaiaDesktop.Services.Audio
             byte[] floatBytes = Float32ToBytes(float48kHz);
             lock (lockObj)
             {
+                if (outputCleanupFailed)
+                    throw new InvalidOperationException("The previous playback device could not be released.");
+
                 if (streamingWaveProvider == null)
                 {
                     streamingWaveProvider = new StreamingWaveProvider(floatOutputFormat);
@@ -347,10 +369,11 @@ namespace GaiaDesktop.Services.Audio
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (lockObj)
                 {
-                    if (!ReferenceEquals(source, streamingWaveProvider) || waveOut?.PlaybackState != PlaybackState.Playing)
+                    if (!ReferenceEquals(source, streamingWaveProvider) || waveOut is not IWavePosition position ||
+                        waveOut.PlaybackState != PlaybackState.Playing)
                         throw new OperationCanceledException("Playback stopped.", cancellationToken);
 
-                    if (source.PlayedThrough(waveOut.GetPosition()))
+                    if (source.PlayedThrough(position.GetPosition()))
                         return;
                 }
 
@@ -358,11 +381,40 @@ namespace GaiaDesktop.Services.Audio
             }
         }
 
+        private void ClearPlaybackQueue()
+        {
+            streamingWaveProvider?.Clear();
+            streamingWaveProvider = null;
+            startedPlayback = false;
+            accumulatedBytes = 0;
+        }
+
         private void StartPlayback()
         {
-            waveOut = new WaveOutEvent();
-            waveOut.Init(streamingWaveProvider ?? throw new InvalidOperationException("The streaming provider must be initialized before playback starts."));
-            waveOut.Play();
+            var source = streamingWaveProvider ?? throw new InvalidOperationException("The streaming provider must be initialized before playback starts.");
+            var output = CreateOutput();
+            try
+            {
+                output.Init(source);
+                output.Play();
+                waveOut = output;
+            }
+            catch
+            {
+                // Never hand a partially initialized output to hangup or a subsequent call.
+                ClearPlaybackQueue();
+                try
+                {
+                    output.Dispose();
+                }
+                catch (Exception)
+                {
+                    outputCleanupFailed = true;
+                    logger?.Warn("The playback device could not be released after failing to start.");
+                }
+
+                throw;
+            }
         }
 
         private static byte[] ResamplePCM16(byte[] inputPCM, WaveFormat inFormat, WaveFormat outFormat)

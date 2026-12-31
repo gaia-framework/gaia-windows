@@ -682,7 +682,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             (SendMessageCommand as IRelayCommand)?.NotifyCanExecuteChanged();
         }
 
-        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && !HasDiscussionDraft && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
+        // Live can publish Disconnected while its old transport is still being closed.
+        public bool CanStartRealtimeCall => !_isDisposed && !voiceEnding && _realtimeVoiceCts == null &&
+            _realtimeVoiceSession == null && !HasDiscussionDraft && ComposerAvailable && !IsRealtimeCallActive && !IsTyping && !IsRecording;
 
         public bool CanEndRealtimeCall => IsRealtimeCallActive;
 
@@ -1641,7 +1643,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
                     if (message.Kind == RealtimeVoiceSessionMessageKind.Close)
                     {
-                        await CloseRealtimeVoiceSessionAsync("Server closed realtime voice call");
+                        await CloseRealtimeVoiceSessionAsync("Server closed realtime voice call", session);
 
                         return;
                     }
@@ -1652,29 +1654,45 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 // A terminal Live event can end the logical session before a socket Close frame.
                 // Only the owning receive loop may release its audio, timer and call lease.
                 if (ReferenceEquals(session, _realtimeVoiceSession) && !cancellationToken.IsCancellationRequested)
-                    await CloseRealtimeVoiceSessionAsync("Server ended the voice session");
+                    await CloseRealtimeVoiceSessionAsync("Server ended the voice session", session);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
             {
-                // Hanging up cancels the receive loop.
-            }
-            catch (ObjectDisposedException)
-            {
-                // The session can close while a receive is awaiting the socket.
+                // Live can stop its own receive after a device failure, without a page hangup.
+                if (!voiceEnding && !_isDisposed && !cancellationToken.IsCancellationRequested)
+                    await CloseRealtimeVoiceSessionAsync("Realtime transport stopped", session);
             }
             catch (Exception ex)
             {
-                if (!ReferenceEquals(session, _realtimeVoiceSession) || cancellationToken.IsCancellationRequested)
-                    return;
-
-                _loggerService.Error(ex, "Realtime voice receive loop failed.");
-
-                if (session is ILiveVoiceSession)
-                    await _dispatcherService.RunOnUIThreadAsync(() => LiveCall.ReportFailure(ex.Message));
-
-                _inAppNotificationService.Display($"Voice call disconnected: {ex.Message}");
-                await CloseRealtimeVoiceSessionAsync("Realtime receive loop failed");
+                await HandleVoiceReceiveFailureAsync(session, ex, cancellationToken);
             }
+        }
+
+        private async Task HandleVoiceReceiveFailureAsync(IRealtimeVoiceSession session, Exception error, CancellationToken cancellationToken)
+        {
+            bool StillActive() => ReferenceEquals(session, _realtimeVoiceSession)
+                && !cancellationToken.IsCancellationRequested && !voiceEnding && !_isDisposed;
+
+            if (!StillActive())
+                return;
+
+            _loggerService.Error(error, "Realtime voice receive loop failed.");
+
+            if (session is ILiveVoiceSession)
+            {
+                await _dispatcherService.RunOnUIThreadAsync(() =>
+                {
+                    if (StillActive())
+                        LiveCall.ReportFailure(error.Message);
+                });
+            }
+
+            // Another call may have taken over while the dispatcher was busy.
+            if (!StillActive())
+                return;
+
+            _inAppNotificationService.Display($"Voice call disconnected: {error.Message}");
+            await CloseRealtimeVoiceSessionAsync("Realtime receive loop failed", session);
         }
 
         private async Task HandleVoiceFrameAsync(IRealtimeVoiceSession session, RealtimeVoiceSessionMessage message)

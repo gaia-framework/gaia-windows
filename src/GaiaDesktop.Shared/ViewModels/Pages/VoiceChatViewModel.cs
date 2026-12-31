@@ -155,7 +155,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string SetupError
         {
             get => ConnectionStatus == MicrophoneUnavailableStatus
-                ? "Windows could not use the microphone. You can still type. Check your input device and microphone permissions, then reconnect to try again."
+                ? "Windows could not use the microphone. You can still type. Check your input device and permissions, then reconnect. If the issue persists, restart the app."
                 : _setupError;
             private set
             {
@@ -891,10 +891,24 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
         }
 
+        private void CancelCurrentCall()
+        {
+            // CloseAsync owns the lifetime until the socket and audio have finished draining.
+            var lifetime = _cts;
+            try
+            {
+                lifetime?.Cancel();
+            }
+            catch (ObjectDisposedException) when (lifetime?.IsCancellationRequested == true)
+            {
+                // An overlapping hangup has already cancelled and released this call.
+            }
+        }
+
         private void OnLogout(object? sender, LogoutRequestedEvent args)
         {
             Interlocked.Increment(ref _catalogRequest);
-            _cts?.Cancel();
+            CancelCurrentCall();
             _ = CloseAsync("Signed out");
             LiveCall.Begin(null);
             MessageText = "";
@@ -920,9 +934,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 _events.ChatUpdated -= OnChatUpdated;
             }
 
-            var cts = Interlocked.Exchange(ref _cts, null);
-            cts?.Cancel();
-            cts?.Dispose();
+            CancelCurrentCall();
             _ = CloseAsync("Voice session disposed");
             LiveCall.Dispose();
             _audioSession.AudioChunkCaptured -= OnAudioChunkCaptured;
@@ -1148,7 +1160,14 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 return;
 
             var owner = _realtimeSession;
-            await AppendMessageAsync($"{type}\n{data}", ReceivedType, owner);
+            var received = $"{type}\n{data}";
+            if (type == "realtime.configured" && owner != null)
+            {
+                await StartRealtimeMicrophoneAsync(owner, _cts, received);
+                return;
+            }
+
+            await AppendMessageAsync(received, ReceivedType, owner);
             if (_ending || !ReferenceEquals(owner, _realtimeSession))
                 return;
 
@@ -1162,9 +1181,12 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             await DispatchRealtimeEventAsync(type, jsonData, owner);
         }
 
-        private async Task StartRealtimeMicrophoneAsync(IRealtimeVoiceSession owner, CancellationTokenSource? lifetime)
+        private async Task StartRealtimeMicrophoneAsync(IRealtimeVoiceSession owner, CancellationTokenSource? lifetime, string received)
         {
+            // Retire the previous worker's failure callback before yielding to any UI work.
             var attempt = Interlocked.Increment(ref _microphoneAttempt);
+            bool OwnsAttempt() => !_disposed && !_ending && OwnsCapturedCall(owner, lifetime)
+                && lifetime?.IsCancellationRequested != true && attempt == Volatile.Read(ref _microphoneAttempt);
 
             async Task ReportFailureAsync(Exception error)
             {
@@ -1172,7 +1194,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 {
                     await _dispatcherService.RunOnUIThreadAsync(() =>
                     {
-                        if (_disposed || _ending || !OwnsCapturedCall(owner, lifetime) || attempt != Volatile.Read(ref _microphoneAttempt))
+                        if (!OwnsAttempt())
                             return;
 
                         // The connection can still send text and play responses.
@@ -1186,6 +1208,16 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                     _voiceDiagnostics.Report(VoiceFailureComponent.Presentation, dispatchError);
                 }
             }
+
+            await AppendMessageAsync(received, ReceivedType, owner);
+            if (!OwnsAttempt())
+                return;
+
+            ConnectionStatus = ReadyStatus;
+            await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
+            await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
+            if (!OwnsAttempt())
+                return;
 
             try
             {
@@ -1201,13 +1233,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             switch (type)
             {
-                case "realtime.configured":
-                    ConnectionStatus = ReadyStatus;
-                    await UpdatePropertiesAsync(nameof(ConnectionStatus), nameof(CanConnect), nameof(CanDisconnect), nameof(CanSendMessage));
-                    await AppendMessageAsync("Realtime session configured. Starting audio recording.", "info", owner);
-                    if (!_ending && owner != null && ReferenceEquals(owner, _realtimeSession))
-                        await StartRealtimeMicrophoneAsync(owner, _cts);
-                    break;
                 case "session.created":
                     await AppendMessageAsync("Provider session created.", "info");
                     break;
