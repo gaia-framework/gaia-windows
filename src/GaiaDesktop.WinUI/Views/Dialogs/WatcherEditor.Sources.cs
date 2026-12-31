@@ -158,13 +158,9 @@ public sealed partial class WatcherEditor
         SourceHelp.Text = isEvent ? deviceError ?? "" : toolError ?? fn?.Description ?? "";
         SourceHelp.Visibility = SourceHelp.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var schema = fn?.Parameters;
-        JsonObject? values = null;
-        try { values = JsonNode.Parse(Arguments.Text) as JsonObject; }
-        catch (JsonException) { /* Keep the raw draft editable while its JSON is incomplete. */ }
+        var values = ParseArguments();
         if (!isEvent && values is null) Validation.Text = "Enter a JSON object for function arguments.";
-        var simple = schema?.Properties.Count > 0 && schema.Properties.All(p =>
-            p.Value.Type is "string" or "integer" or "number" or BooleanType) && values is not null
-            && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue && p.Value.ToString().Length > 0);
+        var simple = SupportsFields(schema, values);
         Raw.Visibility = simple ? Visibility.Visible : Visibility.Collapsed;
         var fields = simple && !(Raw.IsChecked ?? false);
         Arguments.Visibility = !isEvent && !fields ? Visibility.Visible : Visibility.Collapsed;
@@ -172,6 +168,29 @@ public sealed partial class WatcherEditor
         InsertRequired.Visibility = !isEvent && !fields && schema?.Required.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!fields || schema is null || values is null) return;
 
+        PopulateFields(schema, values);
+    }
+
+    private JsonObject? ParseArguments()
+    {
+        try
+        {
+            return JsonNode.Parse(Arguments.Text) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            // Keep the raw draft editable while its JSON is incomplete.
+            return null;
+        }
+    }
+
+    private static bool SupportsFields(FunctionToolParameters? schema, JsonObject? values) =>
+        schema?.Properties.Count > 0 && schema.Properties.All(p =>
+            p.Value.Type is "string" or "integer" or "number" or BooleanType) && values is not null
+            && values.All(p => schema.Properties.ContainsKey(p.Key) && p.Value is JsonValue && p.Value.ToString().Length > 0);
+
+    private void PopulateFields(FunctionToolParameters schema, JsonObject values)
+    {
         foreach (var (key, field) in schema.Properties)
         {
             var header = key + (schema.Required.Contains(key) ? " (required)" : " (optional)");

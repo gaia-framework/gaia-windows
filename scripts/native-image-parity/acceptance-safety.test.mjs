@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { resolveFrameworkRoot, nativeAuthOutput, winuiRoot } from './acceptance-paths.mjs';
+import { acceptanceModule, resolveFrameworkRoot, nativeAuthOutput, winuiRoot } from './acceptance-paths.mjs';
 import { sanitizeAcceptanceEvidence } from './acceptance-evidence.mjs';
 
 test('an explicitly selected checkout is portable and validated without starting a provider', async () => {
@@ -13,6 +13,17 @@ test('an explicitly selected checkout is portable and validated without starting
     assert.throws(() => resolveFrameworkRoot(root));
     await writeFile(path.join(root, 'package.json'), '{}');
     assert.equal(resolveFrameworkRoot(root), path.resolve(root));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('test helpers use the moved module when the legacy entry is absent', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'gaia-acceptance-module-test-'));
+  try {
+    const resolve = () => acceptanceModule(root, 'auth.mjs', 'packages/test/auth.ts');
+    assert.ok(resolve().pathname.endsWith('/packages/test/auth.ts'));
+    await mkdir(path.join(root, 'scripts'));
+    await writeFile(path.join(root, 'scripts', 'auth.mjs'), 'export {};');
+    assert.ok(resolve().pathname.endsWith('/scripts/auth.mjs'));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

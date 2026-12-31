@@ -73,17 +73,9 @@ namespace GaiaDesktop.Services.Speech
 
             try
             {
-                if (message.Voice?.Kind == "spoken")
+                if (message.Voice is { Kind: "spoken" } voice)
                 {
-                    if (_voiceReplay == null || string.IsNullOrWhiteSpace(message.RealtimeEntryId))
-                    {
-                        _inAppNotificationService.Display("No separate recording is available. Open call recordings.", 5000);
-
-                        return;
-                    }
-
-                    await _voiceReplay.PlayAsync(message.Voice.SessionId, message.RealtimeEntryId, notice => _inAppNotificationService.Display(notice, 5000), () => message.ReadAloudState = MessageReadAloudState.Playing, cancellationSource.Token);
-
+                    await ReplayRecordingAsync(message, voice.SessionId, cancellationSource.Token);
                     return;
                 }
 
@@ -122,6 +114,19 @@ namespace GaiaDesktop.Services.Speech
                     message.ReadAloudState = MessageReadAloudState.Idle;
                 }
             }
+        }
+
+        private Task ReplayRecordingAsync(ChatMessageViewModel message, string sessionId, CancellationToken token)
+        {
+            if (_voiceReplay == null || string.IsNullOrWhiteSpace(message.RealtimeEntryId))
+            {
+                _inAppNotificationService.Display("No separate recording is available. Open call recordings.", 5000);
+                return Task.CompletedTask;
+            }
+
+            return _voiceReplay.PlayAsync(sessionId, message.RealtimeEntryId,
+                notice => _inAppNotificationService.Display(notice, 5000),
+                () => message.ReadAloudState = MessageReadAloudState.Playing, token);
         }
 
         public void Stop(ChatMessageViewModel? message = null)

@@ -288,23 +288,12 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
             {
                 using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(180));
                 _generationCancellation = cancellation;
-                var request = new ImageGenerationRequest
-                {
-                    Prompt = Operation switch
-                    {
-                        UpscaleAction => "Upscale image",
-                        _ when ShowPrompt => Prompt.Trim(),
-                        _ => ""
-                    },
-                    Operation = IsSourceOperation ? Operation : null,
-                    SourceMediaId = IsSourceOperation ? SourceImage?.Id : null,
-                    Model = SelectedModel == ServerDefault ? "" : SelectedModel,
-                    Count = CanSetCount ? (int)Count : null, Size = string.IsNullOrWhiteSpace(Size) ? null : Size.Trim(),
-                    Quality = Quality, Background = Background, OutputFormat = OutputFormat,
-                    OutputCompression = CanCompress ? (int)Compression : null,
-                };
+                var request = BuildImageRequest();
                 if (!double.IsInteger(Count) || !double.IsInteger(Compression))
-                { ErrorMessage = "Image count and compression must be whole numbers."; return; }
+                {
+                    ErrorMessage = "Image count and compression must be whole numbers.";
+                    return;
+                }
                 ErrorMessage = ImageGenerationOptionsPolicy.Validate(request, Capabilities);
                 if (HasError) return;
                 var imageGenerationResponse = await _imageService.GenerateImagesAsync(request, cancellation.Token);
@@ -336,5 +325,22 @@ namespace GaiaDesktop.Shared.ViewModels.Dialogs
                 IsGenerating = false;
             }
         }
+
+        private ImageGenerationRequest BuildImageRequest() =>
+            new()
+            {
+                Prompt = Operation switch
+                {
+                    UpscaleAction => "Upscale image",
+                    _ when ShowPrompt => Prompt.Trim(),
+                    _ => ""
+                },
+                Operation = IsSourceOperation ? Operation : null,
+                SourceMediaId = IsSourceOperation ? SourceImage?.Id : null,
+                Model = SelectedModel == ServerDefault ? "" : SelectedModel,
+                Count = CanSetCount ? (int)Count : null, Size = string.IsNullOrWhiteSpace(Size) ? null : Size.Trim(),
+                Quality = Quality, Background = Background, OutputFormat = OutputFormat,
+                OutputCompression = CanCompress ? (int)Compression : null,
+            };
     }
 }

@@ -87,20 +87,32 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
                 result.Add(group);
             }
 
-            group.Parts.Add(new(id, doc));
-            var old = existing?.FirstOrDefault(g => g.Conversation == conversation &&
-                (g.Message == message || g.Message.Length == 0) && g.Parts.Any(p => p.Invocation == id));
-            if (old == null) continue;
-            var previous = old.Parts.First(p => p.Invocation == id).Document.Nodes;
-            foreach (var node in doc.Nodes)
-            {
-                // Live results can be replaced by the authoritative replay. A free text
-                // input must never become a savable choice because an id was reused.
-                if (old.inputs.TryGetValue(node.Id, out var edit) && previous.Any(prior => SameNode(prior, node)))
-                    group.inputs[node.Id] = edit;
-            }
+            group.AddPart(id, doc, existing);
         }
 
+        ReuseControls(result, existing);
+        return result;
+    }
+
+    private void AddPart(string id, AnswerDocument doc, IReadOnlyList<InteractiveAnswerViewModel>? existing)
+    {
+        Parts.Add(new(id, doc));
+        var old = existing?.FirstOrDefault(g => g.Conversation == Conversation &&
+            (g.Message == Message || g.Message.Length == 0) && g.Parts.Any(p => p.Invocation == id));
+        if (old == null) return;
+        var previous = old.Parts.First(p => p.Invocation == id).Document.Nodes;
+        foreach (var node in doc.Nodes)
+        {
+            // Live results can be replaced by the authoritative replay. A free text
+            // input must never become a savable choice because an id was reused.
+            if (old.inputs.TryGetValue(node.Id, out var edit) && previous.Any(prior => SameNode(prior, node)))
+                inputs[node.Id] = edit;
+        }
+    }
+
+    private static void ReuseControls(List<InteractiveAnswerViewModel> result,
+        IReadOnlyList<InteractiveAnswerViewModel>? existing)
+    {
         // An equivalent replay or a trailing text block must leave focus, the active
         // tab, unsent drafts and any pending state write on the existing controls.
         if (existing != null)
@@ -108,8 +120,6 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
             for (int index = 0; index < Math.Min(existing.Count, result.Count); index++)
                 if (existing[index].SameAnswer(result[index])) result[index] = existing[index];
         }
-
-        return result;
     }
 
     private bool SameAnswer(InteractiveAnswerViewModel next) =>
@@ -158,31 +168,9 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
             foreach (var part in SavedParts)
                 remote[part.Invocation] = await state().GetAsync(Key(part));
 
-            var prior = new Dictionary<string, (AnswerNode Node, string Value)>(StringComparer.Ordinal);
-            if (Previous is { Message.Length: > 0 } previous && remote.Values.Any(row => row.Revision == 0))
-            {
-                foreach (var old in previous.SavedParts)
-                {
-                    var saved = await state().GetAsync(previous.Key(old));
-                    foreach (var node in old.Document.Nodes)
-                        if (AnswerChoices.Decode(node, saved.Values.GetValueOrDefault(node.Id)) is { } value)
-                            prior[node.Id] = (node, value);
-                }
-            }
-
+            var prior = await LoadPriorChoicesAsync(state);
             _ = state();
-            foreach (var part in SavedParts)
-            {
-                var row = remote[part.Invocation];
-                foreach (var node in part.Document.Nodes.Where(n => n.Choice))
-                {
-                    var value = row.Revision == 0 && prior.TryGetValue(node.Id, out var old)
-                        ? AnswerChoices.Carry(old.Node, node, old.Value)
-                        : AnswerChoices.Decode(node, row.Values.GetValueOrDefault(node.Id));
-                    if (value != null) inputs.TryAdd(node.Id, value);
-                }
-            }
-
+            RestoreChoices(prior);
             OnPropertyChanged(nameof(Inputs));
         }
         catch
@@ -193,6 +181,37 @@ public sealed class InteractiveAnswerViewModel : ObservableObject
         }
 
         await FlushAsync();
+    }
+
+    private async Task<Dictionary<string, (AnswerNode Node, string Value)>> LoadPriorChoicesAsync(Func<IAnswerStateClient> state)
+    {
+        var prior = new Dictionary<string, (AnswerNode Node, string Value)>(StringComparer.Ordinal);
+        if (Previous is { Message.Length: > 0 } previous && remote.Values.Any(row => row.Revision == 0))
+        {
+            foreach (var old in previous.SavedParts)
+            {
+                var saved = await state().GetAsync(previous.Key(old));
+                foreach (var node in old.Document.Nodes)
+                    if (AnswerChoices.Decode(node, saved.Values.GetValueOrDefault(node.Id)) is { } value)
+                        prior[node.Id] = (node, value);
+            }
+        }
+        return prior;
+    }
+
+    private void RestoreChoices(Dictionary<string, (AnswerNode Node, string Value)> prior)
+    {
+        foreach (var part in SavedParts)
+        {
+            var row = remote[part.Invocation];
+            foreach (var node in part.Document.Nodes.Where(n => n.Choice))
+            {
+                var value = row.Revision == 0 && prior.TryGetValue(node.Id, out var old)
+                    ? AnswerChoices.Carry(old.Node, node, old.Value)
+                    : AnswerChoices.Decode(node, row.Values.GetValueOrDefault(node.Id));
+                if (value != null) inputs.TryAdd(node.Id, value);
+            }
+        }
     }
 
     public void Change(string id, string value)

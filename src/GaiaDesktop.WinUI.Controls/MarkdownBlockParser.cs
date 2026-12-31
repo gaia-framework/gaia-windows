@@ -128,37 +128,20 @@ internal static class MarkdownBlockParser
     private static void RenderCode(CodeBlock code, List<MarkdownDisplayBlock> blocks,
         MarkdownListLayout? layout, int quoteDepth, CancellationToken cancellationToken)
     {
-        const int linesPerChunk = 64;
         int copyLength = 0;
-        int bodyStart = 0;
+        var firstLine = code.Lines.Count == 0 ? default : code.Lines.Lines[0].Slice;
+        int bodyStart = firstLine.Start;
         string? language = (code as FencedCodeBlock)?.Info;
         string? grammar = code.Lines.Count <= MarkdownCodeTokenizer.MaxLines ? MarkdownCodeTokenizer.GetLanguageId(language) : null;
         List<int>? lineBreakChunks = null;
-        string? contiguousSource = null;
+        string? contiguousSource = firstLine.Text;
         var runs = new MarkdownRunChunks(cancellationToken);
         for (int i = 0; i < code.Lines.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (i > 0 && i % linesPerChunk == 0)
-            {
-                int nextChunk = runs.EndChunk();
-                if (grammar is not null)
-                {
-                    (lineBreakChunks ??= []).Add(nextChunk);
-                }
-            }
-            else if (i > 0)
-            {
-                runs.Append("\n", MarkdownTextStyle.Code);
-            }
+            AppendCodeBreak(i, runs, grammar is not null, ref lineBreakChunks);
 
             ref readonly var line = ref code.Lines.Lines[i];
-            if (i == 0)
-            {
-                contiguousSource = line.Slice.Text;
-                bodyStart = line.Slice.Start;
-            }
-
             // A fence can directly reference its source unless Markdown removed
             // indentation or quote/list prefixes between its logical lines.
             if (contiguousSource is not null &&
@@ -183,8 +166,31 @@ internal static class MarkdownBlockParser
             : CopyCodeBody(code, copyLength, cancellationToken).AsMemory();
         var header = new MarkdownCodeHeader(language, body);
         var syntax = grammar is null || body.IsEmpty ? null : new MarkdownCodeSyntaxDocument(grammar, body);
-        var template = new MarkdownDisplayBlock(MarkdownBlockKind.Code) { QuoteDepth = quoteDepth, ListLayout = layout };
-        var chunks = runs.Finish();
+        AddCodeChunks(blocks, new MarkdownDisplayBlock(MarkdownBlockKind.Code) { QuoteDepth = quoteDepth, ListLayout = layout },
+            runs.Finish(), lineBreakChunks, header, syntax);
+    }
+
+    private static void AppendCodeBreak(int index, MarkdownRunChunks runs, bool highlight, ref List<int>? lineBreakChunks)
+    {
+        const int linesPerChunk = 64;
+        if (index == 0) return;
+        if (index % linesPerChunk != 0)
+        {
+            runs.Append("\n", MarkdownTextStyle.Code);
+            return;
+        }
+
+        int nextChunk = runs.EndChunk();
+        if (highlight)
+        {
+            (lineBreakChunks ??= []).Add(nextChunk);
+        }
+    }
+
+    private static void AddCodeChunks(List<MarkdownDisplayBlock> blocks, MarkdownDisplayBlock template,
+        List<IReadOnlyList<MarkdownTextRun>> chunks, List<int>? lineBreakChunks,
+        MarkdownCodeHeader header, MarkdownCodeSyntaxDocument? syntax)
+    {
         int offset = 0;
         int boundary = 0;
         for (int i = 0; i < chunks.Count; i++)
@@ -199,8 +205,8 @@ internal static class MarkdownBlockParser
 
             var chunk = syntax is null ? template : new MarkdownHighlightedCodeBlock(new MarkdownChunkSyntax(syntax, offset))
             {
-                QuoteDepth = quoteDepth,
-                ListLayout = layout
+                QuoteDepth = template.QuoteDepth,
+                ListLayout = template.ListLayout
             };
             blocks.Add(chunk with
             {

@@ -36,25 +36,30 @@ public partial class ChatPageViewModel
             if (!ReferenceEquals(_clipUpload, source) || _isDisposed) return;
 
             if (progress.Stage == MediaUploadStage.Hashing && progress.ProcessedBytes == 0) currentFile++;
-            var position = fileCount > 1 ? $" {currentFile} of {fileCount}" : "";
-            var action = progress.Stage switch
-            {
-                MediaUploadStage.Hashing => "Checking",
-                MediaUploadStage.Uploading => "Uploading",
-                _ => "Saving",
-            };
-
-            var percent = 100.0 * progress.ProcessedBytes / progress.Size;
-            if (progress.Stage == MediaUploadStage.Finalizing)
-                UpdateUploadStatus($"{action}{position} · {progress.FileName}");
-            else
-                UpdateUploadStatus($"{action}{position} · {percent:0}% · {progress.FileName}", percent);
+            ReportUploadProgress(progress, fileCount, currentFile);
         });
         request.OnUploadsFinished = () => _dispatcherService.RunOnUIThreadAsync(() => EndClipUpload(source));
 
         UpdateUploadStatus(limits?.UploadPartBytes is > 0 ? "Preparing attachments…" : "Uploading video…");
         NotifyClipUploadChanged();
         return source;
+    }
+
+    private void ReportUploadProgress(MediaUploadProgress progress, int fileCount, int currentFile)
+    {
+        var position = fileCount > 1 ? $" {currentFile} of {fileCount}" : "";
+        var action = progress.Stage switch
+        {
+            MediaUploadStage.Hashing => "Checking",
+            MediaUploadStage.Uploading => "Uploading",
+            _ => "Saving",
+        };
+
+        var percent = 100.0 * progress.ProcessedBytes / progress.Size;
+        if (progress.Stage == MediaUploadStage.Finalizing)
+            UpdateUploadStatus($"{action}{position} · {progress.FileName}");
+        else
+            UpdateUploadStatus($"{action}{position} · {percent:0}% · {progress.FileName}", percent);
     }
 
     private void EndClipUpload(CancellationTokenSource? source)

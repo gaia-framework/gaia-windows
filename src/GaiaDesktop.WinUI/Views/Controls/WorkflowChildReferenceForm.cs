@@ -78,21 +78,7 @@ public sealed class WorkflowChildReferenceForm : StackPanel
                 if (request != catalogRequest || token.IsCancellationRequested) return;
                 rows.Insert(0, selected);
             }
-            query = text;
-            cursor = page.NextCursor;
-            choices.Clear();
-            choices.AddRange(rows.DistinctBy(row => row.Id));
-            selecting = true;
-            workflows.ItemsSource = choices.ToArray();
-            workflows.SelectedItem = choices.Find(row => row.Id == selectedId);
-            selecting = false;
-            more.Visibility = cursor is null ? Visibility.Collapsed : Visibility.Visible;
-            if (page.Workflows.Count == 0 && cursor is not null)
-                message.Text = "No matches on these pages. Load more workflows or refine your search.";
-            else if (choices.Count == 0)
-                message.Text = "No published workflows match in this project.";
-            else
-                message.Text = "";
+            DisplayChoices(text, page.NextCursor, rows, page.Workflows.Count == 0);
         }
         catch (OperationCanceledException)
         {
@@ -102,6 +88,25 @@ public sealed class WorkflowChildReferenceForm : StackPanel
         {
             if (request == catalogRequest) message.Text = error.Message;
         }
+    }
+
+    private void DisplayChoices(string text, string? nextCursor, List<WorkflowChoice> rows, bool emptyPage)
+    {
+        query = text;
+        cursor = nextCursor;
+        choices.Clear();
+        choices.AddRange(rows.DistinctBy(row => row.Id));
+        selecting = true;
+        workflows.ItemsSource = choices.ToArray();
+        workflows.SelectedItem = choices.Find(row => row.Id == selectedId);
+        selecting = false;
+        more.Visibility = cursor is null ? Visibility.Collapsed : Visibility.Visible;
+        if (emptyPage && cursor is not null)
+            message.Text = "No matches on these pages. Load more workflows or refine your search.";
+        else if (choices.Count == 0)
+            message.Text = "No published workflows match in this project.";
+        else
+            message.Text = "";
     }
 
     private async Task<WorkflowChoice> CurrentChoiceAsync(string id)

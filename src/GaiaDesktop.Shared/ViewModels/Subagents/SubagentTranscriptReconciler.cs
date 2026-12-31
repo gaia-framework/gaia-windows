@@ -19,6 +19,41 @@ internal sealed class SubagentTranscriptReconciler
     {
         var incoming = detail.Messages.Select(ChatMessageDto.FromChatMessage).ToList();
         var recovery = detail.Recovery;
+        var partialMessageId = MergePartialTranscript(incoming, detail);
+
+        incoming = SubagentChatHistory.WithProgress(incoming, detail);
+        var desired = new List<ChatMessageViewModel>();
+        foreach (var dto in incoming)
+        {
+            var current = messages.FirstOrDefault(message => message is not ToolApprovalMessageViewModel && message.Id == dto.Id);
+            if (current == null)
+            {
+                current = CreateTranscriptRow(dto, factory, configure);
+            }
+            else MergeContent(current.Content, dto.Content,
+                partialMessageId == dto.Id ? recovery?.RunId : null,
+                partialMessageId == dto.Id ? recovery?.LatestSequence : null);
+            if (partialMessageId == dto.Id)
+                TrackPartialTools(current, recovery!);
+            current.SourceRunId = dto.RunId ?? current.SourceRunId;
+            desired.Add(current);
+        }
+        foreach (var card in messages.OfType<ToolApprovalMessageViewModel>()) desired.Add(card);
+        Reconcile(messages, desired);
+    }
+
+    private static ChatMessageViewModel CreateTranscriptRow(ChatMessageDto dto, IChatMessageViewModelFactory factory,
+        Action<IEnumerable<ChatMessageViewModel>>? configure)
+    {
+        foreach (var item in dto.Content.Where(item => item.Type == ToolInvocationType)) item.UsesSeparateApprovalCard = true;
+        var current = factory.CreateViewModelFromDto(dto);
+        configure?.Invoke([current]);
+        return current;
+    }
+
+    private string? MergePartialTranscript(List<ChatMessageDto> incoming, SubagentDetail detail)
+    {
+        var recovery = detail.Recovery;
         string? partialMessageId = null;
         if (recovery?.PartialMessage?.ContentItems is { Count: > 0 } partial)
         {
@@ -37,28 +72,13 @@ internal sealed class SubagentTranscriptReconciler
             }
         }
 
-        incoming = SubagentChatHistory.WithProgress(incoming, detail);
-        var desired = new List<ChatMessageViewModel>();
-        foreach (var dto in incoming)
-        {
-            var current = messages.FirstOrDefault(message => message is not ToolApprovalMessageViewModel && message.Id == dto.Id);
-            if (current == null)
-            {
-                foreach (var item in dto.Content.Where(item => item.Type == ToolInvocationType)) item.UsesSeparateApprovalCard = true;
-                current = factory.CreateViewModelFromDto(dto);
-                configure?.Invoke([current]);
-            }
-            else MergeContent(current.Content, dto.Content,
-                partialMessageId == dto.Id ? recovery?.RunId : null,
-                partialMessageId == dto.Id ? recovery?.LatestSequence : null);
-            if (partialMessageId == dto.Id)
-                foreach (var tool in current.Content.Where(item => item.Type == ToolInvocationType))
-                    _tools.Track(tool, recovery!.RunId, recovery.LatestSequence);
-            current.SourceRunId = dto.RunId ?? current.SourceRunId;
-            desired.Add(current);
-        }
-        foreach (var card in messages.OfType<ToolApprovalMessageViewModel>()) desired.Add(card);
-        Reconcile(messages, desired);
+        return partialMessageId;
+    }
+
+    private void TrackPartialTools(ChatMessageViewModel current, RunRecoveryResponseDto recovery)
+    {
+        foreach (var tool in current.Content.Where(item => item.Type == ToolInvocationType))
+            _tools.Track(tool, recovery.RunId, recovery.LatestSequence);
     }
 
     // The pending recovery snapshot binds these canonical invocation identities to this
@@ -84,40 +104,50 @@ internal sealed class SubagentTranscriptReconciler
         for (var index = 0; index < incoming.Count; index++)
         {
             var update = incoming[index];
-            var key = Identity(update, index);
-            var current = destination.Select((item, position) => (item, position))
-                .FirstOrDefault(candidate => update.Type == ToolInvocationType
-                    ? _tools.Matches(candidate.item, update, runId)
-                    : ((Identity(candidate.item, candidate.position) == key && (!IsMediaType(update.Type) || (candidate.item.Type == update.Type
-                        && CompatibleIdentity(candidate.item.MediaId, update.MediaId))))
-                        || SharesMediaIdentity(candidate.item, update))).item;
-            current ??= UnidentifiedMediaAt(destination, update, index);
+            var current = FindContent(destination, update, index, runId);
             if (current == null) current = update;
             else if (!ReferenceEquals(current, update))
             {
                 if (update.Type == ToolInvocationType) _tools.Merge(current, update, runId, sequence);
                 else
                 {
-                    current.Text = update.Text;
-                    current.ContentItemId = update.ContentItemId ?? current.ContentItemId;
-                    current.MediaId = update.MediaId ?? current.MediaId;
-                    current.FileName = update.FileName ?? current.FileName;
-                    current.MimeType = update.MimeType ?? current.MimeType;
-                    current.FileSize = update.FileSize ?? current.FileSize;
-                    // Keep an unexpired playing media source stable across activity refreshes.
-                    if (string.IsNullOrWhiteSpace(current.Url) || !current.UrlExpiresAt.HasValue || current.UrlExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(30)
-                        || current.Url == update.Url)
-                    {
-                        current.Url = update.Url ?? current.Url;
-                        current.UrlExpiresAt = update.UrlExpiresAt ?? current.UrlExpiresAt;
-                    }
-                    current.IsComplete |= update.IsComplete;
+                    UpdateContent(current, update);
                 }
             }
             if (current.Type == ToolInvocationType) current.UsesSeparateApprovalCard = true;
             if (removeMissing || !desired.Contains(current)) desired.Add(current);
         }
         Reconcile(destination, desired);
+    }
+
+    private MessageContentItem? FindContent(ObservableCollection<MessageContentItem> destination, MessageContentItem update, int index, string? runId)
+    {
+        var key = Identity(update, index);
+        var current = destination.Select((item, position) => (item, position))
+            .FirstOrDefault(candidate => update.Type == ToolInvocationType
+                ? _tools.Matches(candidate.item, update, runId)
+                : ((Identity(candidate.item, candidate.position) == key && (!IsMediaType(update.Type) || (candidate.item.Type == update.Type
+                    && CompatibleIdentity(candidate.item.MediaId, update.MediaId))))
+                    || SharesMediaIdentity(candidate.item, update))).item;
+        return current ?? UnidentifiedMediaAt(destination, update, index);
+    }
+
+    private static void UpdateContent(MessageContentItem current, MessageContentItem update)
+    {
+        current.Text = update.Text;
+        current.ContentItemId = update.ContentItemId ?? current.ContentItemId;
+        current.MediaId = update.MediaId ?? current.MediaId;
+        current.FileName = update.FileName ?? current.FileName;
+        current.MimeType = update.MimeType ?? current.MimeType;
+        current.FileSize = update.FileSize ?? current.FileSize;
+        // Keep an unexpired playing media source stable across activity refreshes.
+        if (string.IsNullOrWhiteSpace(current.Url) || !current.UrlExpiresAt.HasValue || current.UrlExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(30)
+            || current.Url == update.Url)
+        {
+            current.Url = update.Url ?? current.Url;
+            current.UrlExpiresAt = update.UrlExpiresAt ?? current.UrlExpiresAt;
+        }
+        current.IsComplete |= update.IsComplete;
     }
 
     private static string Identity(MessageContentItem item, int index)

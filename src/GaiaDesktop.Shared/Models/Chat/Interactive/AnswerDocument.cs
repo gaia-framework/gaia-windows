@@ -92,52 +92,80 @@ public sealed partial record AnswerDocument(int Version, string Title, AnswerNod
 
         try
         {
-            bool legacy = version == 1;
-            bool revises = value.TryGetProperty("revises", out var previous);
-            string list = legacy ? "sections" : "nodes";
-            if (revises
-                ? legacy || previous.ValueKind != JsonValueKind.String || previous.GetString() != "previous" ||
-                    !Fields(value, "version", "title", "revises", list)
-                : !Fields(value, "version", "title", list)) return null;
-
-            var title = Field(value, "title", 90, true, true);
-            var entries = value.GetProperty(list);
-            if (entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() < 1 ||
-                entries.GetArrayLength() > (legacy ? 4 : 48)) return null;
-
-            var nodes = new List<AnswerNode>();
-            var depth = new Dictionary<string, int>(StringComparer.Ordinal) { [""] = 0 };
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            int count = 0;
-            foreach (var entry in entries.EnumerateArray())
-            {
-                if (legacy ? !Fields(entry, "heading", "kind", "items")
-                    : !Fields(entry, "id", "parent", "kind", LabelKey, ValueKey, "items")) return null;
-                var id = legacy ? $"section{nodes.Count}" : Field(entry, "id", 40);
-                var parent = legacy ? "" : Field(entry, "parent", 40);
-                if (!ValidId(id) || !ids.Add(id) || !depth.TryGetValue(parent, out int level) || level >= 6) return null;
-                var items = entry.GetProperty("items");
-                if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > (legacy ? 8 : 16)) return null;
-                count += items.GetArrayLength();
-                if (count > (legacy ? 24 : 130)) return null;
-                var node = new AnswerNode(id, parent, Field(entry, "kind", 16),
-                    legacy ? Field(entry, "heading", 90, true, true) : Field(entry, LabelKey, 140),
-                    legacy ? "" : Field(entry, ValueKey, 700),
-                    items.EnumerateArray().Select(i => ReadItem(i, legacy)).ToArray());
-
-                if (!(legacy ? ValidSection(node) : ValidNode(node))) return null;
-                if (node.Container) depth[id] = level + 1;
-                nodes.Add(node);
-            }
-
-            int bytes = JsonSerializer.SerializeToUtf8Bytes(value, Wire).Length;
-            var maxBytes = legacy ? 10240 : 24576;
-            return bytes > maxBytes ? null : new(version, title, [.. nodes], revises, bytes);
+            return ReadDocument(value, version);
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or JsonException or ArgumentException)
         {
             return null;
         }
+    }
+
+    private static AnswerDocument? ReadDocument(JsonElement value, int version)
+    {
+        bool legacy = version == 1;
+        bool revises = value.TryGetProperty("revises", out var previous);
+        string list = legacy ? "sections" : "nodes";
+        if (revises
+            ? legacy || previous.ValueKind != JsonValueKind.String || previous.GetString() != "previous" ||
+                !Fields(value, "version", "title", "revises", list)
+            : !Fields(value, "version", "title", list)) return null;
+
+        var title = Field(value, "title", 90, true, true);
+        var entries = value.GetProperty(list);
+        if (entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() < 1 ||
+            entries.GetArrayLength() > (legacy ? 4 : 48)) return null;
+
+        var nodes = ReadNodes(entries, legacy);
+        if (nodes == null) return null;
+
+        int bytes = JsonSerializer.SerializeToUtf8Bytes(value, Wire).Length;
+        var maxBytes = legacy ? 10240 : 24576;
+        return bytes > maxBytes ? null : new(version, title, nodes, revises, bytes);
+    }
+
+    private static AnswerNode[]? ReadNodes(JsonElement entries, bool legacy)
+    {
+        var nodes = new List<AnswerNode>();
+        var depth = new Dictionary<string, int>(StringComparer.Ordinal) { [""] = 0 };
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        int count = 0;
+        foreach (var entry in entries.EnumerateArray())
+        {
+            var identity = ReadIdentity(entry, legacy, nodes.Count);
+            if (identity == null) return null;
+            var (id, parent) = identity.Value;
+            if (!ids.Add(id) || !depth.TryGetValue(parent, out int level) || level >= 6) return null;
+
+            var node = ReadNode(entry, legacy, id, parent, ref count);
+            if (node == null) return null;
+            if (node.Container) depth[id] = level + 1;
+            nodes.Add(node);
+        }
+
+        return [.. nodes];
+    }
+
+    private static (string Id, string Parent)? ReadIdentity(JsonElement entry, bool legacy, int index)
+    {
+        if (legacy ? !Fields(entry, "heading", "kind", "items")
+            : !Fields(entry, "id", "parent", "kind", LabelKey, ValueKey, "items")) return null;
+        var id = legacy ? $"section{index}" : Field(entry, "id", 40);
+        var parent = legacy ? "" : Field(entry, "parent", 40);
+        return ValidId(id) ? (id, parent) : null;
+    }
+
+    private static AnswerNode? ReadNode(JsonElement entry, bool legacy, string id, string parent, ref int count)
+    {
+        var items = entry.GetProperty("items");
+        if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > (legacy ? 8 : 16)) return null;
+        count += items.GetArrayLength();
+        if (count > (legacy ? 24 : 130)) return null;
+        var node = new AnswerNode(id, parent, Field(entry, "kind", 16),
+            legacy ? Field(entry, "heading", 90, true, true) : Field(entry, LabelKey, 140),
+            legacy ? "" : Field(entry, ValueKey, 700),
+            items.EnumerateArray().Select(i => ReadItem(i, legacy)).ToArray());
+        bool valid = legacy ? ValidSection(node) : ValidNode(node);
+        return valid ? node : null;
     }
 
     private static AnswerItem ReadItem(JsonElement i, bool legacy)

@@ -19,6 +19,16 @@ def literal(value):
     return json.dumps(value, ensure_ascii=True)
 
 
+def parameter_type(path, location, param):
+    schema = param["schema"]
+    kind = {"integer": "long", "number": "double", "boolean": "bool", "string": "string"}.get(schema.get("type"))
+    if not kind and schema.get("anyOf") and all(choice.get("type") == "string" for choice in schema["anyOf"]):
+        kind = "string"
+    if not kind or location not in {"query", "header"}:
+        raise ValueError(f"Unsupported parameter {path} {param}")
+    return kind
+
+
 def parameters_for(path, spec, inherited):
     parameters = {(p["in"], p["name"]): p for p in inherited + spec.get("parameters", [])}
     variables = re.findall(r"{([^}]+)}", path)
@@ -31,12 +41,7 @@ def parameters_for(path, spec, inherited):
     for (location, name), param in parameters.items():
         if location == "path":
             continue
-        schema = param["schema"]
-        kind = {"integer": "long", "number": "double", "boolean": "bool", "string": "string"}.get(schema.get("type"))
-        if not kind and schema.get("anyOf") and all(choice.get("type") == "string" for choice in schema["anyOf"]):
-            kind = "string"
-        if not kind or location not in {"query", "header"}:
-            raise ValueError(f"Unsupported parameter {path} {param}")
+        kind = parameter_type(path, location, param)
         arg = argument(name)
         if any(existing == arg for _, existing, _ in args):
             arg = location + identifier(name)
@@ -49,6 +54,25 @@ def parameters_for(path, spec, inherited):
         (fields if location == "query" else headers).append((name, arg, kind, required))
 
     return variables, sorted(args, key=lambda arg: not arg[2]), fields, headers
+
+
+def append_query(lines, fields):
+    lines.append("        var queryParts = new List<string>();")
+    for name, arg, kind, required in fields:
+        value = arg if required or kind == "string" else arg + ".Value"
+        if kind == "bool":
+            value = f'({value} ? "true" : "false")'
+        elif kind != "string":
+            value += ".ToString(CultureInfo.InvariantCulture)"
+        call = f'queryParts.Add({literal(name + "=")} + Uri.EscapeDataString({value}));'
+        lines.append("        " + ("" if required else f"if ({arg} is not null) ") + call)
+
+
+def append_headers(lines, ctor, headers):
+    lines.append("        var request = " + ctor)
+    for name, arg, _, required in headers:
+        lines.append("        " + ("" if required else f"if ({arg} is not null) ") + f"request.Headers.Add({literal(name)}, {arg});")
+    lines.append("        return request;")
 
 
 def operation(path, method, spec, inherited):
@@ -68,23 +92,12 @@ def operation(path, method, spec, inherited):
         if required and (kind in {"string", "HttpContent"}) and name not in [argument(p) for p in variables]:
             lines.append(f"        ArgumentNullException.ThrowIfNull({name});")
     if fields:
-        lines.append("        var queryParts = new List<string>();")
-        for name, arg, kind, required in fields:
-            value = arg if required or kind == "string" else arg + ".Value"
-            if kind == "bool":
-                value = f'({value} ? "true" : "false")'
-            elif kind != "string":
-                value += ".ToString(CultureInfo.InvariantCulture)"
-            call = f'queryParts.Add({literal(name + "=")} + Uri.EscapeDataString({value}));'
-            lines.append("        " + ("" if required else f"if ({arg} is not null) ") + call)
+        append_query(lines, fields)
         expression += ' + (queryParts.Count == 0 ? "" : "?" + string.Join(\'&\', queryParts))'
     content = " { Content = content }" if body else ""
     ctor = f"new HttpRequestMessage(HttpMethod.{method.capitalize()}, {expression}){content};"
     if headers:
-        lines.append("        var request = " + ctor)
-        for name, arg, _, required in headers:
-            lines.append("        " + ("" if required else f"if ({arg} is not null) ") + f"request.Headers.Add({literal(name)}, {arg});")
-        lines.append("        return request;")
+        append_headers(lines, ctor, headers)
     else:
         lines.append("        return " + ctor)
     lines.append("    }")

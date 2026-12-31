@@ -330,6 +330,11 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 }
             }
 
+            await NavigateAsync(notification);
+        }
+
+        private async Task NavigateAsync(NotificationCardViewModel notification)
+        {
             if (notification.IsActivity)
             {
                 if (!IsCurrentActivity(notification))

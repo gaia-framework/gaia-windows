@@ -116,7 +116,7 @@ public sealed partial class ActivityPage
             content.Children.Add(Note("Use this patch to draft a branch change. Review the branch name and approve the change separately."));
 
         if (!await ShowAsync("Review private patch", content, "Save patch…",
-            edit: draft == null ? null : () => reuse = true, secondary: "Use in new plan"))
+            secondary: draft == null ? null : new("Use in new plan", () => reuse = true)))
         {
             if (reuse && draft != null && await vm.ReadPatchAsync(evidence, token) == patch)
                 await ComposeAsync(draft);

@@ -12,28 +12,8 @@ public sealed partial class ActivityViewModel
         if (!CanAct || !ReferenceEquals(reviewed, Briefing) || !reviewed.CanReviewAdvice)
             return null;
 
-        string? assignmentId = null;
-        if (draft != null)
-        {
-            if (routine != null || reviewed.Editor == null)
-                return null;
-
-            Message = ActivityPlanEditor.ValidateLines(draft, Math.Min(16, Capabilities?.MaxSteps ?? 16));
-            if (Message.Length != 0)
-                return null;
-        }
-        else if (routine != null)
-        {
-            if (!reviewed.Routines.Any(row => ReferenceEquals(row.Routine, routine)))
-                return null;
-        }
-        else
-        {
-            if (Selected?.Assignment is not { } item || !reviewed.Destination.Includes(item))
-                return null;
-
-            assignmentId = item.SourceId;
-        }
+        if (!TryGetAdviceSubject(reviewed, draft, routine, out var assignmentId))
+            return null;
 
         ActivityAdviceResult? result = null;
         await RunAsync(async () =>
@@ -47,6 +27,34 @@ public sealed partial class ActivityViewModel
         }, token);
 
         return result;
+    }
+
+    private bool TryGetAdviceSubject(ActivityBriefing reviewed, string? draft, ActivityRoutine? routine, out string? assignmentId)
+    {
+        assignmentId = null;
+        if (draft != null)
+        {
+            if (routine != null || reviewed.Editor == null)
+                return false;
+
+            Message = ActivityPlanEditor.ValidateLines(draft, Math.Min(16, Capabilities?.MaxSteps ?? 16));
+            if (Message.Length != 0)
+                return false;
+        }
+        else if (routine != null)
+        {
+            if (!reviewed.Routines.Any(row => ReferenceEquals(row.Routine, routine)))
+                return false;
+        }
+        else
+        {
+            if (Selected?.Assignment is not { } item || !reviewed.Destination.Includes(item))
+                return false;
+
+            assignmentId = item.SourceId;
+        }
+
+        return true;
     }
 
     public async Task<ActivityRow?> ReviewExampleAsync(ActivityBriefing reviewed, ActivityAdvice advice,

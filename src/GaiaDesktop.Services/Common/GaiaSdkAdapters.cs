@@ -101,10 +101,7 @@ public sealed class GaiaSdkAuthRefreshHandler : IGaiaAuthRefreshHandler, IDispos
             }
             lifetime.Token.ThrowIfCancellationRequested();
 
-            if (response == null || string.IsNullOrWhiteSpace(response.AccessToken))
-                return null;
-
-            return _authorization.CommitRefresh(expected, response) ? response.AccessToken : _authorization.CurrentFor(expected);
+            return CommitRefresh(expected, response);
         }
         catch (GaiaApiException ex) when (ex.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
         {
@@ -127,6 +124,14 @@ public sealed class GaiaSdkAuthRefreshHandler : IGaiaAuthRefreshHandler, IDispos
         {
             _refreshGate.Release();
         }
+    }
+
+    private string? CommitRefresh(AuthorizationState.Snapshot expected, AuthResponseDto? response)
+    {
+        if (response == null || string.IsNullOrWhiteSpace(response.AccessToken))
+            return null;
+
+        return _authorization.CommitRefresh(expected, response) ? response.AccessToken : _authorization.CurrentFor(expected);
     }
 
     public void Dispose()

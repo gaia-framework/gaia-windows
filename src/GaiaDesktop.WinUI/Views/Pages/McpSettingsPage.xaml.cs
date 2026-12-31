@@ -85,6 +85,18 @@ public sealed partial class McpSettingsPage : Page
         Endpoints.Children.Clear();
         var editable = endpoints.Mode == "any-public-https" || endpoints.Mode == "approved-origins" && endpoints.Origins.Count > 0;
         Add.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        RenderAccounts(accounts);
+        if (endpoints.Servers.Count == 0) Endpoints.Children.Add(Description(editable ? "No remote servers connected." : "Personal endpoints are disabled on this deployment."));
+        foreach (var endpoint in endpoints.Servers)
+        {
+            var card = Card(Endpoints, endpoint.Label, endpoint.Url + "\n" + string.Join(", ", endpoint.Tools));
+            if (editable) AddAction(card, "Edit", () => EditAsync(endpoint));
+            AddAction(card, "Remove", () => ConfirmAsync("Remove " + endpoint.Label + "?", ct => _api.IntegrationsDeleteMcpEndpointAsync(endpoint.Id, ct)));
+        }
+    }
+
+    private void RenderAccounts(IntegrationsListPersonalMcpResponse accounts)
+    {
         if (accounts.Servers.Count == 0) Accounts.Children.Add(Description("No account providers configured."));
         foreach (var account in accounts.Servers)
         {
@@ -97,13 +109,6 @@ public sealed partial class McpSettingsPage : Page
                 var result = await _consent.AuthorizeAsync(start.AuthorizationUrl, start.State, async uri => await Launcher.LaunchUriAsync(uri), ct);
                 if (result != null) await _api.IntegrationsCompletePersonalMcpAsync(account.Id, result, ct);
             }, consent: true));
-        }
-        if (endpoints.Servers.Count == 0) Endpoints.Children.Add(Description(editable ? "No remote servers connected." : "Personal endpoints are disabled on this deployment."));
-        foreach (var endpoint in endpoints.Servers)
-        {
-            var card = Card(Endpoints, endpoint.Label, endpoint.Url + "\n" + string.Join(", ", endpoint.Tools));
-            if (editable) AddAction(card, "Edit", () => EditAsync(endpoint));
-            AddAction(card, "Remove", () => ConfirmAsync("Remove " + endpoint.Label + "?", ct => _api.IntegrationsDeleteMcpEndpointAsync(endpoint.Id, ct)));
         }
     }
 

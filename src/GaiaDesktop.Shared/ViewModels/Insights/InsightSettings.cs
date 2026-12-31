@@ -73,22 +73,56 @@ public sealed partial class InsightSettings : ObservableObject
         CanChangeToast = notificationsAvailable || Toast;
         CanChangePush = notificationsAvailable || Push;
         CanChangeVoice = voiceAvailable || Voice;
-        DeliveryNote = (notificationsAvailable, voiceAvailable) switch
-        {
-            (false, false) => "This server has paused alerts, push notifications and voice offers.",
-            (false, true) => "This server has paused alerts and push notifications.",
-            (true, false) => "This server has paused voice offers.",
-            _ => ""
-        };
-        if (DeliveryNote.Length > 0)
-            DeliveryNote += " You can still clear saved permissions.";
+        DeliveryNote = DescribeAvailability(notificationsAvailable, voiceAvailable);
 
         Categories = CategoryNames.Keys.Union(preferences.Categories)
             .Select(key => new InsightOption(key, CategoryNames.GetValueOrDefault(key, key), "", preferences.Categories.Contains(key)))
             .ToList();
 
         var available = sources.DistinctBy(source => source.Id).ToList();
-        Sources = available.Select(source => new InsightOption(source.Id, source.Kind switch
+        Sources = BuildSourceOptions(available, preferences);
+
+        var scopes = available.Where(source => source.Kind is "assistant" or "project").Select(source => source.Id).ToHashSet();
+        SourceOptions = Sources.Where(option => !scopes.Contains(option.Id) && !IsIntegration(option)).ToList();
+        Integrations = Sources.Where(IsIntegration).ToList();
+        Destinations = Sources.Where(option => scopes.Contains(option.Id)).ToList();
+        WatchSelections();
+        Personalize = preferences.Personalize;
+        ReflectOnFeedback = preferences.ReflectOnFeedback == true && CanReflect;
+
+        InitializeDateQuestions(preferences);
+
+        if (Sources.FirstOrDefault(option => option.Id == "recall") is { } recall)
+            recall.PropertyChanged += (_, _) => RefreshSemanticPermission();
+        Investigate = preferences.Investigate;
+        Semantic = CanChangeSemantic && preferences.Semantic == true;
+        if (preferences.Reliability != null)
+            Reliability = new(this, preferences.Reliability, actionsAvailable);
+    }
+
+    private void InitializeDateQuestions(InsightPreferences preferences)
+    {
+        if (HasDateQuestions)
+        {
+            if (Sources.FirstOrDefault(option => option.Id == "learned") is { } learned)
+                learned.PropertyChanged += (_, _) => RefreshDateQuestions();
+            Categories.First(option => option.Id == "commitment").PropertyChanged += (_, _) => RefreshDateQuestions();
+            ClarifyDates = preferences.ClarifyDates == true;
+        }
+    }
+
+    private void WatchSelections()
+    {
+        foreach (var option in Sources.Concat(Categories))
+            option.PropertyChanged += (_, _) => OnPropertyChanged(nameof(SelectionSummary));
+
+        if (HasReflections && Sources.FirstOrDefault(option => option.Id == "identity") is { } identity)
+            identity.PropertyChanged += (_, _) => RefreshReflections();
+    }
+
+    private static List<InsightOption> BuildSourceOptions(List<InsightSource> available, InsightPreferences preferences)
+    {
+        return available.Select(source => new InsightOption(source.Id, source.Kind switch
             {
                 "assistant" => $"Assistant · {source.Label}",
                 "project" => $"Project · {source.Label}",
@@ -101,33 +135,21 @@ public sealed partial class InsightSettings : ObservableObject
             .Concat(preferences.Sources.Except(available.Select(source => source.Id))
                 .Select(id => new InsightOption(id, "Unavailable source", "Clear to remove this permission.", true)))
             .ToList();
+    }
 
-        var scopes = available.Where(source => source.Kind is "assistant" or "project").Select(source => source.Id).ToHashSet();
-        SourceOptions = Sources.Where(option => !scopes.Contains(option.Id) && !IsIntegration(option)).ToList();
-        Integrations = Sources.Where(IsIntegration).ToList();
-        Destinations = Sources.Where(option => scopes.Contains(option.Id)).ToList();
-        foreach (var option in Sources.Concat(Categories))
-            option.PropertyChanged += (_, _) => OnPropertyChanged(nameof(SelectionSummary));
-
-        if (HasReflections && Sources.FirstOrDefault(option => option.Id == "identity") is { } identity)
-            identity.PropertyChanged += (_, _) => RefreshReflections();
-        Personalize = preferences.Personalize;
-        ReflectOnFeedback = preferences.ReflectOnFeedback == true && CanReflect;
-
-        if (HasDateQuestions)
+    private static string DescribeAvailability(bool notificationsAvailable, bool voiceAvailable)
+    {
+        var note = (notificationsAvailable, voiceAvailable) switch
         {
-            if (Sources.FirstOrDefault(option => option.Id == "learned") is { } learned)
-                learned.PropertyChanged += (_, _) => RefreshDateQuestions();
-            Categories.First(option => option.Id == "commitment").PropertyChanged += (_, _) => RefreshDateQuestions();
-            ClarifyDates = preferences.ClarifyDates == true;
-        }
+            (false, false) => "This server has paused alerts, push notifications and voice offers.",
+            (false, true) => "This server has paused alerts and push notifications.",
+            (true, false) => "This server has paused voice offers.",
+            _ => ""
+        };
+        if (note.Length > 0)
+            note += " You can still clear saved permissions.";
 
-        if (Sources.FirstOrDefault(option => option.Id == "recall") is { } recall)
-            recall.PropertyChanged += (_, _) => RefreshSemanticPermission();
-        Investigate = preferences.Investigate;
-        Semantic = CanChangeSemantic && preferences.Semantic == true;
-        if (preferences.Reliability != null)
-            Reliability = new(this, preferences.Reliability, actionsAvailable);
+        return note;
     }
 
     public InsightReliabilityEditor? Reliability { get; }
@@ -333,16 +355,7 @@ public sealed partial class InsightSettings : ObservableObject
 
     public InsightPreferences ToRequest()
     {
-        // A legacy zone must never block pausing checks or withdrawing source permissions.
-        var preserveZone = ZoneEditor.Zone == null && TimeZone == original.TimeZone;
-        if (!preserveZone && ZoneEditor.Zone == null)
-            throw new ArgumentException(ZoneEditor.Error);
-
-        if (!double.IsInteger(DailyLimit) || DailyLimit < 0 || DailyLimit > NotificationCeiling)
-            throw new ArgumentException($"In Delivery, set a whole number from 0 to {NotificationCeiling}. Use zero for no interruptions.");
-
-        if (HasModelLimit && (!double.IsInteger(DailyModelLimit) || DailyModelLimit < 0 || DailyModelLimit > ModelRequestCeiling))
-            throw new ArgumentException($"In Background activity, set a whole number from 0 to {ModelRequestCeiling}.");
+        var preserveZone = ValidateDelivery();
 
         var request = original with
         {
@@ -359,11 +372,10 @@ public sealed partial class InsightSettings : ObservableObject
             QuietStart = Format(QuietStart),
             QuietEnd = Format(QuietEnd),
             DailyLimit = (int)DailyLimit,
-            DailyModelLimit = HasModelLimit && (original.DailyModelLimit.HasValue || (int)DailyModelLimit != ModelRequestCeiling)
-                ? (int)DailyModelLimit : null,
+            DailyModelLimit = RequestedModelLimit(),
             BriefingTime = ScheduleBriefing ? Format(BriefingTime) : null,
             Voice = CanChangeVoice && Voice,
-            ClarifyDates = HasDateQuestions ? Enabled && DateSourcesSelected && ClarifyDates : null,
+            ClarifyDates = RequestedDateQuestions(),
             Personalize = Personalize,
             Model = Model,
             Investigate = Investigate,
@@ -376,6 +388,33 @@ public sealed partial class InsightSettings : ObservableObject
             return request with { FocusUntil = Enabled ? ResolveFocus() : null };
 
         return request;
+    }
+
+    private bool? RequestedDateQuestions()
+    {
+        return HasDateQuestions ? Enabled && DateSourcesSelected && ClarifyDates : null;
+    }
+
+    private int? RequestedModelLimit()
+    {
+        return HasModelLimit && (original.DailyModelLimit.HasValue || (int)DailyModelLimit != ModelRequestCeiling)
+            ? (int)DailyModelLimit : null;
+    }
+
+    private bool ValidateDelivery()
+    {
+        // A legacy zone must never block pausing checks or withdrawing source permissions.
+        var preserveZone = ZoneEditor.Zone == null && TimeZone == original.TimeZone;
+        if (!preserveZone && ZoneEditor.Zone == null)
+            throw new ArgumentException(ZoneEditor.Error);
+
+        if (!double.IsInteger(DailyLimit) || DailyLimit < 0 || DailyLimit > NotificationCeiling)
+            throw new ArgumentException($"In Delivery, set a whole number from 0 to {NotificationCeiling}. Use zero for no interruptions.");
+
+        if (HasModelLimit && (!double.IsInteger(DailyModelLimit) || DailyModelLimit < 0 || DailyModelLimit > ModelRequestCeiling))
+            throw new ArgumentException($"In Background activity, set a whole number from 0 to {ModelRequestCeiling}.");
+
+        return preserveZone;
     }
 
     private static string[] Selected(IEnumerable<InsightOption> options) =>

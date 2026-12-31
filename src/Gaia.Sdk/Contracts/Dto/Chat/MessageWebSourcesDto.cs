@@ -189,21 +189,32 @@ public static class WebSourceIconUrl
         if (IPAddress.IsLoopback(address)) return false;
 
         var bytes = address.GetAddressBytes();
-
-        if (address.AddressFamily == AddressFamily.InterNetwork)
+        return address.AddressFamily switch
         {
-            return bytes[0] is not (0 or 10 or 127) && bytes[0] < 224
-                && !(bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
-                && !(bytes[0] == 169 && bytes[1] == 254)
-                && !(bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-                && !(bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0 || (bytes[1] == 2)))
-                && !(bytes[0] == 198 && (bytes[1] is 18 or 19 || (bytes[1] == 51 && bytes[2] == 100)))
-                && !(bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
-        }
-
-        // Restrict IPv6 to global unicast, excluding transition and documentation ranges.
-        return address.AddressFamily == AddressFamily.InterNetworkV6 && (bytes[0] & 0xe0) == 0x20
-            && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] < 0x20)
-            && !(bytes[0] == 0x20 && bytes[1] == 0x02);
+            AddressFamily.InterNetwork => IsPublicIPv4(bytes),
+            AddressFamily.InterNetworkV6 => IsPublicIPv6(bytes),
+            _ => false
+        };
     }
+
+    private static bool IsPublicIPv4(byte[] bytes)
+    {
+        return bytes[0] switch
+        {
+            0 or 10 or 127 or >= 224 => false,
+            100 => bytes[1] is < 64 or > 127,
+            169 => bytes[1] != 254,
+            172 => bytes[1] is < 16 or > 31,
+            192 => bytes[1] is not (0 or 2 or 168),
+            198 => bytes[1] is not (18 or 19) && !(bytes[1] == 51 && bytes[2] == 100),
+            203 => !(bytes[1] == 0 && bytes[2] == 113),
+            _ => true
+        };
+    }
+
+    // Restrict IPv6 to global unicast, excluding transition and documentation ranges.
+    private static bool IsPublicIPv6(byte[] bytes) =>
+        (bytes[0] & 0xe0) == 0x20
+        && !(bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] < 0x20)
+        && !(bytes[0] == 0x20 && bytes[1] == 0x02);
 }

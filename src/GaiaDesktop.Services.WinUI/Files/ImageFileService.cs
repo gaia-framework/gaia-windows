@@ -27,6 +27,16 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
         public async Task<IEnumerable<string>> ChooseChatFilesAsync(
             string kind, ModelInputLimits? limits, IReadOnlyList<string> existingKinds)
         {
+            var openPicker = CreatePicker(kind);
+            var files = await openPicker.PickMultipleFilesAsync();
+            if (files.Count == 0) return Array.Empty<string>();
+
+            await ValidateSelectionAsync(files, kind, limits, existingKinds);
+            return await CopySelectionAsync(files, kind);
+        }
+
+        private FileOpenPicker CreatePicker(string kind)
+        {
             var openPicker = new FileOpenPicker
             {
                 ViewMode = PickerViewMode.Thumbnail,
@@ -46,11 +56,12 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
             foreach (var extension in extensions)
                 openPicker.FileTypeFilter.Add(extension);
             InitializeWithWindow.Initialize(openPicker, windowHandleService.GetWindowHandle());
+            return openPicker;
+        }
 
-            var files = await openPicker.PickMultipleFilesAsync();
-
-            if (files.Count == 0) return Array.Empty<string>();
-
+        private static async Task ValidateSelectionAsync(IReadOnlyList<StorageFile> files, string kind,
+            ModelInputLimits? limits, IReadOnlyList<string> existingKinds)
+        {
             var kinds = existingKinds.Concat(Enumerable.Repeat(kind, files.Count));
             if (ChatMediaAttachment.CountIssue(limits, kinds) is { } issue)
                 throw new InvalidOperationException(issue);
@@ -75,7 +86,10 @@ namespace GaiaDesktop.Services.WinUI.FileManagement
                 if (ChatMediaAttachment.FileIssue(limits, budget, details) is { } fileIssue)
                     throw new InvalidOperationException(fileIssue);
             }
+        }
 
+        private static async Task<IEnumerable<string>> CopySelectionAsync(IReadOnlyList<StorageFile> files, string kind)
+        {
             var tempFolder = ApplicationData.Current.TemporaryFolder;
             List<string> paths = [];
 

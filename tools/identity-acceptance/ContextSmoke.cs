@@ -210,19 +210,9 @@ internal sealed partial class IdentityPageSmoke
         Require(server == null || server.Reads == 0, "Loading Insights triggered a planning request.");
         Require(vm.Continuity?.Planning != null, "Contextual planning must be enabled.");
 
-        static Button ButtonFor(DependencyObject root, string label) =>
-            Desc<Button>(root).First(button => button.Content as string == label && button.IsLoaded && button.IsEnabled);
-
-        async Task<ContentDialog> Prompt(string title)
-        {
-            await Until(() => OpenDialog(frame)?.Title as string == title);
-            await Task.Delay(350);
-            return OpenDialog(frame)!;
-        }
-
         Trace("Opened Goals & learning with no automatic evaluation.");
-        Invoke(ButtonFor(pane, "What can I get done?"));
-        var next = await Prompt("What can I get done?");
+        Invoke(PlanningButton(pane, "What can I get done?"));
+        var next = await WaitForPlanningPromptAsync(frame, "What can I get done?");
         if (synthetic)
         {
             var focus = (ComboBox)((InsightPlanningForm)next.Content).FindName("FocusGoal");
@@ -232,7 +222,7 @@ internal sealed partial class IdentityPageSmoke
             focus.SelectedIndex = 3;
             await Shot(next, "long-focus.png");
             budget.Text = "not a number";
-            Invoke(ButtonFor(next, "Find a step"));
+            Invoke(PlanningButton(next, "Find a step"));
             await Until(() => ((TextBlock)((InsightPlanningForm)next.Content).FindName("Error")).Visibility == Visibility.Visible);
             Require(server?.Reads == 0, "Invalid text submitted a previous budget.");
             await Shot(next, "invalid-minutes.png");
@@ -244,7 +234,7 @@ internal sealed partial class IdentityPageSmoke
         }
 
         Require(next.DefaultButton == ContentDialogButton.Primary, "The time preview needs a keyboard default.");
-        Invoke(ButtonFor(next, "Find a step"));
+        Invoke(PlanningButton(next, "Find a step"));
         await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasNext ?? false));
         if (synthetic)
             Require(vm.Continuity?.Planning?.Next is { Focus: "Framework release", Title: "Review SDK changes" },
@@ -265,58 +255,7 @@ internal sealed partial class IdentityPageSmoke
             await ChangePlanningScopeAsync(page, vm);
         }
 
-        bool CanExplore(Button button) => button.Content as string == "Explore a change" && button.IsLoaded &&
-            button.IsEnabled && button.DataContext is InsightGoalCard { CanCompare: true } goal &&
-            vm.Continuity is { } panel && panel.Goals.Any(current => ReferenceEquals(current, goal));
-
-        await Until(() => Desc<Button>(pane).Any(CanExplore));
-        var explore = Desc<Button>(pane).First(CanExplore);
-        Require(AutomationProperties.GetName(explore).Contains(((InsightGoalCard)explore.DataContext).Title, StringComparison.Ordinal),
-            "The Explore command needs an accessible goal name.");
-        Invoke(explore);
-        var comparison = await Prompt("Explore a change");
-        Require(comparison.DefaultButton == ContentDialogButton.Primary, "The forecast preview needs a keyboard default.");
-        var form = (InsightPlanningForm)comparison.Content;
-        if (synthetic)
-        {
-            var mode = (ComboBox)form.FindName("Mode");
-            Require(mode.Items.Count == 6, "Expected all six scenario types.");
-            foreach (var name in new[] { "Step", "Other" })
-            {
-                mode.SelectedIndex = name == "Step" ? 4 : 5;
-                var option = (ComboBox)form.FindName(name);
-                await Until(() => option.Visibility == Visibility.Visible && option.ActualHeight > 0);
-                option.SelectedIndex = 0;
-                Require(form.Validate(DateTimeOffset.Now),
-                    $"Invalid {name} selection. {((TextBlock)form.FindName("Error")).Text}");
-                await Shot(comparison, name + "-selection.png");
-            }
-
-            mode.SelectedIndex = 0;
-        }
-
-        var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, vm.Continuity!.PlanningZone ?? TimeZoneInfo.Utc).AddDays(1);
-        // CalendarDatePicker displays device-local dates. The editor converts the day and
-        // time the user sees to the selected planning zone when the user presses Compare.
-        Desc<CalendarDatePicker>(form).First().Date = new DateTimeOffset(tomorrow.Date.AddHours(12));
-        await Until(() => ((InsightPlanningEditor)form.DataContext).StartDate?.Date == tomorrow.Date);
-        await Shot(comparison, "scenario-input.png");
-        Invoke(ButtonFor(comparison, "Compare"));
-        await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasComparison ?? false));
-        Require(vm.Continuity!.Planning!.Comparison is { HasCurrent: true, HasProposed: true },
-            "Both forecasts are expected for this fixture.");
-
-        await RefreshPlanningAsync(page, vm, pane);
-        await Shot(surface, "forecast-wide.png");
-        var right = (StackPanel)pane.FindName("Hypothetical");
-        Require(Grid.GetColumn(right) == 1 && right.ActualWidth > 260, "Wide forecasts should be side by side.");
-        window.AppWindow.Resize(new(425, 975));
-        surface.RequestedTheme = ElementTheme.Light;
-        await Until(() => Grid.GetRow(right) == 1);
-        await Shot(surface, "forecast-narrow.png");
-        Trace("Compared forecasts side by side and stacked in light mode.");
-        Invoke(ButtonFor(pane, "Close preview"));
-        await Until(() => !(vm.Continuity?.Planning?.HasResult ?? true));
+        await VerifyComparisonAsync(frame, window, surface, page, vm, pane, synthetic);
         if (server == null)
         {
             var after = await insights.GetContinuityAsync();
@@ -329,39 +268,13 @@ internal sealed partial class IdentityPageSmoke
             return;
         }
 
-        window.AppWindow.Resize(new(1250, 980));
-        frame.Navigate(typeof(ActivityPage));
-        await Until(() => frame.Content is ActivityPage { IsLoaded: true });
-        var activity = (ActivityPage)frame.Content;
-        var view = (ActivityViewModel)activity.DataContext;
-        await Until(() => !view.Busy && view.SupportsBriefing);
-        ((SelectorBar)activity.FindName("Tabs")).SelectedItem = (SelectorBarItem)activity.FindName("BriefingTab");
-        await Until(() => !view.Busy && ((ScrollViewer)activity.FindName("BriefingPane")).Visibility == Visibility.Visible);
-        await Shot(surface, "briefing.png");
-        await Until(() => Desc<Button>(activity).Any(button => button.Content as string == "Edit draft" && button.IsLoaded && button.IsEnabled));
-        Invoke(ButtonFor(activity, "Edit draft"));
-        var draft = await Prompt("Edit draft");
-        Invoke(ButtonFor(draft, "Review past outcomes"));
-        await Until(() => Desc<Button>(draft).Any(b => b.Content as string == "Add check to draft"));
-        await Shot(draft, "draft-advice.png");
-        var examples = Desc<Expander>(draft).Single(item => item.Header as string == "Supporting outcomes");
-        examples.IsExpanded = true;
-        await Shot(draft, "draft-evidence.png");
-        examples.IsExpanded = false;
-        draft.RequestedTheme = ElementTheme.Dark;
-        await Shot(draft, "draft-advice-dark.png");
-        window.AppWindow.Resize(new(425, 925));
-        await Shot(draft, "draft-advice-narrow.png");
-        window.AppWindow.Resize(new(1250, 980));
-        await Task.Delay(300);
-        Invoke(ButtonFor(draft, "Add check to draft"));
-        await Until(() => Desc<TextBox>(draft).Any(box => box.Text.Contains(ContextServer.Check, StringComparison.Ordinal)));
-        await Shot(draft, "draft-added.png");
-        draft.Hide();
-        await Until(() => OpenDialog(frame) == null);
-        Require(server.Reads == 3 && server.Writes == 0, "Unexpected request count or mutation.");
-        Trace("Added an SDK check to the unsaved draft. No mutation or approval was sent.");
+        await VerifyUnsavedDraftAsync(frame, window, surface, server);
 
+        await VerifyWorkUpdateChoicesAsync(frame, window, surface, server);
+    }
+
+    private async Task VerifyWorkUpdateChoicesAsync(Frame frame, Window window, Grid surface, ContextServer server)
+    {
         var edit = ActivatorUtilities.CreateInstance<EditChatDialogViewModel>(ServiceHost.Services);
         edit.CurrentChat = new() { Id = "fixture", Title = "Movies", Fresh = false, WorkUpdates = "inherit" };
         var settings = new EditChatDialog { XamlRoot = frame.XamlRoot, RequestedTheme = surface.ActualTheme, DataContext = edit };
@@ -402,5 +315,108 @@ internal sealed partial class IdentityPageSmoke
         await creating;
         Require(server.Writes == 0, "Chat previews should never create a conversation.");
         Trace("New chat honored inherited Fresh, explicit memory and explicit Fresh without creating a conversation.");
+    }
+
+    private static Button PlanningButton(DependencyObject root, string label) =>
+        Desc<Button>(root).First(button => button.Content as string == label && button.IsLoaded && button.IsEnabled);
+
+    private static async Task<ContentDialog> WaitForPlanningPromptAsync(Frame frame, string title)
+    {
+        await Until(() => OpenDialog(frame)?.Title as string == title);
+        await Task.Delay(350);
+        return OpenDialog(frame)!;
+    }
+
+    private static async Task VerifyComparisonAsync(Frame frame, Window window, Grid surface, InsightsPage page,
+        InsightsViewModel vm, InsightContinuityView pane, bool synthetic)
+    {
+        bool CanExplore(Button button) => button.Content as string == "Explore a change" && button.IsLoaded &&
+            button.IsEnabled && button.DataContext is InsightGoalCard { CanCompare: true } goal &&
+            vm.Continuity is { } panel && panel.Goals.Any(current => ReferenceEquals(current, goal));
+
+        await Until(() => Desc<Button>(pane).Any(CanExplore));
+        var explore = Desc<Button>(pane).First(CanExplore);
+        Require(AutomationProperties.GetName(explore).Contains(((InsightGoalCard)explore.DataContext).Title, StringComparison.Ordinal),
+            "The Explore command needs an accessible goal name.");
+        Invoke(explore);
+        var comparison = await WaitForPlanningPromptAsync(frame, "Explore a change");
+        Require(comparison.DefaultButton == ContentDialogButton.Primary, "The forecast preview needs a keyboard default.");
+        var form = (InsightPlanningForm)comparison.Content;
+        if (synthetic)
+        {
+            var mode = (ComboBox)form.FindName("Mode");
+            Require(mode.Items.Count == 6, "Expected all six scenario types.");
+            foreach (var name in new[] { "Step", "Other" })
+            {
+                mode.SelectedIndex = name == "Step" ? 4 : 5;
+                var option = (ComboBox)form.FindName(name);
+                await Until(() => option.Visibility == Visibility.Visible && option.ActualHeight > 0);
+                option.SelectedIndex = 0;
+                Require(form.Validate(DateTimeOffset.Now),
+                    $"Invalid {name} selection. {((TextBlock)form.FindName("Error")).Text}");
+                await Shot(comparison, name + "-selection.png");
+            }
+
+            mode.SelectedIndex = 0;
+        }
+
+        var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, vm.Continuity!.PlanningZone ?? TimeZoneInfo.Utc).AddDays(1);
+        // CalendarDatePicker displays device-local dates. The editor converts the day and
+        // time the user sees to the selected planning zone when the user presses Compare.
+        Desc<CalendarDatePicker>(form).First().Date = new DateTimeOffset(tomorrow.Date.AddHours(12));
+        await Until(() => ((InsightPlanningEditor)form.DataContext).StartDate?.Date == tomorrow.Date);
+        await Shot(comparison, "scenario-input.png");
+        Invoke(PlanningButton(comparison, "Compare"));
+        await Until(() => !vm.Busy && (vm.Continuity?.Planning?.HasComparison ?? false));
+        Require(vm.Continuity.Planning!.Comparison is { HasCurrent: true, HasProposed: true },
+            "Both forecasts are expected for this fixture.");
+
+        await RefreshPlanningAsync(page, vm, pane);
+        await Shot(surface, "forecast-wide.png");
+        var right = (StackPanel)pane.FindName("Hypothetical");
+        Require(Grid.GetColumn(right) == 1 && right.ActualWidth > 260, "Wide forecasts should be side by side.");
+        window.AppWindow.Resize(new(425, 975));
+        surface.RequestedTheme = ElementTheme.Light;
+        await Until(() => Grid.GetRow(right) == 1);
+        await Shot(surface, "forecast-narrow.png");
+        Trace("Compared forecasts side by side and stacked in light mode.");
+        Invoke(PlanningButton(pane, "Close preview"));
+        await Until(() => !(vm.Continuity?.Planning?.HasResult ?? true));
+    }
+
+    private static async Task VerifyUnsavedDraftAsync(Frame frame, Window window, Grid surface, ContextServer server)
+    {
+        window.AppWindow.Resize(new(1250, 980));
+        frame.Navigate(typeof(ActivityPage));
+        await Until(() => frame.Content is ActivityPage { IsLoaded: true });
+        var activity = (ActivityPage)frame.Content;
+        var view = (ActivityViewModel)activity.DataContext;
+        await Until(() => !view.Busy && view.SupportsBriefing);
+        ((SelectorBar)activity.FindName("Tabs")).SelectedItem = (SelectorBarItem)activity.FindName("BriefingTab");
+        await Until(() => !view.Busy && ((ScrollViewer)activity.FindName("BriefingPane")).Visibility == Visibility.Visible);
+        await Shot(surface, "briefing.png");
+        await Until(() => Desc<Button>(activity).Any(button => button.Content as string == "Edit draft" && button.IsLoaded && button.IsEnabled));
+        Invoke(PlanningButton(activity, "Edit draft"));
+        var draft = await WaitForPlanningPromptAsync(frame, "Edit draft");
+        Invoke(PlanningButton(draft, "Review past outcomes"));
+        await Until(() => Desc<Button>(draft).Any(b => b.Content as string == "Add check to draft"));
+        await Shot(draft, "draft-advice.png");
+        var examples = Desc<Expander>(draft).Single(item => item.Header as string == "Supporting outcomes");
+        examples.IsExpanded = true;
+        await Shot(draft, "draft-evidence.png");
+        examples.IsExpanded = false;
+        draft.RequestedTheme = ElementTheme.Dark;
+        await Shot(draft, "draft-advice-dark.png");
+        window.AppWindow.Resize(new(425, 925));
+        await Shot(draft, "draft-advice-narrow.png");
+        window.AppWindow.Resize(new(1250, 980));
+        await Task.Delay(300);
+        Invoke(PlanningButton(draft, "Add check to draft"));
+        await Until(() => Desc<TextBox>(draft).Any(box => box.Text.Contains(ContextServer.Check, StringComparison.Ordinal)));
+        await Shot(draft, "draft-added.png");
+        draft.Hide();
+        await Until(() => OpenDialog(frame) == null);
+        Require(server.Reads == 3 && server.Writes == 0, "Unexpected request count or mutation.");
+        Trace("Added an SDK check to the unsaved draft. No mutation or approval was sent.");
     }
 }

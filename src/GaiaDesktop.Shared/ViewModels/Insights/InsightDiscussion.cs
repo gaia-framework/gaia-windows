@@ -109,15 +109,12 @@ public sealed partial class InsightsViewModel
                 return;
             }
 
-            var project = Projects.FirstOrDefault(filter => filter.Id == Scope.ProjectId);
-            var assistant = Assistants.FirstOrDefault(filter => filter.Id == Scope.AssistantId);
-            if (project == null || assistant == null)
+            var destination = DiscussionDestination();
+            if (destination == null)
             {
                 Message = "This destination is unavailable. Choose a permitted view and try again.";
                 return;
             }
-
-            var destination = $"{project.Label} · {assistant.Label}";
             var candidate = new InsightDiscussion(client, endpoint, authorization, assistants, item, Scope);
             if (!await review(destination, InsightDiscussion.Draft(item.Summary)))
                 return;
@@ -139,5 +136,12 @@ public sealed partial class InsightsViewModel
                 target = candidate;
         }, token);
         return target;
+    }
+
+    private string? DiscussionDestination()
+    {
+        var project = Projects.FirstOrDefault(filter => filter.Id == Scope.ProjectId);
+        var assistant = Assistants.FirstOrDefault(filter => filter.Id == Scope.AssistantId);
+        return project == null || assistant == null ? null : $"{project.Label} · {assistant.Label}";
     }
 }

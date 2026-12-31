@@ -367,51 +367,67 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         {
             if (_disposed || revision != _requestRevision || IsOlder(detail.Worker)) return;
             if (detail.Recovery is { } snapshot && snapshot.RunId == _recoveredRunId && snapshot.LatestSequence < _recoveredSequence) return;
-            Update(detail.Worker);
-            _detailInvalidated = false;
-            if (detail.Recovery is { } recovery)
-            {
-                _recoveredRunId = recovery.RunId;
-                _recoveredSequence = recovery.LatestSequence;
-                _recoveredStatus = recovery.Status;
-                _recoveredPendingApprovalId = recovery.PendingApproval is { Status: PendingStatus } approval ? approval.ApprovalRequestId : null;
-                _recoveredStatusDetail = recovery.StatusDetail == "waiting_for_approval" && _recoveredPendingApprovalId == null ? null : recovery.StatusDetail;
-            }
-            Status = detail.Recovery?.StatusDetail ?? detail.Recovery?.Status ?? detail.Worker.State;
-            var assignment = string.Join("\n\n", detail.Messages.FirstOrDefault(message => message.Role == "user")?.Content.Where(item => item.Type == "text").Select(item => item.Text).Where(text => !string.IsNullOrWhiteSpace(text)) ?? []);
-            if (!string.IsNullOrWhiteSpace(assignment)) _fallbackTask = assignment;
-            var partialText = detail.Recovery?.PartialMessage?.ContentItems?.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
-            var savedText = detail.Messages.LastOrDefault(message => message.Role == "assistant")?.Content.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
-            _latestVisibleUpdate = partialText ?? savedText ?? "";
-            if (detail.Recovery?.PendingApproval is { Status: PendingStatus } pending && !IsAcknowledged(detail.Recovery))
-                _latestVisibleUpdate = pending.GatedToolCalls.FirstOrDefault()?.Summary ?? "Waiting for your decision";
-            NotifySummary();
-            var history = detail.Runs.Where(run => run.ConversationId == detail.Worker.ConversationId
-                && (run.SubagentId == null || run.SubagentId == Id)).ToList();
-            var historyIds = history.Where(run => run.ParentRunId == _inspectionParentRunId).Select(run => run.Id).ToHashSet();
-            var scoped = detail;
-            if (_inspectionParentRunId != null)
-            {
-                scoped = detail with
-                {
-                    Runs = history,
-                    Recovery = detail.Recovery != null && historyIds.Contains(detail.Recovery.RunId) ? detail.Recovery : null,
-                };
-            }
-            // Message endpoints alone cannot identify every tool/intermediate message in a task.
-            // Keep the complete worker transcript, and scope assignment history/approval controls separately.
-            _transcript.Apply(Messages, detail, _messageFactory, _configureMessages);
-            ApplyAcknowledgedToolStatus();
-            ReconcileApproval(scoped);
-            SubagentTranscriptReconciler.Reconcile(Runs, history.OrderByDescending(run => run.CreatedTimestamp)
-                .Select(run => SubagentRunHistoryItem.Create(run, detail.Messages, _parentTasks, _inspectionParentRunId)).ToList());
-            _chatRuns = history;
-            RefreshActivityMessages();
-            OnPropertyChanged(nameof(AssignmentHistoryNotice)); OnPropertyChanged(nameof(TaskStatusLabel));
+            UpdateWorkerSummary(detail);
+            ApplyWorkerHistory(detail);
             Error = "";
-            if (detail.Recovery?.PendingApproval is { Status: PendingStatus } && !IsAcknowledged(detail.Recovery)) StopWatch();
-            else if (watch && IsExpanded && detail.Worker.CurrentRunId != null && detail.Recovery != null) StartWatch(detail.Recovery);
+            UpdateWatch(detail, watch);
         });
+    }
+
+    private void ApplyWorkerHistory(SubagentDetail detail)
+    {
+        var history = detail.Runs.Where(run => run.ConversationId == detail.Worker.ConversationId
+            && (run.SubagentId == null || run.SubagentId == Id)).ToList();
+        var historyIds = history.Where(run => run.ParentRunId == _inspectionParentRunId).Select(run => run.Id).ToHashSet();
+        var scoped = detail;
+        if (_inspectionParentRunId != null)
+        {
+            scoped = detail with
+            {
+                Runs = history,
+                Recovery = detail.Recovery != null && historyIds.Contains(detail.Recovery.RunId) ? detail.Recovery : null,
+            };
+        }
+        // Message endpoints alone cannot identify every tool/intermediate message in a task.
+        // Keep the complete worker transcript, and scope assignment history/approval controls separately.
+        _transcript.Apply(Messages, detail, _messageFactory, _configureMessages);
+        ApplyAcknowledgedToolStatus();
+        ReconcileApproval(scoped);
+        SubagentTranscriptReconciler.Reconcile(Runs, history.OrderByDescending(run => run.CreatedTimestamp)
+            .Select(run => SubagentRunHistoryItem.Create(run, detail.Messages, _parentTasks, _inspectionParentRunId)).ToList());
+        _chatRuns = history;
+        RefreshActivityMessages();
+        OnPropertyChanged(nameof(AssignmentHistoryNotice));
+        OnPropertyChanged(nameof(TaskStatusLabel));
+    }
+
+    private void UpdateWatch(SubagentDetail detail, bool watch)
+    {
+        if (detail.Recovery?.PendingApproval is { Status: PendingStatus } && !IsAcknowledged(detail.Recovery)) StopWatch();
+        else if (watch && IsExpanded && detail.Worker.CurrentRunId != null && detail.Recovery != null) StartWatch(detail.Recovery);
+    }
+
+    private void UpdateWorkerSummary(SubagentDetail detail)
+    {
+        Update(detail.Worker);
+        _detailInvalidated = false;
+        if (detail.Recovery is { } recovery)
+        {
+            _recoveredRunId = recovery.RunId;
+            _recoveredSequence = recovery.LatestSequence;
+            _recoveredStatus = recovery.Status;
+            _recoveredPendingApprovalId = recovery.PendingApproval is { Status: PendingStatus } approval ? approval.ApprovalRequestId : null;
+            _recoveredStatusDetail = recovery.StatusDetail == "waiting_for_approval" && _recoveredPendingApprovalId == null ? null : recovery.StatusDetail;
+        }
+        Status = detail.Recovery?.StatusDetail ?? detail.Recovery?.Status ?? detail.Worker.State;
+        var assignment = string.Join("\n\n", detail.Messages.FirstOrDefault(message => message.Role == "user")?.Content.Where(item => item.Type == "text").Select(item => item.Text).Where(text => !string.IsNullOrWhiteSpace(text)) ?? []);
+        if (!string.IsNullOrWhiteSpace(assignment)) _fallbackTask = assignment;
+        var partialText = detail.Recovery?.PartialMessage?.ContentItems?.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
+        var savedText = detail.Messages.LastOrDefault(message => message.Role == "assistant")?.Content.LastOrDefault(item => item.Type is "text" or "intermediate_text")?.Text;
+        _latestVisibleUpdate = partialText ?? savedText ?? "";
+        if (detail.Recovery?.PendingApproval is { Status: PendingStatus } pending && !IsAcknowledged(detail.Recovery))
+            _latestVisibleUpdate = pending.GatedToolCalls.FirstOrDefault()?.Summary ?? "Waiting for your decision";
+        NotifySummary();
     }
 
     private void ReconcileApproval(SubagentDetail detail)

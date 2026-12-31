@@ -139,36 +139,46 @@ public sealed partial class ComputerDesktopDialog : ContentDialog, IDisposable
 
             if (_transfers.TryGetValue(id, out var current))
             {
-                if (type == "cancel") current.Cancel();
-                if (type == "pull") current.Pulls.Writer.TryWrite(true);
-                if (type == "socketMessage" && !current.Messages.Writer.TryWrite(message.GetProperty("data").GetString() ?? ""))
-                    current.Cancel();
+                HandleTransferMessage(current, type, message);
                 return;
             }
             if (type is not ("request" or "openSocket") || _transfers.Count >= 16) return;
 
-            using var transfer = new Transfer();
-            _transfers.Add(id, transfer);
-            try
-            {
-                if (type == "request")
-                    await RelayHttpAsync(id, message, transfer);
-                else
-                    await RelaySocketAsync(id, transfer);
-            }
-            catch (Exception)
-            {
-                Reply(new { id, type = type == "request" ? "error" : "socketClosed", code = transfer.Token.IsCancellationRequested ? 1000 : 1006 });
-            }
-            finally
-            {
-                _transfers.Remove(id);
-            }
+            await StartTransferAsync(id, type, message);
         }
         catch (Exception)
         {
             // Ignore malformed renderer messages without logging their contents.
         }
+    }
+
+    private async Task StartTransferAsync(Guid id, string type, JsonElement message)
+    {
+        using var transfer = new Transfer();
+        _transfers.Add(id, transfer);
+        try
+        {
+            if (type == "request")
+                await RelayHttpAsync(id, message, transfer);
+            else
+                await RelaySocketAsync(id, transfer);
+        }
+        catch (Exception)
+        {
+            Reply(new { id, type = type == "request" ? "error" : "socketClosed", code = transfer.Token.IsCancellationRequested ? 1000 : 1006 });
+        }
+        finally
+        {
+            _transfers.Remove(id);
+        }
+    }
+
+    private static void HandleTransferMessage(Transfer current, string? type, JsonElement message)
+    {
+        if (type == "cancel") current.Cancel();
+        if (type == "pull") current.Pulls.Writer.TryWrite(true);
+        if (type == "socketMessage" && !current.Messages.Writer.TryWrite(message.GetProperty("data").GetString() ?? ""))
+            current.Cancel();
     }
 
     private async Task RelayHttpAsync(Guid id, JsonElement message, Transfer transfer)

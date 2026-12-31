@@ -223,102 +223,146 @@ public sealed class VoiceTaskViewModel : ObservableObject
     {
         var next = await data.GetTaskAsync(RunId, cancellationToken);
 
-        if (next.RunId != RunId || (conversationId != null && next.ConversationId != conversationId) || (snapshot != null && next.ConversationId != snapshot.ConversationId))
-            throw new InvalidDataException("Task response does not belong to this conversation.");
-
-        if (snapshot != null && (next.LatestSequence < snapshot.LatestSequence || (!Active && next.Status is not (CompletedStatus or FailedStatus or CancelledStatus))))
+        if (!ShouldApply(next))
             return;
 
-        var completed = next.Status is CompletedStatus or FailedStatus or CancelledStatus ? await data.GetTaskResultAsync(RunId, cancellationToken) : null;
-
-        if (completed != null && completed.RunId != RunId)
-            throw new InvalidDataException("Task result does not belong to this Run.");
-
-        if (completed?.Message is { ConversationId.Length: > 0 } resultMessage && resultMessage.ConversationId != next.ConversationId)
-            throw new InvalidDataException("Result message does not belong to this conversation.");
-
+        var completed = await ReadResultAsync(next, cancellationToken);
         var approval = JsonSerializer.Serialize(next.PendingApproval);
         var schedules = approval != approvalVersion && MailSchedules != null && next.PendingApproval?.Status == PendingStatus
             ? await MailSchedules.VerifyAsync(next.PendingApproval, cancellationToken) : null;
 
         await dispatcher.RunOnUIThreadAsync(() =>
         {
-            if (cancellationToken.IsCancellationRequested)
-                return;
-
-            var approvalChanged = approval != approvalVersion;
-            if (approvalChanged)
-                (ApproveCommand, RejectCommand) = CreateDecisionCommands();
-
-            snapshot = next;
-            Status = next.Status;
-
-            var answerMarker = data.GetPendingClarification(RunId);
-            var answerFailed = answerMarker != null && next.VoiceContext?.Identity == answerMarker && next.VoiceContext.AnswerFailure is { CommandId.Length: > 0 } failure && failure.CommandId == data.GetPendingClarificationCommandId(RunId);
-
-            if (answerMarker != null && (!NeedsClarification || next.VoiceContext?.Identity != answerMarker || answerFailed))
-                data.ClearClarification(RunId, answerMarker);
-
-            var marker = data.GetPendingApprovalDecision(RunId);
-
-            if (marker != null && (!Active || next.PendingApproval?.Status != PendingStatus || next.PendingApproval.ApprovalRequestId != marker))
-            {
-                data.ClearApprovalDecision(RunId, marker);
-                marker = null;
-            }
-
-            if (completed?.Message != null)
-            {
-                foreach (var tool in completed.Message.Content.Where(item => item.Type == "tool_invocation"))
-                    tool.TerminalTaskStatus = next.Status;
-
-                Result = ChatContentText.CombineText(completed.Message.Content);
-
-                var serialized = JsonSerializer.Serialize(completed.Message);
-
-                if (resultVersion != serialized)
-                {
-                    resultVersion = serialized;
-                    MessageUpdated?.Invoke(completed.Message);
-                }
-            }
-
-            ResultMessageId = completed?.Message?.Id;
-            OnPropertyChanged(nameof(ResultMessageId));
-
-            var items = (completed?.Message?.Content ?? next.PartialMessage?.ContentItems ?? []).Where(item => !(NeedsAttention && item.Type == "tool_invocation" && (item.Status == "requires_approval" || item.PendingApproval != null))).ToList();
-            var version = JsonSerializer.Serialize(items);
-
-            if (version != contentVersion)
-            {
-                contentVersion = version;
-                ReconcileContent(items);
-            }
-
-            foreach (var row in Content)
-                row.RefreshTaskStatus(Status);
-
-            if (approvalChanged)
-            {
-                approvalVersion = approval;
-                ApprovalCalls.Clear();
-
-                foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
-                    ApprovalCalls.Add(new(tool, schedules));
-
-                OnPropertyChanged(nameof(ApproveCommand));
-                OnPropertyChanged(nameof(RejectCommand));
-            }
-
-            var envelopeError = next.PendingApproval is { Status: PendingStatus } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
-            if (AnswerPending)
-                Error = "Waiting for GAIA to confirm your answer. It will not be sent again.";
-            else if (marker != null)
-                Error = "Waiting for GAIA to confirm the previous approval decision. It will not be sent again.";
-            else
-                Error = envelopeError ?? (next.VoiceContext?.AnswerFailure != null ? "GAIA could not interpret the previous answer. Review the question and send a new answer." : next.ErrorMessage ?? "");
-            RefreshCommands();
+            if (!cancellationToken.IsCancellationRequested)
+                ApplySnapshot(next, completed?.Message, approval, schedules);
         });
+    }
+
+    private bool ShouldApply(RunRecoveryResponseDto next)
+    {
+        if (next.RunId != RunId || (conversationId != null && next.ConversationId != conversationId) || (snapshot != null && next.ConversationId != snapshot.ConversationId))
+            throw new InvalidDataException("Task response does not belong to this conversation.");
+
+        return snapshot == null || next.LatestSequence >= snapshot.LatestSequence && (Active || IsTerminal(next.Status));
+    }
+
+    private static bool IsTerminal(string status) => status is CompletedStatus or FailedStatus or CancelledStatus;
+
+    private async Task<RunResultResponseDto?> ReadResultAsync(RunRecoveryResponseDto next, CancellationToken cancellationToken)
+    {
+        if (!IsTerminal(next.Status))
+            return null;
+
+        var completed = await data.GetTaskResultAsync(RunId, cancellationToken);
+        if (completed != null && completed.RunId != RunId)
+            throw new InvalidDataException("Task result does not belong to this Run.");
+
+        if (completed?.Message is { ConversationId.Length: > 0 } resultMessage && resultMessage.ConversationId != next.ConversationId)
+            throw new InvalidDataException("Result message does not belong to this conversation.");
+
+        return completed;
+    }
+
+    private void ApplySnapshot(RunRecoveryResponseDto next, ChatMessageDto? resultMessage, string approval, VerifiedMailSchedules? schedules)
+    {
+        var approvalChanged = approval != approvalVersion;
+        if (approvalChanged)
+            (ApproveCommand, RejectCommand) = CreateDecisionCommands();
+
+        snapshot = next;
+        Status = next.Status;
+
+        ReconcileClarification(next);
+        var marker = ReconcileApprovalDecision(next);
+        PublishResult(next, resultMessage);
+        UpdateContent(next, resultMessage);
+        if (approvalChanged)
+            UpdateApproval(next, approval, schedules);
+
+        UpdateError(next, marker);
+        RefreshCommands();
+    }
+
+    private void ReconcileClarification(RunRecoveryResponseDto next)
+    {
+        var answerMarker = data.GetPendingClarification(RunId);
+        var answerFailed = answerMarker != null && next.VoiceContext?.Identity == answerMarker && next.VoiceContext.AnswerFailure is { CommandId.Length: > 0 } failure && failure.CommandId == data.GetPendingClarificationCommandId(RunId);
+
+        if (answerMarker != null && (!NeedsClarification || next.VoiceContext?.Identity != answerMarker || answerFailed))
+            data.ClearClarification(RunId, answerMarker);
+    }
+
+    private string? ReconcileApprovalDecision(RunRecoveryResponseDto next)
+    {
+        var marker = data.GetPendingApprovalDecision(RunId);
+
+        if (marker != null && (!Active || next.PendingApproval?.Status != PendingStatus || next.PendingApproval.ApprovalRequestId != marker))
+        {
+            data.ClearApprovalDecision(RunId, marker);
+            marker = null;
+        }
+
+        return marker;
+    }
+
+    private void PublishResult(RunRecoveryResponseDto next, ChatMessageDto? resultMessage)
+    {
+        if (resultMessage != null)
+        {
+            foreach (var tool in resultMessage.Content.Where(item => item.Type == "tool_invocation"))
+                tool.TerminalTaskStatus = next.Status;
+
+            Result = ChatContentText.CombineText(resultMessage.Content);
+
+            var serialized = JsonSerializer.Serialize(resultMessage);
+
+            if (resultVersion != serialized)
+            {
+                resultVersion = serialized;
+                MessageUpdated?.Invoke(resultMessage);
+            }
+        }
+
+        ResultMessageId = resultMessage?.Id;
+        OnPropertyChanged(nameof(ResultMessageId));
+    }
+
+    private void UpdateContent(RunRecoveryResponseDto next, ChatMessageDto? resultMessage)
+    {
+        var items = (resultMessage?.Content ?? next.PartialMessage?.ContentItems ?? []).Where(item => !(NeedsAttention && item.Type == "tool_invocation" && (item.Status == "requires_approval" || item.PendingApproval != null))).ToList();
+        var version = JsonSerializer.Serialize(items);
+
+        if (version != contentVersion)
+        {
+            contentVersion = version;
+            ReconcileContent(items);
+        }
+
+        foreach (var row in Content)
+            row.RefreshTaskStatus(Status);
+    }
+
+    private void UpdateApproval(RunRecoveryResponseDto next, string approval, VerifiedMailSchedules? schedules)
+    {
+        approvalVersion = approval;
+        ApprovalCalls.Clear();
+
+        foreach (var tool in (next.PendingApproval?.GatedToolCalls ?? []).Where(tool => tool != null))
+            ApprovalCalls.Add(new(tool, schedules));
+
+        OnPropertyChanged(nameof(ApproveCommand));
+        OnPropertyChanged(nameof(RejectCommand));
+    }
+
+    private void UpdateError(RunRecoveryResponseDto next, string? marker)
+    {
+        var envelopeError = next.PendingApproval is { Status: PendingStatus } pending ? ToolApprovalEnvelopePolicy.Error(pending) : null;
+        if (AnswerPending)
+            Error = "Waiting for GAIA to confirm your answer. It will not be sent again.";
+        else if (marker != null)
+            Error = "Waiting for GAIA to confirm the previous approval decision. It will not be sent again.";
+        else
+            Error = envelopeError ?? (next.VoiceContext?.AnswerFailure != null ? "GAIA could not interpret the previous answer. Review the question and send a new answer." : next.ErrorMessage ?? "");
     }
 
     private void ReconcileContent(List<MessageContentItem> items)
@@ -342,17 +386,7 @@ public sealed class VoiceTaskViewModel : ObservableObject
                 if (oldIndex != index)
                     Content.Move(oldIndex, index);
 
-                if (item.Type == "tool_invocation")
-                    toolInvocations.Merge(existing.Item, item, RunId, null);
-                else
-                {
-                    existing.Item.Text = item.Text;
-                    existing.Item.Url = item.Url;
-                    existing.Item.UrlExpiresAt = item.UrlExpiresAt;
-                    existing.Item.FileName = item.FileName;
-                    existing.Item.MimeType = item.MimeType;
-                    existing.Item.FileSize = item.FileSize;
-                }
+                UpdateItem(existing.Item, item);
             }
         }
 
@@ -360,6 +394,22 @@ public sealed class VoiceTaskViewModel : ObservableObject
             Content.RemoveAt(Content.Count - 1);
         MessageContentSpacing.ApplyLive(Content.Select(row => row.Item));
         foreach (var row in Content) row.RefreshSpacing();
+    }
+
+    private void UpdateItem(MessageContentItem current, MessageContentItem item)
+    {
+        if (item.Type == "tool_invocation")
+        {
+            toolInvocations.Merge(current, item, RunId, null);
+            return;
+        }
+
+        current.Text = item.Text;
+        current.Url = item.Url;
+        current.UrlExpiresAt = item.UrlExpiresAt;
+        current.FileName = item.FileName;
+        current.MimeType = item.MimeType;
+        current.FileSize = item.FileSize;
     }
 
     private static string? ContentKey(MessageContentItem item)

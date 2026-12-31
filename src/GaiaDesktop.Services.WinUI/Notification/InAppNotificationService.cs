@@ -20,8 +20,10 @@ namespace GaiaDesktop.Services.WinUI.Notification
         /// Display a message on-screen to notify the user of something
         /// </summary>
         /// <param name="message">Message to display</param>
-        /// <param name="duration">Duration in milliseconds</param>
-        public void Display(string message, int duration = 5000)
+        public void Display(string message) => Display(message, 5000);
+
+        /// <inheritdoc/>
+        public void Display(string message, int duration = 3000)
         {
             _eventAggregator.PublishNotificationRaised(new NotificationRaisedEvent(message, duration));
         }

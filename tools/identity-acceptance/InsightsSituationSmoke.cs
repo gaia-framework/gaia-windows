@@ -29,52 +29,7 @@ internal sealed partial class IdentityPageSmoke
         var scroll = (ScrollViewer)pane.FindName("Scroll");
         await Shot(surface, "situations.png");
 
-        async Task OpenLinksAsync(bool options)
-        {
-            var target = options ? "Manage links" : "Evidence and suggestions";
-            pane.UpdateLayout();
-            var block = Desc<Expander>(pane).First(e => e.DataContext is InsightSituationCard card &&
-                card.Data.Id == goal && e.Header is string header && header.StartsWith(target, StringComparison.Ordinal));
-            block.IsExpanded = true;
-            block.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.36 });
-            await Until(() => Desc<Button>(block).Any(b => b.DataContext is InsightSituationConnection link &&
-                link.Data.ItemId == item));
-        }
-
-        async Task DecideAsync(string decision, string? expected)
-        {
-            var before = vm.Continuity;
-            var button = Desc<Button>(pane).First(b => b.DataContext is InsightSituationConnection row &&
-                row.Data.ItemId == item && row.Situation.Id == goal && b.Tag as string == decision &&
-                b.Visibility == Visibility.Visible);
-            var versioned = decision == "confirm" && button.DataContext is InsightSituationConnection { CanChoose: true };
-            if (versioned)
-            {
-                var picker = Desc<ComboBox>(pane).First(box => ReferenceEquals(box.DataContext, button.DataContext));
-                picker.SelectedItem = ((InsightSituationConnection)button.DataContext).Relations.Single(choice => choice.Value == "blocks");
-                await Shot(surface, "situation-relationship.png");
-            }
-
-            Invoke(button);
-            if (decision == "exclude")
-            {
-                await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Exclude");
-                await Shot(OpenDialog(frame)!, "exclude.png");
-                Invoke(Desc<Button>(OpenDialog(frame)).First(b => b.Content as string == "Exclude"));
-            }
-
-            await Until(() => !vm.Busy && vm.Continuity != before && OpenDialog(frame) == null);
-            var updated = await client.GetContinuityAsync();
-            var row = updated.Situations!.Single(s => s.Id == goal).Links.Single(link => link.ItemId == item);
-            Require(expected == null ? row.Relationship is "available" or "suggested" : row.Relationship == expected,
-                "Unexpected link state after " + decision);
-            if (versioned)
-                Require(row.Relation == "blocks", "The reviewed relationship was not retained.");
-
-            Trace($"Verified {decision} via Windows and a second SDK read at revision {updated.Revision}.");
-        }
-
-        await OpenLinksAsync(initial.Data.Relationship == "available");
+        await OpenSituationLinksAsync(pane, goal, item, initial.Data.Relationship == "available");
         await Shot(surface, "review-links.png");
         var open = Desc<HyperlinkButton>(pane).First(b => b.DataContext is InsightRelatedItem link && link.Id == item &&
             link.Label == "Open insight");
@@ -85,7 +40,7 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => vm.Selected == null && !vm.Busy);
         Trace("Opened the linked insight within the original scope.");
 
-        await DecideAsync("confirm", "confirmed");
+        await DecideLinkAsync(frame, pane, vm, client, initial, "confirm", "confirmed");
         var history = Desc<Expander>(pane).First(e => e.DataContext is InsightSituationCard card &&
             card.Data.Id == goal && e.Header is string header && header.StartsWith("History", StringComparison.Ordinal));
         history.IsExpanded = true;
@@ -96,12 +51,12 @@ internal sealed partial class IdentityPageSmoke
         history.IsExpanded = false;
         window.AppWindow.Resize(new(478, 900));
         surface.RequestedTheme = ElementTheme.Light;
-        await OpenLinksAsync(false);
+        await OpenSituationLinksAsync(pane, goal, item, false);
         await Shot(surface, "linked-compact.png");
-        await DecideAsync("exclude", "excluded");
-        await OpenLinksAsync(true);
+        await DecideLinkAsync(frame, pane, vm, client, initial, "exclude", "excluded");
+        await OpenSituationLinksAsync(pane, goal, item, true);
         await Shot(surface, "excluded-compact.png");
-        await DecideAsync("restore", null);
+        await DecideLinkAsync(frame, pane, vm, client, initial, "restore", null);
 
         async Task SetLimitAsync(int limit)
         {
@@ -129,6 +84,55 @@ internal sealed partial class IdentityPageSmoke
         Invoke(Desc<Button>(page).First(b => b.Content as string == "Cancel"));
         await Until(() => !vm.Busy && vm.Continuity != null);
         Trace("Learning shortcut opened the correct section and returned to the goal.");
+    }
+
+    private static async Task OpenSituationLinksAsync(InsightContinuityView pane, string goal, string item, bool options)
+    {
+        var target = options ? "Manage links" : "Evidence and suggestions";
+        pane.UpdateLayout();
+        var block = Desc<Expander>(pane).First(e => e.DataContext is InsightSituationCard card &&
+            card.Data.Id == goal && e.Header is string header && header.StartsWith(target, StringComparison.Ordinal));
+        block.IsExpanded = true;
+        block.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.36 });
+        await Until(() => Desc<Button>(block).Any(b => b.DataContext is InsightSituationConnection link &&
+            link.Data.ItemId == item));
+    }
+
+    private static async Task DecideLinkAsync(Frame frame, InsightContinuityView pane, InsightsViewModel vm,
+        InsightsClient client, InsightSituationConnection initial, string decision, string? expected)
+    {
+        var surface = (Grid)frame.Parent;
+        var goal = initial.Situation.Id;
+        var item = initial.Data.ItemId;
+        var before = vm.Continuity;
+        var button = Desc<Button>(pane).First(b => b.DataContext is InsightSituationConnection row &&
+            row.Data.ItemId == item && row.Situation.Id == goal && b.Tag as string == decision &&
+            b.Visibility == Visibility.Visible);
+        var versioned = decision == "confirm" && button.DataContext is InsightSituationConnection { CanChoose: true };
+        if (versioned)
+        {
+            var picker = Desc<ComboBox>(pane).First(box => ReferenceEquals(box.DataContext, button.DataContext));
+            picker.SelectedItem = ((InsightSituationConnection)button.DataContext).Relations.Single(choice => choice.Value == "blocks");
+            await Shot(surface, "situation-relationship.png");
+        }
+
+        Invoke(button);
+        if (decision == "exclude")
+        {
+            await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Exclude");
+            await Shot(OpenDialog(frame)!, "exclude.png");
+            Invoke(Desc<Button>(OpenDialog(frame)).First(b => b.Content as string == "Exclude"));
+        }
+
+        await Until(() => !vm.Busy && vm.Continuity != before && OpenDialog(frame) == null);
+        var updated = await client.GetContinuityAsync();
+        var row = updated.Situations!.Single(s => s.Id == goal).Links.Single(link => link.ItemId == item);
+        Require(expected == null ? row.Relationship is "available" or "suggested" : row.Relationship == expected,
+            "Unexpected link state after " + decision);
+        if (versioned)
+            Require(row.Relation == "blocks", "The reviewed relationship was not retained.");
+
+        Trace($"Verified {decision} via Windows and a second SDK read at revision {updated.Revision}.");
     }
 
     private static async Task VerifyClarificationAsync(Window window, InsightsPage page, InsightsViewModel vm,

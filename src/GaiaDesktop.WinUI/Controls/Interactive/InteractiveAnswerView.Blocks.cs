@@ -134,22 +134,7 @@ public sealed partial class InteractiveAnswerView
         switch (node.Kind)
         {
             case "slider":
-                var range = node.Slider;
-                var slider = new Slider
-                {
-                    Minimum = range[1], Maximum = range[2], StepFrequency = range[3], Value = range[0],
-                    SnapsTo = SliderSnapsTo.StepValues, MinWidth = 100
-                };
-                AutomationProperties.SetName(slider, name);
-                var value = Text("", 18, true);
-                slider.ValueChanged += (_, e) => Edit(node, AnswerChoices.SliderText(Math.Round(e.NewValue, 12)));
-                Watch(node, n =>
-                {
-                    value.Text = n.Value;
-                    if (double.TryParse(n.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) slider.Value = d;
-                });
-                panel.Children.Add(value);
-                panel.Children.Add(slider);
+                AddSlider(panel, node, name);
                 break;
             case "date":
                 var date = new CalendarDatePicker();
@@ -166,89 +151,129 @@ public sealed partial class InteractiveAnswerView
                 panel.Children.Add(input);
                 break;
             case "checkbox":
-                var check = new CheckBox();
-                check.Click += (_, _) => Edit(node, check.IsChecked == true ? "true" : "false");
-                Watch(node, n =>
-                {
-                    var label = n.Label.Length == 0 ? "Check option" : n.Label;
-                    check.Content = Text(label);
-                    AutomationProperties.SetName(check, label);
-                    check.IsChecked = n.Value == "true";
-                });
-                panel.Children.Add(check);
+                AddCheckbox(panel, node);
                 break;
             case "select":
-                var select = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-                AutomationProperties.SetName(select, name);
-                Watch(node, n =>
-                {
-                    select.ItemsSource = n.Items.Select(OptionText).ToList();
-                    select.SelectedIndex = Array.FindIndex(n.Items, i => i.Value == n.Value);
-                });
-                select.SelectionChanged += (_, _) =>
-                {
-                    if (select.SelectedIndex >= 0) Edit(node, node.Items[select.SelectedIndex].Value);
-                };
-                panel.Children.Add(select);
+                AddSelect(panel, node, name);
                 break;
             case "options":
-                var group = Guid.NewGuid().ToString();
-                for (int i = 0; i < node.Items.Length; i++)
-                {
-                    int index = i;
-                    var option = new RadioButton { GroupName = group };
-                    option.Click += (_, _) => Edit(node, node.Items[index].Value);
-                    Watch(node, n =>
-                    {
-                        var item = n.Items[index];
-                        var label = OptionText(item);
-                        option.Content = Text(label);
-                        AutomationProperties.SetName(option, Join(n.Label, label));
-                        option.IsChecked = n.Items[index].Value == n.Value;
-                    });
-                    panel.Children.Add(option);
-                }
+                AddOptions(panel, node);
                 break;
             case "checklist":
-                var progress = Feedback();
-                var completion = new ProgressBar { Maximum = node.Items.Length };
-                AutomationProperties.SetName(completion, Join(name, "Progress"));
-                var clear = Button("Clear checklist", () => Edit(node, new string('0', node.Items.Length)));
-                var buttons = new List<CheckBox>();
-                panel.Children.Add(progress);
-                panel.Children.Add(completion);
-                for (int i = 0; i < node.Items.Length; i++)
-                {
-                    var button = new CheckBox();
-                    button.Click += (_, _) => Edit(node, new string(buttons.Select(c => c.IsChecked == true ? '1' : '0').ToArray()));
-                    buttons.Add(button);
-                    panel.Children.Add(button);
-                }
-
-                refresh.Add(values =>
-                {
-                    var resolved = values.Resolve(node);
-                    var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
-                    var count = bits.Count(c => c == '1');
-                    progress.Text = $"{count} of {buttons.Count} complete";
-                    completion.Value = count;
-                    clear.IsEnabled = count != 0;
-                    for (int i = 0; i < buttons.Count; i++)
-                    {
-                        var item = resolved.Items[i];
-                        var content = Stack(2);
-                        content.Children.Add(Text(item.Label, 14, true));
-                        if (item.Detail.Length > 0) content.Children.Add(Text(item.Detail, 13));
-                        buttons[i].Content = content;
-                        AutomationProperties.SetName(buttons[i], Join(item.Label, item.Detail));
-                        buttons[i].IsChecked = bits.Length > i && bits[i] == '1';
-                    }
-                });
-                panel.Children.Add(clear);
+                AddChecklist(panel, node, name);
                 break;
         }
 
         return panel;
+    }
+
+    private void AddSlider(StackPanel panel, AnswerNode node, string name)
+    {
+        var range = node.Slider;
+        var slider = new Slider
+        {
+            Minimum = range[1], Maximum = range[2], StepFrequency = range[3], Value = range[0],
+            SnapsTo = SliderSnapsTo.StepValues, MinWidth = 100
+        };
+        AutomationProperties.SetName(slider, name);
+        var value = Text("", 18, true);
+        slider.ValueChanged += (_, e) => Edit(node, AnswerChoices.SliderText(Math.Round(e.NewValue, 12)));
+        Watch(node, n =>
+        {
+            value.Text = n.Value;
+            if (double.TryParse(n.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) slider.Value = d;
+        });
+        panel.Children.Add(value);
+        panel.Children.Add(slider);
+    }
+
+    private void AddCheckbox(StackPanel panel, AnswerNode node)
+    {
+        var check = new CheckBox();
+        check.Click += (_, _) => Edit(node, check.IsChecked == true ? "true" : "false");
+        Watch(node, n =>
+        {
+            var label = n.Label.Length == 0 ? "Check option" : n.Label;
+            check.Content = Text(label);
+            AutomationProperties.SetName(check, label);
+            check.IsChecked = n.Value == "true";
+        });
+        panel.Children.Add(check);
+    }
+
+    private void AddSelect(StackPanel panel, AnswerNode node, string name)
+    {
+        var select = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(select, name);
+        Watch(node, n =>
+        {
+            select.ItemsSource = n.Items.Select(OptionText).ToList();
+            select.SelectedIndex = Array.FindIndex(n.Items, i => i.Value == n.Value);
+        });
+        select.SelectionChanged += (_, _) =>
+        {
+            if (select.SelectedIndex >= 0) Edit(node, node.Items[select.SelectedIndex].Value);
+        };
+        panel.Children.Add(select);
+    }
+
+    private void AddOptions(StackPanel panel, AnswerNode node)
+    {
+        var group = Guid.NewGuid().ToString();
+        for (int i = 0; i < node.Items.Length; i++)
+        {
+            int index = i;
+            var option = new RadioButton { GroupName = group };
+            option.Click += (_, _) => Edit(node, node.Items[index].Value);
+            Watch(node, n =>
+            {
+                var item = n.Items[index];
+                var label = OptionText(item);
+                option.Content = Text(label);
+                AutomationProperties.SetName(option, Join(n.Label, label));
+                option.IsChecked = n.Items[index].Value == n.Value;
+            });
+            panel.Children.Add(option);
+        }
+    }
+
+    private void AddChecklist(StackPanel panel, AnswerNode node, string name)
+    {
+        var progress = Feedback();
+        var completion = new ProgressBar { Maximum = node.Items.Length };
+        AutomationProperties.SetName(completion, Join(name, "Progress"));
+        var clear = Button("Clear checklist", () => Edit(node, new string('0', node.Items.Length)));
+        var buttons = new List<CheckBox>();
+        panel.Children.Add(progress);
+        panel.Children.Add(completion);
+        for (int i = 0; i < node.Items.Length; i++)
+        {
+            var button = new CheckBox();
+            button.Click += (_, _) => Edit(node, new string(buttons.Select(c => c.IsChecked == true ? '1' : '0').ToArray()));
+            buttons.Add(button);
+            panel.Children.Add(button);
+        }
+
+        refresh.Add(values =>
+        {
+            var resolved = values.Resolve(node);
+            var bits = Model.Inputs.GetValueOrDefault(node.Id, "");
+            var count = bits.Count(c => c == '1');
+            progress.Text = $"{count} of {buttons.Count} complete";
+            completion.Value = count;
+            clear.IsEnabled = count != 0;
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                var item = resolved.Items[i];
+                var content = Stack(2);
+                content.Children.Add(Text(item.Label, 14, true));
+                if (item.Detail.Length > 0) content.Children.Add(Text(item.Detail, 13));
+                buttons[i].Content = content;
+                AutomationProperties.SetName(buttons[i], Join(item.Label, item.Detail));
+                buttons[i].IsChecked = bits.Length > i && bits[i] == '1';
+            }
+        });
+        panel.Children.Add(clear);
     }
 
     private UIElement Display(AnswerNode node)

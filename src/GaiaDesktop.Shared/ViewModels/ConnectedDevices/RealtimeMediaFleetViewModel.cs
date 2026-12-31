@@ -76,25 +76,9 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
             if (_disposed) return;
             var sessions = capabilities.Enabled ? await _media.ListSessionsAsync(100, _lifetimeToken) : Array.Empty<RealtimeMediaSession>();
             if (_disposed || revision != _revision) return;
-            _capabilities = capabilities;
-            if (!capabilities.Enabled)
-                Status = "Realtime media is disabled for this deployment.";
-            else if (!capabilities.Ready)
-                Status = "Realtime media provider is unavailable. Active streams are reconnecting.";
-            else
-                Status = string.Empty;
+            ApplyCapabilities(capabilities);
             ReconcileSources(devices, sessions);
-            foreach (var row in Sources.ToArray())
-            {
-                if (row.Session == null || !capabilities.Enabled) continue;
-                var sessionId = row.Session.Id;
-                var recordings = _media.ListRecordingsAsync(sessionId, cancellationToken: _lifetimeToken);
-                var analyses = _media.ListAnalysesAsync(sessionId, cancellationToken: _lifetimeToken);
-                await Task.WhenAll(recordings, analyses);
-                if (_disposed || revision != _revision || row.Session?.Id != sessionId) return;
-                row.SetResults(await recordings, await analyses);
-            }
-            if (Error == RefreshFailureMessage) Error = string.Empty;
+            await RefreshResultsAsync(capabilities, revision);
         }
         catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested)
         {
@@ -102,6 +86,32 @@ public sealed class RealtimeMediaFleetViewModel : ObservableObject, IDisposable
         }
         catch { if (!_disposed && string.IsNullOrEmpty(Error)) Error = RefreshFailureMessage; }
         finally { _refreshing = false; }
+    }
+
+    private async Task RefreshResultsAsync(RealtimeMediaCapabilities capabilities, long revision)
+    {
+        foreach (var row in Sources.ToArray())
+        {
+            if (row.Session == null || !capabilities.Enabled) continue;
+            var sessionId = row.Session.Id;
+            var recordings = _media.ListRecordingsAsync(sessionId, cancellationToken: _lifetimeToken);
+            var analyses = _media.ListAnalysesAsync(sessionId, cancellationToken: _lifetimeToken);
+            await Task.WhenAll(recordings, analyses);
+            if (_disposed || revision != _revision || row.Session?.Id != sessionId) return;
+            row.SetResults(await recordings, await analyses);
+        }
+        if (Error == RefreshFailureMessage) Error = string.Empty;
+    }
+
+    private void ApplyCapabilities(RealtimeMediaCapabilities capabilities)
+    {
+        _capabilities = capabilities;
+        if (!capabilities.Enabled)
+            Status = "Realtime media is disabled for this deployment.";
+        else if (!capabilities.Ready)
+            Status = "Realtime media provider is unavailable. Active streams are reconnecting.";
+        else
+            Status = string.Empty;
     }
 
     private void ReconcileSources(IReadOnlyList<ConnectedDevice> devices, IReadOnlyList<RealtimeMediaSession> sessions)

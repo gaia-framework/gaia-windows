@@ -8,30 +8,19 @@ import { readFile, writeFile, mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveFrameworkRoot } from './acceptance-paths.mjs';
+import { fileURLToPath } from 'node:url';
+import { acceptanceModule, resolveFrameworkRoot } from './acceptance-paths.mjs';
 import { sanitizeAcceptanceEvidence } from './acceptance-evidence.mjs';
 
 const framework = resolveFrameworkRoot();
 const requireFramework = createRequire(path.join(framework, 'package.json'));
 const { parse } = requireFramework('dotenv');
-const { createAcceptanceAuthEnvironment } = await import(pathToFileURL(path.join(framework, 'scripts/acceptanceAuthEnvironment.mjs')));
+const { createAcceptanceAuthEnvironment } = await import(acceptanceModule(
+  framework, 'acceptanceAuthEnvironment.mjs', 'packages/backend-core/test/acceptance/approvals/support/acceptanceAuthEnvironment.ts',
+));
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** A disposable database, storage root and user. No normal services/settings are changed. */
-export async function startNativeImageAcceptance() {
-  assert.equal(process.versions.node.split('.')[0], '24', 'Use the canonical backend Node 24 runtime; SQLite native bindings depend on it');
-  const tempRoot = await mkdtemp(path.join(tmpdir(), 'gaia-native-image-'));
-  const listener = createServer();
-  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise(resolve => listener.close(resolve));
-  assert.notEqual(port, 3001);
-  const base = `http://127.0.0.1:${port}`;
-  const template = await readFile(path.join(framework, 'apps/backend/config.yaml'), 'utf8');
-  const credentials = parse(await readFile(path.join(framework, 'apps/backend/.env')));
-  const email = `native-images-${randomUUID()}@example.test`;
-  const password = `Fixture-${randomBytes(24).toString('hex')}!`;
+function acceptanceEnvironment(template) {
   const inherited = {};
   for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) {
     if (process.env[key]) inherited[key] = process.env[key];
@@ -40,9 +29,80 @@ export async function startNativeImageAcceptance() {
     if (match[1].endsWith('_ENABLED')) inherited[match[1]] = 'false';
     if (match[1].endsWith('_API_KEY') && !match[1].endsWith('_ALLOW_API_KEY')) inherited[match[1]] = 'acceptance-unused';
   }
+  // An API key alone would enable partial validation of an otherwise disabled LiveKit connection.
+  delete inherited.VOICE_MEDIA_LIVEKIT_API_KEY;
+  return inherited;
+}
+
+function startupDiagnostic(startup, env) {
+  for (const value of Object.values(env)) {
+    if (typeof value === 'string' && value.length > 8) startup = startup.replaceAll(value, '[REDACTED]');
+  }
+  return startup.replace(/https?:\/\/[^\s"<>]+/g, '[URL]').split('\n').filter(line => /error|fail|exception/i.test(line)).slice(-6).join('\n');
+}
+
+async function waitForBackend(child, base, env, readStartup) {
+  const until = Date.now() + 180_000;
+  while (true) {
+    if (child.exitCode !== null) throw new Error(`Isolated backend exited (${child.exitCode})`);
+    try { if ((await fetch(`${base}/health/ready`, { signal: AbortSignal.timeout(1500) })).ok) break; } catch {}
+    if (Date.now() >= until) {
+      const diagnostic = startupDiagnostic(readStartup(), env);
+      throw new Error(`Isolated backend startup timed out. ${diagnostic}`);
+    }
+    await delay(300);
+  }
+}
+
+async function exchangeNativeCode(base, request) {
+  const verifier = randomBytes(48).toString('base64url');
+  const state = randomBytes(24).toString('base64url');
+  const redirectUri = 'http://127.0.0.1:49152/callback';
+  const authorization = await request('/api/v1/oauth/authorize/complete', {
+    client_id: 'gaia-winui', response_type: 'code', redirect_uri: redirectUri, scope: 'openid', state,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  });
+  const redirect = new URL(authorization.redirectTo);
+  assert.equal(redirect.origin + redirect.pathname, redirectUri);
+  assert.equal(redirect.searchParams.get('state'), state);
+  const response = await fetch(`${base}/api/v1/oauth/token`, { method: 'POST', signal: AbortSignal.timeout(15000),
+    body: new URLSearchParams({ client_id: 'gaia-winui', grant_type: 'authorization_code', redirect_uri: redirectUri,
+      code: redirect.searchParams.get('code'), code_verifier: verifier }) });
+  assert(response.ok, `Disposable OAuth exchange failed (${response.status})`);
+  const result = await response.json();
+  return { accessToken: result.access_token, refreshToken: result.refresh_token,
+    expiresAt: new Date(JSON.parse(Buffer.from(result.access_token.split('.')[1], 'base64url')).exp * 1000).toISOString() };
+}
+
+async function writeReport(name, evidence, upstream) {
+  assert(/^[a-z0-9-]+$/.test(name));
+  const folder = path.join(framework, 'out/native-image-parity');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, `${name}.json`), JSON.stringify({ at: new Date().toISOString(),
+    evidence: sanitizeAcceptanceEvidence(evidence), upstream: sanitizeAcceptanceEvidence(upstream, 'upstream') }, null, 2));
+}
+
+/** A disposable database, storage root and user. No normal services/settings are changed. */
+export async function startNativeImageAcceptance() {
+  assert.equal(process.versions.node.split('.')[0], '24', 'Use the canonical backend Node 24 runtime; SQLite native bindings depend on it');
+  const listener = createServer();
+  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  assert.notEqual(port, 3001);
+  const base = `http://127.0.0.1:${port}`;
+  // Discovery needs a canonical HTTPS origin. All traffic still uses the disposable loopback listener.
+  const origin = 'https://native-images.example.test';
+  const template = await readFile(path.join(framework, 'apps/backend/config.yaml'), 'utf8');
+  const credentials = parse(await readFile(path.join(framework, 'apps/backend/.env')));
+  const tempRoot = await mkdtemp(path.join(tmpdir(), 'gaia-native-image-'));
+  const email = `native-images-${randomUUID()}@example.test`;
+  const password = `Fixture-${randomBytes(24).toString('hex')}!`;
   const env = {
-    ...inherited, ...createAcceptanceAuthEnvironment(base), HOST: '127.0.0.1', PORT: String(port), API_BASE_URL: base,
-    ALLOWED_ORIGINS: base, FRONTEND_BASE_URL: base, FRONTEND_ALLOWED_URLS: base, NODE_ENV: 'development', GAIA_ENV: 'development',
+    ...acceptanceEnvironment(template), ...createAcceptanceAuthEnvironment(base), HOST: '127.0.0.1', PORT: String(port), API_BASE_URL: origin,
+    PUBLIC_API_BASE_URL: `${base}/api/v1`, AUTH_CLIENT_ENABLED_NATIVE_APPS: 'windows', AUTH_CLIENT_WEB_ALLOWED_ORIGIN_PRIMARY: origin,
+    ALLOWED_ORIGINS: origin, FRONTEND_BASE_URL: origin, FRONTEND_ALLOWED_URLS: origin, NODE_ENV: 'development', GAIA_ENV: 'development',
+    TMP: tempRoot, TEMP: tempRoot, TMPDIR: tempRoot,
     GAIA_FRAMEWORK_CONFIG_DIR: tempRoot, GAIA_DEPLOYMENT_MODE: 'standalone', GAIA_PROCESS_ROLE: 'combined',
     DATABASE_TYPE: 'sqlite', SQLITE_FILENAME: path.join(tempRoot, 'gaia.sqlite'), DATABASE_MIGRATIONS_MODE: 'auto',
     REDIS_ENABLED: 'false', QUEUE_PROVIDER: 'memory', DEFAULT_MODEL: 'openai/gpt-6-astra',
@@ -88,7 +148,7 @@ export async function startNativeImageAcceptance() {
     }
     const response = await fetch(`${base}${route}`, {
       method: method ?? (body === undefined ? 'GET' : 'POST'), signal: AbortSignal.timeout(220_000),
-      headers: { accept: 'application/json', origin: base, 'content-type': 'application/json', 'X-GAIA-Client': 'gaia-web',
+      headers: { accept: 'application/json', origin, 'content-type': 'application/json', 'X-GAIA-Client': 'gaia-web',
         cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; '), ...(csrf ? { 'X-GAIA-CSRF': csrf } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -113,17 +173,7 @@ export async function startNativeImageAcceptance() {
     await rm(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 });
   }
   try {
-    const until = Date.now() + 180_000;
-    while (true) {
-      if (child.exitCode !== null) throw new Error(`Isolated backend exited (${child.exitCode})`);
-      try { if ((await fetch(`${base}/health/ready`, { signal: AbortSignal.timeout(1500) })).ok) break; } catch {}
-      if (Date.now() >= until) {
-        for (const value of Object.values(env)) if (typeof value === 'string' && value.length > 8) startup = startup.replaceAll(value, '[REDACTED]');
-        const diagnostic = startup.replace(/https?:\/\/[^\s"<>]+/g, '[URL]').split('\n').filter(line => /error|fail|exception/i.test(line)).slice(-6).join('\n');
-        throw new Error(`Isolated backend startup timed out. ${diagnostic}`);
-      }
-      await delay(300);
-    }
+    await waitForBackend(child, base, env, () => startup);
     listening = true;
     startup = '';
     csrf = (await request('/api/v1/auth/login', { email, password })).csrfToken;
@@ -133,25 +183,7 @@ export async function startNativeImageAcceptance() {
       editing: await request('/api/v1/images/edits/capabilities'), tools: await request('/api/v1/tools'),
     };
     assert(catalogs.editing.enabled, 'Backend image editing is not enabled');
-    async function nativeAuth() {
-      const verifier = randomBytes(48).toString('base64url');
-      const state = randomBytes(24).toString('base64url');
-      const redirectUri = 'http://127.0.0.1:49152/callback';
-      const authorization = await request('/api/v1/oauth/authorize/complete', {
-        client_id: 'gaia-winui', response_type: 'code', redirect_uri: redirectUri, scope: 'openid', state,
-        code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
-      });
-      const redirect = new URL(authorization.redirectTo);
-      assert.equal(redirect.origin + redirect.pathname, redirectUri);
-      assert.equal(redirect.searchParams.get('state'), state);
-      const response = await fetch(`${base}/api/v1/oauth/token`, { method: 'POST', signal: AbortSignal.timeout(15000),
-        body: new URLSearchParams({ client_id: 'gaia-winui', grant_type: 'authorization_code', redirect_uri: redirectUri,
-          code: redirect.searchParams.get('code'), code_verifier: verifier }) });
-      assert(response.ok, `Disposable OAuth exchange failed (${response.status})`);
-      const result = await response.json();
-      return { accessToken: result.access_token, refreshToken: result.refresh_token,
-        expiresAt: new Date(JSON.parse(Buffer.from(result.access_token.split('.')[1], 'base64url')).exp * 1000).toISOString() };
-    }
+    const nativeAuth = () => exchangeNativeCode(base, request);
     return { base, catalogs, upstream, request, nativeAuth, close,
       async openAndroidBridge() {
         assert(!androidBridge, 'Only one disposable Android fixture bridge is permitted');
@@ -167,13 +199,7 @@ export async function startNativeImageAcceptance() {
         await new Promise(resolve => androidBridge.listen(0, '127.0.0.1', resolve));
         return { bridgePort: androidBridge.address().port, backendPort: port };
       },
-      async writeReport(name, evidence) {
-        assert(/^[a-z0-9-]+$/.test(name));
-        const folder = path.join(framework, 'out/native-image-parity');
-        await mkdir(folder, { recursive: true });
-        await writeFile(path.join(folder, `${name}.json`), JSON.stringify({ at: new Date().toISOString(),
-          evidence: sanitizeAcceptanceEvidence(evidence), upstream: sanitizeAcceptanceEvidence(upstream, 'upstream') }, null, 2));
-      },
+      writeReport: (name, evidence) => writeReport(name, evidence, upstream),
     };
   } catch (error) { await close(); throw error; }
 }

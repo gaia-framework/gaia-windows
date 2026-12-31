@@ -357,9 +357,7 @@ public sealed class SavedImageView : UserControl
 
         if (_identity == identity && (_image.Source != null || _loading is { IsCancellationRequested: false }))
         {
-            if (_image.Source != null) _ = UpdateLayerActionAsync();
-            if (_image.Source != null && !Equals(_requestedSelection, Media.EditSelection))
-                await LoadSelectionAsync();
+            await RefreshPreviewActionsAsync();
             return;
         }
 
@@ -369,48 +367,11 @@ public sealed class SavedImageView : UserControl
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         _loading = cancellation;
         _identity = identity;
-        _layers.Visibility = Visibility.Collapsed;
-        _layerDiscovery = null;
-        _decodedType = null;
-        _image.Source = null;
-        _metadata.Text = string.Empty;
-        _actions.Visibility = _metadata.Visibility = ShowActions ? Visibility.Visible : Visibility.Collapsed;
-        _edit.IsEnabled = false;
-        _save.IsEnabled = false;
-        _status.Visibility = Visibility.Collapsed;
-        _preview.Visibility = Visibility.Collapsed;
-        _loadingPlaceholder.Visibility = Visibility.Visible;
-        _progress.IsActive = true;
-        _save.Visibility = Media?.HasSavedImage == true ? Visibility.Visible : Visibility.Collapsed;
-        _edit.Visibility = AllowEdit ? _save.Visibility : Visibility.Collapsed;
+        BeginPreview();
 
         try
         {
-            if (Media?.HasSavedImage != true)
-            {
-                // Legacy URL-only images remain viewable, without pretending to be saved references.
-                if (Media?.ImageDeliveryUri is not { } uri)
-                    throw new InvalidDataException("Missing image address.");
-
-                var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, cancellation.Token);
-                var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                _decodedType = file.MimeType;
-                _image.Source = bitmap;
-                _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
-            }
-            else
-            {
-                var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, cancellation.Token);
-                var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, cancellation.Token);
-                cancellation.Token.ThrowIfCancellationRequested();
-                _image.Source = bitmap;
-                _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
-                _edit.IsEnabled = true;
-                _save.IsEnabled = true;
-                _decodedType = file.MimeType;
-                _ = UpdateLayerActionAsync();
-            }
+            await DecodePreviewAsync(cancellation.Token);
 
             _preview.Visibility = Visibility.Visible;
             await LoadSelectionAsync();
@@ -427,12 +388,70 @@ public sealed class SavedImageView : UserControl
         }
         finally
         {
-            if (ReferenceEquals(_loading, cancellation))
-            {
-                _loading = null;
-                _progress.IsActive = false;
-                _loadingPlaceholder.Visibility = Visibility.Collapsed;
-            }
+            FinishPreviewLoad(cancellation);
+        }
+    }
+
+    private async Task RefreshPreviewActionsAsync()
+    {
+        if (_image.Source != null) _ = UpdateLayerActionAsync();
+        if (_image.Source != null && !Equals(_requestedSelection, Media?.EditSelection))
+            await LoadSelectionAsync();
+    }
+
+    private void FinishPreviewLoad(CancellationTokenSource cancellation)
+    {
+        if (!ReferenceEquals(_loading, cancellation)) return;
+
+        _loading = null;
+        _progress.IsActive = false;
+        _loadingPlaceholder.Visibility = Visibility.Collapsed;
+    }
+
+    private void BeginPreview()
+    {
+        _layers.Visibility = Visibility.Collapsed;
+        _layerDiscovery = null;
+        _decodedType = null;
+        _image.Source = null;
+        _metadata.Text = string.Empty;
+        _actions.Visibility = _metadata.Visibility = ShowActions ? Visibility.Visible : Visibility.Collapsed;
+        _edit.IsEnabled = false;
+        _save.IsEnabled = false;
+        _status.Visibility = Visibility.Collapsed;
+        _preview.Visibility = Visibility.Collapsed;
+        _loadingPlaceholder.Visibility = Visibility.Visible;
+        _progress.IsActive = true;
+        _save.Visibility = Media?.HasSavedImage == true ? Visibility.Visible : Visibility.Collapsed;
+        _edit.Visibility = AllowEdit ? _save.Visibility : Visibility.Collapsed;
+    }
+
+    private async Task DecodePreviewAsync(CancellationToken token)
+    {
+        if (Media?.HasSavedImage != true)
+        {
+            // Legacy URL-only images remain viewable, without pretending to be saved references.
+            if (Media?.ImageDeliveryUri is not { } uri)
+                throw new InvalidDataException("Missing image address.");
+
+            var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadLegacyAsync(uri, token);
+            var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, token);
+            token.ThrowIfCancellationRequested();
+            _decodedType = file.MimeType;
+            _image.Source = bitmap;
+            _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
+        }
+        else
+        {
+            var file = await App.Current.ServiceHost.Services.GetRequiredService<IMediaImageService>().ReadAsync(Media.MediaId!, token);
+            var bitmap = await MediaPreviewBitmap.DecodeAsync(file.Bytes, token);
+            token.ThrowIfCancellationRequested();
+            _image.Source = bitmap;
+            _metadata.Text = $"{file.MimeType} · {file.Bytes.Length / 1024d:0.#} KB";
+            _edit.IsEnabled = true;
+            _save.IsEnabled = true;
+            _decodedType = file.MimeType;
+            _ = UpdateLayerActionAsync();
         }
     }
 

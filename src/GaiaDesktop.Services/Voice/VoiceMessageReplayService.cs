@@ -34,34 +34,9 @@ public sealed class VoiceMessageReplayService(IVoiceClient voice, IAudioMediaPla
             using var preparation = CancellationTokenSource.CreateLinkedTokenSource(playback.Token);
             preparation.CancelAfter(TimeSpan.FromSeconds(30));
 
-            var revision = -1;
-            VoiceEntryReplayDto clip;
-
-            while (true)
-            {
-                clip = await voice.GetEntryReplayAsync(sessionId, entryId, preparation.Token);
-
-                if (clip.SessionId != sessionId || clip.EntryId != entryId)
-                    throw new InvalidDataException("Recording does not belong to this message.");
-
-                if (clip.Scope == "session")
-                {
-                    notice("No separate recording is available for this message. Open call recordings to listen to the call.");
-
-                    return;
-                }
-
-                if (clip.Scope != "message" || clip.Revision < 0 || clip.Revision < revision)
-                    throw new InvalidDataException("Recording revision changed unexpectedly.");
-
-                revision = clip.Revision;
-
-                if (clip.Status != "preparing")
-                    break;
-
-                notice("Preparing message audio…");
-                await calls.WaitForClipUpdateAsync(sessionId, entryId, preparation.Token);
-            }
+            var clip = await WaitForClipAsync(sessionId, entryId, notice, preparation.Token);
+            if (clip == null)
+                return;
 
             if (clip.Status is not ("available" or "partial") || clip.Media == null)
             {
@@ -82,6 +57,38 @@ public sealed class VoiceMessageReplayService(IVoiceClient voice, IAudioMediaPla
         finally
         {
             calls.ReleaseReplay(owner);
+        }
+    }
+
+    private async Task<VoiceEntryReplayDto?> WaitForClipAsync(
+        string sessionId, string entryId, Action<string> notice, CancellationToken token)
+    {
+        var revision = -1;
+
+        while (true)
+        {
+            var clip = await voice.GetEntryReplayAsync(sessionId, entryId, token);
+
+            if (clip.SessionId != sessionId || clip.EntryId != entryId)
+                throw new InvalidDataException("Recording does not belong to this message.");
+
+            if (clip.Scope == "session")
+            {
+                notice("No separate recording is available for this message. Open call recordings to listen to the call.");
+
+                return null;
+            }
+
+            if (clip.Scope != "message" || clip.Revision < 0 || clip.Revision < revision)
+                throw new InvalidDataException("Recording revision changed unexpectedly.");
+
+            revision = clip.Revision;
+
+            if (clip.Status != "preparing")
+                return clip;
+
+            notice("Preparing message audio…");
+            await calls.WaitForClipUpdateAsync(sessionId, entryId, token);
         }
     }
 }

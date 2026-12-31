@@ -55,11 +55,7 @@ internal sealed class McpEndpointDialog : ContentDialog
             var address = _address.Text.Trim();
             var url = _chooseOrigin ? (_origins.SelectedItem as string) + address : address;
             var names = _tools.Text.Split(',').Select(name => name.Trim()).Distinct(StringComparer.Ordinal).ToList();
-            if (string.IsNullOrWhiteSpace(_label.Text) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https"
-                || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0 || url.Length > 2048
-                || _chooseOrigin && (!address.StartsWith('/') || address.StartsWith("//", StringComparison.Ordinal) || uri.GetLeftPart(UriPartial.Authority) != (string)_origins.SelectedItem)
-                || names.Count is < 1 or > 32 || names.Any(name => !Regex.IsMatch(name, @"\A[a-zA-Z0-9_.-]{1,128}\z", RegexOptions.NonBacktracking))
-                || _token.Password.Any(c => c is < '!' or > '~'))
+            if (!ValidConnection(address, url, names))
             {
                 args.Cancel = true;
                 _error.Text = "Enter a name, a public HTTPS endpoint and 1–32 valid tool names. Tokens must use printable characters without spaces.";
@@ -83,6 +79,27 @@ internal sealed class McpEndpointDialog : ContentDialog
                 deferral.Complete();
             }
         };
+    }
+
+    private bool ValidConnection(string address, string url, System.Collections.Generic.List<string> names)
+    {
+        return IsValidEndpoint(address, url) && ValidTools(names) && !_token.Password.Any(c => c is < '!' or > '~');
+    }
+
+    private static bool ValidTools(System.Collections.Generic.List<string> names)
+    {
+        return names.Count is >= 1 and <= 32 && names.All(name => Regex.IsMatch(name, @"\A[a-zA-Z0-9_.-]{1,128}\z", RegexOptions.NonBacktracking));
+    }
+
+    private bool IsValidEndpoint(string address, string url)
+    {
+        if (string.IsNullOrWhiteSpace(_label.Text) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        return uri.Scheme == "https" && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 &&
+               uri.Query.Length == 0 && url.Length <= 2048 &&
+               (!_chooseOrigin || (address.StartsWith('/') && !address.StartsWith("//", StringComparison.Ordinal) &&
+                   uri.GetLeftPart(UriPartial.Authority) == (string)_origins.SelectedItem));
     }
 
     public void ClearCredential() => _token.Password = "";

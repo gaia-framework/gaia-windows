@@ -26,45 +26,16 @@ public partial class ChatPageViewModel
         var existing = Messages.FirstOrDefault(message => message.Id == incoming.Id);
         if (existing == null)
         {
-            existing = _chatMessageViewModelFactory.CreateViewModelFromDto(incoming);
-
-            var before = epoch.HasValue && index.HasValue ? Messages.FirstOrDefault(message => message.Voice?.SessionId == incoming.Voice?.SessionId && liveMessagePositions.TryGetValue(message.Id, out var position) && (position.Epoch > epoch || (position.Epoch == epoch && position.Index > index))) : null;
-
-            if (before == null)
-                Messages.Add(existing);
-            else
-                Messages.Insert(Messages.IndexOf(before), existing);
+            InsertLiveMessage(incoming, epoch, index);
         }
         else
         {
             // Captions only replace text. Existing image elements and receipt identities remain intact.
             foreach (var content in incoming.Content)
             {
-                var match = existing.Content.FirstOrDefault(item =>
-                {
-                    if (item.Type != content.Type)
-                        return false;
+                var match = existing.Content.FirstOrDefault(item => MatchesLiveContent(item, content, incoming.Voice?.TaskId));
 
-                    if (content.Type == "tool_invocation")
-                        return _toolInvocations.Matches(item, content, incoming.Voice?.TaskId);
-
-                    if (content.ContentItemId != null)
-                        return item.ContentItemId == content.ContentItemId;
-
-                    return content.MediaId != null ? item.MediaId == content.MediaId : item.Type == "text";
-                });
-
-                if (match == null)
-                    existing.Content.Add(content);
-                else if (content.Type == "text")
-                    match.Text = content.Text;
-                else if (content.Type == "tool_invocation")
-                    _toolInvocations.Merge(match, content, incoming.Voice?.TaskId, null);
-                else
-                {
-                    match.Url = content.Url;
-                    match.UrlExpiresAt = content.UrlExpiresAt;
-                }
+                MergeLiveContent(existing, content, match, incoming.Voice?.TaskId);
             }
 
             existing.PersistedSequence = incoming.Sequence ?? existing.PersistedSequence;
@@ -78,6 +49,47 @@ public partial class ChatPageViewModel
 
         ObserveSummary();
         MessageAdded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool MatchesLiveContent(MessageContentItem item, MessageContentItem content, string? taskId)
+    {
+        if (item.Type != content.Type)
+            return false;
+
+        if (content.Type == "tool_invocation")
+            return _toolInvocations.Matches(item, content, taskId);
+
+        if (content.ContentItemId != null)
+            return item.ContentItemId == content.ContentItemId;
+
+        return content.MediaId != null ? item.MediaId == content.MediaId : item.Type == "text";
+    }
+
+    private void InsertLiveMessage(ChatMessageDto incoming, int? epoch, int? index)
+    {
+        var existing = _chatMessageViewModelFactory.CreateViewModelFromDto(incoming);
+
+        var before = epoch.HasValue && index.HasValue ? Messages.FirstOrDefault(message => message.Voice?.SessionId == incoming.Voice?.SessionId && liveMessagePositions.TryGetValue(message.Id, out var position) && (position.Epoch > epoch || (position.Epoch == epoch && position.Index > index))) : null;
+
+        if (before == null)
+            Messages.Add(existing);
+        else
+            Messages.Insert(Messages.IndexOf(before), existing);
+    }
+
+    private void MergeLiveContent(ChatMessageViewModel existing, MessageContentItem content, MessageContentItem? match, string? taskId)
+    {
+        if (match == null)
+            existing.Content.Add(content);
+        else if (content.Type == "text")
+            match.Text = content.Text;
+        else if (content.Type == "tool_invocation")
+            _toolInvocations.Merge(match, content, taskId, null);
+        else
+        {
+            match.Url = content.Url;
+            match.UrlExpiresAt = content.UrlExpiresAt;
+        }
     }
 
     private async Task RefreshLiveInputHistoryAsync(ILiveVoiceSession expectedSession, string expectedConversation)
@@ -94,30 +106,35 @@ public partial class ChatPageViewModel
             if (_isDisposed || !ReferenceEquals(expectedSession, _realtimeVoiceSession) || CurrentConversation?.Id != expectedConversation)
                 return;
 
-            var known = Messages.Where(message => message.Id.Length != 0).DistinctBy(message => message.Id)
-                .ToDictionary(message => message.Id);
-
-            // Work backwards so every missing row already has a known successor.
-            ChatMessageViewModel? successor = null;
-            for (var index = rows.Count - 1; index >= 0; index--)
-            {
-                var row = rows[index];
-                if (known.TryGetValue(row.Id, out var loaded))
-                {
-                    if (liveMessagePositions.ContainsKey(row.Id))
-                        row.Content.RemoveAll(item => item.Type == "text");
-                    ApplyLiveTimelineMessage(row, null, null);
-                    successor = loaded;
-                    continue;
-                }
-
-                row.ConversationSources = VisibleSources(row.ConversationSources);
-                var added = _chatMessageViewModelFactory.CreateViewModelFromDto(row);
-                Messages.Insert(successor == null ? Messages.Count : Messages.IndexOf(successor), added);
-                known[row.Id] = added;
-                successor = added;
-            }
+            MergeLiveInputHistory(rows);
         });
+    }
+
+    private void MergeLiveInputHistory(List<ChatMessageDto> rows)
+    {
+        var known = Messages.Where(message => message.Id.Length != 0).DistinctBy(message => message.Id)
+            .ToDictionary(message => message.Id);
+
+        // Work backwards so every missing row already has a known successor.
+        ChatMessageViewModel? successor = null;
+        for (var index = rows.Count - 1; index >= 0; index--)
+        {
+            var row = rows[index];
+            if (known.TryGetValue(row.Id, out var loaded))
+            {
+                if (liveMessagePositions.ContainsKey(row.Id))
+                    row.Content.RemoveAll(item => item.Type == "text");
+                ApplyLiveTimelineMessage(row, null, null);
+                successor = loaded;
+                continue;
+            }
+
+            row.ConversationSources = VisibleSources(row.ConversationSources);
+            var added = _chatMessageViewModelFactory.CreateViewModelFromDto(row);
+            Messages.Insert(successor == null ? Messages.Count : Messages.IndexOf(successor), added);
+            known[row.Id] = added;
+            successor = added;
+        }
     }
 
     private IRealtimeProviderService? voiceCatalog;

@@ -67,38 +67,8 @@ public partial class App
         _timeline.RequestedTheme = ElementTheme.Dark;
         await UntilAsync(() => CodeBodies().Count(body => body.ActualTheme == ElementTheme.Dark && body.TextHighlighters.Count >= 2) == 3);
 
-        var shell = CodeBodies().Single(body => body.Text.StartsWith("# Publish", StringComparison.Ordinal));
-        var ts = CodeBodies().Single(body => body.Text.StartsWith("interface", StringComparison.Ordinal));
-        var js = CodeBodies().Single(body => body.Text.StartsWith("export", StringComparison.Ordinal));
-        Require(ColorAt(ts, ts.Text.IndexOf("42", StringComparison.Ordinal)) is not null &&
-                ColorAt(js, js.Text.IndexOf("function", StringComparison.Ordinal)) is not null,
-            "Missing native number or keyword color in TypeScript or JavaScript.");
-        Require(ColorAt(shell, 1) is Color && ColorAt(shell, shell.Text.IndexOf("dist", StringComparison.Ordinal)) is Color,
-            "Missing comment or string color in Bash.");
-
-        foreach (string command in new[] { "git", "npm" })
-        {
-            int start = shell.Text.IndexOf(command + " ", StringComparison.Ordinal);
-            Require(start >= 0 && ColorAt(shell, start) is Color first && ColorAt(shell, start + command.Length - 1) == first,
-                $"The shell command name {command} is missing native syntax coloring.");
-        }
-
+        var shell = VerifySyntaxColors();
         var darkComment = ColorAt(shell, 1);
-
-        foreach (var body in CodeBodies())
-        {
-            Require(body.IsTextSelectionEnabled && body.TextHighlighters.Count <= 10,
-                "The code body lost selection or created a highlighter per token.");
-            var ranges = body.TextHighlighters.SelectMany(color => color.Ranges).OrderBy(range => range.StartIndex);
-            int end = 0;
-
-            foreach (var range in ranges)
-            {
-                Require(range.Length > 0 && range.StartIndex >= end && range.StartIndex + range.Length <= body.Text.Length,
-                    "Invalid or overlapping syntax color ranges.");
-                end = range.StartIndex + range.Length;
-            }
-        }
 
         await CaptureViewportAsync("markdown-syntax-dark.png");
 
@@ -169,6 +139,42 @@ public partial class App
         _timeline.RequestedTheme = originalTheme;
 
         Log("PASS native JavaScript, TypeScript and Bash syntax colors, light/dark recolor, accessible selection, bounded highlighters, DP toggle and plain fallbacks");
+    }
+
+    private TextBlock VerifySyntaxColors()
+    {
+        var shell = CodeBodies().Single(body => body.Text.StartsWith("# Publish", StringComparison.Ordinal));
+        var ts = CodeBodies().Single(body => body.Text.StartsWith("interface", StringComparison.Ordinal));
+        var js = CodeBodies().Single(body => body.Text.StartsWith("export", StringComparison.Ordinal));
+        Require(ColorAt(ts, ts.Text.IndexOf("42", StringComparison.Ordinal)) is not null &&
+                ColorAt(js, js.Text.IndexOf("function", StringComparison.Ordinal)) is not null,
+            "Missing native number or keyword color in TypeScript or JavaScript.");
+        Require(ColorAt(shell, 1) is Color && ColorAt(shell, shell.Text.IndexOf("dist", StringComparison.Ordinal)) is Color,
+            "Missing comment or string color in Bash.");
+
+        foreach (string command in new[] { "git", "npm" })
+        {
+            int start = shell.Text.IndexOf(command + " ", StringComparison.Ordinal);
+            Require(start >= 0 && ColorAt(shell, start) is Color first && ColorAt(shell, start + command.Length - 1) == first,
+                $"The shell command name {command} is missing native syntax coloring.");
+        }
+
+        foreach (var body in CodeBodies())
+        {
+            Require(body.IsTextSelectionEnabled && body.TextHighlighters.Count <= 10,
+                "The code body lost selection or created a highlighter per token.");
+            var ranges = body.TextHighlighters.SelectMany(color => color.Ranges).OrderBy(range => range.StartIndex);
+            int end = 0;
+
+            foreach (var range in ranges)
+            {
+                Require(range.Length > 0 && range.StartIndex >= end && range.StartIndex + range.Length <= body.Text.Length,
+                    "Invalid or overlapping syntax color ranges.");
+                end = range.StartIndex + range.Length;
+            }
+        }
+
+        return shell;
     }
 
     private IEnumerable<TextBlock> CodeBodies() => Texts().Where(text => text.FontFamily?.Source == "Consolas");

@@ -292,19 +292,7 @@ namespace GaiaDesktop.Services.Session
                     var connectedSocket = socket;
                     renewal = _renewalFactory?.Create((payload, ct) => SendJsonAsync(connectedSocket, payload, ct), connectedSocket.Abort, token, authorizationGeneration);
                     using var presenceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    lock (_syncRoot)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                        if (_lifecycleCts?.Token != cancellationToken)
-                            throw new OperationCanceledException(cancellationToken);
-
-                        _socket = socket;
-                        _presenceToken = presenceCts.Token;
-                        _sessionId = Guid.NewGuid().ToString();
-                        _presenceSequence = 0;
-                        _lastPresenceUpdateAt = DateTimeOffset.MinValue;
-                    }
+                    RegisterSession(socket, presenceCts.Token, cancellationToken);
 
                     Task? heartbeatTask = null;
                     try
@@ -319,23 +307,7 @@ namespace GaiaDesktop.Services.Session
                     }
                     finally
                     {
-                        // Automatic reconnects share a lifecycle, but each socket owns its pending presence sends.
-                        await presenceCts.CancelAsync();
-
-                        try
-                        {
-                            // The initial subscription or hello may have failed before the heartbeat started.
-                            if (heartbeatTask != null)
-                                await heartbeatTask;
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            // The session shutdown also stops its heartbeat.
-                        }
-                        catch (WebSocketException)
-                        {
-                            // The heartbeat can lose its socket during teardown.
-                        }
+                        await StopHeartbeatAsync(presenceCts, heartbeatTask);
                     }
                 }
                 catch (OperationCanceledException)
@@ -377,6 +349,44 @@ namespace GaiaDesktop.Services.Session
                     await DelayBeforeRetryAsync(retryAttempt, cancellationToken);
                     retryAttempt += 1;
                 }
+            }
+        }
+
+        private static async Task StopHeartbeatAsync(CancellationTokenSource presenceCts, Task? heartbeatTask)
+        {
+            // Automatic reconnects share a lifecycle, but each socket owns its pending presence sends.
+            await presenceCts.CancelAsync();
+
+            try
+            {
+                // The initial subscription or hello may have failed before the heartbeat started.
+                if (heartbeatTask != null)
+                    await heartbeatTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // The session shutdown also stops its heartbeat.
+            }
+            catch (WebSocketException)
+            {
+                // The heartbeat can lose its socket during teardown.
+            }
+        }
+
+        private void RegisterSession(ClientWebSocket socket, CancellationToken presenceToken, CancellationToken cancellationToken)
+        {
+            lock (_syncRoot)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (_lifecycleCts?.Token != cancellationToken)
+                    throw new OperationCanceledException(cancellationToken);
+
+                _socket = socket;
+                _presenceToken = presenceToken;
+                _sessionId = Guid.NewGuid().ToString();
+                _presenceSequence = 0;
+                _lastPresenceUpdateAt = DateTimeOffset.MinValue;
             }
         }
 
@@ -494,20 +504,7 @@ namespace GaiaDesktop.Services.Session
             var sequence = eventElement.TryGetProperty("sequence", out var sequenceProperty) && sequenceProperty.TryGetInt64(out var parsedSequence) ? parsedSequence : 0;
             var family = eventElement.TryGetProperty("family", out var familyProperty) ? familyProperty.GetString() : null;
 
-            if (sequence > 0 && !string.IsNullOrWhiteSpace(family))
-            {
-                lock (_syncRoot)
-                {
-                    if (string.Equals(family, "conversation", StringComparison.Ordinal))
-                    {
-                        _lastConversationUserEventSequence = Math.Max(_lastConversationUserEventSequence, sequence);
-                    }
-                    else if (string.Equals(family, NotificationType, StringComparison.Ordinal))
-                    {
-                        _lastNotificationUserEventSequence = Math.Max(_lastNotificationUserEventSequence, sequence);
-                    }
-                }
-            }
+            ObserveSequence(family, sequence);
 
             if (!eventElement.TryGetProperty("type", out var eventTypeProperty))
             {
@@ -528,20 +525,7 @@ namespace GaiaDesktop.Services.Session
                         activity.InvalidateActivity();
                     break;
                 case "insight.changed" when family == "insight" && sequence > 0:
-                    if (InsightInvalidation(eventPayload) is not { } change)
-                        break;
-
-                    lock (_syncRoot)
-                    {
-                        if (sequence <= _lastInsightUserEventSequence || cancellationToken.IsCancellationRequested)
-                            break;
-
-                        _lastInsightUserEventSequence = sequence;
-                    }
-
-                    // Hints carry no presentation data. Replays only invalidate the owner's active view.
-                    if (_notificationService is IInsightUpdates updates)
-                        updates.InvalidateInsights(change);
+                    NotifyInsightChange(eventPayload, sequence, cancellationToken);
 
                     break;
                 case "conversation.metadata.updated":
@@ -571,6 +555,42 @@ namespace GaiaDesktop.Services.Session
                 case "notification.deleted":
                     HandleNotificationDeleted(eventPayload);
                     break;
+            }
+        }
+
+        private void NotifyInsightChange(JsonElement eventPayload, long sequence, CancellationToken cancellationToken)
+        {
+            if (InsightInvalidation(eventPayload) is not { } change)
+                return;
+
+            lock (_syncRoot)
+            {
+                if (sequence <= _lastInsightUserEventSequence || cancellationToken.IsCancellationRequested)
+                    return;
+
+                _lastInsightUserEventSequence = sequence;
+            }
+
+            // Hints carry no presentation data. Replays only invalidate the owner's active view.
+            if (_notificationService is IInsightUpdates updates)
+                updates.InvalidateInsights(change);
+        }
+
+        private void ObserveSequence(string? family, long sequence)
+        {
+            if (sequence > 0 && !string.IsNullOrWhiteSpace(family))
+            {
+                lock (_syncRoot)
+                {
+                    if (string.Equals(family, "conversation", StringComparison.Ordinal))
+                    {
+                        _lastConversationUserEventSequence = Math.Max(_lastConversationUserEventSequence, sequence);
+                    }
+                    else if (string.Equals(family, NotificationType, StringComparison.Ordinal))
+                    {
+                        _lastNotificationUserEventSequence = Math.Max(_lastNotificationUserEventSequence, sequence);
+                    }
+                }
             }
         }
 

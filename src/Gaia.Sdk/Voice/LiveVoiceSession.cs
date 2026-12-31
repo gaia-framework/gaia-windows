@@ -401,58 +401,7 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
             // Socket writes must keep moving when the call UI is busy or minimized.
             await foreach (var write in _writes.Reader.ReadAllAsync(_lifetime.Token).ConfigureAwait(false))
             {
-                try
-                {
-                    if (write.Video && SkipVideo(write))
-                    {
-                        if (write.Streaming)
-                            Volatile.Write(ref _needsKeyFrame, 1);
-
-                        write.Completion.TrySetResult();
-                        continue;
-                    }
-
-                    // Cancelling a WebSocket send in progress would tear down the whole audio call.
-                    var sendToken = write.Video ? CancellationToken.None : write.Cancellation;
-                    sendToken.ThrowIfCancellationRequested();
-
-                    var bytes = write.Bytes;
-
-                    if (write.Audio)
-                    {
-                        var ageMilliseconds = Stopwatch.GetElapsedTime(write.Created).TotalMilliseconds;
-
-                        if (ageMilliseconds > 200)
-                            throw new VoiceSendException("stale_audio", Interlocked.Read(ref _queuedBytes), ageMilliseconds);
-
-                        if (_microphoneMuted || write.CaptureGeneration != Interlocked.Read(ref _captureGeneration))
-                            bytes = new byte[bytes.Length];
-
-                        bytes = VoiceAudioFrame.Encode(_audioSequence++, _sampleOffset, Stopwatch.GetElapsedTime(_started, write.Created).TotalMilliseconds, bytes);
-                        _sampleOffset += write.Bytes.Length / 2;
-                    }
-
-                    using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, sendToken);
-                    writeLifetime.CancelAfter(TimeSpan.FromSeconds(5));
-
-                    if (write.Video && !write.Streaming)
-                        Interlocked.Exchange(ref _lastVideoSent, Stopwatch.GetTimestamp());
-
-                    await _socket.SendAsync(bytes, write.Audio ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true, writeLifetime.Token).ConfigureAwait(false);
-                    write.Completion.TrySetResult();
-                }
-                catch (Exception error)
-                {
-                    write.Completion.TrySetException(error);
-                    throw;
-                }
-                finally
-                {
-                    if (write.Video)
-                        Volatile.Write(ref _videoPending, 0);
-                    else
-                        Interlocked.Add(ref _queuedBytes, -write.Bytes.Length);
-                }
+                await SendWriteAsync(write).ConfigureAwait(false);
             }
         }
         catch (Exception error)
@@ -475,6 +424,64 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
                 pending.Completion.TrySetException(failure ?? new IOException("Voice connection closed."));
             }
         }
+    }
+
+    private async ValueTask SendWriteAsync(Write write)
+    {
+        try
+        {
+            if (write.Video && SkipVideo(write))
+            {
+                if (write.Streaming)
+                    Volatile.Write(ref _needsKeyFrame, 1);
+
+                write.Completion.TrySetResult();
+                return;
+            }
+
+            // Cancelling a WebSocket send in progress would tear down the whole audio call.
+            var sendToken = write.Video ? CancellationToken.None : write.Cancellation;
+            sendToken.ThrowIfCancellationRequested();
+
+            var bytes = write.Audio ? EncodeAudio(write) : write.Bytes;
+
+            using var writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, sendToken);
+            writeLifetime.CancelAfter(TimeSpan.FromSeconds(5));
+
+            if (write.Video && !write.Streaming)
+                Interlocked.Exchange(ref _lastVideoSent, Stopwatch.GetTimestamp());
+
+            await _socket.SendAsync(bytes, write.Audio ? WebSocketMessageType.Binary : WebSocketMessageType.Text, true, writeLifetime.Token).ConfigureAwait(false);
+            write.Completion.TrySetResult();
+        }
+        catch (Exception error)
+        {
+            write.Completion.TrySetException(error);
+            throw;
+        }
+        finally
+        {
+            if (write.Video)
+                Volatile.Write(ref _videoPending, 0);
+            else
+                Interlocked.Add(ref _queuedBytes, -write.Bytes.Length);
+        }
+    }
+
+    private byte[] EncodeAudio(Write write)
+    {
+        var bytes = write.Bytes;
+        var ageMilliseconds = Stopwatch.GetElapsedTime(write.Created).TotalMilliseconds;
+
+        if (ageMilliseconds > 200)
+            throw new VoiceSendException("stale_audio", Interlocked.Read(ref _queuedBytes), ageMilliseconds);
+
+        if (_microphoneMuted || write.CaptureGeneration != Interlocked.Read(ref _captureGeneration))
+            bytes = new byte[bytes.Length];
+
+        bytes = VoiceAudioFrame.Encode(_audioSequence++, _sampleOffset, Stopwatch.GetElapsedTime(_started, write.Created).TotalMilliseconds, bytes);
+        _sampleOffset += write.Bytes.Length / 2;
+        return bytes;
     }
 
     private bool SkipVideo(Write write)
@@ -508,106 +515,17 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
             while (true)
             {
                 using var message = new MemoryStream();
-                WebSocketReceiveResult result;
-                do
+                if (!await ReadFrameAsync(buffer, message, cancellationToken).ConfigureAwait(false))
                 {
-                    result = await _socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
-
-                    if (result.MessageType == WebSocketMessageType.Close)
-                    {
-                        _closing = true;
-                        RejectPending();
-                        _closed.TrySetResult();
-
-                        return new()
-                        {
-                            Kind = RealtimeVoiceSessionMessageKind.Close
-                        };
-                    }
-
-                    if (result.MessageType != WebSocketMessageType.Text || message.Length + result.Count > 524288)
-                        throw new IOException("Invalid Live event frame.");
-
-                    message.Write(buffer, 0, result.Count);
+                    MarkClosed();
+                    return new() { Kind = RealtimeVoiceSessionMessageKind.Close };
                 }
-                while (!result.EndOfMessage);
 
                 using var document = JsonDocument.Parse(message.GetBuffer().AsMemory(0, (int)message.Length));
                 var root = document.RootElement;
 
-                if (_authorization?.Consume(root) == true)
+                if (!AcceptEvent(root))
                     continue;
-
-                if (root.GetProperty("version").GetInt32() != 1)
-                    continue;
-
-                var type = root.GetProperty("type").GetString();
-
-                if (_closing && type is ReadyEvent or "voice.session.media" or "voice.session.media.state" or "voice.audio.delta")
-                    continue;
-
-                if (SessionId == null && type is not (ReadyEvent or "voice.session.media" or "voice.error"))
-                    continue;
-
-                if (SessionId != null && (root.GetProperty(SessionIdKey).GetString() != SessionId || root.GetProperty(EpochKey).GetInt32() != _epoch || root.GetProperty(GenerationKey).GetInt32() != _generation))
-                    continue;
-
-                if (root.TryGetProperty("sequence", out var receivedSequence) && receivedSequence.GetInt64() <= _eventSequence)
-                    continue;
-
-                if (type == "voice.session.media")
-                {
-                    var grant = ValidateMediaGrant(root);
-
-                    if (grant.MediaGeneration <= _mediaGeneration)
-                        continue;
-
-                    SetIdentity(root);
-                    _mediaGeneration = grant.MediaGeneration;
-                }
-
-                if (type == ReadyEvent)
-                {
-                    if (_closing || _established)
-                        continue;
-
-                    ValidateReady(root);
-                    SetIdentity(root);
-                    _established = true;
-                }
-
-                if (SessionId != null && (root.GetProperty(SessionIdKey).GetString() != SessionId || root.GetProperty(EpochKey).GetInt32() != _epoch || root.GetProperty(GenerationKey).GetInt32() != _generation))
-                    continue;
-
-                if (root.TryGetProperty("sequence", out var sequence))
-                {
-                    if (sequence.GetInt64() <= _eventSequence)
-                        continue;
-
-                    _eventSequence = sequence.GetInt64();
-                }
-
-                if (_closing && type is "voice.audio.delta" or ReadyEvent)
-                    continue;
-
-                if (SessionId != null && root.TryGetProperty("commandId", out var commandId) && commandId.ValueKind == JsonValueKind.String && _pending.TryGetValue(commandId.GetString()!, out var pending))
-                {
-                    if (type == "voice.command.accepted")
-                        pending.TrySetResult();
-                    else if (type == "voice.error")
-                        pending.TrySetException(new IOException(root.GetProperty("payload").GetProperty("message").GetString() ?? "Voice input was rejected."));
-                }
-
-                // Settle command outcomes above, but do not surface shutdown warnings after local End Call.
-                if (_closeRequested && type == "voice.error")
-                    continue;
-
-                if (type == "voice.session.closed")
-                {
-                    _closing = true;
-                    RejectPending();
-                    _closed.TrySetResult();
-                }
 
                 return RealtimeVoiceSessionMessage.FromLiveEvent(root, message.GetBuffer().AsSpan(0, (int)message.Length));
             }
@@ -616,6 +534,141 @@ internal sealed class LiveVoiceSession : ILiveVoiceSession
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
+    }
+
+    private async ValueTask<bool> ReadFrameAsync(byte[] buffer, MemoryStream message, CancellationToken cancellationToken)
+    {
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await _socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
+
+            if (result.MessageType == WebSocketMessageType.Close)
+                return false;
+
+            if (result.MessageType != WebSocketMessageType.Text || message.Length + result.Count > 524288)
+                throw new IOException("Invalid Live event frame.");
+
+            message.Write(buffer, 0, result.Count);
+        }
+        while (!result.EndOfMessage);
+
+        return true;
+    }
+
+    private bool AcceptEvent(JsonElement root)
+    {
+        if (_authorization?.Consume(root) == true)
+            return false;
+
+        if (root.GetProperty("version").GetInt32() != 1)
+            return false;
+
+        var type = root.GetProperty("type").GetString();
+
+        if (!EligibleBeforeHandshake(root, type))
+            return false;
+
+        if (!ApplyHandshake(root, type))
+            return false;
+
+        if (!MatchesIdentity(root))
+            return false;
+
+        if (!AdvanceSequence(root))
+            return false;
+
+        if (_closing && type is "voice.audio.delta" or ReadyEvent)
+            return false;
+
+        SettleCommand(root, type);
+
+        // Settle command outcomes above, but do not surface shutdown warnings after local End Call.
+        if (_closeRequested && type == "voice.error")
+            return false;
+
+        if (type == "voice.session.closed")
+            MarkClosed();
+
+        return true;
+    }
+
+    private bool EligibleBeforeHandshake(JsonElement root, string? type)
+    {
+        if (_closing && type is ReadyEvent or "voice.session.media" or "voice.session.media.state" or "voice.audio.delta")
+            return false;
+
+        if (SessionId == null && type is not (ReadyEvent or "voice.session.media" or "voice.error"))
+            return false;
+
+        if (!MatchesIdentity(root))
+            return false;
+
+        if (root.TryGetProperty("sequence", out var receivedSequence) && receivedSequence.GetInt64() <= _eventSequence)
+            return false;
+
+        return true;
+    }
+
+    private bool MatchesIdentity(JsonElement root) =>
+        SessionId == null || root.GetProperty(SessionIdKey).GetString() == SessionId
+            && root.GetProperty(EpochKey).GetInt32() == _epoch && root.GetProperty(GenerationKey).GetInt32() == _generation;
+
+    private bool ApplyHandshake(JsonElement root, string? type)
+    {
+        if (type == "voice.session.media")
+        {
+            var grant = ValidateMediaGrant(root);
+
+            if (grant.MediaGeneration <= _mediaGeneration)
+                return false;
+
+            SetIdentity(root);
+            _mediaGeneration = grant.MediaGeneration;
+        }
+
+        if (type == ReadyEvent)
+        {
+            if (_closing || _established)
+                return false;
+
+            ValidateReady(root);
+            SetIdentity(root);
+            _established = true;
+        }
+
+        return true;
+    }
+
+    private bool AdvanceSequence(JsonElement root)
+    {
+        if (root.TryGetProperty("sequence", out var sequence))
+        {
+            if (sequence.GetInt64() <= _eventSequence)
+                return false;
+
+            _eventSequence = sequence.GetInt64();
+        }
+
+        return true;
+    }
+
+    private void SettleCommand(JsonElement root, string? type)
+    {
+        if (SessionId != null && root.TryGetProperty("commandId", out var commandId) && commandId.ValueKind == JsonValueKind.String && _pending.TryGetValue(commandId.GetString()!, out var pending))
+        {
+            if (type == "voice.command.accepted")
+                pending.TrySetResult();
+            else if (type == "voice.error")
+                pending.TrySetException(new IOException(root.GetProperty("payload").GetProperty("message").GetString() ?? "Voice input was rejected."));
+        }
+    }
+
+    private void MarkClosed()
+    {
+        _closing = true;
+        RejectPending();
+        _closed.TrySetResult();
     }
 
     private void SetIdentity(JsonElement root)

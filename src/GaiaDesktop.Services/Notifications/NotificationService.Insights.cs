@@ -1,4 +1,5 @@
 using Gaia.Sdk.Core;
+using Gaia.Sdk.Contracts.Models.Notifications;
 using Gaia.Sdk.Insights;
 using GaiaDesktop.Shared.Models.Notifications;
 using GaiaDesktop.Shared.Services.Notifications;
@@ -71,45 +72,16 @@ public partial class NotificationService
             if (!settings.Enabled || settings.Paused || (!canPush && !canToast))
                 return;
 
-            Insight? current = null;
-            if (item.Action?.TargetId is { } target)
-            {
-                if (!AppNotificationTarget.IsInsightId(target))
-                    return;
-
-                current = await _insights.GetAsync(target, timeout.Token);
-                if (current.Id != target || !InsightPush.IsCurrent(current, status.ServerTime, settings, id) ||
-                    (current.Delivery?.NotificationId is { } activeId && activeId != id))
-                    return;
-            }
-            else if (!(await _insights.BriefingAsync(token: timeout.Token)).Items.Any(row => InsightPush.IsCurrent(row, status.ServerTime)))
+            var (eligible, current) = await VerifyInsightDeliveryAsync(item.Action?.TargetId, id, status, settings, timeout.Token);
+            if (!eligible)
                 return;
 
-            if (InsightSettings.SuppressInterruptions(status, settings, current))
-                return;
-
-            bool SessionMatches() => version == Interlocked.Read(ref permissionVersion) &&
-                server == _endpoint?.ApiBaseUrl && generation == _authorization?.AuthorizationGeneration &&
-                token == _tokenStorageService.GetToken() && !_tokenStorageService.IsTokenExpired();
+            bool SessionMatches() => MatchesPermissionSnapshot(version, server, generation, token);
 
             var receipt = Task.CompletedTask;
             await _dispatcher.RunOnUIThreadAsync(() =>
             {
-                if (!SessionMatches())
-                    return;
-
-                if (fromPush)
-                    ApplyCreated(item, replayed: true, isWindowActive: false, activeConversationId: null);
-
-                // Window focus can change during verification. A live event must never use
-                // the in-app grant to generate an OS notification in the background.
-                var foreground = _appNotificationService.IsWindowActive;
-                if (!(foreground ? canToast : canPush))
-                    return;
-
-                if (ShowInsight(item, foreground) && current is { Delivery.NotificationId: { } active } &&
-                    active == id && Guid.TryParse(id, out var notificationId) && SessionMatches())
-                    receipt = _insights.ConfirmReceiptAsync(current.Id, current.Revision, notificationId, timeout.Token);
+                receipt = PresentVerifiedInsight(item, current, fromPush, canToast, canPush, SessionMatches, timeout.Token);
             });
 
             await receipt;
@@ -118,5 +90,58 @@ public partial class NotificationService
         {
             _loggerService.Warn("A Windows Insights alert could not be verified. Refresh the inbox.");
         }
+    }
+
+    private Task PresentVerifiedInsight(NotificationItem item, Insight? current, bool fromPush,
+        bool canToast, bool canPush, Func<bool> sessionMatches, CancellationToken token)
+    {
+        var id = item.Id;
+        if (!sessionMatches())
+            return Task.CompletedTask;
+
+        if (fromPush)
+            ApplyCreated(item, replayed: true, isWindowActive: false, activeConversationId: null);
+
+        // Window focus can change during verification. A live event must never use
+        // the in-app grant to generate an OS notification in the background.
+        var foreground = _appNotificationService.IsWindowActive;
+        if (!(foreground ? canToast : canPush))
+            return Task.CompletedTask;
+
+        if (ShowInsight(item, foreground) && current is { Delivery.NotificationId: { } active } &&
+            active == id && Guid.TryParse(id, out var notificationId) && sessionMatches())
+            return _insights!.ConfirmReceiptAsync(current.Id, current.Revision, notificationId, token);
+
+        return Task.CompletedTask;
+    }
+
+    private async Task<(bool Eligible, Insight? Current)> VerifyInsightDeliveryAsync(string? target, string id,
+        InsightStatus status, InsightPreferences settings, CancellationToken token)
+    {
+        Insight? current = null;
+        if (target != null)
+        {
+            if (!AppNotificationTarget.IsInsightId(target))
+                return (false, null);
+
+            current = await _insights!.GetAsync(target, token);
+            if (current.Id != target || !InsightPush.IsCurrent(current, status.ServerTime, settings, id) ||
+                (current.Delivery?.NotificationId is { } activeId && activeId != id))
+                return (false, null);
+        }
+        else if (!(await _insights!.BriefingAsync(token: token)).Items.Any(row => InsightPush.IsCurrent(row, status.ServerTime)))
+            return (false, null);
+
+        if (InsightSettings.SuppressInterruptions(status, settings, current))
+            return (false, null);
+
+        return (true, current);
+    }
+
+    private bool MatchesPermissionSnapshot(long version, string? server, long? generation, string token)
+    {
+        return version == Interlocked.Read(ref permissionVersion) &&
+            server == _endpoint?.ApiBaseUrl && generation == _authorization?.AuthorizationGeneration &&
+            token == _tokenStorageService.GetToken() && !_tokenStorageService.IsTokenExpired();
     }
 }

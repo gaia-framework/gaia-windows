@@ -596,17 +596,22 @@ public sealed partial class AgentTeamBoardViewModel(
     {
         if (!CanDecide || SelectedTask is not { } task || decision == null) return;
         if (decision == "revise" && !CanRevise || decision == "accept" && !CanAccept) return;
-        if (decision == "revise" && string.IsNullOrWhiteSpace(RevisedInstructions))
-            throw new InvalidOperationException("Describe what the worker should revise.");
-        if (string.IsNullOrWhiteSpace(Reason)) throw new InvalidOperationException("Enter a reason for this decision.");
-        var attempt = LatestAttempt;
-        var input = new TeamDecision(task.Revision, decision, Reason.Trim(), attempt?.Attempt, attempt?.ChildRunId,
-            decision == "accept" ? ReadFindings() : null,
-            decision == "revise" ? RevisedInstructions.Trim() : null);
+        var input = ReadDecision(task, decision);
         await SendAsync(id, task.Key, "decision", input,
             (request, ct) => client.DecideAsync(id, task.Key, input, request, ct), token);
         await ReadAsync(id, token, task.Key);
     });
+
+    private TeamDecision ReadDecision(TeamTask task, string decision)
+    {
+        if (decision == "revise" && string.IsNullOrWhiteSpace(RevisedInstructions))
+            throw new InvalidOperationException("Describe what the worker should revise.");
+        if (string.IsNullOrWhiteSpace(Reason)) throw new InvalidOperationException("Enter a reason for this decision.");
+        var attempt = Latest(task);
+        return new TeamDecision(task.Revision, decision, Reason.Trim(), attempt?.Attempt, attempt?.ChildRunId,
+            decision == "accept" ? ReadFindings() : null,
+            decision == "revise" ? RevisedInstructions.Trim() : null);
+    }
 
     [RelayCommand]
     private Task RetryAsync() => ExecuteAsync(async (id, token) =>

@@ -59,24 +59,30 @@ public static class SubagentChatHistory
     internal static List<ChatMessageDto> WithProgress(List<ChatMessageDto> messages, SubagentDetail detail)
     {
         var seen = new HashSet<string>();
-        return messages.Select(message => {
+        return messages.Select(message =>
+        {
             if (message.Role != "assistant" || message.ConversationId != detail.Worker.ConversationId) return message;
             var content = new List<MessageContentItem>();
             foreach (var item in message.Content)
             {
                 content.Add(item);
-                if (item.Type != "tool_invocation" || item.FunctionName != "subagent_report" || item.Status != "completed" || item.PendingApproval != null
-                    || item.DisplayResult is not { ValueKind: JsonValueKind.Object } outer || !outer.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Object) continue;
-                string? Text(string key) => value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
-                var report = detail.Worker.Reports?.FirstOrDefault(report => report.Id == Text("id") && report.SubagentId == detail.Worker.Id
-                    && report.SubagentId == Text("subagentId") && report.ChildRunId == Text("childRunId") && report.ParentRunId == Text("parentRunId")
-                    && (message.RunId == null || message.RunId == report.ChildRunId)
-                    && detail.Runs.Any(run => run.Id == report.ChildRunId && run.ParentRunId == report.ParentRunId && run.ConversationId == detail.Worker.ConversationId));
+                var report = FindReport(item, message, detail);
                 if (report == null || !seen.Add(report.Id)) continue;
                 var id = "subagent-progress:" + report.Id;
                 if (!messages.Any(row => row.Content.Any(part => part.ContentItemId == id))) content.Add(new() { Type = "text", Text = report.Message, ContentItemId = id });
             }
             return new ChatMessageDto { Id = message.Id, ConversationId = message.ConversationId, RunId = message.RunId, Role = message.Role, Content = content, Voice = message.Voice, Realtime = message.Realtime };
         }).ToList();
+    }
+
+    private static Gaia.Sdk.Contracts.Dto.Subagents.SubagentProgressReportDto? FindReport(MessageContentItem item, ChatMessageDto message, SubagentDetail detail)
+    {
+        if (item.Type != "tool_invocation" || item.FunctionName != "subagent_report" || item.Status != "completed" || item.PendingApproval != null
+            || item.DisplayResult is not { ValueKind: JsonValueKind.Object } outer || !outer.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.Object) return null;
+        string? Text(string key) => value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+        return detail.Worker.Reports?.FirstOrDefault(report => report.Id == Text("id") && report.SubagentId == detail.Worker.Id
+            && report.SubagentId == Text("subagentId") && report.ChildRunId == Text("childRunId") && report.ParentRunId == Text("parentRunId")
+            && (message.RunId == null || message.RunId == report.ChildRunId)
+            && detail.Runs.Any(run => run.Id == report.ChildRunId && run.ParentRunId == report.ParentRunId && run.ConversationId == detail.Worker.ConversationId));
     }
 }

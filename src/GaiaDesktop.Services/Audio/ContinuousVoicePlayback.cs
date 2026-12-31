@@ -211,13 +211,10 @@ internal sealed class ContinuousVoicePlayback : IDisposable
 
             // Idle PCM16 may be dithered. A single sample outside {-1, 0, 1}
             // preserves the entire frame and restarts the quiet lead-in.
-            for (var i = 0; i < pcm.Length; i += 2)
+            if (!IsDither(pcm))
             {
-                if (BinaryPrimitives.ReadInt16LittleEndian(pcm[i..]) is < -1 or > 1)
-                {
-                    ditherSamples = 0;
-                    return false;
-                }
+                ditherSamples = 0;
+                return false;
             }
 
             var samples = pcm.Length / 2;
@@ -228,6 +225,17 @@ internal sealed class ContinuousVoicePlayback : IDisposable
                 return false;
 
             remaining -= samples;
+            return true;
+        }
+
+        private static bool IsDither(ReadOnlySpan<byte> pcm)
+        {
+            for (var i = 0; i < pcm.Length; i += 2)
+            {
+                if (BinaryPrimitives.ReadInt16LittleEndian(pcm[i..]) is < -1 or > 1)
+                    return false;
+            }
+
             return true;
         }
     }

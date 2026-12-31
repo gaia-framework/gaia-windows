@@ -34,13 +34,7 @@ public partial class ChatPageViewModel
         UpdateCompanionAnchor();
         // Hidden approvals retain callback identity in Messages, but own no ListView item or layout slot.
         var visible = AddSubagentsToTimeline(Messages.Where(message => message.IsTimelineVisible).ToList());
-        foreach (var row in _pendingStatusMessages.Values.Reverse())
-        {
-            var triggerId = row.RunStatus?.TriggerMessageId;
-            var trigger = string.IsNullOrEmpty(triggerId) ? -1 : visible.FindIndex(message => message.IsUser && message.Id == triggerId);
-            if (trigger < 0) visible.Add(row);
-            else visible.Insert(trigger + 1, row);
-        }
+        InsertPendingStatusRows(visible);
 
         // Preserve realized rows on ordinary appends and prepends. Only search
         // for a move when two retained rows actually changed relative order.
@@ -65,6 +59,17 @@ public partial class ChatPageViewModel
                 _timelineMessages.Insert(index, message);
             else
                 _timelineMessages.Move(_timelineMessages.IndexOf(message), index);
+        }
+    }
+
+    private void InsertPendingStatusRows(List<ChatMessageViewModel> visible)
+    {
+        foreach (var row in _pendingStatusMessages.Values.Reverse())
+        {
+            var triggerId = row.RunStatus?.TriggerMessageId;
+            var trigger = string.IsNullOrEmpty(triggerId) ? -1 : visible.FindIndex(message => message.IsUser && message.Id == triggerId);
+            if (trigger < 0) visible.Add(row);
+            else visible.Insert(trigger + 1, row);
         }
     }
 
