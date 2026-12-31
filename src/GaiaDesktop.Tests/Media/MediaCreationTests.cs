@@ -444,12 +444,15 @@ public sealed partial class MediaCreationTests
     private sealed class Authority : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
         public int Refreshes { get; private set; }
-        public string ApiBaseUrl => "https://gaia.test";
+
+        public string? RefreshResult { get; init; } = "refreshed";
+
+        public string ApiBaseUrl { get; set; } = "https://gaia.test";
         public string GetAccessToken() => "fixture";
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default)
         {
             Refreshes++;
-            return Task.FromResult<string?>("refreshed");
+            return Task.FromResult(RefreshResult);
         }
     }
 

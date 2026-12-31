@@ -25,6 +25,7 @@ public sealed partial class MediaCreationTests
     [InlineData("lost-reply", true, "Video saved")]
     [InlineData("unconfirmed", true, null)]
     [InlineData("socket-first", false, null)]
+    [InlineData("unauthorized", true, "Video saved. The notification could not be delivered.")]
     [InlineData("rejected", false, null)]
     [InlineData("rejected", true, "Video saved. The notification could not be delivered.")]
     public async Task VideoRendererMatchesReceiptsAndLiveEvents(string delivery, bool enabled, string? expected)
@@ -48,11 +49,14 @@ public sealed partial class MediaCreationTests
                 service.ApplyCreated(notice, false, true, null);
             if (delivery is "lost-reply" or "unconfirmed")
                 throw new HttpRequestException("Reply lost.");
+            if (delivery == "unauthorized")
+                return Response("{}", HttpStatusCode.Unauthorized);
+
             return delivery == "rejected"
                 ? Response("{}", HttpStatusCode.BadRequest)
                 : Response("""{"id":"receipt","type":"media.video_saved"}""", HttpStatusCode.Created);
         });
-        var authority = new Authority();
+        var authority = new Authority { RefreshResult = null };
         using var http = new HttpClient(transport);
         using var renders = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority),
             service, new EventAggregator());
@@ -74,6 +78,83 @@ public sealed partial class MediaCreationTests
             Assert.Empty(toast.Messages);
         else
             Assert.Equal(expected, Assert.Single(toast.Messages));
+    }
+
+    [Theory]
+    [InlineData("render", 0, 0)]
+    [InlineData("renew", 1, 0)]
+    [InlineData("same-session", 2, 1)]
+    public async Task NotificationPostingStaysOnTheRenderingServer(string switchDuring, int expectedPosts, int expectedAlerts)
+    {
+        var toast = new Toast();
+        using var feed = VideoNotificationHttp(true);
+        var service = VideoNotices(feed, toast, []);
+        await service.RefreshAsync();
+
+        var authority = new Authority();
+        var posts = 0;
+        var renders = 0;
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/videos")
+            {
+                renders++;
+                if (switchDuring == "render")
+                    authority.ApiBaseUrl = "https://other.test";
+
+                return Task.FromResult(Response("""{"media":[{"id":"clip","type":"video"}],"videos":[]}"""));
+            }
+
+            posts++;
+            if (switchDuring == "renew")
+                authority.ApiBaseUrl = "https://other.test";
+
+            return Task.FromResult(posts == 1
+                ? Response("{}", HttpStatusCode.Unauthorized)
+                : Response("""{"id":"receipt","type":"media.video_saved"}""", HttpStatusCode.Created));
+        }));
+        using var renderer = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority),
+            service, new EventAggregator(), authority, authority);
+        using var cancel = new CancellationTokenSource();
+        var result = await renderer.RenderAsync(new("fixture", "prompt"), cancel);
+
+        Assert.Equal("clip", Assert.Single(result.Media).Id);
+        Assert.Equal(1, renders);
+        Assert.Equal(expectedPosts, posts);
+        Assert.Equal(expectedAlerts, toast.Messages.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Created)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task SigningOutBeforeTheReceiptSilencesLocalVideoAlerts(HttpStatusCode status)
+    {
+        var toast = new Toast();
+        var alerts = new List<AppNotificationTarget>();
+        using var feed = VideoNotificationHttp(true);
+        var token = "fixture";
+        var service = VideoNotices(feed, toast, alerts, () => token);
+        await service.RefreshAsync();
+
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/videos")
+                return Task.FromResult(Response("""{"media":[{"id":"clip","type":"video"}],"videos":[]}"""));
+
+            // Local credentials are cleared before the remote revocation and LogoutRequested finish.
+            token = string.Empty;
+            return Task.FromResult(Response("""{"id":"receipt","type":"media.video_saved"}""", status));
+        }));
+        var authority = new Authority();
+        using var renders = new VideoRenderService(new MediaCreationClient(http, authority, authority, authority),
+            service, new EventAggregator());
+        using var cancel = new CancellationTokenSource();
+        var result = await renders.RenderAsync(new("fixture", "prompt"), cancel);
+        service.ApplyCreated(new() { Id = "late", Type = "media.video_failed" }, false, false, null);
+
+        Assert.Equal("clip", Assert.Single(result.Media).Id);
+        Assert.Empty(toast.Messages);
+        Assert.Empty(alerts);
     }
 
     [Fact]
@@ -162,7 +243,8 @@ public sealed partial class MediaCreationTests
             _ => throw new InvalidOperationException()
         }))));
 
-    private static NotificationService VideoNotices(HttpClient http, Toast toast, List<AppNotificationTarget> alerts)
+    private static NotificationService VideoNotices(HttpClient http, Toast toast, List<AppNotificationTarget> alerts,
+        Func<string>? accessToken = null)
     {
         var desktop = DispatchProxy.Create<IAppNotificationService, Stub>();
         ((Stub)desktop).Handler = (method, args) =>
@@ -179,7 +261,7 @@ public sealed partial class MediaCreationTests
             return Stub.Empty(method.ReturnType);
         };
         var tokens = DispatchProxy.Create<ITokenStorageService, Stub>();
-        ((Stub)tokens).Handler = (_, _) => "fixture";
+        ((Stub)tokens).Handler = (_, _) => accessToken?.Invoke() ?? "fixture";
         var authority = new Authority();
         return new NotificationService(tokens, DispatchProxy.Create<IUserSettingsService, Stub>(), desktop, toast,
             DispatchProxy.Create<IWindowsPushChannelService, Stub>(), new NotificationsClient(http, authority, authority, authority),

@@ -7,16 +7,35 @@ public partial class NotificationService
 {
     private readonly Queue<string> _presentedVideoIds = new();
 
+    private (string? Server, long? Generation)? _videoScope;
+
+    private (string? Server, long? Generation) CurrentNotificationScope =>
+        (_endpoint?.ApiBaseUrl, _authorization?.AuthorizationGeneration);
+
+    private bool MatchesVideoOwner(NotificationItem item) =>
+        string.IsNullOrWhiteSpace(item.UserId) || string.IsNullOrWhiteSpace(_preferences?.UserId) ||
+        item.UserId == _preferences.UserId;
+
     public void PresentVideoResult(VideoResultAlert alert, string? notificationId, bool deliveryFailed = false) =>
         ShowVideoResult(alert, notificationId, deliveryFailed, null);
 
-    private void ShowVideoResult(VideoResultAlert alert, string? notificationId, bool deliveryFailed, bool? isWindowActive)
+    private void ShowLiveVideoResult(NotificationItem notification, bool isWindowActive)
     {
-        if (!ClaimVideoAlert(notificationId, deliveryFailed))
+        if (notification.Read || notification.Archived)
             return;
 
+        bool saved = notification.Type == "media.video_saved";
+        var id = saved && notification.SourceType == "media" ? notification.SourceId : null;
+        ShowVideoResult(new VideoResultAlert(saved, id), notification.Id, false, isWindowActive);
+    }
+
+    private void ShowVideoResult(VideoResultAlert alert, string? notificationId, bool deliveryFailed, bool? isWindowActive)
+    {
         try
         {
+            if (string.IsNullOrWhiteSpace(_tokenStorageService.GetToken()) || !ClaimVideoAlert(notificationId, deliveryFailed))
+                return;
+
             var title = deliveryFailed ? $"{alert.Title}. The notification could not be delivered." : alert.Title;
             if (isWindowActive ?? _appNotificationService.IsWindowActive)
                 _inAppNotificationService.Display(title);
@@ -35,6 +54,9 @@ public partial class NotificationService
     {
         lock (_syncRoot)
         {
+            if (_videoScope != CurrentNotificationScope)
+                return false;
+
             if (!deliveryFailed)
             {
                 // The HTTP receipt and the live event can race, even across a feed refresh.

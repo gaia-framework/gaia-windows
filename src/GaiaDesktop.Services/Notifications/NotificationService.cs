@@ -154,12 +154,23 @@ namespace GaiaDesktop.Services.Notifications
 
             try
             {
+                var scope = CurrentNotificationScope;
                 var pushConfig = await _notificationsClient.GetPushConfigAsync(cancellationToken);
                 var preferences = await _notificationsClient.GetPreferencesAsync(cancellationToken);
                 var notifications = await _notificationsClient.ListNotificationsAsync(includeArchived, cancellationToken);
 
                 lock (_syncRoot)
                 {
+                    if (scope != CurrentNotificationScope)
+                        return;
+
+                    if (_videoScope != scope || _preferences?.UserId != preferences.UserId)
+                    {
+                        _presentedVideoIds.Clear();
+                        _windowsToastUntil = null;
+                    }
+
+                    _videoScope = scope;
                     _pushConfig = pushConfig;
                     _preferences = EnsurePreferenceDefaults(preferences);
                     _notifications = notifications.Notifications.OrderByDescending(item => item.CreatedAt).ToList();
@@ -276,10 +287,14 @@ namespace GaiaDesktop.Services.Notifications
         {
             try
             {
+                var scope = CurrentNotificationScope;
                 var preferences = await _notificationsClient.UpdatePreferencesAsync(request, cancellationToken);
 
                 lock (_syncRoot)
                 {
+                    if (scope != CurrentNotificationScope)
+                        return;
+
                     _preferences = EnsurePreferenceDefaults(preferences);
                 }
 
@@ -298,10 +313,14 @@ namespace GaiaDesktop.Services.Notifications
 
         public void ApplyCreated(NotificationItem notification, bool replayed, bool isWindowActive, string? activeConversationId)
         {
-            bool added;
+            bool video = IsVideoResult(notification.Type);
             lock (_syncRoot)
             {
-                added = UpsertNotificationLocked(notification);
+                if (video && !MatchesVideoOwner(notification))
+                    return;
+
+                // A feed refresh can beat a created event. Keep any newer read or archive state.
+                UpsertNotificationLocked(notification, preserveExisting: video);
                 _unreadCount = _notifications.Count(item => !item.Read && !item.Archived);
             }
 
@@ -316,14 +335,9 @@ namespace GaiaDesktop.Services.Notifications
                 // Inbox events are unconditional. Only the separate push can authorize an interruption.
                 InvalidateActivity();
             }
-            else if (!replayed && IsVideoResult(notification.Type))
+            else if (!replayed && video)
             {
-                if (added && !notification.Read && !notification.Archived)
-                {
-                    bool saved = notification.Type == "media.video_saved";
-                    var id = saved && notification.SourceType == "media" ? notification.SourceId : null;
-                    ShowVideoResult(new VideoResultAlert(saved, id), notification.Id, false, isWindowActive);
-                }
+                ShowLiveVideoResult(notification, isWindowActive);
             }
             else if (!replayed)
             {
@@ -429,6 +443,7 @@ namespace GaiaDesktop.Services.Notifications
                 Interlocked.Increment(ref permissionVersion);
                 presentedInsights.Clear();
                 _presentedVideoIds.Clear();
+                _videoScope = null;
                 _preferences = null;
                 _pushConfig = null;
                 _windowsToastUntil = null;
@@ -442,36 +457,18 @@ namespace GaiaDesktop.Services.Notifications
 
         private async Task RefreshWindowsPushAsync(NotificationPushConfig pushConfig, CancellationToken cancellationToken)
         {
-            // An existing channel remains live during the asynchronous registration check.
-            DateTimeOffset? toastUntil = null;
-            try
-            {
-                toastUntil = await EnsureWindowsPushRegistrationAsync(pushConfig, cancellationToken);
-            }
-            finally
-            {
-                lock (_syncRoot)
-                {
-                    if (ReferenceEquals(_pushConfig, pushConfig))
-                        _windowsToastUntil = toastUntil;
-                }
-            }
-        }
-
-        private async Task<DateTimeOffset?> EnsureWindowsPushRegistrationAsync(NotificationPushConfig pushConfig, CancellationToken cancellationToken)
-        {
+            // An inconclusive refresh does not revoke a previously confirmed channel.
             if (!pushConfig.Windows.Enabled
                 || !pushConfig.SupportedProviders.Contains(NotificationPushProviders.WindowsPush)
                 || !_windowsPushChannelService.IsSupported)
             {
-                return null;
+                SetWindowsToastExpiry(pushConfig, null);
+                return;
             }
 
             var channel = await _windowsPushChannelService.TryCreateChannelAsync(cancellationToken);
             if (channel == null || string.IsNullOrWhiteSpace(channel.Uri))
-            {
-                return null;
-            }
+                return;
 
             var endpoints = await _notificationsClient.GetPushEndpointsAsync(cancellationToken);
             var deviceId = GetOrCreateDeviceId();
@@ -479,13 +476,16 @@ namespace GaiaDesktop.Services.Notifications
                 string.Equals(endpoint.Provider, NotificationPushProviders.WindowsPush, StringComparison.Ordinal)
                 && string.Equals(endpoint.DeviceId, deviceId, StringComparison.Ordinal));
 
+            // A missing, changed, or disabled endpoint gives local delivery ownership back
+            // immediately, including when its replacement fails to register.
             var sameChannel = existingEndpoint?.Address == channel.Uri;
+            SetWindowsToastExpiry(pushConfig, sameChannel ? WindowsToastExpiry(existingEndpoint, channel, pushConfig.Windows) : null);
             if (sameChannel && existingEndpoint?.Metadata is { } metadata &&
                 metadata.GetValueOrDefault("platform")?.ToString() == "winui" &&
                 metadata.GetValueOrDefault("insightNotificationType")?.ToString() == "raw" &&
                 metadata.GetValueOrDefault("activityNotificationType")?.ToString() == "raw")
             {
-                return WindowsToastExpiry(existingEndpoint, channel, pushConfig.Windows);
+                return;
             }
 
             // Upgrade a registered channel in place. Removing it first would leave a
@@ -515,7 +515,16 @@ namespace GaiaDesktop.Services.Notifications
                 UserAgent = Environment.OSVersion.VersionString,
             }, cancellationToken);
 
-            return WindowsToastExpiry(registered, channel, pushConfig.Windows);
+            SetWindowsToastExpiry(pushConfig, WindowsToastExpiry(registered, channel, pushConfig.Windows));
+        }
+
+        private void SetWindowsToastExpiry(NotificationPushConfig pushConfig, DateTimeOffset? expiry)
+        {
+            lock (_syncRoot)
+            {
+                if (ReferenceEquals(_pushConfig, pushConfig))
+                    _windowsToastUntil = expiry;
+            }
         }
 
         private static DateTimeOffset? WindowsToastExpiry(NotificationPushEndpoint? endpoint, WindowsPushChannelInfo channel,
@@ -552,11 +561,14 @@ namespace GaiaDesktop.Services.Notifications
             return preferences;
         }
 
-        private bool UpsertNotificationLocked(NotificationItem notification)
+        private void UpsertNotificationLocked(NotificationItem notification, bool preserveExisting = false)
         {
             var existingIndex = _notifications.FindIndex(item => item.Id == notification.Id);
             if (existingIndex >= 0)
             {
+                if (preserveExisting)
+                    return;
+
                 _notifications[existingIndex] = notification;
             }
             else
@@ -565,7 +577,6 @@ namespace GaiaDesktop.Services.Notifications
             }
 
             _notifications = _notifications.OrderByDescending(item => item.CreatedAt).ToList();
-            return existingIndex < 0;
         }
 
         private static bool IsVideoResult(string type) => type is "media.video_saved" or "media.video_failed";

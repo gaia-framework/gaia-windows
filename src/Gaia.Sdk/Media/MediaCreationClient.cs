@@ -103,9 +103,12 @@ public sealed partial class MediaCreationClient : GaiaApiClient
         SendForSuccessAsync(HttpMethod.Post, "/notifications", VideoNotification(title, detail, mediaId), cancellation);
 
     /// <summary>Returns the saved notification for matching a live event, or null for an empty success response.</summary>
-    public Task<NotificationItem?> CreateVideoNotificationWithResultAsync(string title, string detail, string? mediaId,
-        CancellationToken cancellation = default) =>
-        SendJsonOrDefaultAsync<NotificationItem>(HttpMethod.Post, "/notifications", VideoNotification(title, detail, mediaId), cancellation);
+    public async Task<NotificationItem?> CreateVideoNotificationWithResultAsync(string title, string detail, string? mediaId,
+        CancellationToken cancellation = default)
+    {
+        var json = await SendScopedAsync(HttpMethod.Post, "/notifications", VideoNotification(title, detail, mediaId), cancellation);
+        return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<NotificationItem>(json, GaiaJson.Options);
+    }
 
     private static object VideoNotification(string title, string detail, string? mediaId)
     {

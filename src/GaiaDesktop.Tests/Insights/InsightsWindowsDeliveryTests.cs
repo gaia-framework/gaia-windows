@@ -123,6 +123,94 @@ public sealed partial class InsightsTests
         Assert.Equal(new AppNotificationTarget("library"), Assert.Single(channel.Alerts));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnInconclusivePushRefreshDoesNotDuplicateVideoAlerts(bool endpointFailure)
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer { VideoPush = true };
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+
+        if (endpointFailure)
+        {
+            server.BeforeEndpointLookup = () => throw new HttpRequestException("Endpoint lookup failed.");
+            await Assert.ThrowsAsync<HttpRequestException>(() => service.RefreshAsync());
+        }
+        else
+        {
+            channel.Unavailable = true;
+            await service.RefreshAsync();
+        }
+
+        service.ApplyCreated(new() { Id = "new", Type = "media.video_failed" }, false, false, null);
+        Assert.Empty(channel.Alerts);
+        Assert.Equal(1, server.Registrations);
+        Assert.Equal(0, server.Unregisters);
+    }
+
+    [Fact]
+    public async Task OldPreferenceRepliesCannotReplaceTheNewAccountsVideoSettings()
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer();
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+
+        server.BeforePreferenceReply = async () =>
+        {
+            api.SignOut();
+            service.Reset();
+            await service.RefreshAsync();
+        };
+        await service.UpdatePreferencesAsync(new());
+
+        Assert.Equal("owner", service.Preferences?.UserId);
+        service.ApplyCreated(new() { Id = "saved", Type = "media.video_saved", UserId = "owner" }, false, false, null);
+        Assert.Single(channel.Alerts);
+    }
+
+    [Fact]
+    public async Task VideoDeliveryIgnoresStaleOwnersAndSignOutBeforeReset()
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer();
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+        service.ApplyCreated(new() { Id = "other", UserId = "another", Type = "media.video_failed" }, false, false, null);
+        api.SignOut();
+        service.ApplyCreated(new() { Id = "late", UserId = "owner", Type = "media.video_failed" }, false, false, null);
+        Assert.Empty(channel.Alerts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VideoEventAfterAFeedRefreshRespectsTheExistingReadState(bool read)
+    {
+        using var api = new Fixture();
+        using var server = new NotificationServer();
+        server.Notice.Type = "media.video_failed";
+        server.Notice.Read = read;
+        using var http = new HttpClient(server, false);
+        var channel = new PushChannel();
+        var service = CreateNotifications(api, http, channel);
+        await service.RefreshAsync();
+        var live = new NotificationItem { Id = server.Notice.Id, UserId = "owner", Type = server.Notice.Type };
+        service.ApplyCreated(live, false, false, null);
+        service.ApplyCreated(live, false, false, null);
+
+        Assert.Equal(read, Assert.Single(service.Notifications).Read);
+        Assert.Equal(read ? 0 : 1, channel.Alerts.Count);
+    }
+
     [Fact]
     public async Task VideoPushStaysActiveDuringRefreshAndYieldsToLocalAlertsForAnotherChannel()
     {
@@ -332,6 +420,8 @@ public sealed partial class InsightsTests
 
         public bool IsWindowActive { get; set; }
 
+        public bool Unavailable { get; set; }
+
         public DateTimeOffset? ExpiresAt { get; init; }
 
         public Action? BeforePresentation { get; set; }
@@ -357,7 +447,7 @@ public sealed partial class InsightsTests
         public Task ActivateAsync(string arguments) => Task.CompletedTask;
 
         public Task<WindowsPushChannelInfo?> TryCreateChannelAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<WindowsPushChannelInfo?>(new() { Uri = Address, ExpiresAt = ExpiresAt });
+            Task.FromResult<WindowsPushChannelInfo?>(Unavailable ? null : new() { Uri = Address, ExpiresAt = ExpiresAt });
 
         public Task ReceiveAsync(ReadOnlyMemory<byte> payload) =>
             InsightPush.AssignmentNotificationId(payload) is { } id ? ActivityReceived!(id) :
@@ -392,6 +482,8 @@ public sealed partial class InsightsTests
 
         public Action? BeforeEndpointLookup { get; set; }
 
+        public Func<Task>? BeforePreferenceReply { get; set; }
+
         public NotificationPushEndpoint? Endpoint { get; set; }
 
         public Assignment? Assignment { get; set; }
@@ -420,9 +512,27 @@ public sealed partial class InsightsTests
             data = new { notificationType = "insight.available", notificationId = Notice.Id }
         });
 
+        private async Task<HttpResponseMessage> RegisterEndpointAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Registrations++;
+            Endpoint = Assert.IsType<NotificationPushEndpoint>(
+                await request.Content!.ReadFromJsonAsync<NotificationPushEndpoint>(cancellationToken));
+            Endpoint.Status = EndpointStatus;
+            if (SubscriptionType != null)
+                Endpoint.Subscription["notificationType"] = SubscriptionType;
+
+            return new(HttpStatusCode.Created) { Content = JsonContent.Create(Endpoint) };
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.Segments[^1];
+            if (path == "preferences" && request.Method == HttpMethod.Patch && BeforePreferenceReply != null)
+            {
+                await BeforePreferenceReply();
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { userId = "previous", categories = new { } }) };
+            }
+
             if (path == "endpoints" && request.Method == HttpMethod.Get)
                 BeforeEndpointLookup?.Invoke();
             if (path == "continuity" && request.Method == HttpMethod.Post)
@@ -433,16 +543,7 @@ public sealed partial class InsightsTests
             }
 
             if (path == "endpoints" && request.Method == HttpMethod.Post)
-            {
-                Registrations++;
-                Endpoint = Assert.IsType<NotificationPushEndpoint>(
-                    await request.Content!.ReadFromJsonAsync<NotificationPushEndpoint>(cancellationToken));
-                Endpoint.Status = EndpointStatus;
-                if (SubscriptionType != null)
-                    Endpoint.Subscription["notificationType"] = SubscriptionType;
-
-                return new(HttpStatusCode.Created) { Content = JsonContent.Create(Endpoint) };
-            }
+                return await RegisterEndpointAsync(request, cancellationToken);
 
             if (path == "unregister")
             {

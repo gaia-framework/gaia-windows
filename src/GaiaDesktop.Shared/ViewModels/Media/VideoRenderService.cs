@@ -12,9 +12,17 @@ public sealed class VideoRenderService : IDisposable
     private readonly MediaCreationClient _client;
     private readonly IEventAggregator _events;
     private readonly INotificationService _notifications;
+    private readonly IGaiaEndpointProvider? _endpoint;
+    private readonly IGaiaAuthorizationNotifications? _authorization;
 
-    public VideoRenderService(MediaCreationClient client, INotificationService notifications, IEventAggregator events)
+    private (string? Server, long? Generation) CurrentScope =>
+        (_endpoint?.ApiBaseUrl, _authorization?.AuthorizationGeneration);
+
+    public VideoRenderService(MediaCreationClient client, INotificationService notifications, IEventAggregator events,
+        IGaiaEndpointProvider? endpoint = null, IGaiaTokenProvider? tokens = null)
     {
+        _endpoint = endpoint;
+        _authorization = tokens as IGaiaAuthorizationNotifications;
         _client = client;
         _events = events;
         _notifications = notifications;
@@ -26,6 +34,7 @@ public sealed class VideoRenderService : IDisposable
 
     public async Task<VideoGenerationResponse> RenderAsync(VideoGenerationRequest request, CancellationTokenSource cancellation)
     {
+        var owner = CurrentScope;
         if (!_renders.TryAdd(cancellation, 0)) throw new InvalidOperationException("This video is already rendering.");
         Changed?.Invoke(this, EventArgs.Empty);
         string? mediaId = null;
@@ -56,8 +65,8 @@ public sealed class VideoRenderService : IDisposable
         {
             try
             {
-                if (!cancellation.IsCancellationRequested)
-                    await NotifyAsync(new VideoResultAlert(mediaId != null, mediaId), cancellation.Token);
+                if (!cancellation.IsCancellationRequested && owner == CurrentScope)
+                    await NotifyAsync(new VideoResultAlert(mediaId != null, mediaId), owner, cancellation.Token);
             }
             finally
             {
@@ -67,7 +76,7 @@ public sealed class VideoRenderService : IDisposable
         }
     }
 
-    private async Task NotifyAsync(VideoResultAlert alert, CancellationToken cancellation)
+    private async Task NotifyAsync(VideoResultAlert alert, (string? Server, long? Generation) owner, CancellationToken cancellation)
     {
         string? id;
         try
@@ -78,16 +87,20 @@ public sealed class VideoRenderService : IDisposable
         catch (Exception ex) when (!cancellation.IsCancellationRequested)
         {
             // A lost response can follow a successful save and push. Only report a definite rejection.
-            if (ex is GaiaApiException { Uncertain: not true } error && (int)error.StatusCode is >= 400 and < 500 and not 408)
+            if (owner == CurrentScope && IsDefiniteRejection(ex))
                 _notifications.PresentVideoResult(alert, null, deliveryFailed: true);
             return;
         }
 
         // The socket may deliver the same notice before or after this response, or be disconnected.
         // Older servers without a receipt can still deliver the live event.
-        if (!cancellation.IsCancellationRequested && !string.IsNullOrWhiteSpace(id))
+        if (!cancellation.IsCancellationRequested && owner == CurrentScope && !string.IsNullOrWhiteSpace(id))
             _notifications.PresentVideoResult(alert, id);
     }
+
+    private static bool IsDefiniteRejection(Exception exception) =>
+        exception is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized } ||
+        exception is GaiaApiException { Uncertain: not true } error && (int)error.StatusCode is >= 400 and < 500 and not 408;
 
     private void Logout(object? sender, GaiaDesktop.Shared.Events.LogoutRequestedEvent args) => CancelPending();
 
