@@ -26,6 +26,7 @@ using GaiaDesktop.Shared.Factories.ViewModels;
 using GaiaDesktop.Shared.Builders;
 using GaiaDesktop.Shared.Factories.Interfaces;
 using GaiaDesktop.Shared.ViewModels.Dialogs;
+using GaiaDesktop.Shared.ViewModels.Code;
 using GaiaDesktop.Shared.ViewModels.Pages;
 using GaiaDesktop.Shared.Mappers.ViewModels;
 using GaiaDesktop.Shared.Mappers.Interfaces;
@@ -102,12 +103,8 @@ namespace GaiaDesktop.WinUI.Services
             return builder.Build();
         }
 
-        /// <summary>
-                ///Configure services for dependency injection
-                /// </summary>
-                /// <param name = "services"></param>
-                /// <param name = "appsettings"></param>
-                private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
+        /// <summary>Registers the desktop services for this configuration.</summary>
+        private static void ConfigureServices(IServiceCollection services, IConfiguration configuration)
         {
             services.AddSingleton<VoiceRoomAudioFactory>();
             services.AddTransient<ILiveCamera, LiveCamera>();
@@ -230,6 +227,8 @@ namespace GaiaDesktop.WinUI.Services
             services.AddTransient<IdentityJournalViewModel>();
             services.AddSingleton<TrayIconViewModel>();
             services.AddSingleton<ShellPageViewModel>();
+            services.AddTransient<CodePageViewModel>();
+            services.AddTransient<ChatCodeViewModel>();
             services.AddTransient<AssistantDialogViewModel>();
             services.AddTransient<AssistantsPageViewModel>();
             services.AddTransient<ChatsPageViewModel>();

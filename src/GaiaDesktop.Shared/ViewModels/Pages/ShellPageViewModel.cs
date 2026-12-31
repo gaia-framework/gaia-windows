@@ -106,6 +106,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             "Speech" => NavigationPageKeys.SpeechPage,
             "Computers" => NavigationPageKeys.ComputersPage,
             "AgentTeams" => NavigationPageKeys.AgentTeamsPage,
+            "Code" => NavigationPageKeys.CodePage,
             "Projects" => NavigationPageKeys.ProjectsPage,
             "Insights" => NavigationPageKeys.InsightsPage,
             "Activity" => NavigationPageKeys.ActivityPage,

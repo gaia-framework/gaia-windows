@@ -209,6 +209,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
 
         private void RunStatusPageLoaded(object sender, RoutedEventArgs args)
         {
+            UpdateCodingBar();
             _runStatusWindow = App.MainWindow?.AppWindow;
             if (App.MainWindow != null)
                 App.MainWindow.Activated += ActivationChanged;
@@ -267,6 +268,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         {
             if (_conversationReleased) return;
             _conversationReleased = true;
+            CodingBar.Close();
             EndHistoryView();
             if (Companion.Detach(ChatViewModel))
             {
@@ -771,6 +773,7 @@ namespace GaiaDesktop.WinUI.Views.Pages
         private void FinishChatLoad()
         {
             _isInitializingChat = false;
+            UpdateCodingBar();
             ConversationLoadingRing.IsActive = false;
             ConversationLoadingPanel.Visibility = Visibility.Collapsed;
             if (ChatViewModel.IsActiveViewModel && !ConversationLoadError.IsOpen)
@@ -1178,8 +1181,24 @@ namespace GaiaDesktop.WinUI.Views.Pages
             }
         }
 
+        private void UpdateCodingBar()
+        {
+            if (!IsLoaded || _isInitializingChat || _conversationReleased) return;
+            var personal = ChatViewModel.IsActiveViewModel && !ChatViewModel.ShowJumpToLatest &&
+                !ChatViewModel.IsRealtimeCallActive && !ChatViewModel.HasDiscussionDraft &&
+                !ConversationLoadError.IsOpen && _identityCitationId == null;
+            CodingBar.Show(ChatViewModel.Coding, personal ? ChatViewModel.CurrentConversation : null,
+                ChatViewModel.Messages, ChatViewModel.IsTyping);
+        }
+
         private void ChatViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            if (e.PropertyName is nameof(ChatPageViewModel.CurrentConversation) or nameof(ChatPageViewModel.Messages)
+                or nameof(ChatPageViewModel.ShowJumpToLatest) or nameof(ChatPageViewModel.IsRealtimeCallActive)
+                or nameof(ChatPageViewModel.HasDiscussionDraft)
+                or nameof(ChatPageViewModel.IsTyping))
+                UpdateCodingBar();
+
             if (e.PropertyName == nameof(ChatPageViewModel.CurrentConversation) &&
                 _sourceAnswer != null && (_sourceAnswer.ConversationId != ChatViewModel.CurrentConversation?.Id ||
                 ChatViewModel.CurrentConversation?.Fresh == true))
@@ -1192,10 +1211,8 @@ namespace GaiaDesktop.WinUI.Views.Pages
                 ScheduleScrollToBottom();
             }
             if (e.PropertyName == nameof(ChatPageViewModel.ShowToolInvocations))
-            {
-                foreach (var header in _toolHeaders.ToArray())
-                    header.Visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
-            }
+                UpdateToolHeaderVisibility();
+
             if (e.PropertyName == nameof(ChatPageViewModel.Messages))
             {
                 TrackMessagesCollection(ChatViewModel.TimelineMessages);
@@ -1205,6 +1222,13 @@ namespace GaiaDesktop.WinUI.Views.Pages
                     ScheduleScrollToBottom();
                 }
             }
+        }
+
+        private void UpdateToolHeaderVisibility()
+        {
+            var visibility = ChatViewModel.ShowToolInvocations ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var header in _toolHeaders.ToArray())
+                header.Visibility = visibility;
         }
 
         private void TrackMessagesCollection(INotifyCollectionChanged? messages)

@@ -165,6 +165,8 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         public RunInspectorViewModel? Inspector { get; }
 
+        public Code.ChatCodeViewModel? Coding { get; }
+
         public RunRenderTimings? RenderTimings => Inspector?.Timings;
 
         public bool CanInspectConversation => Inspector is { Valid: true, ConversationAvailable: true } &&
@@ -211,8 +213,10 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             GaiaDesktop.Shared.Models.Chat.Interactive.InteractiveSession? interactive = null,
             Gaia.Sdk.Runs.IRunsClient? inspectionClient = null,
             RunExperienceService? experience = null,
-            MailScheduleLookup? mailSchedules = null)
+            MailScheduleLookup? mailSchedules = null,
+            Code.ChatCodeViewModel? coding = null)
         {
+            Coding = coding;
             Inspector = inspectionClient != null && experience != null ? new(inspectionClient, experience) : null;
             Interactive = interactive;
             _mailSchedules = mailSchedules?.Bind();
@@ -318,6 +322,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             }
 
             _isDisposed = true;
+            Coding?.Close();
             Inspector?.Dispose();
             _paintedLifetime.Cancel();
             _paintedLifetime.Dispose();
@@ -1292,8 +1297,9 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             // while preferences load or change. A later opt-in applies to the next send.
             var consent = _expressiveConsent;
             var interactive = UseInteractive;
+            var codeTools = Coding?.ToolsFor(CurrentConversation) ?? [];
             var draft = new OutgoingDraft(UserInput, AttachedImages.ToList(), SavedImageReferences.ToList());
-            var options = new SendOptions(VideoOptions, AudioOptions, FastModeEnabled, interactive);
+            var options = new SendOptions(VideoOptions, AudioOptions, FastModeEnabled, interactive, codeTools);
             var painted = PaintedArea;
             if (painted != null)
             {
@@ -1386,7 +1392,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         private sealed record OutgoingDraft(string Message, List<string> Paths, List<MessageContentItem> Images,
             ImageEditSelection? Selection = null);
 
-        private sealed record SendOptions(VideoUnderstandingOptions? Video, AudioUnderstandingOptions? Audio, bool FastMode, bool Interactive);
+        private sealed record SendOptions(VideoUnderstandingOptions? Video, AudioUnderstandingOptions? Audio, bool FastMode, bool Interactive, string[] CodeTools);
 
         private bool MatchesDraft(OutgoingDraft draft) =>
             draft.Message == UserInput && draft.Images.SequenceEqual(SavedImageReferences) && draft.Paths.SequenceEqual(AttachedImages);
@@ -2485,6 +2491,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
             conversation.Id = newConversation.Id;
             conversation.UpdateFromDto(ConversationDto.FromConversation(newConversation));
+            Coding?.BindSavedConversation(conversation);
             OnPropertyChanged(nameof(CanInspectConversation));
             OnPropertyChanged(nameof(CanDelegateInActivity));
             _ = StartSubagentRecoveryAsync();
@@ -2657,6 +2664,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 if (chatRequest is DefaultChatRequest nativeRequest)
                 {
                     nativeRequest.Interactive = options.Interactive && UseInteractive;
+                    nativeRequest.CodeTools = Coding?.ConfirmTools(CurrentConversation, options.CodeTools) ?? [];
                     nativeRequest.ImageEditSelection = draft.Selection;
                     nativeRequest.VideoUnderstanding = options.Video;
                     nativeRequest.AudioUnderstanding = options.Audio;
@@ -2770,9 +2778,6 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
                 Content = botChatResponseDto.Content,
                 ConversationId = CurrentConversation.Id ?? string.Empty
             };
-            var textContent = ChatContentText.CombineText(botChatMessageDto.Content);
-            _appNotificationService.ShowNotification("New Message", string.IsNullOrWhiteSpace(textContent) ? "No message received" : textContent, string.IsNullOrWhiteSpace(CurrentConversation.Id) ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(CurrentConversation.Id));
-
             // Replace the streamed placeholder with the canonical server DTO so the
             // final message ID and content representation stay authoritative.
             var botMessageViewModel = _chatMessageViewModelFactory.CreateViewModel<ChatMessageViewModel>(botChatMessageDto);
@@ -2783,7 +2788,25 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
             Messages[placeholder] = botMessageViewModel;
             newMessageIndex = placeholder;
             SetActiveRunAssistantMessage(botMessageViewModel);
+            NotifyReply(_appNotificationService, botChatMessageDto, _loggerService.Warn);
             return true;
+        }
+
+        // The reply is already saved. Toast registration or delivery can fail independently.
+        internal static void NotifyReply(IAppNotificationService notifications, ChatMessageDto reply, Action<string> warn)
+        {
+            var text = ChatContentText.CombineText(reply.Content);
+            var target = string.IsNullOrWhiteSpace(reply.ConversationId)
+                ? AppNotificationTarget.NotificationsFeed : AppNotificationTarget.Conversation(reply.ConversationId);
+            try
+            {
+                notifications.ShowNotification("New Message", string.IsNullOrWhiteSpace(text) ? "No message received" : text, target);
+            }
+            catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException
+                or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                warn("The reply was received, but Windows could not show a notification.");
+            }
         }
 
         private async Task<bool> PresentStreamedChatAsync(DefaultChatRequest request)

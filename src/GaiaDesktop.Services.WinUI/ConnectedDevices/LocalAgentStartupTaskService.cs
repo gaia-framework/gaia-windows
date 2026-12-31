@@ -24,7 +24,12 @@ namespace GaiaDesktop.Services.WinUI.ConnectedDevices
         public async Task<bool> IsEnabledAsync()
         {
             _ = TryDeleteLegacyScheduledTaskAsync();
+            return await ReadStartupRegistrationAsync();
+        }
 
+        // Identity handoff probes must not trigger scheduled-task cleanup.
+        public async Task<bool> ReadStartupRegistrationAsync()
+        {
             var startupTask = await GetStartupTaskAsync();
             return startupTask.State == StartupTaskState.Enabled;
         }
