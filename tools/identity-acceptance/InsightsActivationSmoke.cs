@@ -73,6 +73,7 @@ internal sealed partial class IdentityPageSmoke
 
         public void ShowNotification(string title, string message, AppNotificationTarget? target = null, bool allowWhenUnfocused = false)
         {
+            Require(!allowWhenUnfocused || !IsWindowActive, "An unfocused-window alert was requested while the app was active.");
             Payload = AppNotificationService.BuildNotification(title, message, target).Payload;
             Alerts++;
         }

@@ -15,6 +15,8 @@ namespace GaiaDesktop.WinUI.Acceptance;
 
 internal sealed partial class IdentityPageSmoke
 {
+    private const string MilestoneTitleName = "MilestoneTitle";
+
     private static void ToggleChoice(CheckBox checkBox) =>
         ((IToggleProvider)new CheckBoxAutomationPeer(checkBox).GetPattern(PatternInterface.Toggle)).Toggle();
 
@@ -41,8 +43,8 @@ internal sealed partial class IdentityPageSmoke
         var editor = OpenDialog(frame)!;
         var form = (InsightGoalForm)editor.Content;
         // The dialog can have content before the milestone template has been realized.
-        await Until(() => form.IsLoaded && Desc<TextBox>(form).Any(box => box.Name == "MilestoneTitle"));
-        Desc<TextBox>(form).First(box => box.Name == "MilestoneTitle").Text = "npm @scope/pkg@1.2.3";
+        await Until(() => form.IsLoaded && Desc<TextBox>(form).Any(box => box.Name == MilestoneTitleName));
+        Desc<TextBox>(form).First(box => box.Name == MilestoneTitleName).Text = "npm @scope/pkg@1.2.3";
         var editorScroll = (ScrollViewer)form.FindName("EditorScroll");
         form.UpdateLayout();
         editorScroll.ChangeView(null, editorScroll.ScrollableHeight, null, true);
@@ -148,8 +150,8 @@ internal sealed partial class IdentityPageSmoke
             ((TextBox)form.FindName("GoalTitle")).Text = title;
             Desc<TextBox>(form).First(box => box.DataContext is InsightStepEditor).Text = "Verify the data";
             Invoke(Desc<Button>(form).First(button => button.Content as string == "Add milestone"));
-            await Until(() => Desc<TextBox>(form).Count(box => box.Name == "MilestoneTitle") == 2);
-            Desc<TextBox>(form).Last(box => box.Name == "MilestoneTitle").Text = "Share the report";
+            await Until(() => Desc<TextBox>(form).Count(box => box.Name == MilestoneTitleName) == 2);
+            Desc<TextBox>(form).Last(box => box.Name == MilestoneTitleName).Text = "Share the report";
             await Shot(OpenDialog(frame)!, "goal-editor.png");
             await SaveEditorAsync();
             var goal = (await client.GetContinuityAsync()).Goals.Single(goal => goal.Title == title);
