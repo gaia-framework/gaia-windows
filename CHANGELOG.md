@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- If Windows cannot start the microphone in a standalone Realtime call, you can still type and hear replies. Reconnecting retries the microphone.
+- Cancelling an SDK user-event or transcription stream now stops delivery even when more events are already buffered.
+- Saved images stay visible when the download timeout expires just after decoding.
+- If microphone capture fails in a standalone Realtime call, the app shows a warning. You can still type and hear replies. Reconnecting retries the microphone.
 - The optional target date in Insights stays blank until you choose a date, including after you clear and reopen a goal.
 - Video completion and failure alerts now follow the Scheduled tasks notification settings and open the Media Library.
 - Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan, including the first refresh after editing a goal.

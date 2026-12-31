@@ -30,11 +30,16 @@ public sealed class ServerEventTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ReadAllAsync(overflow, CancellationToken.None));
     }
 
-    [Fact]
-    public async Task CancellationBetweenEventsInterruptsTheNextRead()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationBetweenEventsStopsDeliveryEvenWithBufferedData(bool splitReads)
     {
         using var cancellation = new CancellationTokenSource();
-        using var content = new StreamContent(new ByteStream("data: first\n\ndata: ignored\n\n"u8.ToArray()));
+        const string body = "data: first\n\ndata: ignored\n\n";
+        using HttpContent content = splitReads
+            ? new StreamContent(new ByteStream(Encoding.UTF8.GetBytes(body)))
+            : new StringContent(body);
         await using var events = ServerEvent.ReadAsync(content, cancellation.Token).GetAsyncEnumerator();
 
         Assert.True(await events.MoveNextAsync());

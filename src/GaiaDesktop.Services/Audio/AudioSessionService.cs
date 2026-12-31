@@ -31,7 +31,9 @@ namespace GaiaDesktop.Services.Audio
             }
         }
 
+        private readonly System.Threading.Lock inputGate = new();
         private WaveInEvent? waveIn;
+        private Action<Exception>? onCaptureFailure;
         private WaveOutEvent? waveOut;
         // Input: PCM16(24kHz, mono)
         private readonly WaveFormat inputFormat = new WaveFormat(24000, 16, 1);
@@ -52,16 +54,33 @@ namespace GaiaDesktop.Services.Audio
 
         private double initialBufferThresholdBytes => floatOutputFormat.AverageBytesPerSecond * initialBufferSeconds;
 
-        public Task StartRecordingAsync()
+        public Task StartRecordingAsync() => StartRecordingCoreAsync(null);
+
+        Task IAudioSessionService.StartRecordingAsync(Action<Exception>? captureFailed) => StartRecordingCoreAsync(captureFailed);
+
+        private Task StartRecordingCoreAsync(Action<Exception>? captureFailed)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
 
             if (continuousVoice)
                 return (communicationsCapture ?? throw new InvalidOperationException("Communications capture is unavailable on this platform.")).StartAsync();
 
-            if (waveIn != null)
-                return Task.CompletedTask;
+            lock (inputGate)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                if (waveIn == null)
+                    StartInput();
 
+                // A repeated configuration can reuse the same device. Only its latest owner
+                // should hear about a failure on the recording worker.
+                onCaptureFailure = captureFailed;
+            }
+
+            return Task.CompletedTask;
+        }
+
+        private void StartInput()
+        {
             var input = new WaveInEvent
             {
                 WaveFormat = inputFormat,
@@ -81,8 +100,6 @@ namespace GaiaDesktop.Services.Audio
                 ReleaseInput(input);
                 throw;
             }
-
-            return Task.CompletedTask;
         }
 
         private void OnDataAvailable(object? sender, WaveInEventArgs e)
@@ -98,18 +115,29 @@ namespace GaiaDesktop.Services.Audio
 
         private void OnRecordingStopped(object? sender, StoppedEventArgs e)
         {
-            if (sender is WaveInEvent input)
-                ReleaseInput(input);
-        }
-
-        private void ReleaseInput(WaveInEvent input)
-        {
-            if (!ReferenceEquals(Interlocked.CompareExchange(ref waveIn, null, input), input))
+            if (sender is not WaveInEvent input)
                 return;
 
-            input.DataAvailable -= OnDataAvailable;
-            input.RecordingStopped -= OnRecordingStopped;
-            input.Dispose();
+            var report = ReleaseInput(input);
+            if (e.Exception is { } failure)
+                report?.Invoke(failure);
+        }
+
+        private Action<Exception>? ReleaseInput(WaveInEvent input)
+        {
+            lock (inputGate)
+            {
+                if (!ReferenceEquals(waveIn, input))
+                    return null;
+
+                var report = onCaptureFailure;
+                onCaptureFailure = null;
+                waveIn = null;
+                input.DataAvailable -= OnDataAvailable;
+                input.RecordingStopped -= OnRecordingStopped;
+                input.Dispose();
+                return report;
+            }
         }
 
         public void StopRecording()
@@ -122,11 +150,14 @@ namespace GaiaDesktop.Services.Audio
                 return;
             }
 
-            if (waveIn == null)
-                return;
+            lock (inputGate)
+            {
+                if (waveIn == null)
+                    return;
 
-            // Stop capturing audio
-            waveIn.StopRecording();
+                onCaptureFailure = null;
+                waveIn.StopRecording();
+            }
             // Also stop playback and clear pending data so that audio stops playing
             ClearPlayer();
         }
@@ -288,15 +319,15 @@ namespace GaiaDesktop.Services.Audio
 
         public void Dispose()
         {
-            if (disposed)
+            lock (inputGate)
             {
-                return;
+                if (disposed)
+                    return;
+
+                disposed = true;
+                if (waveIn is { } input)
+                    ReleaseInput(input);
             }
-
-            disposed = true;
-
-            if (waveIn is { } input)
-                ReleaseInput(input);
 
             ClearPlayer();
             continuousPlayback?.Dispose();

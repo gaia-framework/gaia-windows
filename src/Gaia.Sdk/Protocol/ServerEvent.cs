@@ -41,7 +41,11 @@ internal sealed record ServerEvent(string? Name, long? Sequence, string Data)
             for (int i = 0; i < count; i++)
             {
                 if (block.Append(buffer[i]) is { Data.Length: > 0 } item)
+                {
+                    // A single read can contain several events. The consumer can cancel between them.
+                    token.ThrowIfCancellationRequested();
                     yield return item;
+                }
             }
         }
     }

@@ -121,6 +121,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public ObservableCollection<MessageContentItem> DisplayContent { get; } = new();
 
         private IRealtimeVoiceSession? _realtimeSession;
+        private int _microphoneAttempt;
         private CancellationTokenSource? _cts;
         private readonly IAudioSessionService _audioSession;
         private readonly VoiceFailureDiagnostics _voiceDiagnostics;
@@ -154,7 +155,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         public string SetupError
         {
             get => ConnectionStatus == MicrophoneUnavailableStatus
-                ? "Windows could not start the microphone. You can still type. Check your input device and microphone permissions, then reconnect to try again."
+                ? "Windows could not use the microphone. You can still type. Check your input device and microphone permissions, then reconnect to try again."
                 : _setupError;
             private set
             {
@@ -1163,21 +1164,36 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
 
         private async Task StartRealtimeMicrophoneAsync(IRealtimeVoiceSession owner, CancellationTokenSource? lifetime)
         {
+            var attempt = Interlocked.Increment(ref _microphoneAttempt);
+
+            async Task ReportFailureAsync(Exception error)
+            {
+                try
+                {
+                    await _dispatcherService.RunOnUIThreadAsync(() =>
+                    {
+                        if (_disposed || _ending || !OwnsCapturedCall(owner, lifetime) || attempt != Volatile.Read(ref _microphoneAttempt))
+                            return;
+
+                        // The connection can still send text and play responses.
+                        _voiceDiagnostics.Report(VoiceFailureComponent.Capture, error);
+                        ConnectionStatus = MicrophoneUnavailableStatus;
+                    });
+                }
+                catch (Exception dispatchError)
+                {
+                    // A device callback can arrive after the window stops accepting UI work.
+                    _voiceDiagnostics.Report(VoiceFailureComponent.Presentation, dispatchError);
+                }
+            }
+
             try
             {
-                await _audioSession.StartRecordingAsync();
+                await _audioSession.StartRecordingAsync(error => _ = ReportFailureAsync(error));
             }
             catch (Exception error)
             {
-                // The configured Realtime connection can still send text and play responses.
-                await _dispatcherService.RunOnUIThreadAsync(() =>
-                {
-                    if (_disposed || _ending || !OwnsCapturedCall(owner, lifetime))
-                        return;
-
-                    _voiceDiagnostics.Report(VoiceFailureComponent.Capture, error);
-                    ConnectionStatus = MicrophoneUnavailableStatus;
-                });
+                await ReportFailureAsync(error);
             }
         }
 

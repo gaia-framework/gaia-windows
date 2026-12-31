@@ -451,7 +451,11 @@ public sealed class SavedImageView : UserControl
             _ = UpdateLayerActionAsync();
         }
 
-        token.ThrowIfCancellationRequested();
+        // Decoding already succeeded. A timeout must not hide the committed bitmap,
+        // but a reset or a replacement during a UI callback owns the preview now.
+        if (_loading?.Token != token)
+            return;
+
         _preview.Visibility = Visibility.Visible;
         await LoadSelectionAsync();
     }

@@ -25,6 +25,10 @@ namespace GaiaDesktop.Shared.Services.Audio
 
         Task StartRecordingAsync();
 
+        // Optional late failure reporting for the standalone Realtime microphone.
+        // Live calls use the independent AudioFailed event.
+        Task StartRecordingAsync(Action<Exception>? captureFailed) => StartRecordingAsync();
+
         void StopRecording();
 
         void ClearPlayer();
