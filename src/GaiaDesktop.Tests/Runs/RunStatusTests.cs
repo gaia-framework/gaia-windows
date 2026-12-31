@@ -180,6 +180,35 @@ public sealed class RunStatusTests
         Assert.False(new RunStatusViewModel(cache.Snapshot.Single()).NeedsTick);
     }
 
+    [Theory]
+    [InlineData("completed")]
+    [InlineData("failed")]
+    [InlineData("cancelled")]
+    public void PartialRunEventsOnlyNotifyForNewMetadataAndRetainExistingIds(string status)
+    {
+        using var cache = new ConversationRunMetadata(Service((_, _) => throw new InvalidOperationException()), "chat");
+        var changes = 0;
+        cache.Changed += (_, _) => changes++;
+        var terminal = Run(status);
+        terminal.TriggerMessageId = "prompt";
+        cache.Observe(terminal);
+
+        cache.Observe(new() { Id = "run", ConversationId = "chat", Status = status });
+        cache.Observe(Run("queued"));
+        cache.Observe(Run("running"));
+        Assert.Same(terminal, Assert.Single(cache.Snapshot));
+        Assert.Equal(1, changes);
+
+        cache.Observe(new() { Id = "run", ConversationId = "chat", Status = status, ResultMessageId = "reply" });
+        cache.Observe(new() { Id = "run", ConversationId = "chat", Status = status, ResultMessageId = "reply" });
+        var result = Assert.Single(cache.Snapshot);
+        Assert.Equal(2, changes);
+        Assert.Equal("prompt", result.TriggerMessageId);
+        Assert.Equal("reply", result.ResultMessageId);
+        Assert.Equal(terminal.CreatedAt, result.CreatedAt);
+        Assert.Equal(terminal.CompletedAt, result.CompletedAt);
+    }
+
     [Fact]
     public async Task HistoryHydratesOnceAndTerminalHistoryNeverPollsAcrossVisibilityChanges()
     {

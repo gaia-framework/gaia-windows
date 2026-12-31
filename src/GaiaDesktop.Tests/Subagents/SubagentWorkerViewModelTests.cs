@@ -565,6 +565,10 @@ public sealed class SubagentWorkerViewModelTests
     [InlineData("open", "running", "queued_subagent", "Queued")]
     [InlineData("open", "running", "streaming", "Working")]
     [InlineData("open", "running", "waiting_for_subagents", "Waiting")]
+    [InlineData("open", "running", "waiting_for_budget", "Paused for budget")]
+    [InlineData("open", "running", "waiting_for_recovery", "Paused for recovery")]
+    [InlineData("open", "queued", "waiting_for_approval", "Queued")]
+    [InlineData("open", "completed", "queued_subagent", "Completed")]
     [InlineData("open", "completed", "waiting_for_approval", "Completed")]
     [InlineData("open", "cancelled", "waiting_for_approval", "Stopped")]
     [InlineData("open", "failed", null, "Needs attention")]
@@ -584,6 +588,8 @@ public sealed class SubagentWorkerViewModelTests
         service.Worker.LatestRunStatusDetail = detail;
         using var vm = Create(service);
         Assert.Equal(expected, vm.StatusLabel);
+        Assert.Equal(expected, vm.TaskStatusLabel);
+        Assert.Equal(expected == "Working", vm.IsWorking);
         Assert.Equal("Check the calculation", vm.TaskTitle);
         Assert.Equal("Azure · gpt-6.1-sol", vm.ProviderModelLabel);
         Assert.Equal("Intermediate assistant progress", vm.LatestVisibleUpdate);
@@ -1052,6 +1058,8 @@ public sealed class SubagentWorkerViewModelTests
         Assert.Equal(1, activity.ApprovalCount);
         await vm.RefreshAsync();
         Assert.Equal(expected, vm.StatusLabel);
+        Assert.Equal(expected, vm.TaskStatusLabel);
+        Assert.Equal(expected == "Working", vm.IsWorking);
         Assert.Equal(0, activity.ApprovalCount);
         Assert.Empty(vm.Messages.OfType<ToolApprovalMessageViewModel>());
     }
@@ -1077,6 +1085,8 @@ public sealed class SubagentWorkerViewModelTests
         var card = Assert.Single(vm.Messages.OfType<ToolApprovalMessageViewModel>());
         await ((CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)(approve ? card.ApproveCommand : card.RejectCommand)).ExecuteAsync(null);
         Assert.Equal("Confirming decision", vm.StatusLabel);
+        Assert.Equal("Confirming decision", vm.TaskStatusLabel);
+        Assert.False(vm.IsWorking);
         var activity = new SubagentActivityMessageViewModel("parent");
         activity.Workers.Add(vm);
         Assert.Equal(1, activity.ActiveCount);

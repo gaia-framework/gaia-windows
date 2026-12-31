@@ -137,45 +137,52 @@ public sealed class SubagentWorkerViewModel : ObservableObject, IDisposable
         _ => Model.Contains('/') ? Model.Split('/')[0] : Model,
     };
     public string ProviderModelLabel => Model.Contains('/') ? $"{ProviderLabel} · {Model[(Model.IndexOf('/') + 1)..]}" : Model;
-    public string StatusLabel
+    public string StatusLabel => _worker.State switch
     {
-        get
+        ClosedStatus => "Closed",
+        ClosingStatus => "Closing",
+        _ => GetRunStatusLabel(),
+    };
+
+    private string GetRunStatusLabel()
+    {
+        var current = !string.IsNullOrWhiteSpace(_worker.CurrentRunId);
+        var runId = current ? _worker.CurrentRunId : _worker.LatestRunId;
+        var (status, detail) = GetRunStatus(runId, current);
+
+        return status switch
         {
-            if (_worker.State == ClosedStatus) return "Closed";
-            if (_worker.State == ClosingStatus) return "Closing";
-            var current = !string.IsNullOrWhiteSpace(_worker.CurrentRunId);
-            var runId = current ? _worker.CurrentRunId : _worker.LatestRunId;
-            // Detail reads the Run recovery after the worker overview. A null detail in that
-            // newer snapshot clears an earlier approval wait rather than falling back to it.
-            var recovered = _recoveredRunId == runId && _recoveredStatus != null;
-            string? detail;
-            if (recovered)
-                detail = _recoveredStatusDetail;
-            else if (current)
-                detail = _worker.CurrentRunStatusDetail;
-            else
-                detail = _worker.LatestRunStatusDetail;
-            string? status;
-            if (recovered)
-                status = _recoveredStatus;
-            else if (current)
-                status = _worker.CurrentRunStatus;
-            else
-                status = _worker.LatestRunStatus;
-            if (status == "completed") return "Completed";
-            if (status == "cancelled") return "Stopped";
-            if (status == "failed") return "Needs attention";
-            if (detail == "queued_subagent" || status == "queued") return "Queued";
-            if (!current) return "Ready";
-            if (detail == "waiting_for_approval")
-                return _acknowledgedApproval is { } acknowledged && acknowledged.RunId == runId
-                    && acknowledged.RequestId == _recoveredPendingApprovalId ? "Confirming decision" : "Needs approval";
-            if (detail == "waiting_for_subagents") return "Waiting";
-            if (detail == "waiting_for_budget") return "Paused for budget";
-            if (detail == "waiting_for_recovery") return "Paused for recovery";
-            return WorkingLabel;
-        }
+            "completed" => "Completed",
+            "cancelled" => "Stopped",
+            "failed" => "Needs attention",
+            _ when detail == "queued_subagent" || status == "queued" => "Queued",
+            _ when !current => "Ready",
+            _ => GetCurrentWorkLabel(runId, detail),
+        };
     }
+
+    private (string? Status, string? Detail) GetRunStatus(string? runId, bool current)
+    {
+        // Recovery is newer than the overview. Its null detail clears a previous approval wait.
+        if (_recoveredRunId == runId && _recoveredStatus != null)
+            return (_recoveredStatus, _recoveredStatusDetail);
+
+        return current
+            ? (_worker.CurrentRunStatus, _worker.CurrentRunStatusDetail)
+            : (_worker.LatestRunStatus, _worker.LatestRunStatusDetail);
+    }
+
+    private string GetCurrentWorkLabel(string? runId, string? detail) => detail switch
+    {
+        "waiting_for_approval" when _acknowledgedApproval is { } acknowledged
+            && acknowledged.RunId == runId && acknowledged.RequestId == _recoveredPendingApprovalId => "Confirming decision",
+        "waiting_for_approval" => "Needs approval",
+        "waiting_for_subagents" => "Waiting",
+        "waiting_for_budget" => "Paused for budget",
+        "waiting_for_recovery" => "Paused for recovery",
+        _ => WorkingLabel,
+    };
+
     public bool IsWorking => StatusLabel == WorkingLabel;
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
     public string LatestVisibleUpdate => Preview(InlinePreview(_worker.LatestUpdate ?? _latestVisibleUpdate), 180) is { Length: > 0 } update ? update : StatusLabel switch

@@ -260,6 +260,26 @@ public sealed class VoiceTaskNameProjectionTests
     }
 
     [Fact]
+    public async Task OnlyACompatibleRequestCanSupplyAMissingNameAtTheSameRevision()
+    {
+        using var f = new Fixture();
+        await f.Start();
+        await f.Associate("run");
+        await f.Associate("other");
+        f.Saved = Snapshot([new() { Id = "request", RunId = "run", Revision = 5 }]);
+        await f.Refresh();
+        await f.Name("request", "other", 5, "Wrong binding");
+
+        Assert.All(f.Model.Tasks, row => Assert.Equal("Task", row.Title));
+
+        f.Saved = Snapshot([new() { Id = "request", Revision = 5, DisplayName = "Recovered goal" }]);
+        await f.Refresh();
+
+        Assert.Equal("Recovered goal", f.Model.Tasks[0].Title);
+        Assert.Equal("Task", f.Model.Tasks[1].Title);
+    }
+
+    [Fact]
     public async Task SameRevisionCanFillMissingNameButCannotReplaceAnExistingName()
     {
         using var f = new Fixture();
