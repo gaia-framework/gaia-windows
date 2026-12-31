@@ -257,7 +257,7 @@ internal sealed partial class IdentityPageSmoke
         server.BeforeItem = null;
         Trace("Wrong owner, dismissal, pause, replaced delivery and account or authorization changes were rejected.");
 
-        server.Notice.Action!.TargetId = null;
+        Required(server.Notice.Action).TargetId = null;
         await clicks.ActivateAsync((AppNotificationTarget.InsightsInbox with { NotificationId = "notice" }).ToArguments());
         await Until(() => frame.Content is InsightsPage { IsLoaded: true, DataContext: InsightsViewModel { Busy: false, Rows.Count: 1, Selected: null } });
         Trace("Warm digest click opened the inbox without selecting a detail.");

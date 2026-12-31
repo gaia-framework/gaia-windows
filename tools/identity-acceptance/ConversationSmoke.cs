@@ -172,13 +172,13 @@ internal sealed partial class IdentityPageSmoke
         var count = 0;
         foreach (var answer in answers.Where(row => row.HasConversationSources))
         {
-            foreach (var source in answer.ConversationSources!)
+            foreach (var source in Required(answer.ConversationSources))
             {
                 var timer = Stopwatch.StartNew();
                 var preview = await chat.ChatViewModel.PreviewSourceAsync(answer, source);
                 Require(preview?.Messages.Any(row => row.Id == source.MessageId && row.ConversationId == source.ConversationId) ?? false,
                     "Missing or mismatched voice source.");
-                var sequence = preview!.Messages.Single(row => row.Id == source.MessageId).Sequence;
+                var sequence = preview.Messages.Single(row => row.Id == source.MessageId).Sequence;
                 Trace($"Voice source {++count} resolved at sequence {sequence} in a {preview.Messages.Count}-message preview in {timer.ElapsedMilliseconds}ms.");
             }
         }
@@ -197,7 +197,7 @@ internal sealed partial class IdentityPageSmoke
         Require(AutomationProperties.GetName(link) == answer.SourceLabel, "Source count is not accessible.");
         ((IInvokeProvider)new HyperlinkButtonAutomationPeer(link).GetPattern(PatternInterface.Invoke)).Invoke();
 
-        var choices = answer.ConversationSources!;
+        var choices = Required(answer.ConversationSources);
         await Until(() => OpenDialog(frame)?.Title as string == $"1 of {choices.Length} · {choices[0].Title}");
         var dialog = OpenDialog(frame)!;
         await Shot(dialog, "source-first.png");
@@ -289,7 +289,7 @@ internal sealed partial class IdentityPageSmoke
                 !vm.RecentChats.Contains(later) && vm.RecentChats.Contains(earlier), "Shared pin was not saved exactly once.");
             Require(earlier.ActivityHint != later.ActivityHint && earlier.ActivityHint.Length > 0 && later.ActivityHint.Length > 0,
                 "Duplicate titles lack activity labels.");
-            Trace($"Keyboard pinned 50,000-message release at {pinned!.PinnedAt:O}, revision {pinned.PinRevision}.");
+            Trace($"Keyboard pinned 50,000-message release at {pinned.PinnedAt:O}, revision {pinned.PinRevision}.");
             await Shot(surface, "shared-keyboard-pin.png");
             surface.RequestedTheme = ElementTheme.Light;
             await Shot(surface, "shared-keyboard-pin-light.png");
@@ -377,9 +377,9 @@ internal sealed partial class IdentityPageSmoke
         Require(own.IsPinned && vm.PinnedChats.Count(row => row.Id == own.Id) == 1 && !vm.RecentChats.Contains(own), "Pin failed.");
         try
         {
-            var pinned = await client.GetConversationByIdAsync(own.Id!);
+            var pinned = await client.GetConversationByIdAsync(Required(own.Id));
             Require(pinned?.PinnedAt != null && pinned.LastReadMessageSequence == desktop.LastReadMessageSequence, "Pin changed receipt.");
-            Trace($"Desktop pin confirmed, revision {pinned!.PinRevision}. Read sequence preserved.");
+            Trace($"Desktop pin confirmed, revision {pinned.PinRevision}. Read sequence preserved.");
             content.Navigate(typeof(ChatPage), own.ToDto());
             await Until(() => content.Content is ChatPage { IsLoaded: true } chat && chat.ChatViewModel.Messages.Count == 6);
             var page = (ChatPage)content.Content;
@@ -420,7 +420,7 @@ internal sealed partial class IdentityPageSmoke
         finally
         {
             await vm.TogglePinAsync(own);
-            Require(!own.IsPinned && (await client.GetConversationByIdAsync(own.Id!)) is { PinnedAt: null }, "Unpin failed.");
+            Require(!own.IsPinned && (await client.GetConversationByIdAsync(Required(own.Id))) is { PinnedAt: null }, "Unpin failed.");
             Trace($"Desktop unpin confirmed, revision {own.PinRevision}.");
         }
         await Shot(surface, "desktop-unpinned.png");

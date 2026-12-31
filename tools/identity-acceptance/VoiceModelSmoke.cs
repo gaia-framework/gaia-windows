@@ -40,8 +40,8 @@ internal sealed partial class IdentityPageSmoke
             await Until(() => flyout.IsOpen && flyout.Content is FrameworkElement { ActualHeight: > 0 });
             await Until(() => Desc<TextBlock>(flyout.Content).Any(label => label.Text == vm.CallInstructionsSummary));
             var labels = Desc<TextBlock>(flyout.Content).Select(label => label.Text).ToList();
-            Require(labels.Contains(vm.SelectedVoiceModel!.DisplayLabel), "Missing model in compact call details.");
-            Require(labels.Contains(vm.SelectedRealtimeVoice!.DisplayLabel), "Missing voice in compact call details.");
+            Require(labels.Contains(Required(vm.SelectedVoiceModel).DisplayLabel), "Missing model in compact call details.");
+            Require(labels.Contains(Required(vm.SelectedRealtimeVoice).DisplayLabel), "Missing voice in compact call details.");
             Require(labels.Contains(vm.CallInstructionsSummary), "Missing call instructions in compact call details.");
             Trace("Verified compact call details and instructions.");
         }
@@ -174,7 +174,7 @@ internal sealed partial class IdentityPageSmoke
                 await CheckStreamingCaptionsAsync(surface, vm, audio, prompt);
             else if (RoomTest)
             {
-                await VerifyRoomScopeAsync(vm.LiveCall.SessionId!, fresh);
+                await VerifyRoomScopeAsync(Required(vm.LiveCall.SessionId), fresh);
                 await AskRoomAsync(surface, vm, prompt, before != null);
             }
             else
@@ -242,7 +242,7 @@ internal sealed partial class IdentityPageSmoke
     {
         var state = await ServiceHost.Services.GetRequiredService<IVoiceClient>().GetSessionSnapshotAsync(sessionId);
         var conversation = await ServiceHost.Services.GetRequiredService<IConversationService>()
-            .GetConversationByIdAsync(state.Session.GetProperty("conversationId").GetString()!);
+            .GetConversationByIdAsync(Required(state.Session.GetProperty("conversationId").GetString()));
         Require(conversation is { ProjectId: null, AssistantId: null } && conversation.Fresh == fresh,
             "Call did not use the expected conversation scope.");
         Trace(fresh ? "Verified Fresh conversation." : "Verified Personal conversation.");

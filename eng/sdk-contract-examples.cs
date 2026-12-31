@@ -26,7 +26,7 @@ internal static class ContractExamples
             foreach (var verb in route.Value.EnumerateObject())
             {
                 if (verb.Value.ValueKind != JsonValueKind.Object || !verb.Value.TryGetProperty("operationId", out var id)) continue;
-                var operation = id.GetString()!;
+                var operation = id.GetString() ?? throw new InvalidOperationException("A contract operation has no identifier.");
                 var method = methods[operation + "Async"].First();
                 operations++;
                 examples += VerifyOperation(verb.Value, method, operation);

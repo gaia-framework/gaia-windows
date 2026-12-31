@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.19.0 - 2026-12-31
+
+- Gaia.Sdk 4.12.0 covers the Framework 1.19.0 HTTP contract. Existing callers keep their voice history cursors, Activity variant names, image initializers and dictionary-based clone requests. The new voice filter is available as the named `pendingOnly` argument.
+
 - Code keeps pending questions and approvals visible in task search. Routines wait for their prerequisite checks before a manual run.
 - Publication prompts show the task’s chosen base branch. Assistant uses Gaia.Sdk’s optional `FollowUpGithubHead` to send the displayed pushed commit on direct GitHub review follow-ups.
 

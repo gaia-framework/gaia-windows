@@ -485,6 +485,418 @@ public sealed record AdminUser
     public double? AuthSessionVersion { get; init; }
 }
 
+public sealed record AgentTeam
+{
+    [JsonPropertyName("coordinationVersion")]
+    public long? CoordinationVersion { get; init; }
+    [JsonPropertyName("knowledge")]
+    public List<AgentTeamKnowledgeItem>? Knowledge { get; init; }
+    [JsonPropertyName("rootRunId")]
+    public required string RootRunId { get; init; }
+    [JsonPropertyName("objective")]
+    public required string Objective { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("sequence")]
+    public required long Sequence { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+    [JsonPropertyName("strictRoles")]
+    public bool? StrictRoles { get; init; }
+    [JsonPropertyName("artifacts")]
+    public List<AgentTeamArtifactsItem>? Artifacts { get; init; }
+    [JsonPropertyName("roles")]
+    public required List<AgentTeamRolesItem> Roles { get; init; }
+    [JsonPropertyName("tasks")]
+    public required List<AgentTeamTask> Tasks { get; init; }
+    [JsonPropertyName("limits")]
+    public required AgentTeamLimits Limits { get; init; }
+    [JsonPropertyName("notes")]
+    public required List<AgentTeamNotesItem> Notes { get; init; }
+}
+
+public sealed record AgentTeamArtifactsItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+    [JsonPropertyName("mediaIds")]
+    public required List<string> MediaIds { get; init; }
+    [JsonPropertyName("taskKey")]
+    public required string TaskKey { get; init; }
+    [JsonPropertyName("childRunId")]
+    public required string ChildRunId { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+}
+
+public sealed record AgentTeamKnowledgeItem
+{
+    [JsonPropertyName("rootRunId")]
+    public required string RootRunId { get; init; }
+    [JsonPropertyName("taskKey")]
+    public required string TaskKey { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+    [JsonPropertyName("artifacts")]
+    public required List<AgentTeamKnowledgeItemArtifactsItem> Artifacts { get; init; }
+}
+
+public sealed record AgentTeamKnowledgeItemArtifactsItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+}
+
+public sealed record AgentTeamLimits
+{
+    [JsonPropertyName("maxTasks")]
+    public required long MaxTasks { get; init; }
+    [JsonPropertyName("maxDependencies")]
+    public required long MaxDependencies { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public required long MaxAttempts { get; init; }
+    [JsonPropertyName("messaging")]
+    public required bool Messaging { get; init; }
+    [JsonPropertyName("maxNotes")]
+    public required long MaxNotes { get; init; }
+    [JsonPropertyName("leadRequestReserve")]
+    public long? LeadRequestReserve { get; init; }
+}
+
+public sealed record AgentTeamNotesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("from")]
+    public required string From { get; init; }
+    [JsonPropertyName("to")]
+    public required string To { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("deliveredAt")]
+    public string? DeliveredAt { get; init; }
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+    [JsonPropertyName("replyTo")]
+    public string? ReplyTo { get; init; }
+    [JsonPropertyName("acknowledgedAt")]
+    public string? AcknowledgedAt { get; init; }
+    [JsonPropertyName("senderRunId")]
+    public required string SenderRunId { get; init; }
+    [JsonPropertyName("recipientRunId")]
+    public required string RecipientRunId { get; init; }
+}
+
+public sealed record AgentTeamPreset
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("roles")]
+    public required List<AgentTeamPresetRolesItem> Roles { get; init; }
+    [JsonPropertyName("strictRoles")]
+    public bool? StrictRoles { get; init; }
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+    [JsonPropertyName("objective")]
+    public string? Objective { get; init; }
+    [JsonPropertyName("tasks")]
+    public List<AgentTeamPresetTasksItem>? Tasks { get; init; }
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("shareKnowledge")]
+    public bool? ShareKnowledge { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+}
+
+public sealed record AgentTeamPresetRolesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("fallbackModels")]
+    public List<string>? FallbackModels { get; init; }
+}
+
+public sealed record AgentTeamPresetTasksItem
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public AgentTeamPresetTasksItemResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("acceptance")]
+    public required string Acceptance { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("allowMessages")]
+    public bool? AllowMessages { get; init; }
+}
+
+public sealed record AgentTeamPresetTasksItemResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, AgentTeamPresetTasksItemResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record AgentTeamPresetTasksItemResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
+public sealed record AgentTeamRolesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("subagentId")]
+    public string? SubagentId { get; init; }
+    [JsonPropertyName("bindingRevision")]
+    public long? BindingRevision { get; init; }
+    [JsonPropertyName("fallbackModels")]
+    public List<string>? FallbackModels { get; init; }
+}
+
+public sealed record AgentTeamTask
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public AgentTeamTaskResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("acceptance")]
+    public required string Acceptance { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("allowMessages")]
+    public bool? AllowMessages { get; init; }
+    [JsonPropertyName("pendingFallback")]
+    public string? PendingFallback { get; init; }
+    [JsonPropertyName("waitingSince")]
+    public double? WaitingSince { get; init; }
+    [JsonPropertyName("readyAt")]
+    public double? ReadyAt { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("attempts")]
+    public required List<AgentTeamTaskAttemptsItem> Attempts { get; init; }
+    [JsonPropertyName("findings")]
+    public List<AgentTeamTaskFindingsItem>? Findings { get; init; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+    [JsonPropertyName("state")]
+    public required string State { get; init; }
+}
+
+public sealed record AgentTeamTaskAttemptsItem
+{
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("fallbackReason")]
+    public string? FallbackReason { get; init; }
+    [JsonPropertyName("attempt")]
+    public required long Attempt { get; init; }
+    [JsonPropertyName("subagentId")]
+    public required string SubagentId { get; init; }
+    [JsonPropertyName("childRunId")]
+    public required string ChildRunId { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("inputs")]
+    public required List<AgentTeamTaskAttemptsItemInputsItem> Inputs { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("prerequisites")]
+    public required List<AgentTeamTaskAttemptsItemPrerequisitesItem> Prerequisites { get; init; }
+    [JsonPropertyName("admittedAt")]
+    public double? AdmittedAt { get; init; }
+    [JsonPropertyName("completedAt")]
+    public double? CompletedAt { get; init; }
+    [JsonPropertyName("decidedAt")]
+    public double? DecidedAt { get; init; }
+    [JsonPropertyName("role")]
+    public string? Role { get; init; }
+    [JsonPropertyName("acceptance")]
+    public string? Acceptance { get; init; }
+    [JsonPropertyName("requirements")]
+    public AgentTeamTaskAttemptsItemRequirements? Requirements { get; init; }
+    [JsonPropertyName("resultTruncated")]
+    public bool? ResultTruncated { get; init; }
+    [JsonPropertyName("resultRef")]
+    public string? ResultRef { get; init; }
+    [JsonPropertyName("result")]
+    public string? Result { get; init; }
+    [JsonPropertyName("decision")]
+    public string? Decision { get; init; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
+public sealed record AgentTeamTaskAttemptsItemInputsItem
+{
+    [JsonPropertyName("taskKey")]
+    public required string TaskKey { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("findingKey")]
+    public required string FindingKey { get; init; }
+}
+
+public sealed record AgentTeamTaskAttemptsItemPrerequisitesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+}
+
+public sealed record AgentTeamTaskAttemptsItemRequirements
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public AgentTeamTaskAttemptsItemRequirementsResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+}
+
+public sealed record AgentTeamTaskAttemptsItemRequirementsResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, AgentTeamTaskAttemptsItemRequirementsResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record AgentTeamTaskAttemptsItemRequirementsResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
+public sealed record AgentTeamTaskFindingsItem
+{
+    [JsonPropertyName("artifactKeys")]
+    public List<string>? ArtifactKeys { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+    [JsonPropertyName("mediaIds")]
+    public List<string>? MediaIds { get; init; }
+    [JsonPropertyName("artifactVersions")]
+    public List<AgentTeamTaskFindingsItemArtifactVersionsItem>? ArtifactVersions { get; init; }
+}
+
+public sealed record AgentTeamTaskFindingsItemArtifactVersionsItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+}
+
+public sealed record AgentTeamTaskResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, AgentTeamTaskResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record AgentTeamTaskResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
 public sealed record AnalyzeRealtimeMediaSessionBody
 {
     [JsonPropertyName("prompt")]
@@ -539,6 +951,40 @@ public sealed record ApproveRunToolCallsResponse
 {
     [JsonPropertyName("status")]
     public string Status { get; } = "approved";
+}
+
+public sealed record AssignTeamTaskBody
+{
+    [JsonPropertyName("expectedTaskRevision")]
+    public required long ExpectedTaskRevision { get; init; }
+    [JsonPropertyName("expectedBindingRevision")]
+    public required long ExpectedBindingRevision { get; init; }
+    [JsonPropertyName("inputs")]
+    public required List<AssignTeamTaskBodyInputsItem> Inputs { get; init; }
+}
+
+public sealed record AssignTeamTaskBodyInputsItem
+{
+    [JsonPropertyName("taskKey")]
+    public required string TaskKey { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("findingKey")]
+    public required string FindingKey { get; init; }
+}
+
+public sealed record AssignTeamTaskResponse
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("attempt")]
+    public required long Attempt { get; init; }
+    [JsonPropertyName("subagentId")]
+    public required string SubagentId { get; init; }
+    [JsonPropertyName("childRunId")]
+    public required string ChildRunId { get; init; }
 }
 
 public sealed record AuthAuthorizationSessionSummary
@@ -1755,6 +2201,18 @@ public sealed record BeginMediaUploadResponse
     public required List<long> MissingParts { get; init; }
 }
 
+public sealed record CancelMailBriefingResponse
+{
+    [JsonPropertyName("cancelled")]
+    public required bool Cancelled { get; init; }
+}
+
+public sealed record CancelMailFollowUpResponse
+{
+    [JsonPropertyName("cancelled")]
+    public required bool Cancelled { get; init; }
+}
+
 public sealed record CancelRunResponse
 {
     [JsonPropertyName("runId")]
@@ -1801,6 +2259,12 @@ public sealed record CaptureRealtimeMediaSnapshotResponse
     public required double Width { get; init; }
     [JsonPropertyName("height")]
     public required double Height { get; init; }
+}
+
+public sealed record CheckDeskDraftResponse
+{
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
 }
 
 public sealed record CheckInEmbeddedDeviceBody
@@ -4428,6 +4892,10 @@ public sealed record CoreAssistantDelegation
 {
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
+    [JsonPropertyName("mode")]
+    public string? Mode { get; init; }
+    [JsonPropertyName("teamId")]
+    public string? TeamId { get; init; }
 }
 
 public sealed record CoreAssistantToolsItem
@@ -4459,6 +4927,13 @@ public sealed record CoreConversation
     [JsonPropertyName("lastActivityType")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> LastActivityType { get; init; }
+    [JsonPropertyName("pinnedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> PinnedAt { get; init; }
+    [JsonPropertyName("pinRevision")]
+    public long? PinRevision { get; init; }
+    [JsonPropertyName("messagePagingSupported")]
+    public bool? MessagePagingSupported { get; init; }
     [JsonPropertyName("summaryVersion")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<double?> SummaryVersion { get; init; }
@@ -4497,6 +4972,10 @@ public sealed record CoreConversationDelegation
 {
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
+    [JsonPropertyName("mode")]
+    public string? Mode { get; init; }
+    [JsonPropertyName("teamId")]
+    public string? TeamId { get; init; }
 }
 
 public sealed record CoreConversationInspection
@@ -4837,8 +5316,22 @@ public sealed record CoreDeliveredMessageOutput
     [JsonPropertyName("voice")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<CoreDeliveredMessageOutputVoice?> Voice { get; init; }
+    [JsonPropertyName("conversationSources")]
+    public List<CoreDeliveredMessageOutputConversationSourcesItem>? ConversationSources { get; init; }
     [JsonPropertyName("webSources")]
     public CoreMessageWebSourcesOutput? WebSources { get; init; }
+}
+
+public sealed record CoreDeliveredMessageOutputConversationSourcesItem
+{
+    [JsonPropertyName("conversationId")]
+    public required string ConversationId { get; init; }
+    [JsonPropertyName("messageId")]
+    public required string MessageId { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("timestamp")]
+    public string? Timestamp { get; init; }
 }
 
 public sealed record CoreDeliveredMessageOutputRealtime
@@ -6362,6 +6855,10 @@ public sealed record CreateAssistantBodyDelegation
 {
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
+    [JsonPropertyName("mode")]
+    public string? Mode { get; init; }
+    [JsonPropertyName("teamId")]
+    public string? TeamId { get; init; }
 }
 
 public sealed record CreateAssistantBodyToolsItem
@@ -6406,6 +6903,10 @@ public sealed record CreateConversationBodyDelegation
 {
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
+    [JsonPropertyName("mode")]
+    public string? Mode { get; init; }
+    [JsonPropertyName("teamId")]
+    public string? TeamId { get; init; }
 }
 
 public sealed record CreateDeviceEnrollmentBody
@@ -6577,6 +7078,14 @@ public sealed record CreateImageLayerDocumentBody
 {
     [JsonPropertyName("sourceMediaId")]
     public required string SourceMediaId { get; init; }
+    [JsonPropertyName("layerDocumentId")]
+    public string? LayerDocumentId { get; init; }
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+    [JsonPropertyName("prompt")]
+    public string? Prompt { get; init; }
+    [JsonPropertyName("editableText")]
+    public bool? EditableText { get; init; }
 }
 
 public sealed record CreateImageLayerDocumentResponse
@@ -6914,6 +7423,88 @@ public sealed record CreateTaskBodyScheduleRelative
     public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
 }
 
+public sealed record CreateTeamPresetBody
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("roles")]
+    public required List<CreateTeamPresetBodyRolesItem> Roles { get; init; }
+    [JsonPropertyName("strictRoles")]
+    public bool? StrictRoles { get; init; }
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+    [JsonPropertyName("objective")]
+    public string? Objective { get; init; }
+    [JsonPropertyName("tasks")]
+    public List<CreateTeamPresetBodyTasksItem>? Tasks { get; init; }
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("shareKnowledge")]
+    public bool? ShareKnowledge { get; init; }
+}
+
+public sealed record CreateTeamPresetBodyRolesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("fallbackModels")]
+    public List<string>? FallbackModels { get; init; }
+}
+
+public sealed record CreateTeamPresetBodyTasksItem
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public CreateTeamPresetBodyTasksItemResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("acceptance")]
+    public required string Acceptance { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("allowMessages")]
+    public bool? AllowMessages { get; init; }
+}
+
+public sealed record CreateTeamPresetBodyTasksItemResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, CreateTeamPresetBodyTasksItemResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record CreateTeamPresetBodyTasksItemResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
 public sealed record CreateWatcherBody
 {
     [JsonPropertyName("name")]
@@ -7022,6 +7613,18 @@ public sealed record CreateWorkflowResponse
     public required WorkflowDefinitionResource Workflow { get; init; }
 }
 
+public sealed record DecideDeskBody
+{
+    [JsonPropertyName("decision")]
+    public required string Decision { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("digest")]
+    public required string Digest { get; init; }
+    [JsonPropertyName("reviewVersion")]
+    public required double ReviewVersion { get; init; }
+}
+
 public sealed record DecideRunCompanionBodyDialogue
 {
     [JsonPropertyName("previous")]
@@ -7122,6 +7725,36 @@ public sealed record DecideRunCompanionResponseSequenceItem
     public required string Style { get; init; }
     [JsonPropertyName("phase")]
     public required string Phase { get; init; }
+}
+
+public sealed record DecideTeamTaskBody
+{
+    [JsonPropertyName("expectedTaskRevision")]
+    public required long ExpectedTaskRevision { get; init; }
+    [JsonPropertyName("attempt")]
+    public long? Attempt { get; init; }
+    [JsonPropertyName("childRunId")]
+    public string? ChildRunId { get; init; }
+    [JsonPropertyName("decision")]
+    public required string Decision { get; init; }
+    [JsonPropertyName("reason")]
+    public required string Reason { get; init; }
+    [JsonPropertyName("findings")]
+    public List<DecideTeamTaskBodyFindingsItem>? Findings { get; init; }
+    [JsonPropertyName("instructions")]
+    public string? Instructions { get; init; }
+}
+
+public sealed record DecideTeamTaskBodyFindingsItem
+{
+    [JsonPropertyName("artifactKeys")]
+    public List<string>? ArtifactKeys { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+    [JsonPropertyName("mediaIds")]
+    public List<string>? MediaIds { get; init; }
 }
 
 public sealed record DecideToolOperationApprovalBody
@@ -7288,6 +7921,172 @@ public sealed record DeliverWorkflowWebhookResponse
     public required WorkflowExecution Execution { get; init; }
 }
 
+public sealed record DeskItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("expiresAt")]
+    public required string ExpiresAt { get; init; }
+    [JsonPropertyName("input")]
+    public required DeskItemInput Input { get; init; }
+    [JsonPropertyName("details")]
+    public required List<string> Details { get; init; }
+    [JsonPropertyName("result")]
+    public string? Result { get; init; }
+    [JsonPropertyName("digest")]
+    public required string Digest { get; init; }
+}
+
+public sealed record DeskItemInput
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public string? ProviderAccountId { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("body")]
+    public string? Body { get; init; }
+    [JsonPropertyName("replyBody")]
+    public string? ReplyBody { get; init; }
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+    [JsonPropertyName("phone")]
+    public string? Phone { get; init; }
+    [JsonPropertyName("alias")]
+    public string? Alias { get; init; }
+    [JsonPropertyName("otherEmails")]
+    public List<string>? OtherEmails { get; init; }
+    [JsonPropertyName("importantDate")]
+    public string? ImportantDate { get; init; }
+    [JsonPropertyName("relationship")]
+    public string? Relationship { get; init; }
+    [JsonPropertyName("sourceDocumentId")]
+    public string? SourceDocumentId { get; init; }
+    [JsonPropertyName("replySubject")]
+    public string? ReplySubject { get; init; }
+    [JsonPropertyName("to")]
+    public List<string>? To { get; init; }
+    [JsonPropertyName("cc")]
+    public List<string>? Cc { get; init; }
+    [JsonPropertyName("bcc")]
+    public List<string>? Bcc { get; init; }
+    [JsonPropertyName("resourceId")]
+    public string? ResourceId { get; init; }
+    [JsonPropertyName("version")]
+    public string? Version { get; init; }
+    [JsonPropertyName("destinationId")]
+    public string? DestinationId { get; init; }
+    [JsonPropertyName("ids")]
+    public List<string>? Ids { get; init; }
+    [JsonPropertyName("action")]
+    public string? Action { get; init; }
+    [JsonPropertyName("format")]
+    public string? Format { get; init; }
+    [JsonPropertyName("attachmentId")]
+    public string? AttachmentId { get; init; }
+    [JsonPropertyName("recipientSources")]
+    public List<DeskItemInputRecipientSourcesItem>? RecipientSources { get; init; }
+}
+
+public sealed record DeskItemInputRecipientSourcesItem
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public string? ProviderAccountId { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("version")]
+    public required string Version { get; init; }
+    [JsonPropertyName("email")]
+    public required string Email { get; init; }
+}
+
+public sealed record EditAgentTeamBody
+{
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+    [JsonPropertyName("expectedRevision")]
+    public required long ExpectedRevision { get; init; }
+    [JsonPropertyName("roles")]
+    public List<EditAgentTeamBodyRolesItem>? Roles { get; init; }
+    [JsonPropertyName("tasks")]
+    public List<EditAgentTeamBodyTasksItem>? Tasks { get; init; }
+}
+
+public sealed record EditAgentTeamBodyRolesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("subagentId")]
+    public string? SubagentId { get; init; }
+    [JsonPropertyName("bindingRevision")]
+    public long? BindingRevision { get; init; }
+}
+
+public sealed record EditAgentTeamBodyTasksItem
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public EditAgentTeamBodyTasksItemResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("acceptance")]
+    public required string Acceptance { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("allowMessages")]
+    public bool? AllowMessages { get; init; }
+}
+
+public sealed record EditAgentTeamBodyTasksItemResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, EditAgentTeamBodyTasksItemResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record EditAgentTeamBodyTasksItemResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
 public sealed record EditAssistantIdentityEntryBody
 {
     [JsonPropertyName("revision")]
@@ -7360,20 +8159,6 @@ public sealed record EditImagesResponseImagesItem
 
 public sealed record ExecutionsExecutionRun
 {
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("type")]
-    public required string Type { get; init; }
-    [JsonPropertyName("status")]
-    public required string Status { get; init; }
-    [JsonPropertyName("attempts")]
-    public required double Attempts { get; init; }
-    [JsonPropertyName("triggerKind")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<string?> TriggerKind { get; init; }
-    [JsonPropertyName("triggerId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public OptionalField<string?> TriggerId { get; init; }
     [JsonPropertyName("queueProvider")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> QueueProvider { get; init; }
@@ -7389,8 +8174,28 @@ public sealed record ExecutionsExecutionRun
     [JsonPropertyName("lastError")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OptionalField<string?> LastError { get; init; }
+    [JsonPropertyName("processingToken")]
+    public string? ProcessingToken { get; init; }
+    [JsonPropertyName("processingOwnerId")]
+    public string? ProcessingOwnerId { get; init; }
+    [JsonPropertyName("processingLeaseExpiresAt")]
+    public string? ProcessingLeaseExpiresAt { get; init; }
     [JsonPropertyName("metadata")]
     public JsonElement? Metadata { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("attempts")]
+    public required double Attempts { get; init; }
+    [JsonPropertyName("triggerKind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> TriggerKind { get; init; }
+    [JsonPropertyName("triggerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public OptionalField<string?> TriggerId { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("updatedAt")]
@@ -7399,12 +8204,6 @@ public sealed record ExecutionsExecutionRun
     public string? StartedAt { get; init; }
     [JsonPropertyName("finishedAt")]
     public string? FinishedAt { get; init; }
-    [JsonPropertyName("processingToken")]
-    public string? ProcessingToken { get; init; }
-    [JsonPropertyName("processingOwnerId")]
-    public string? ProcessingOwnerId { get; init; }
-    [JsonPropertyName("processingLeaseExpiresAt")]
-    public string? ProcessingLeaseExpiresAt { get; init; }
 }
 
 public sealed record ExecutionsGetRunResponse
@@ -7546,6 +8345,46 @@ public sealed record ExtendRunSharedBudgetBodyLimits
     public OptionalField<long?> DeadlineAt { get; init; }
 }
 
+public sealed record FollowMailBody
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("messageId")]
+    public required string MessageId { get; init; }
+    [JsonPropertyName("version")]
+    public required string Version { get; init; }
+    [JsonPropertyName("expectedEmail")]
+    public required string ExpectedEmail { get; init; }
+    [JsonPropertyName("dueAt")]
+    public required string DueAt { get; init; }
+    [JsonPropertyName("timeZone")]
+    public required string TimeZone { get; init; }
+}
+
+public sealed record FollowMailResponse
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("messageId")]
+    public required string MessageId { get; init; }
+    [JsonPropertyName("expectedEmail")]
+    public required string ExpectedEmail { get; init; }
+    [JsonPropertyName("dueAt")]
+    public required string DueAt { get; init; }
+    [JsonPropertyName("timeZone")]
+    public required string TimeZone { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("checkedAt")]
+    public string? CheckedAt { get; init; }
+}
+
 public sealed record GenerateImagesBody
 {
     [JsonPropertyName("quality")]
@@ -7616,6 +8455,8 @@ public sealed record GenerateVideoBody
     public string? Operation { get; init; }
     [JsonPropertyName("audio")]
     public bool? Audio { get; init; }
+    [JsonPropertyName("audioReferenceMode")]
+    public string? AudioReferenceMode { get; init; }
     [JsonPropertyName("renderMode")]
     public string? RenderMode { get; init; }
     [JsonPropertyName("duration")]
@@ -7668,6 +8509,14 @@ public sealed record GetActivityContinuityResponse
     public required bool Learning { get; init; }
     [JsonPropertyName("goals")]
     public required List<GetActivityContinuityResponseGoalsItem> Goals { get; init; }
+    [JsonPropertyName("planning")]
+    public GetActivityContinuityResponsePlanning? Planning { get; init; }
+    [JsonPropertyName("reliability")]
+    public GetActivityContinuityResponseReliability? Reliability { get; init; }
+    [JsonPropertyName("linkableGoals")]
+    public List<GetActivityContinuityResponseLinkableGoalsItem>? LinkableGoals { get; init; }
+    [JsonPropertyName("recommendations")]
+    public List<GetActivityContinuityResponseRecommendationsItem>? Recommendations { get; init; }
     [JsonPropertyName("routines")]
     public required List<GetActivityContinuityResponseRoutinesItem> Routines { get; init; }
     [JsonPropertyName("lessons")]
@@ -7688,6 +8537,8 @@ public sealed record GetActivityContinuityResponseGoalsItem
     public required string Title { get; init; }
     [JsonPropertyName("milestones")]
     public required List<string> Milestones { get; init; }
+    [JsonPropertyName("insightGoalId")]
+    public string? InsightGoalId { get; init; }
     [JsonPropertyName("completed")]
     public required long Completed { get; init; }
     [JsonPropertyName("targetAt")]
@@ -7738,6 +8589,14 @@ public sealed record GetActivityContinuityResponseLessonsItem
     public required string CreatedAt { get; init; }
 }
 
+public sealed record GetActivityContinuityResponseLinkableGoalsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+}
+
 public sealed record GetActivityContinuityResponsePlan
 {
     [JsonPropertyName("id")]
@@ -7764,6 +8623,48 @@ public sealed record GetActivityContinuityResponsePlan
     public long? ChangeLimit { get; init; }
 }
 
+public sealed record GetActivityContinuityResponsePlanning
+{
+    [JsonPropertyName("suggestPlans")]
+    public required bool SuggestPlans { get; init; }
+    [JsonPropertyName("autoReplan")]
+    public required bool AutoReplan { get; init; }
+    [JsonPropertyName("suggestRoutines")]
+    public required bool SuggestRoutines { get; init; }
+    [JsonPropertyName("maxReplans")]
+    public required long MaxReplans { get; init; }
+    [JsonPropertyName("limit")]
+    public required long Limit { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseRecommendationsItem
+{
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("assignmentRevision")]
+    public required long AssignmentRevision { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("reason")]
+    public required string Reason { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseReliability
+{
+    [JsonPropertyName("verified")]
+    public required long Verified { get; init; }
+    [JsonPropertyName("confirmed")]
+    public required long Confirmed { get; init; }
+    [JsonPropertyName("uncertain")]
+    public required long Uncertain { get; init; }
+    [JsonPropertyName("failed")]
+    public required long Failed { get; init; }
+    [JsonPropertyName("corrected")]
+    public required long Corrected { get; init; }
+    [JsonPropertyName("reversed")]
+    public required long Reversed { get; init; }
+}
+
 public sealed record GetActivityContinuityResponseRoutinesItem
 {
     [JsonPropertyName("id")]
@@ -7774,6 +8675,66 @@ public sealed record GetActivityContinuityResponseRoutinesItem
     public required List<string> Steps { get; init; }
     [JsonPropertyName("uses")]
     public required long Uses { get; init; }
+    [JsonPropertyName("version")]
+    public long? Version { get; init; }
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; init; }
+    [JsonPropertyName("parameters")]
+    public List<GetActivityContinuityResponseRoutinesItemParametersItem>? Parameters { get; init; }
+    [JsonPropertyName("history")]
+    public List<GetActivityContinuityResponseRoutinesItemHistoryItem>? History { get; init; }
+    [JsonPropertyName("executions")]
+    public List<GetActivityContinuityResponseRoutinesItemExecutionsItem>? Executions { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseRoutinesItemExecutionsItem
+{
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseRoutinesItemHistoryItem
+{
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; init; }
+    [JsonPropertyName("parameters")]
+    public List<GetActivityContinuityResponseRoutinesItemHistoryItemParametersItem>? Parameters { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseRoutinesItemHistoryItemParametersItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("value")]
+    public string? Value { get; init; }
+}
+
+public sealed record GetActivityContinuityResponseRoutinesItemParametersItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("value")]
+    public string? Value { get; init; }
 }
 
 public sealed record GetActivityContinuityResponseSuggestionsItem
@@ -7796,6 +8757,36 @@ public sealed record GetActivitySummaryResponse
     public required string AsOf { get; init; }
     [JsonPropertyName("partial")]
     public required List<string> Partial { get; init; }
+}
+
+public sealed record GetAgentTeamsResponse
+{
+    [JsonPropertyName("coordinationVersion")]
+    public long? CoordinationVersion { get; init; }
+    [JsonPropertyName("enabled")]
+    public required bool Enabled { get; init; }
+    [JsonPropertyName("messaging")]
+    public required bool Messaging { get; init; }
+    [JsonPropertyName("limits")]
+    public GetAgentTeamsResponseLimits? Limits { get; init; }
+    [JsonPropertyName("presets")]
+    public required List<AgentTeamPreset> Presets { get; init; }
+}
+
+public sealed record GetAgentTeamsResponseLimits
+{
+    [JsonPropertyName("maxTasks")]
+    public required long MaxTasks { get; init; }
+    [JsonPropertyName("maxDependencies")]
+    public required long MaxDependencies { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public required long MaxAttempts { get; init; }
+    [JsonPropertyName("messaging")]
+    public required bool Messaging { get; init; }
+    [JsonPropertyName("maxNotes")]
+    public required long MaxNotes { get; init; }
+    [JsonPropertyName("leadRequestReserve")]
+    public long? LeadRequestReserve { get; init; }
 }
 
 public sealed record GetAssistantIdentityEntryResponse
@@ -7992,6 +8983,8 @@ public sealed record GetDelegationAdviceResponseAdviceExamplesItem
 
 public sealed record GetDelegationCapabilitiesResponse
 {
+    [JsonPropertyName("planning")]
+    public GetDelegationCapabilitiesResponsePlanning? Planning { get; init; }
     [JsonPropertyName("frozen")]
     public required bool Frozen { get; init; }
     [JsonPropertyName("policyRevision")]
@@ -8049,6 +9042,16 @@ public sealed record GetDelegationCapabilitiesResponseMetrics
     public required long Failed { get; init; }
     [JsonPropertyName("uncertain")]
     public required long Uncertain { get; init; }
+}
+
+public sealed record GetDelegationCapabilitiesResponsePlanning
+{
+    [JsonPropertyName("enabled")]
+    public required bool Enabled { get; init; }
+    [JsonPropertyName("maxReplans")]
+    public required long MaxReplans { get; init; }
+    [JsonPropertyName("shadow")]
+    public required bool Shadow { get; init; }
 }
 
 public sealed record GetDelegationResponse
@@ -8145,6 +9148,22 @@ public sealed record GetDelegationResponseStepsItem
     public string? ExecutionId { get; init; }
     [JsonPropertyName("authorizedAt")]
     public string? AuthorizedAt { get; init; }
+}
+
+public sealed record GetDeskMessageLinkBody
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("messageId")]
+    public required string MessageId { get; init; }
+}
+
+public sealed record GetDeskMessageLinkResponse
+{
+    [JsonPropertyName("url")]
+    public required string Url { get; init; }
 }
 
 public sealed record GetFreshChatDefaultResponse
@@ -8321,6 +9340,8 @@ public sealed record GetImageEditCapabilitiesResponseModelsItem
 
 public sealed record GetImageEditCapabilitiesResponseModelsItemCapabilities
 {
+    [JsonPropertyName("referenceTagPrefix")]
+    public string? ReferenceTagPrefix { get; init; }
     [JsonPropertyName("qualities")]
     public List<string>? Qualities { get; init; }
     [JsonPropertyName("backgrounds")]
@@ -8351,6 +9372,8 @@ public sealed record GetImageEditCapabilitiesResponseModelsItemCapabilitiesCusto
 {
     [JsonPropertyName("multiple")]
     public required double Multiple { get; init; }
+    [JsonPropertyName("pixelRounding")]
+    public long? PixelRounding { get; init; }
     [JsonPropertyName("maxEdge")]
     public required double MaxEdge { get; init; }
     [JsonPropertyName("minPixels")]
@@ -8577,6 +9600,14 @@ public sealed record GetInsightStatusResponse
     public required string ServerTime { get; init; }
 }
 
+public sealed record GetInteractiveStateResponse
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("values")]
+    public required Dictionary<string, string> Values { get; init; }
+}
+
 public sealed record GetMemoryLearningPreferenceResponse
 {
     [JsonPropertyName("enabled")]
@@ -8675,6 +9706,18 @@ public sealed record GetRunEvaluationSampleResponseTeam
     public required long Messages { get; init; }
     [JsonPropertyName("delivered")]
     public required long Delivered { get; init; }
+    [JsonPropertyName("acknowledged")]
+    public long? Acknowledged { get; init; }
+    [JsonPropertyName("artifactVersions")]
+    public long? ArtifactVersions { get; init; }
+    [JsonPropertyName("evidenceTasks")]
+    public long? EvidenceTasks { get; init; }
+    [JsonPropertyName("evidenceAccepted")]
+    public long? EvidenceAccepted { get; init; }
+    [JsonPropertyName("reviewsAccepted")]
+    public long? ReviewsAccepted { get; init; }
+    [JsonPropertyName("revisionRequests")]
+    public long? RevisionRequests { get; init; }
     [JsonPropertyName("tree")]
     public required GetRunEvaluationSampleResponseTeamTree Tree { get; init; }
 }
@@ -8709,6 +9752,36 @@ public sealed record GetRunExperienceConfigResponse
     public bool? ConversationInspectionEnabled { get; init; }
     [JsonPropertyName("coverageEnabled")]
     public bool? CoverageEnabled { get; init; }
+}
+
+public sealed record GetTeamEventsResponse
+{
+    [JsonPropertyName("items")]
+    public required List<GetTeamEventsResponseItemsItem> Items { get; init; }
+    [JsonPropertyName("nextCursor")]
+    public long? NextCursor { get; init; }
+}
+
+public sealed record GetTeamEventsResponseItemsItem
+{
+    [JsonPropertyName("sequence")]
+    public required long Sequence { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("actor")]
+    public required string Actor { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("taskKey")]
+    public string? TaskKey { get; init; }
+    [JsonPropertyName("childRunId")]
+    public string? ChildRunId { get; init; }
+    [JsonPropertyName("attempt")]
+    public long? Attempt { get; init; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
 }
 
 public sealed record GetToolOperationApprovalResponse
@@ -9016,6 +10089,8 @@ public sealed record GoogleIntegrationAccount
     public required string Status { get; init; }
     [JsonPropertyName("preferredCalendarId")]
     public string? PreferredCalendarId { get; init; }
+    [JsonPropertyName("deskPermissions")]
+    public GoogleIntegrationAccountDeskPermissions? DeskPermissions { get; init; }
     [JsonPropertyName("provider")]
     public string Provider { get; } = "google";
     [JsonPropertyName("grantedCapabilities")]
@@ -9028,6 +10103,18 @@ public sealed record GoogleIntegrationAccount
     public required List<string> IsDefaultFor { get; init; }
     [JsonPropertyName("revocationPending")]
     public bool? RevocationPending { get; init; }
+}
+
+public sealed record GoogleIntegrationAccountDeskPermissions
+{
+    [JsonPropertyName("granted")]
+    public required List<string> Granted { get; init; }
+    [JsonPropertyName("enabled")]
+    public required List<string> Enabled { get; init; }
+    [JsonPropertyName("missing")]
+    public required List<string> Missing { get; init; }
+    [JsonPropertyName("isDefaultFor")]
+    public required List<string> IsDefaultFor { get; init; }
 }
 
 public sealed record GoogleIntegrationsDisconnectResponse
@@ -9080,6 +10167,8 @@ public sealed record GoogleIntegrationsSetCapabilitiesBody
 {
     [JsonPropertyName("enabledCapabilities")]
     public required List<string> EnabledCapabilities { get; init; }
+    [JsonPropertyName("capabilityVersion")]
+    public double? CapabilityVersion { get; init; }
 }
 
 public sealed record GoogleIntegrationsSetCapabilitiesResponse
@@ -9302,6 +10391,8 @@ public sealed record InsightContinuitySituationsItem
     public string? Plan { get; init; }
     [JsonPropertyName("investigation")]
     public string? Investigation { get; init; }
+    [JsonPropertyName("linkReview")]
+    public InsightContinuitySituationsItemLinkReview? LinkReview { get; init; }
     [JsonPropertyName("links")]
     public required List<InsightContinuitySituationsItemLinksItem> Links { get; init; }
     [JsonPropertyName("history")]
@@ -9316,6 +10407,20 @@ public sealed record InsightContinuitySituationsItemHistoryItem
     public required string Detail { get; init; }
 }
 
+public sealed record InsightContinuitySituationsItemLinkReview
+{
+    [JsonPropertyName("verified")]
+    public required long Verified { get; init; }
+    [JsonPropertyName("confirmed")]
+    public required long Confirmed { get; init; }
+    [JsonPropertyName("suggested")]
+    public required long Suggested { get; init; }
+    [JsonPropertyName("needsReview")]
+    public required long NeedsReview { get; init; }
+    [JsonPropertyName("excluded")]
+    public required long Excluded { get; init; }
+}
+
 public sealed record InsightContinuitySituationsItemLinksItem
 {
     [JsonPropertyName("itemId")]
@@ -9324,6 +10429,12 @@ public sealed record InsightContinuitySituationsItemLinksItem
     public required string Title { get; init; }
     [JsonPropertyName("reason")]
     public required string Reason { get; init; }
+    [JsonPropertyName("relation")]
+    public string? Relation { get; init; }
+    [JsonPropertyName("itemRevision")]
+    public long? ItemRevision { get; init; }
+    [JsonPropertyName("needsReview")]
+    public bool? NeedsReview { get; init; }
     [JsonPropertyName("relationship")]
     public required string Relationship { get; init; }
 }
@@ -9545,6 +10656,8 @@ public sealed record IntegrationsListConnectedResponseIntegrationsItem
     public List<string>? EnabledCapabilities { get; init; }
     [JsonPropertyName("missingCapabilities")]
     public List<string>? MissingCapabilities { get; init; }
+    [JsonPropertyName("deskPermissions")]
+    public IntegrationsListConnectedResponseIntegrationsItemDeskPermissions? DeskPermissions { get; init; }
     [JsonPropertyName("reconnectRequired")]
     public bool? ReconnectRequired { get; init; }
     [JsonPropertyName("revocationPending")]
@@ -9559,6 +10672,18 @@ public sealed record IntegrationsListConnectedResponseIntegrationsItem
     public string? TenantId { get; init; }
     [JsonPropertyName("accountKind")]
     public string? AccountKind { get; init; }
+}
+
+public sealed record IntegrationsListConnectedResponseIntegrationsItemDeskPermissions
+{
+    [JsonPropertyName("granted")]
+    public required List<string> Granted { get; init; }
+    [JsonPropertyName("enabled")]
+    public required List<string> Enabled { get; init; }
+    [JsonPropertyName("missing")]
+    public required List<string> Missing { get; init; }
+    [JsonPropertyName("isDefaultFor")]
+    public required List<string> IsDefaultFor { get; init; }
 }
 
 public sealed record IntegrationsListGithubAppInstallationsResponse
@@ -9923,6 +11048,42 @@ public sealed record ListDelegationAppointmentsResponseItemsItem
     public required string StartsAt { get; init; }
 }
 
+public sealed record ListDeskResponse
+{
+    [JsonPropertyName("items")]
+    public required List<DeskItem> Items { get; init; }
+    [JsonPropertyName("contacts")]
+    public required List<ListDeskResponseContactsItem> Contacts { get; init; }
+}
+
+public sealed record ListDeskResponseContactsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("followUpEmail")]
+    public string? FollowUpEmail { get; init; }
+    [JsonPropertyName("otherEmails")]
+    public List<string>? OtherEmails { get; init; }
+    [JsonPropertyName("importantDate")]
+    public string? ImportantDate { get; init; }
+    [JsonPropertyName("relationship")]
+    public string? Relationship { get; init; }
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+    [JsonPropertyName("alias")]
+    public string? Alias { get; init; }
+    [JsonPropertyName("phone")]
+    public string? Phone { get; init; }
+    [JsonPropertyName("version")]
+    public string? Version { get; init; }
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+}
+
 public sealed record ListDeviceAuditResponse
 {
     [JsonPropertyName("audit")]
@@ -10249,6 +11410,66 @@ public sealed record ListLocalAgentSessionsResponse
     public required List<CoreLocalAgentSession> Sessions { get; init; }
 }
 
+public sealed record ListMailBriefingsResponse
+{
+    [JsonPropertyName("items")]
+    public required List<ListMailBriefingsResponseItemsItem> Items { get; init; }
+}
+
+public sealed record ListMailBriefingsResponseItemsItem
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("timeZone")]
+    public required string TimeZone { get; init; }
+    [JsonPropertyName("localTime")]
+    public required string LocalTime { get; init; }
+    [JsonPropertyName("lookbackHours")]
+    public required ListMailBriefingsResponseItemsItemLookbackHours LookbackHours { get; init; }
+    [JsonPropertyName("weekdaysOnly")]
+    public required bool WeekdaysOnly { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("checkedAt")]
+    public string? CheckedAt { get; init; }
+    [JsonPropertyName("unread")]
+    public long? Unread { get; init; }
+    [JsonPropertyName("partial")]
+    public bool? Partial { get; init; }
+}
+
+public sealed record ListMailFollowUpsResponse
+{
+    [JsonPropertyName("items")]
+    public required List<ListMailFollowUpsResponseItemsItem> Items { get; init; }
+}
+
+public sealed record ListMailFollowUpsResponseItemsItem
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("messageId")]
+    public required string MessageId { get; init; }
+    [JsonPropertyName("expectedEmail")]
+    public required string ExpectedEmail { get; init; }
+    [JsonPropertyName("dueAt")]
+    public required string DueAt { get; init; }
+    [JsonPropertyName("timeZone")]
+    public required string TimeZone { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("checkedAt")]
+    public string? CheckedAt { get; init; }
+}
+
 public sealed record ListMediaResponse
 {
     [JsonPropertyName("items")]
@@ -10476,6 +11697,20 @@ public sealed record ListRunSubagentsResponse
     public required List<CoreSubagentOutput> Subagents { get; init; }
     [JsonPropertyName("nextCursor")]
     public string? NextCursor { get; init; }
+    [JsonPropertyName("teamMode")]
+    public bool? TeamMode { get; init; }
+    [JsonPropertyName("team")]
+    public ListRunSubagentsResponseTeam? Team { get; init; }
+}
+
+public sealed record ListRunSubagentsResponseTeam
+{
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("objective")]
+    public required string Objective { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
 }
 
 public sealed record ListRunsResponse
@@ -10632,6 +11867,12 @@ public sealed record ListVoiceModelsResponseModelsItemCapabilities
 {
     [JsonPropertyName("continuousAudio")]
     public required bool ContinuousAudio { get; init; }
+    [JsonPropertyName("continuousVideo")]
+    public bool? ContinuousVideo { get; init; }
+    [JsonPropertyName("videoStreamFps")]
+    public long? VideoStreamFps { get; init; }
+    [JsonPropertyName("delegationModes")]
+    public List<string>? DelegationModes { get; init; }
     [JsonPropertyName("delegatedWork")]
     public required bool DelegatedWork { get; init; }
     [JsonPropertyName("textContext")]
@@ -10897,6 +12138,8 @@ public sealed record MicrosoftIntegrationAccount
     public required string Status { get; init; }
     [JsonPropertyName("preferredCalendarId")]
     public string? PreferredCalendarId { get; init; }
+    [JsonPropertyName("deskPermissions")]
+    public MicrosoftIntegrationAccountDeskPermissions? DeskPermissions { get; init; }
     [JsonPropertyName("provider")]
     public string Provider { get; } = "microsoft";
     [JsonPropertyName("tenantId")]
@@ -10909,6 +12152,18 @@ public sealed record MicrosoftIntegrationAccount
     public required List<string> EnabledCapabilities { get; init; }
     [JsonPropertyName("missingCapabilities")]
     public required List<string> MissingCapabilities { get; init; }
+    [JsonPropertyName("isDefaultFor")]
+    public required List<string> IsDefaultFor { get; init; }
+}
+
+public sealed record MicrosoftIntegrationAccountDeskPermissions
+{
+    [JsonPropertyName("granted")]
+    public required List<string> Granted { get; init; }
+    [JsonPropertyName("enabled")]
+    public required List<string> Enabled { get; init; }
+    [JsonPropertyName("missing")]
+    public required List<string> Missing { get; init; }
     [JsonPropertyName("isDefaultFor")]
     public required List<string> IsDefaultFor { get; init; }
 }
@@ -10963,6 +12218,8 @@ public sealed record MicrosoftIntegrationsSetCapabilitiesBody
 {
     [JsonPropertyName("enabledCapabilities")]
     public required List<string> EnabledCapabilities { get; init; }
+    [JsonPropertyName("capabilityVersion")]
+    public double? CapabilityVersion { get; init; }
 }
 
 public sealed record MicrosoftIntegrationsSetCapabilitiesResponse
@@ -11778,6 +13035,23 @@ public sealed record OrganizeMemoriesResponse
     public required double Queued { get; init; }
 }
 
+public sealed record PageConversationMessagesResponse
+{
+    [JsonPropertyName("messages")]
+    public required List<CoreDeliveredMessageOutput> Messages { get; init; }
+    [JsonPropertyName("olderCursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? OlderCursor { get; init; }
+    [JsonPropertyName("newerCursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required string? NewerCursor { get; init; }
+    [JsonPropertyName("latestMessageSequence")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required double? LatestMessageSequence { get; init; }
+    [JsonPropertyName("atLatest")]
+    public required bool AtLatest { get; init; }
+}
+
 public sealed record PauseWatcherResponse
 {
     [JsonPropertyName("watcher")]
@@ -11814,6 +13088,102 @@ public sealed record PendingVoiceRequestQuestion
     public string? Source { get; init; }
     [JsonPropertyName("messageId")]
     public string? MessageId { get; init; }
+}
+
+public sealed record PlanAgentTeamBody
+{
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+    [JsonPropertyName("objective")]
+    public required string Objective { get; init; }
+    [JsonPropertyName("roles")]
+    public required List<PlanAgentTeamBodyRolesItem> Roles { get; init; }
+    [JsonPropertyName("tasks")]
+    public required List<PlanAgentTeamBodyTasksItem> Tasks { get; init; }
+}
+
+public sealed record PlanAgentTeamBodyRolesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("subagentId")]
+    public string? SubagentId { get; init; }
+    [JsonPropertyName("bindingRevision")]
+    public long? BindingRevision { get; init; }
+}
+
+public sealed record PlanAgentTeamBodyTasksItem
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public PlanAgentTeamBodyTasksItemResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("acceptance")]
+    public required string Acceptance { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("allowMessages")]
+    public bool? AllowMessages { get; init; }
+}
+
+public sealed record PlanAgentTeamBodyTasksItemResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, PlanAgentTeamBodyTasksItemResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record PlanAgentTeamBodyTasksItemResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
+public sealed record PollCodeBrowserBridgeBody
+{
+    [JsonPropertyName("host")]
+    public required string Host { get; init; }
+    [JsonPropertyName("body")]
+    public required string Body { get; init; }
+    [JsonPropertyName("signature")]
+    public required string Signature { get; init; }
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record PollCodeBrowserBridgeResponse
+{
+    [JsonPropertyName("body")]
+    public required string Body { get; init; }
+    [JsonPropertyName("signature")]
+    public required string Signature { get; init; }
 }
 
 public sealed record PortableWorkflowTemplate
@@ -11866,6 +13236,80 @@ public sealed record PortableWorkflowTemplateSlotsItem
     public required string Type { get; init; }
     [JsonPropertyName("path")]
     public required List<string> Path { get; init; }
+}
+
+public sealed record PrepareDeskBody
+{
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public string? ProviderAccountId { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("body")]
+    public string? Body { get; init; }
+    [JsonPropertyName("replyBody")]
+    public string? ReplyBody { get; init; }
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+    [JsonPropertyName("phone")]
+    public string? Phone { get; init; }
+    [JsonPropertyName("alias")]
+    public string? Alias { get; init; }
+    [JsonPropertyName("otherEmails")]
+    public List<string>? OtherEmails { get; init; }
+    [JsonPropertyName("importantDate")]
+    public string? ImportantDate { get; init; }
+    [JsonPropertyName("relationship")]
+    public string? Relationship { get; init; }
+    [JsonPropertyName("sourceDocumentId")]
+    public string? SourceDocumentId { get; init; }
+    [JsonPropertyName("replySubject")]
+    public string? ReplySubject { get; init; }
+    [JsonPropertyName("to")]
+    public List<string>? To { get; init; }
+    [JsonPropertyName("cc")]
+    public List<string>? Cc { get; init; }
+    [JsonPropertyName("bcc")]
+    public List<string>? Bcc { get; init; }
+    [JsonPropertyName("resourceId")]
+    public string? ResourceId { get; init; }
+    [JsonPropertyName("version")]
+    public string? Version { get; init; }
+    [JsonPropertyName("destinationId")]
+    public string? DestinationId { get; init; }
+    [JsonPropertyName("ids")]
+    public List<string>? Ids { get; init; }
+    [JsonPropertyName("action")]
+    public string? Action { get; init; }
+    [JsonPropertyName("format")]
+    public string? Format { get; init; }
+    [JsonPropertyName("attachmentId")]
+    public string? AttachmentId { get; init; }
+    [JsonPropertyName("recipientSources")]
+    public List<PrepareDeskBodyRecipientSourcesItem>? RecipientSources { get; init; }
+    [JsonPropertyName("id")]
+    public string? Id { get; init; }
+    [JsonPropertyName("revision")]
+    public long? Revision { get; init; }
+    [JsonPropertyName("expectedOwnerId")]
+    public string? ExpectedOwnerId { get; init; }
+}
+
+public sealed record PrepareDeskBodyRecipientSourcesItem
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public string? ProviderAccountId { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("version")]
+    public required string Version { get; init; }
+    [JsonPropertyName("email")]
+    public required string Email { get; init; }
 }
 
 public sealed record PreviewAssistantIdentityForgetResponse
@@ -12285,6 +13729,22 @@ public sealed record PublishWorkflowResponse
     public required WorkflowPublishedVersion Version { get; init; }
 }
 
+public sealed record PutInteractiveStateBody
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("values")]
+    public required Dictionary<string, string> Values { get; init; }
+}
+
+public sealed record PutInteractiveStateResponse
+{
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("values")]
+    public required Dictionary<string, string> Values { get; init; }
+}
+
 public sealed record RateRunBody
 {
     [JsonPropertyName("rating")]
@@ -12623,6 +14083,90 @@ public sealed record RejectRunToolCallsResponse
     public string Status { get; } = "rejected";
 }
 
+public sealed record ReplaceTeamPresetBody
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("roles")]
+    public required List<ReplaceTeamPresetBodyRolesItem> Roles { get; init; }
+    [JsonPropertyName("strictRoles")]
+    public bool? StrictRoles { get; init; }
+    [JsonPropertyName("strategy")]
+    public string? Strategy { get; init; }
+    [JsonPropertyName("objective")]
+    public string? Objective { get; init; }
+    [JsonPropertyName("tasks")]
+    public List<ReplaceTeamPresetBodyTasksItem>? Tasks { get; init; }
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("shareKnowledge")]
+    public bool? ShareKnowledge { get; init; }
+    [JsonPropertyName("expectedRevision")]
+    public required long ExpectedRevision { get; init; }
+}
+
+public sealed record ReplaceTeamPresetBodyRolesItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("fallbackModels")]
+    public List<string>? FallbackModels { get; init; }
+}
+
+public sealed record ReplaceTeamPresetBodyTasksItem
+{
+    [JsonPropertyName("maxRequests")]
+    public long? MaxRequests { get; init; }
+    [JsonPropertyName("resultSchema")]
+    public ReplaceTeamPresetBodyTasksItemResultSchema? ResultSchema { get; init; }
+    [JsonPropertyName("expectedResult")]
+    public string? ExpectedResult { get; init; }
+    [JsonPropertyName("requiredFindings")]
+    public List<string>? RequiredFindings { get; init; }
+    [JsonPropertyName("requiredArtifacts")]
+    public List<string>? RequiredArtifacts { get; init; }
+    [JsonPropertyName("resources")]
+    public List<string>? Resources { get; init; }
+    [JsonPropertyName("readResources")]
+    public List<string>? ReadResources { get; init; }
+    [JsonPropertyName("independentReview")]
+    public bool? IndependentReview { get; init; }
+    [JsonPropertyName("maxAttempts")]
+    public long? MaxAttempts { get; init; }
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+    [JsonPropertyName("instructions")]
+    public required string Instructions { get; init; }
+    [JsonPropertyName("acceptance")]
+    public required string Acceptance { get; init; }
+    [JsonPropertyName("dependsOn")]
+    public required List<string> DependsOn { get; init; }
+    [JsonPropertyName("allowMessages")]
+    public bool? AllowMessages { get; init; }
+}
+
+public sealed record ReplaceTeamPresetBodyTasksItemResultSchema
+{
+    [JsonPropertyName("type")]
+    public string Type { get; } = "object";
+    [JsonPropertyName("properties")]
+    public required Dictionary<string, ReplaceTeamPresetBodyTasksItemResultSchemaPropertiesValue> Properties { get; init; }
+    [JsonPropertyName("required")]
+    public required List<string> Required { get; init; }
+}
+
+public sealed record ReplaceTeamPresetBodyTasksItemResultSchemaPropertiesValue
+{
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+}
+
 public sealed record ReplaceWorkflowDraftBodyVariant2
 {
     [JsonPropertyName("definition")]
@@ -12803,6 +14347,48 @@ public sealed record RotateDeviceCredentialWithKeyBodyMqttCertificateProof
     public required string Signature { get; init; }
 }
 
+public sealed record ScheduleMailBriefingBody
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("timeZone")]
+    public required string TimeZone { get; init; }
+    [JsonPropertyName("localTime")]
+    public required string LocalTime { get; init; }
+    [JsonPropertyName("lookbackHours")]
+    public required ScheduleMailBriefingBodyLookbackHours LookbackHours { get; init; }
+    [JsonPropertyName("weekdaysOnly")]
+    public required bool WeekdaysOnly { get; init; }
+}
+
+public sealed record ScheduleMailBriefingResponse
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("timeZone")]
+    public required string TimeZone { get; init; }
+    [JsonPropertyName("localTime")]
+    public required string LocalTime { get; init; }
+    [JsonPropertyName("lookbackHours")]
+    public required ScheduleMailBriefingResponseLookbackHours LookbackHours { get; init; }
+    [JsonPropertyName("weekdaysOnly")]
+    public required bool WeekdaysOnly { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("checkedAt")]
+    public string? CheckedAt { get; init; }
+    [JsonPropertyName("unread")]
+    public long? Unread { get; init; }
+    [JsonPropertyName("partial")]
+    public bool? Partial { get; init; }
+}
+
 public sealed record Schema18
 {
     [JsonPropertyName("type")]
@@ -12825,6 +14411,58 @@ public sealed record Schema2
     public List<string>? Required { get; init; }
     [JsonPropertyName("items")]
     public Schema2? Items { get; init; }
+}
+
+public sealed record SearchDeskBody
+{
+    [JsonPropertyName("provider")]
+    public required string Provider { get; init; }
+    [JsonPropertyName("providerAccountId")]
+    public required string ProviderAccountId { get; init; }
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+    [JsonPropertyName("query")]
+    public required string Query { get; init; }
+}
+
+public sealed record SearchDeskResponse
+{
+    [JsonPropertyName("entries")]
+    public required List<SearchDeskResponseEntriesItem> Entries { get; init; }
+    [JsonPropertyName("partial")]
+    public required bool Partial { get; init; }
+}
+
+public sealed record SearchDeskResponseEntriesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("detail")]
+    public required string Detail { get; init; }
+    [JsonPropertyName("followUpEmail")]
+    public string? FollowUpEmail { get; init; }
+    [JsonPropertyName("otherEmails")]
+    public List<string>? OtherEmails { get; init; }
+    [JsonPropertyName("importantDate")]
+    public string? ImportantDate { get; init; }
+    [JsonPropertyName("relationship")]
+    public string? Relationship { get; init; }
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+    [JsonPropertyName("alias")]
+    public string? Alias { get; init; }
+    [JsonPropertyName("phone")]
+    public string? Phone { get; init; }
+    [JsonPropertyName("version")]
+    public string? Version { get; init; }
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+    [JsonPropertyName("mailState")]
+    public string? MailState { get; init; }
+    [JsonPropertyName("canReply")]
+    public bool? CanReply { get; init; }
 }
 
 public sealed record SearchEmbeddingsBody
@@ -12989,6 +14627,16 @@ public sealed record SetAssistantIdentityResponseWorker
     public required long? OldestPendingAgeMs { get; init; }
 }
 
+public sealed record SetConversationPinBody
+{
+    [JsonPropertyName("pinned")]
+    public required bool Pinned { get; init; }
+    [JsonPropertyName("pinRevision")]
+    public required long PinRevision { get; init; }
+    [JsonPropertyName("clientMutationId")]
+    public string? ClientMutationId { get; init; }
+}
+
 public sealed record SetDelegationPolicyBody
 {
     [JsonPropertyName("frozen")]
@@ -13004,6 +14652,8 @@ public sealed record SetDelegationPolicyBody
 
 public sealed record SetDelegationPolicyResponse
 {
+    [JsonPropertyName("planning")]
+    public SetDelegationPolicyResponsePlanning? Planning { get; init; }
     [JsonPropertyName("frozen")]
     public required bool Frozen { get; init; }
     [JsonPropertyName("policyRevision")]
@@ -13061,6 +14711,16 @@ public sealed record SetDelegationPolicyResponseMetrics
     public required long Failed { get; init; }
     [JsonPropertyName("uncertain")]
     public required long Uncertain { get; init; }
+}
+
+public sealed record SetDelegationPolicyResponsePlanning
+{
+    [JsonPropertyName("enabled")]
+    public required bool Enabled { get; init; }
+    [JsonPropertyName("maxReplans")]
+    public required long MaxReplans { get; init; }
+    [JsonPropertyName("shadow")]
+    public required bool Shadow { get; init; }
 }
 
 public sealed record SetFreshChatDefaultBody
@@ -13534,6 +15194,28 @@ public sealed record UpdateActivityContinuityBodyDismissAdvice
     public required string AdviceId { get; init; }
 }
 
+public sealed record UpdateActivityContinuityBodyEditRoutine
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "editRoutine";
+    [JsonPropertyName("routineId")]
+    public required string RoutineId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("defaults")]
+    public required Dictionary<string, string> Defaults { get; init; }
+    [JsonPropertyName("enabled")]
+    public required bool Enabled { get; init; }
+}
+
 public sealed record UpdateActivityContinuityBodyForget
 {
     [JsonPropertyName("projectId")]
@@ -13564,6 +15246,26 @@ public sealed record UpdateActivityContinuityBodyObjective
     public required List<string> Milestones { get; init; }
     [JsonPropertyName("targetAt")]
     public string? TargetAt { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyObjective7
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "objective";
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("milestones")]
+    public required List<string> Milestones { get; init; }
+    [JsonPropertyName("targetAt")]
+    public string? TargetAt { get; init; }
+    [JsonPropertyName("insightGoalId")]
+    public required string InsightGoalId { get; init; }
 }
 
 public sealed record UpdateActivityContinuityBodyPlan
@@ -13626,6 +15328,42 @@ public sealed record UpdateActivityContinuityBodyPlan9
     public required string GoalId { get; init; }
 }
 
+public sealed record UpdateActivityContinuityBodyPlanWithInputs
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "plan";
+    [JsonPropertyName("routineId")]
+    public required string RoutineId { get; init; }
+    [JsonPropertyName("inputs")]
+    public required Dictionary<string, string> Inputs { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyPlanning
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "planning";
+    [JsonPropertyName("suggestPlans")]
+    public required bool SuggestPlans { get; init; }
+    [JsonPropertyName("autoReplan")]
+    public required bool AutoReplan { get; init; }
+    [JsonPropertyName("suggestRoutines")]
+    public required bool SuggestRoutines { get; init; }
+    [JsonPropertyName("maxReplans")]
+    public required long MaxReplans { get; init; }
+}
+
 public sealed record UpdateActivityContinuityBodyPropose
 {
     [JsonPropertyName("projectId")]
@@ -13642,6 +15380,24 @@ public sealed record UpdateActivityContinuityBodyPropose
     public required List<string> Steps { get; init; }
     [JsonPropertyName("title")]
     public required string Title { get; init; }
+}
+
+public sealed record UpdateActivityContinuityBodyRestoreRoutine
+{
+    [JsonPropertyName("projectId")]
+    public string? ProjectId { get; init; }
+    [JsonPropertyName("assistantId")]
+    public string? AssistantId { get; init; }
+    [JsonPropertyName("revision")]
+    public required long Revision { get; init; }
+    [JsonPropertyName("action")]
+    public string Action { get; } = "restoreRoutine";
+    [JsonPropertyName("routineId")]
+    public required string RoutineId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("restoreVersion")]
+    public required long RestoreVersion { get; init; }
 }
 
 public sealed record UpdateActivityContinuityBodyRoutine
@@ -13728,6 +15484,14 @@ public sealed record UpdateActivityContinuityResponse
     public required bool Learning { get; init; }
     [JsonPropertyName("goals")]
     public required List<UpdateActivityContinuityResponseGoalsItem> Goals { get; init; }
+    [JsonPropertyName("planning")]
+    public UpdateActivityContinuityResponsePlanning? Planning { get; init; }
+    [JsonPropertyName("reliability")]
+    public UpdateActivityContinuityResponseReliability? Reliability { get; init; }
+    [JsonPropertyName("linkableGoals")]
+    public List<UpdateActivityContinuityResponseLinkableGoalsItem>? LinkableGoals { get; init; }
+    [JsonPropertyName("recommendations")]
+    public List<UpdateActivityContinuityResponseRecommendationsItem>? Recommendations { get; init; }
     [JsonPropertyName("routines")]
     public required List<UpdateActivityContinuityResponseRoutinesItem> Routines { get; init; }
     [JsonPropertyName("lessons")]
@@ -13748,6 +15512,8 @@ public sealed record UpdateActivityContinuityResponseGoalsItem
     public required string Title { get; init; }
     [JsonPropertyName("milestones")]
     public required List<string> Milestones { get; init; }
+    [JsonPropertyName("insightGoalId")]
+    public string? InsightGoalId { get; init; }
     [JsonPropertyName("completed")]
     public required long Completed { get; init; }
     [JsonPropertyName("targetAt")]
@@ -13798,6 +15564,14 @@ public sealed record UpdateActivityContinuityResponseLessonsItem
     public required string CreatedAt { get; init; }
 }
 
+public sealed record UpdateActivityContinuityResponseLinkableGoalsItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+}
+
 public sealed record UpdateActivityContinuityResponsePlan
 {
     [JsonPropertyName("id")]
@@ -13824,6 +15598,48 @@ public sealed record UpdateActivityContinuityResponsePlan
     public long? ChangeLimit { get; init; }
 }
 
+public sealed record UpdateActivityContinuityResponsePlanning
+{
+    [JsonPropertyName("suggestPlans")]
+    public required bool SuggestPlans { get; init; }
+    [JsonPropertyName("autoReplan")]
+    public required bool AutoReplan { get; init; }
+    [JsonPropertyName("suggestRoutines")]
+    public required bool SuggestRoutines { get; init; }
+    [JsonPropertyName("maxReplans")]
+    public required long MaxReplans { get; init; }
+    [JsonPropertyName("limit")]
+    public required long Limit { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseRecommendationsItem
+{
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("assignmentRevision")]
+    public required long AssignmentRevision { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("reason")]
+    public required string Reason { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseReliability
+{
+    [JsonPropertyName("verified")]
+    public required long Verified { get; init; }
+    [JsonPropertyName("confirmed")]
+    public required long Confirmed { get; init; }
+    [JsonPropertyName("uncertain")]
+    public required long Uncertain { get; init; }
+    [JsonPropertyName("failed")]
+    public required long Failed { get; init; }
+    [JsonPropertyName("corrected")]
+    public required long Corrected { get; init; }
+    [JsonPropertyName("reversed")]
+    public required long Reversed { get; init; }
+}
+
 public sealed record UpdateActivityContinuityResponseRoutinesItem
 {
     [JsonPropertyName("id")]
@@ -13834,6 +15650,66 @@ public sealed record UpdateActivityContinuityResponseRoutinesItem
     public required List<string> Steps { get; init; }
     [JsonPropertyName("uses")]
     public required long Uses { get; init; }
+    [JsonPropertyName("version")]
+    public long? Version { get; init; }
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; init; }
+    [JsonPropertyName("parameters")]
+    public List<UpdateActivityContinuityResponseRoutinesItemParametersItem>? Parameters { get; init; }
+    [JsonPropertyName("history")]
+    public List<UpdateActivityContinuityResponseRoutinesItemHistoryItem>? History { get; init; }
+    [JsonPropertyName("executions")]
+    public List<UpdateActivityContinuityResponseRoutinesItemExecutionsItem>? Executions { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseRoutinesItemExecutionsItem
+{
+    [JsonPropertyName("assignmentId")]
+    public required string AssignmentId { get; init; }
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+    [JsonPropertyName("updatedAt")]
+    public required string UpdatedAt { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseRoutinesItemHistoryItem
+{
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; init; }
+    [JsonPropertyName("parameters")]
+    public List<UpdateActivityContinuityResponseRoutinesItemHistoryItemParametersItem>? Parameters { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseRoutinesItemHistoryItemParametersItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("value")]
+    public string? Value { get; init; }
+}
+
+public sealed record UpdateActivityContinuityResponseRoutinesItemParametersItem
+{
+    [JsonPropertyName("key")]
+    public required string Key { get; init; }
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+    [JsonPropertyName("value")]
+    public string? Value { get; init; }
 }
 
 public sealed record UpdateActivityContinuityResponseSuggestionsItem
@@ -13870,6 +15746,10 @@ public sealed record UpdateAssistantBodyDelegation
 {
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
+    [JsonPropertyName("mode")]
+    public string? Mode { get; init; }
+    [JsonPropertyName("teamId")]
+    public string? TeamId { get; init; }
 }
 
 public sealed record UpdateAssistantBodyToolsItem
@@ -13932,6 +15812,10 @@ public sealed record UpdateConversationBodyDelegation
 {
     [JsonPropertyName("enabled")]
     public required bool Enabled { get; init; }
+    [JsonPropertyName("mode")]
+    public string? Mode { get; init; }
+    [JsonPropertyName("teamId")]
+    public string? TeamId { get; init; }
 }
 
 public sealed record UpdateConversationModelBody
@@ -14879,6 +16763,8 @@ public sealed record VerifyLocalAgentSessionResponse
     public required string AccessToken { get; init; }
     [JsonPropertyName("expires_in")]
     public required double ExpiresIn { get; init; }
+    [JsonPropertyName("socket_renewal")]
+    public bool? SocketRenewal { get; init; }
 }
 
 public sealed record VoiceRecordingSegment
@@ -15969,6 +17855,102 @@ public sealed record WorkspacesArtifact
     public OptionalField<string?> LastPublishedForRunId { get; init; }
 }
 
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyAcquire
+{
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("commandId")]
+    public required string CommandId { get; init; }
+    [JsonPropertyName("intent")]
+    public required WorkspacesAuthorizeIsolatedCloneBodyAcquireIntent Intent { get; init; }
+    [JsonPropertyName("phase")]
+    public string Phase { get; } = "acquire";
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyAcquire3
+{
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("commandId")]
+    public required string CommandId { get; init; }
+    [JsonPropertyName("intent")]
+    public required WorkspacesAuthorizeIsolatedCloneBodyAcquire3Intent Intent { get; init; }
+    [JsonPropertyName("phase")]
+    public string Phase { get; } = "acquire";
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyAcquire3Intent
+{
+    [JsonPropertyName("repoUrl")]
+    public required string RepoUrl { get; init; }
+    [JsonPropertyName("branch")]
+    public string? Branch { get; init; }
+    [JsonPropertyName("directory")]
+    public required string Directory { get; init; }
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyAcquireIntent
+{
+    [JsonPropertyName("repoUrl")]
+    public required string RepoUrl { get; init; }
+    [JsonPropertyName("branch")]
+    public string? Branch { get; init; }
+    [JsonPropertyName("directory")]
+    public string? Directory { get; init; }
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyDeliver
+{
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("commandId")]
+    public required string CommandId { get; init; }
+    [JsonPropertyName("intent")]
+    public required WorkspacesAuthorizeIsolatedCloneBodyDeliverIntent Intent { get; init; }
+    [JsonPropertyName("phase")]
+    public string Phase { get; } = "deliver";
+    [JsonPropertyName("parentRunId")]
+    public required string ParentRunId { get; init; }
+    [JsonPropertyName("generation")]
+    public required double Generation { get; init; }
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyDeliver4
+{
+    [JsonPropertyName("runId")]
+    public required string RunId { get; init; }
+    [JsonPropertyName("commandId")]
+    public required string CommandId { get; init; }
+    [JsonPropertyName("intent")]
+    public required WorkspacesAuthorizeIsolatedCloneBodyDeliver4Intent Intent { get; init; }
+    [JsonPropertyName("phase")]
+    public string Phase { get; } = "deliver";
+    [JsonPropertyName("parentRunId")]
+    public required string ParentRunId { get; init; }
+    [JsonPropertyName("generation")]
+    public required double Generation { get; init; }
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyDeliver4Intent
+{
+    [JsonPropertyName("repoUrl")]
+    public required string RepoUrl { get; init; }
+    [JsonPropertyName("branch")]
+    public string? Branch { get; init; }
+    [JsonPropertyName("directory")]
+    public required string Directory { get; init; }
+}
+
+public sealed record WorkspacesAuthorizeIsolatedCloneBodyDeliverIntent
+{
+    [JsonPropertyName("repoUrl")]
+    public required string RepoUrl { get; init; }
+    [JsonPropertyName("branch")]
+    public string? Branch { get; init; }
+    [JsonPropertyName("directory")]
+    public string? Directory { get; init; }
+}
+
 public sealed record WorkspacesAuthorizeIsolatedCloneResponseVariant1
 {
     [JsonPropertyName("runId")]
@@ -16897,6 +18879,16 @@ public readonly record struct IntegrationsListConnectedResponseIntegrationsItemI
     public static IntegrationsListConnectedResponseIntegrationsItemIsPrimary FromVariant3(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
+[JsonConverter(typeof(WireChoiceConverter<ListMailBriefingsResponseItemsItemLookbackHours>))]
+public readonly record struct ListMailBriefingsResponseItemsItemLookbackHours(JsonElement Value) : IWireChoice<ListMailBriefingsResponseItemsItemLookbackHours>
+{
+    public static ListMailBriefingsResponseItemsItemLookbackHours FromJson(JsonElement value) => new(value);
+    public double AsVariant1() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static ListMailBriefingsResponseItemsItemLookbackHours FromVariant1(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static ListMailBriefingsResponseItemsItemLookbackHours FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
 [JsonConverter(typeof(WireChoiceConverter<ListMemoriesResponse>))]
 public readonly record struct ListMemoriesResponse(JsonElement Value) : IWireChoice<ListMemoriesResponse>
 {
@@ -16935,6 +18927,26 @@ public readonly record struct ResolveWorkflowStepBody(JsonElement Value) : IWire
     public static ResolveWorkflowStepBody FromVariant1(ResolveWorkflowStepBodyVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public ResolveWorkflowStepBodyRepeat AsRepeat() => WireChoice.ReadTagged<ResolveWorkflowStepBodyRepeat>(Value, "outcome", "repeat");
     public static ResolveWorkflowStepBody FromRepeat(ResolveWorkflowStepBodyRepeat value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<ScheduleMailBriefingBodyLookbackHours>))]
+public readonly record struct ScheduleMailBriefingBodyLookbackHours(JsonElement Value) : IWireChoice<ScheduleMailBriefingBodyLookbackHours>
+{
+    public static ScheduleMailBriefingBodyLookbackHours FromJson(JsonElement value) => new(value);
+    public double AsVariant1() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static ScheduleMailBriefingBodyLookbackHours FromVariant1(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static ScheduleMailBriefingBodyLookbackHours FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<ScheduleMailBriefingResponseLookbackHours>))]
+public readonly record struct ScheduleMailBriefingResponseLookbackHours(JsonElement Value) : IWireChoice<ScheduleMailBriefingResponseLookbackHours>
+{
+    public static ScheduleMailBriefingResponseLookbackHours FromJson(JsonElement value) => new(value);
+    public double AsVariant1() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static ScheduleMailBriefingResponseLookbackHours FromVariant1(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public double AsVariant2() => Value.Deserialize<double>(GaiaJson.Options)!;
+    public static ScheduleMailBriefingResponseLookbackHours FromVariant2(double value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<Schema13>))]
@@ -17143,12 +19155,20 @@ public readonly record struct SelectActivityContextBody(JsonElement Value) : IWi
 public readonly record struct UpdateActivityContinuityBody(JsonElement Value) : IWireChoice<UpdateActivityContinuityBody>
 {
     public static UpdateActivityContinuityBody FromJson(JsonElement value) => new(value);
+    public UpdateActivityContinuityBodyPlanning AsPlanning() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlanning>(Value, "action", "planning");
+    public static UpdateActivityContinuityBody FromPlanning(UpdateActivityContinuityBodyPlanning value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyEditRoutine AsEditRoutine() => WireChoice.ReadTagged<UpdateActivityContinuityBodyEditRoutine>(Value, "action", "editRoutine");
+    public static UpdateActivityContinuityBody FromEditRoutine(UpdateActivityContinuityBodyEditRoutine value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyRestoreRoutine AsRestoreRoutine() => WireChoice.ReadTagged<UpdateActivityContinuityBodyRestoreRoutine>(Value, "action", "restoreRoutine");
+    public static UpdateActivityContinuityBody FromRestoreRoutine(UpdateActivityContinuityBodyRestoreRoutine value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodySeen AsSeen() => WireChoice.ReadTagged<UpdateActivityContinuityBodySeen>(Value, "action", "seen");
     public static UpdateActivityContinuityBody FromSeen(UpdateActivityContinuityBodySeen value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodySettings AsSettings() => WireChoice.ReadTagged<UpdateActivityContinuityBodySettings>(Value, "action", "settings");
     public static UpdateActivityContinuityBody FromSettings(UpdateActivityContinuityBodySettings value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodyObjective AsObjective() => WireChoice.ReadTagged<UpdateActivityContinuityBodyObjective>(Value, "action", "objective");
     public static UpdateActivityContinuityBody FromObjective(UpdateActivityContinuityBodyObjective value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyObjective7 AsObjective7() => WireChoice.ReadTagged<UpdateActivityContinuityBodyObjective7>(Value, "action", "objective");
+    public static UpdateActivityContinuityBody FromObjective7(UpdateActivityContinuityBodyObjective7 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodyVariant4 AsVariant4() => Value.Deserialize<UpdateActivityContinuityBodyVariant4>(GaiaJson.Options)!;
     public static UpdateActivityContinuityBody FromVariant4(UpdateActivityContinuityBodyVariant4 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodyRoutine AsRoutine() => WireChoice.ReadTagged<UpdateActivityContinuityBodyRoutine>(Value, "action", "routine");
@@ -17165,6 +19185,8 @@ public readonly record struct UpdateActivityContinuityBody(JsonElement Value) : 
     public static UpdateActivityContinuityBody FromPlan9(UpdateActivityContinuityBodyPlan9 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodyPlan10 AsPlan10() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlan10>(Value, "action", "plan");
     public static UpdateActivityContinuityBody FromPlan10(UpdateActivityContinuityBodyPlan10 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public UpdateActivityContinuityBodyPlanWithInputs AsPlanWithInputs() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlanWithInputs>(Value, "action", "plan");
+    public static UpdateActivityContinuityBody FromPlanWithInputs(UpdateActivityContinuityBodyPlanWithInputs value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodyPlan11 AsPlan11() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPlan11>(Value, "action", "plan");
     public static UpdateActivityContinuityBody FromPlan11(UpdateActivityContinuityBodyPlan11 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public UpdateActivityContinuityBodyPropose AsPropose() => WireChoice.ReadTagged<UpdateActivityContinuityBodyPropose>(Value, "action", "propose");
@@ -17223,6 +19245,20 @@ public readonly record struct WatcherDefinitionSchedule(JsonElement Value) : IWi
     public static WatcherDefinitionSchedule FromVariant1(WatcherDefinitionScheduleVariant1 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
     public WatcherDefinitionScheduleVariant2 AsVariant2() => Value.Deserialize<WatcherDefinitionScheduleVariant2>(GaiaJson.Options)!;
     public static WatcherDefinitionSchedule FromVariant2(WatcherDefinitionScheduleVariant2 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+}
+
+[JsonConverter(typeof(WireChoiceConverter<WorkspacesAuthorizeIsolatedCloneBody>))]
+public readonly record struct WorkspacesAuthorizeIsolatedCloneBody(JsonElement Value) : IWireChoice<WorkspacesAuthorizeIsolatedCloneBody>
+{
+    public static WorkspacesAuthorizeIsolatedCloneBody FromJson(JsonElement value) => new(value);
+    public WorkspacesAuthorizeIsolatedCloneBodyAcquire AsAcquire() => WireChoice.ReadTagged<WorkspacesAuthorizeIsolatedCloneBodyAcquire>(Value, "phase", "acquire");
+    public static WorkspacesAuthorizeIsolatedCloneBody FromAcquire(WorkspacesAuthorizeIsolatedCloneBodyAcquire value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public WorkspacesAuthorizeIsolatedCloneBodyDeliver AsDeliver() => WireChoice.ReadTagged<WorkspacesAuthorizeIsolatedCloneBodyDeliver>(Value, "phase", "deliver");
+    public static WorkspacesAuthorizeIsolatedCloneBody FromDeliver(WorkspacesAuthorizeIsolatedCloneBodyDeliver value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public WorkspacesAuthorizeIsolatedCloneBodyAcquire3 AsAcquire3() => WireChoice.ReadTagged<WorkspacesAuthorizeIsolatedCloneBodyAcquire3>(Value, "phase", "acquire");
+    public static WorkspacesAuthorizeIsolatedCloneBody FromAcquire3(WorkspacesAuthorizeIsolatedCloneBodyAcquire3 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
+    public WorkspacesAuthorizeIsolatedCloneBodyDeliver4 AsDeliver4() => WireChoice.ReadTagged<WorkspacesAuthorizeIsolatedCloneBodyDeliver4>(Value, "phase", "deliver");
+    public static WorkspacesAuthorizeIsolatedCloneBody FromDeliver4(WorkspacesAuthorizeIsolatedCloneBodyDeliver4 value) => new(JsonSerializer.SerializeToElement(value, GaiaJson.Options));
 }
 
 [JsonConverter(typeof(WireChoiceConverter<WorkspacesAuthorizeIsolatedCloneResponse>))]

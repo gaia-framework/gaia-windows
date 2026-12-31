@@ -26,7 +26,7 @@ internal sealed partial class IdentityPageSmoke
         window.AppWindow.Resize(new(1320, 1160));
         await Task.Delay(250);
         var initial = await client.GetContinuityAsync();
-        Require(initial.SpokenBriefings.HasValue && vm.Continuity!.PlanningZone != null,
+        Require(initial.SpokenBriefings.HasValue && vm.Continuity?.PlanningZone != null,
             "Goal planning is unavailable for this test owner.");
         await VerifyHorizonSourceAsync(pane, page, vm, surface);
         var title = "Prepare a release rehearsal " + Guid.NewGuid().ToString("N")[..6];
@@ -67,7 +67,7 @@ internal sealed partial class IdentityPageSmoke
                 TimeZoneInfo.ConvertTime(savedTarget, zone).DateTime == target.AddHours(15) &&
                 goal.Steps[0].Minutes == 480 && goal.Steps[1].Minutes == 960,
                 "Target and estimates did not persist.");
-            var forecast = snapshot.Situations!.Single(s => s.Id == id).Outlook;
+            var forecast = Required(snapshot.Situations).Single(s => s.Id == id).Outlook;
             Require(forecast is { Milestones.Count: 2, StartBy: not null }, "Goal lacks an estimated work window.");
             Trace("Saved target and estimates for two ordered milestones. Verified the forecast on a second read.");
 
@@ -87,8 +87,8 @@ internal sealed partial class IdentityPageSmoke
             ToggleChoice(Desc<CheckBox>(pane).First(box => box.DataContext is InsightStepRow row && row.Goal.Id == id));
             await Until(() => !vm.Busy && vm.Continuity != previous);
             var revised = await client.GetContinuityAsync();
-            var remaining = revised.Situations!.Single(s => s.Id == id).Outlook;
-            Require(remaining is { Milestones.Count: 1 } && remaining.StartBy > forecast!.StartBy &&
+            var remaining = Required(revised.Situations).Single(s => s.Id == id).Outlook;
+            Require(remaining is { Milestones.Count: 1 } && remaining.StartBy > forecast.StartBy &&
                 revised.Goals.Single(g => g.Id == id).TargetAt == goal.TargetAt, "Goal did not replan after checkoff.");
             Trace("Checking off the first milestone moved the latest safe start forward and preserved the target.");
 
@@ -119,7 +119,7 @@ internal sealed partial class IdentityPageSmoke
         var temporary = state.Goals.FirstOrDefault(g => g.Title == title);
         if (temporary != null)
             state = await client.DeleteGoalAsync(state.Revision, temporary.Id);
-        if (initial.WorkSchedule != null && (!initial.WorkSchedule.SequenceEqual(state.WorkSchedule!) ||
+        if (initial.WorkSchedule != null && (state.WorkSchedule == null || !initial.WorkSchedule.SequenceEqual(state.WorkSchedule) ||
             initial.TimeZone != state.TimeZone))
             state = await client.UpdateLearningAsync(state.Revision, new()
             {
@@ -167,7 +167,7 @@ internal sealed partial class IdentityPageSmoke
 
     private static async Task VerifyWorkHoursAsync(Frame frame, InsightContinuityView pane, InsightsViewModel vm, InsightsClient client)
     {
-        var before = vm.Continuity!;
+        var before = Required(vm.Continuity);
         Invoke((Button)pane.FindName("EditHours"));
         await Until(() => OpenDialog(frame)?.Content is InsightWorkHoursForm);
         var prompt = OpenDialog(frame)!;
@@ -205,7 +205,7 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => OpenDialog(frame) == null && !vm.Busy && vm.Continuity != before);
         var saved = await client.GetContinuityAsync();
         Require((saved.WorkSchedule?.Any(day => day == new InsightWorkday(7, "22:00", "08:15")) ?? false) &&
-            vm.Continuity!.PlanningZone?.Id == (editor.ZoneEditor?.Zone?.Id ?? before.PlanningZone?.Id),
+            Required(vm.Continuity).PlanningZone?.Id == (editor.ZoneEditor?.Zone?.Id ?? before.PlanningZone?.Id),
             "Weekly schedule did not persist.");
         if (editor.ZoneEditor != null)
         {

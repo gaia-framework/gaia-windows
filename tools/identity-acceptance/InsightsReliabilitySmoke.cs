@@ -27,7 +27,7 @@ internal sealed partial class IdentityPageSmoke
         var enabled = await client.SavePreferencesAsync(saved with
         {
             Personalize = true,
-            Reliability = saved.Reliability! with { LearnOutcomes = true }
+            Reliability = saved.Reliability with { LearnOutcomes = true }
         });
         try
         {
@@ -58,7 +58,7 @@ internal sealed partial class IdentityPageSmoke
         var scroll = (ScrollViewer)pane.FindName("Scroll");
         foreach (var action in new[] { "Apply", "Restore ranking", "Dismiss" })
         {
-            var revision = vm.Continuity!.Revision;
+            var revision = Required(vm.Continuity).Revision;
             await Until(() => Desc<Button>(pane).Any(button =>
                 button.DataContext is InsightSuggestionCard && button.Content as string == action));
             var choices = Desc<Button>(pane).Where(button =>
@@ -88,7 +88,7 @@ internal sealed partial class IdentityPageSmoke
         await Shot(page, "inbox.png");
         Invoke((Button)page.FindName("SettingsButton"));
         await Until(() => vm.Settings?.Reliability != null && !vm.Busy);
-        var draft = vm.Settings!;
+        var draft = Required(vm.Settings);
         var tabs = (ListView)page.FindName("SettingsTabs");
         var compact = (ComboBox)page.FindName("CompactSettings");
         var editor = (InsightPreferencesView)page.FindName("PreferencesEditor");
@@ -206,7 +206,7 @@ internal sealed partial class IdentityPageSmoke
         await Until(() => OpenDialog(frame)?.PrimaryButtonText == "Protect commitment");
         Invoke(Desc<Button>(OpenDialog(frame)).First(button => button.Content as string == "Protect commitment"));
         await Until(() => !vm.Busy && (vm.Selected?.CanUnprotect ?? false));
-        Require(vm.Selected!.Data.Priority == "critical", "Expected critical priority after opting in.");
+        Require(vm.Selected.Data.Priority == "critical", "Expected critical priority after opting in.");
         var history = (Expander)page.FindName("DeliveryEvents");
         history.IsExpanded = true;
         await Shot(page, "protected-alert.png");

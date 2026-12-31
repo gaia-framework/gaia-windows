@@ -67,7 +67,7 @@ internal sealed partial class IdentityPageSmoke
             (string.IsNullOrEmpty(modelId) || item.Id == modelId));
         picker.SelectedVoiceModel = model;
         await Until(() => picker.SelectedRealtimeProvider?.Name == model.Provider &&
-            picker.SelectedVoiceModel?.Id == model.Id && picker.RealtimeVoices.Contains(picker.SelectedRealtimeVoice!));
+            picker.SelectedVoiceModel?.Id == model.Id && picker.SelectedRealtimeVoice is { } voice && picker.RealtimeVoices.Contains(voice));
         await Shot(page, "voice-picker.png");
         window.AppWindow.Resize(new(580, 920));
         surface.RequestedTheme = ElementTheme.Light;
