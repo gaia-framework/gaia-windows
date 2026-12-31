@@ -56,123 +56,124 @@ public sealed class VoiceCaptureSendOwnershipTests
         public Fixture(bool dedicated)
         {
             PageType = dedicated ? typeof(VoiceChatViewModel) : typeof(ChatPageViewModel);
-            object Stub(Type type)
+            var constructor = PageType.GetConstructors().Single();
+            Page = constructor.Invoke(constructor.GetParameters().Select(ResolveDependency).ToArray());
+        }
+
+        private object? ResolveDependency(ParameterInfo parameter)
+        {
+            if (parameter.Name == "callCoordinator")
+                return Coordinator;
+            if (!parameter.ParameterType.IsInterface || (parameter.IsOptional && parameter.Name != "loggerService"))
+                return null;
+
+            var proxy = DispatchProxy.Create(parameter.ParameterType, typeof(ChatImageDraftSettingsTests.InterfaceStub));
+            ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = HandleDependencyCall;
+            return proxy;
+        }
+
+        private object? HandleDependencyCall(MethodInfo method, object?[]? args)
+        {
+            switch (method.Name)
             {
-                var proxy = DispatchProxy.Create(type, typeof(ChatImageDraftSettingsTests.InterfaceStub));
-                ((ChatImageDraftSettingsTests.InterfaceStub)proxy).Handler = (method, args) =>
-                {
-                    if (method.Name == "RunOnUIThreadAsync")
-                    {
-                        if (DelayNextDispatch || (DelayWhenConnectable && Page is VoiceChatViewModel { CanConnect: true }))
-                        {
-                            DelayNextDispatch = false;
-                            DelayWhenConnectable = false;
-                            queued = (Action)args![0]!;
-                            queuedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                            DispatcherQueued.TrySetResult();
-
-                            return queuedCompletion.Task;
-                        }
-
-                        ((Action)args![0]!)();
-
-                        return Task.CompletedTask;
-                    }
-
-                    if (method.Name == "Warn")
-                        Diagnostics.Add((string)args![0]!);
-
-                    if (method.Name == "Display")
-                        Notifications.Add((string)args![0]!);
-
-                    if (method.Name == "StopRecording")
-                        AudioStops++;
-
-                    if (method.Name == "StartRecordingAsync")
-                    {
-                        AudioStarts++;
-                        CaptureFailure = args is [Action<Exception> failed] ? failed : null;
-                        return StartCapture();
-                    }
-
-                    if (method.Name == "ClearPlayer")
-                        RealtimeClears++;
-                    if (method.Name == "PlayAudioFromBase64")
-                        RealtimeFragments++;
-                    if (method.Name == "WaitForPlaybackCompletionAsync")
-                    {
-                        Waiting.TrySetResult();
-                        return Drained.Task;
-                    }
-
-                    return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
-                };
-
-                return proxy;
+                case "RunOnUIThreadAsync":
+                    return Dispatch((Action)args![0]!);
+                case "Warn":
+                    Diagnostics.Add((string)args![0]!);
+                    break;
+                case "Display":
+                    Notifications.Add((string)args![0]!);
+                    break;
+                case "StopRecording":
+                    AudioStops++;
+                    break;
+                case "StartRecordingAsync":
+                    AudioStarts++;
+                    CaptureFailure = args is [Action<Exception> failed] ? failed : null;
+                    return StartCapture();
+                case "ClearPlayer":
+                    RealtimeClears++;
+                    break;
+                case "PlayAudioFromBase64":
+                    RealtimeFragments++;
+                    break;
+                case "WaitForPlaybackCompletionAsync":
+                    Waiting.TrySetResult();
+                    return Drained.Task;
             }
 
-            var constructor = PageType.GetConstructors().Single();
-            Page = constructor.Invoke(constructor.GetParameters().Select(p => p.Name == "callCoordinator" ? Coordinator : p.IsOptional && p.Name != "loggerService" ? null : p.ParameterType.IsInterface ? Stub(p.ParameterType) : null).ToArray());
+            return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+        }
+
+        private Task Dispatch(Action action)
+        {
+            if (DelayNextDispatch || (DelayWhenConnectable && Page is VoiceChatViewModel { CanConnect: true }))
+            {
+                DelayNextDispatch = false;
+                DelayWhenConnectable = false;
+                queued = action;
+                queuedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                DispatcherQueued.TrySetResult();
+
+                return queuedCompletion.Task;
+            }
+
+            action();
+            return Task.CompletedTask;
         }
 
         public ILiveVoiceSession Session(bool replacement, bool failReceive = false)
         {
             var proxy = DispatchProxy.Create<ILiveVoiceSession, ChatImageDraftSettingsTests.InterfaceStub>();
-            ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler = (method, args) =>
+            ((ChatImageDraftSettingsTests.InterfaceStub)(object)proxy).Handler =
+                (method, args) => HandleLiveCall(method, args, replacement, failReceive);
+
+            return proxy;
+        }
+
+        private object? HandleLiveCall(MethodInfo method, object?[]? args, bool replacement, bool failReceive)
+        {
+            switch (method.Name)
             {
-                if (method.Name == "get_IsOpen")
+                case "get_IsOpen":
                     return true;
-
-                if (failReceive && method.Name == "ReceiveAsync")
+                case "ReceiveAsync" when failReceive:
                     return Task.FromException<RealtimeVoiceSessionMessage>(new IOException("Receive failed"));
-
-                if (RejectText && method.Name == "SendTextAsync")
+                case "SendTextAsync" when RejectText:
                     return Task.FromException(new IOException("Old send rejected"));
-
-                if (method.Name == "SendAudioAsync")
-                {
-                    if (CancelSend)
-                        currentLifetime!.Cancel();
-
-                    return Task.FromException(CancelSend ? new OperationCanceledException(currentLifetime!.Token) : new IOException("PRIVATE_PROVIDER_DETAIL"));
-                }
-
-                if (method.Name == "ReportPlaybackAsync")
-                {
+                case "SendAudioAsync":
+                    return FailAudioSend();
+                case "ReportPlaybackAsync":
                     ReportToken = (CancellationToken)args![1]!;
                     Order.Add("report");
                     ReportEntered.TrySetResult();
-
                     return BlockReport ? ReleaseReport.Task.WaitAsync(ReportToken) : Task.CompletedTask;
-                }
-
-                if (method.Name == "CloseAsync")
-                {
+                case "CloseAsync":
                     Order.Add("close");
                     CloseToken = (CancellationToken)args![1]!;
-
                     if (replacement)
                         NewCloses++;
                     else
                         OldCloses++;
-
                     return Task.CompletedTask;
-                }
-
-                if (method.Name == "DisposeAsync")
-                {
+                case "DisposeAsync":
                     if (replacement)
                         NewDisposes++;
                     else
                         OldDisposes++;
-
                     return !replacement && ThrowOldDispose ? new ValueTask(Task.FromException(new IOException("PRIVATE_DISPOSAL_DETAIL"))) : ValueTask.CompletedTask;
-                }
+                default:
+                    return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
+            }
+        }
 
-                return ChatImageDraftSettingsTests.InterfaceStub.Empty(method.ReturnType);
-            };
+        private Task FailAudioSend()
+        {
+            if (!CancelSend)
+                return Task.FromException(new IOException("PRIVATE_PROVIDER_DETAIL"));
 
-            return proxy;
+            currentLifetime!.Cancel();
+            return Task.FromException(new OperationCanceledException(currentLifetime.Token));
         }
 
         public IRealtimeVoiceSession LegacySession(Task? closing = null)
