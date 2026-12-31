@@ -141,7 +141,7 @@ public sealed partial class CodePage : Page, IDisposable
     {
         var selection = model.Access?.CanChooseModel(model.Detail) == true ? ModelPicker.SelectedItem as string : null;
         var visit = lifetime;
-        if (visit != null && await model.SendAsync((Target.SelectedItem as CodeTarget)?.Id,
+        if (visit != null && Send.IsEnabled && await model.SendAsync(SelectedRepository?.Id,
             Prompt.Text, selection, model.Reasoning.Selection, TaskBranch.Text, visit.Token) && visit == lifetime)
             ClearDraft();
     }
@@ -200,8 +200,10 @@ public sealed partial class CodePage : Page, IDisposable
         if (TargetDetail == null || ModelPicker == null) return;
         var selected = model.Access?.Model ?? model.Access?.GetModelChoices().FirstOrDefault() ?? "Server default";
         var fixedModel = ModelPicker.Visibility == Visibility.Visible ? "" : $"Model · {selected}";
-        TargetDetail.Text = Target.SelectedItem is CodeTarget ? fixedModel : "Choose a repository for this task.";
-        TargetDetail.Visibility = model.Detail == null && TargetDetail.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TargetDetail.Text = Target.Visibility == Visibility.Visible
+            ? Target.SelectedItem is CodeTarget ? fixedModel : "Choose a repository for this task."
+            : ChatHint();
+        TargetDetail.Visibility = TargetDetail.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void PromptChanged(object sender, TextChangedEventArgs args) => UpdateSend();
@@ -209,12 +211,12 @@ public sealed partial class CodePage : Page, IDisposable
     private void UpdateSend()
     {
         if (Send == null) return;
-        var target = Target.SelectedItem as CodeTarget;
-        var error = model.Detail == null ? model.BranchError(target, TaskBranch.Text) : null;
+        var target = SelectedRepository;
+        var error = target != null ? model.BranchError(target, TaskBranch.Text) : null;
         BranchWarning.Text = error ?? "";
         BranchWarning.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
         Send.IsEnabled = model.CanSend && error == null && !string.IsNullOrWhiteSpace(Prompt.Text) &&
-            (model.Detail != null || target != null);
+            (Target.Visibility != Visibility.Visible || target != null);
     }
 
     private string? displaySession;
@@ -300,8 +302,8 @@ public sealed partial class CodePage : Page, IDisposable
         Details.Visibility = detail == null ? Visibility.Collapsed : Visibility.Visible;
         TitleText.Text = detail?.Title ?? string.Empty;
         ToolTipService.SetToolTip(TitleText, TitleText.Text);
-        Location.Text = detail == null ? "" :
-            $"{detail.Repository}  ·  {detail.Host}  ·  {CodeEffortOption.Describe(detail.Model, detail.ReasoningEffort)}  ·  {detail.Branch}";
+        OpenCode.IsEnabled = !model.Busy && CodeSessionLinks.ValidId(detail?.Id);
+        Location.Text = detail == null ? "" : SessionLocation(detail);
         Status.Text = detail?.StateLabel ?? "";
         var turns = (detail?.History ?? []).OfType<CodeTurn>().ToArray();
         DisplayHistory(detail?.Id, turns);
@@ -338,14 +340,7 @@ public sealed partial class CodePage : Page, IDisposable
             { CanQueue: true } => "Queue follow-up",
             _ => "Send follow-up"
         };
-        Target.Visibility = creating ? Visibility.Visible : Visibility.Collapsed;
-        TaskBranch.Visibility = creating && (model.Access?.CustomBranches == true || TaskBranch.Text.Length > 0)
-            ? Visibility.Visible : Visibility.Collapsed;
-        var previous = (Target.SelectedItem as CodeTarget)?.Id;
-        Target.ItemsSource = model.Access?.Targets;
-        var selectedTarget = model.Access?.Targets?.FirstOrDefault(target => target.Id == previous);
-        Target.SelectedItem = selectedTarget ?? (creating && HasDraft
-            ? null : model.Access?.Targets?.FirstOrDefault());
+        RenderRepository(detail);
         UpdateTargetDetails();
         UpdateSend();
     }

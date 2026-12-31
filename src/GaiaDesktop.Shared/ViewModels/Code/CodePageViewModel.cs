@@ -158,7 +158,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public bool CanWrite => Access?.CanCreate == true && owner == Scope;
 
-    public bool CanCompose => CanWrite && (Detail == null ? Access?.Targets?.Length > 0 :
+    public bool CanCompose => CanWrite && (Detail == null ? Access?.CanStartSession == true :
         Detail.CanContinue || Detail.CanQueue);
 
     public bool CanSend => CanCompose && !Busy;
@@ -315,7 +315,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     public string? BranchError(CodeTarget? target, string? branch)
     {
         if (string.IsNullOrWhiteSpace(branch)) return null;
-        if (Detail != null || Access?.CustomBranches != true)
+        if (target == null || Detail != null && Access?.CanAttachRepository(Detail) != true || Access?.CustomBranches != true)
             return "Clear the task branch to use the server’s automatic name.";
         if (string.Equals(branch, target?.Branch, StringComparison.OrdinalIgnoreCase))
             return "Choose a task branch different from the base branch.";
@@ -339,7 +339,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     {
         if (model != null && (Access?.CanChooseModel(Detail) != true || Access.SelectModel(model) != model)) return Task.FromResult(false);
         var target = Access?.Targets?.FirstOrDefault(item => item.Id == targetId);
-        if (!CanSend || Access == null || string.IsNullOrWhiteSpace(prompt) || (Detail == null && target == null) ||
+        if (!CanSend || Access == null || string.IsNullOrWhiteSpace(prompt) || !CanUseTarget(targetId, target) ||
             BranchError(target, branch) != null)
             return Task.FromResult(false);
 
@@ -358,10 +358,17 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             reasoning = CodeReasoning.Automatic;
         }
 
-        return SubmitAsync(new(Detail?.Id, Detail?.Version, Detail == null ? targetId : null, prompt.Trim(), false,
+        return SubmitAsync(new(Detail?.Id, Detail?.Version, Detail is null or { ChatOnly: true } ? targetId : null, prompt.Trim(), false,
             Model: model, Attempt: Detail?.CanQueue == true ? Detail.Attempt : null, Reasoning: reasoning,
             BranchName: string.IsNullOrWhiteSpace(branch) ? null : branch), token);
     }
+
+    private bool CanUseTarget(string? id, CodeTarget? target) => Detail switch
+    {
+        null => id == null ? Access?.RepositoryOptional == true : target != null,
+        { ChatOnly: true } when id != null => target != null && Access?.CanAttachRepository(Detail) == true,
+        _ => true
+    };
 
     public Task<bool> StopAsync(CancellationToken token)
         => CanStop && Detail != null
@@ -409,10 +416,14 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             var detail = action switch
             {
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
+                { SessionId: null, TargetId: null } => await client.StartChatAsync(Access!, key, action.Prompt!,
+                    action.Model, action.Reasoning, token),
                 { SessionId: null } => await client.CreateTurnAsync(key, action.TargetId!, action.Prompt!,
                     new CodeTurnOptions(action.Model, action.Reasoning),
                     new CodeAgentOptions(null) { BranchName = action.BranchName }, token),
                 { Stop: true } => await client.StopAttemptAsync(action.SessionId, key, action.Version!.Value, action.Attempt, token),
+                { TargetId: { } target } => await client.AttachRepositoryAsync(Access!, Detail!, key,
+                    new CodeRepositorySelection(target, action.BranchName), action.Prompt!, action.Model, action.Reasoning, token),
                 _ => await client.SubmitTurnAsync(action.SessionId, key, action.Version!.Value, action.Prompt!,
                     new CodeTurnOptions(action.Model, action.Reasoning), action.Attempt, token)
             };

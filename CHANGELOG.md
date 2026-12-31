@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Windows SDK can list repositories from the existing GAIA GitHub connection, import by repository ID and refresh or remove a managed import by target and revision when the server enables the feature.
+
+- When the server supports chat without a checkout, start in chat and choose
+  a repository on a later turn. Open an existing session in GAIA Code for
+  Windows or the configured web client using only its session ID.
+
 - Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan.
 - Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
 - The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.

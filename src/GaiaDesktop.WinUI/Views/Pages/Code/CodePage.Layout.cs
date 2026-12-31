@@ -38,7 +38,7 @@ public sealed partial class CodePage
         TaskPickerIcon.Glyph = listOnly ? "\uE72B" : "\uE8FD";
         TaskPickerLabel.Text = listOnly ? "Back" : "Tasks";
         New.IsEnabled = !model.Busy;
-        New.Visibility = model.Detail != null && model.CanWrite && model.Access?.Targets?.Length > 0
+        New.Visibility = model.Detail != null && model.CanWrite && model.Access?.CanStartSession == true
             ? Visibility.Visible : Visibility.Collapsed;
     }
 

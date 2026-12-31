@@ -128,6 +128,7 @@
                             </StackPanel>
                             <Button x:Name="Stop" Grid.Column="1" Content="Stop task" Click="StopClick"/>
                         </Grid>
+                        <Button x:Name="OpenCode" Content="Open in GAIA Code ↗" Click="OpenCodeClick"/>
                         <ProgressBar x:Name="Running" IsIndeterminate="True" Visibility="Collapsed"/>
                         <Expander x:Name="HistoryPanel" Visibility="Collapsed" Header="Previous turns" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                             <ItemsControl x:Name="History">
@@ -159,7 +160,8 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                         <StackPanel Spacing="12">
-                            <ComboBox x:Name="Target" Header="Repository and host" HorizontalAlignment="Stretch"
+                            <ToggleButton x:Name="UseRepository" Content="Choose repository" Click="ChooseRepository" Visibility="Collapsed"/>
+                            <ComboBox x:Name="Target" Header="Repository and host" PlaceholderText="Choose repository" HorizontalAlignment="Stretch"
                                       HorizontalContentAlignment="Stretch" SelectionChanged="TargetSelected">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate>

@@ -63,5 +63,5 @@ public sealed partial class CodeConnection
         return Sessions.ReadSessionAsync(HttpMethod.Post, "/code/sessions", body, null, cancellationToken);
     }
 
-    private static bool ValidBase(string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigitLower);
+    internal static bool ValidBase(string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigitLower);
 }

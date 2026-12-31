@@ -106,6 +106,12 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
 {
     private const string RunningState = "running";
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChatOnly { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SuggestedTargetId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AccessMode { get; init; }
 

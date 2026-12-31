@@ -8,6 +8,24 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     string? Model = null, string[]? Models = null, bool Archive = false,
     bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RepositoryOptional { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ManagedRepositories { get; init; }
+
+    [JsonIgnore]
+    public bool CanManageRepositories => Available && CanCreate && ManagedRepositories;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebOrigin { get; init; }
+
+    [JsonIgnore]
+    public bool CanStartSession => Available && CanCreate && (RepositoryOptional || Targets?.Length > 0);
+
+    public bool CanAttachRepository(CodeSession? session) => CanStartSession && RepositoryOptional &&
+        Targets?.Length > 0 && session is { ChatOnly: true, CanContinue: true };
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? DelegationModes { get; init; }
 

@@ -6,6 +6,10 @@ belong in the shared services and SDK.
 
 ## Code
 
+If the server allows chat without a checkout, choose **Start chat** to discuss a question first. Use **Choose repository** when you are ready to work on files. In an existing chat, review the repository, host and optional task branch, then choose **Attach and send**. That selection stays with the session. Suggestions do not grant access or choose a repository.
+
+Choose **Open in GAIA Code** on a task to continue in the Windows app. Windows passes only the session ID. The app checks membership with its own pairing. If the app is unavailable and the server has configured a trusted HTTPS Code web origin, confirm the host to open that session in the browser. Otherwise, install the client and use **Pair GAIA Code**.
+
 When the server grants access, open **Code** to find a task started on the web or in GAIA Code. Search by task, project, repository, host or branch. Pinned tasks appear first. In narrow windows, select **Tasks** to switch between the list and the task. Choose a task to review its latest patch and checks. A new edit clears previous check evidence. Run the checks again before approving a commit. Publishing requires its own confirmation.
 
 When starting a task on Managed Docker or Local Agent, choose an approved repository

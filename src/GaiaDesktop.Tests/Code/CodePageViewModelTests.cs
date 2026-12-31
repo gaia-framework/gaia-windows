@@ -13,6 +13,30 @@ public sealed class CodePageViewModelTests
 
     private static readonly CodeSession Done = Running with { State = "review", Version = 3 };
 
+    [Fact]
+    public async Task ChatRemainsUnboundUntilAnExplicitChoice()
+    {
+        var chat = Done with { ChatOnly = true, TargetId = "@chat", SuggestedTargetId = "calendar" };
+        using var peer = new Peer(chat, chat with { Version = 4 }, Done with { Version = 5 })
+            { Optional = true, CustomBranches = true };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.SendAsync(null, "Plan this", default));
+        Assert.True(await vm.SendAsync(null, "More detail", default));
+        Assert.False(await vm.SendAsync("unknown", "Implement", default));
+        Assert.True(await vm.SendAsync("calendar", "Implement", null, null, "feature/calendar", default));
+
+        using var first = JsonDocument.Parse(peer.Writes[0]);
+        using var last = JsonDocument.Parse(peer.Writes[2]);
+        Assert.True(first.RootElement.GetProperty("chatOnly").GetBoolean());
+        Assert.DoesNotContain("targetId", peer.Writes[0]);
+        Assert.DoesNotContain("targetId", peer.Writes[1]);
+        Assert.Equal("calendar", last.RootElement.GetProperty("targetId").GetString());
+        Assert.Equal(4, last.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal("feature/calendar", last.RootElement.GetProperty("branchName").GetString());
+    }
+
     private static CodeSession Draft => Done with
     {
         Branch = "feature/Calendar",
@@ -633,6 +657,8 @@ public sealed class CodePageViewModelTests
 
         public bool Routines { get; init; }
 
+        public bool Optional { get; init; }
+
         public bool TurnModels { get; init; }
 
         public string[]? Models { get; init; } = ["alternate", "default"];
@@ -661,7 +687,7 @@ public sealed class CodePageViewModelTests
                     [new CodeTarget("calendar", "Calendar", "develop", "Local", Local: Local)],
                     Actions ?? (Local ? ["rerun", "commit"] : ["rerun"]), CanPair: true, WorktreeStatus: Local,
                     Model: "default", Models: Models, TurnModels: TurnModels, Routines: Routines, Ci: Routines)
-                    { ReasoningEfforts = Efforts, CustomBranches = CustomBranches },
+                    { ReasoningEfforts = Efforts, CustomBranches = CustomBranches, RepositoryOptional = Optional },
                 "/code/sessions" when request.Method == HttpMethod.Get => new CodeSessionList([Running]),
                 _ => replies.Dequeue()
             };
