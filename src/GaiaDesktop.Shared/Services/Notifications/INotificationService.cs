@@ -1,4 +1,5 @@
 using Gaia.Sdk.Contracts.Models.Notifications;
+using GaiaDesktop.Shared.Models.Notifications;
 
 namespace GaiaDesktop.Shared.Services.Notifications
 {
@@ -17,6 +18,8 @@ namespace GaiaDesktop.Shared.Services.Notifications
         long UserEventCursor { get; }
 
         bool IsInitialized { get; }
+
+        void PresentVideoResult(VideoResultAlert alert, string? notificationId, bool deliveryFailed = false);
 
         Task EnsureInitializedAsync(CancellationToken cancellationToken = default);
 

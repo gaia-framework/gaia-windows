@@ -40,13 +40,16 @@ internal sealed partial class IdentityPageSmoke
             await Until(() => OpenDialog(frame)?.Content is InsightGoalForm);
             var form = (InsightGoalForm)OpenDialog(frame)!.Content;
             ((TextBox)form.FindName("GoalTitle")).Text = title;
-            Desc<CalendarDatePicker>(form).Single().Date = DateTimeOffset.Now.AddDays(12);
+            await VerifyGoalDateAsync(form, null);
+            var target = DateTime.Today.AddDays(12);
+            Desc<CalendarDatePicker>(form).Single().Date = new DateTimeOffset(target.AddHours(12));
+            await VerifyGoalDateAsync(form, target);
             Desc<TimePicker>(form).Single().Time = TimeSpan.FromHours(15);
-            Desc<TextBox>(form).First(box => box.Name == "MilestoneTitle").Text = "Prepare the framework";
+            Desc<TextBox>(form).First(box => box.Name == MilestoneTitleName).Text = "Prepare the framework";
             Desc<TextBox>(form).First(box => box.Name == "EstimateMinutes").Text = "480";
             Invoke(Desc<Button>(form).First(button => button.Content as string == "Add milestone"));
-            await Until(() => Desc<TextBox>(form).Count(box => box.Name == "MilestoneTitle") == 2);
-            Desc<TextBox>(form).Last(box => box.Name == "MilestoneTitle").Text = "Test downstream applications";
+            await Until(() => Desc<TextBox>(form).Count(box => box.Name == MilestoneTitleName) == 2);
+            Desc<TextBox>(form).Last(box => box.Name == MilestoneTitleName).Text = "Test downstream applications";
             Desc<TextBox>(form).Last(box => box.Name == "EstimateMinutes").Text = "960";
             form.UpdateLayout();
             var scroll = (ScrollViewer)form.FindName("EditorScroll");
@@ -60,7 +63,9 @@ internal sealed partial class IdentityPageSmoke
             var snapshot = await client.GetContinuityAsync();
             var goal = snapshot.Goals.Single(g => g.Title == title);
             id = goal.Id;
-            Require(goal.TargetAt.HasValue && goal.Steps[0].Minutes == 480 && goal.Steps[1].Minutes == 960,
+            Require(goal.TargetAt is { } savedTarget && vm.Continuity is { PlanningZone: { } zone } &&
+                TimeZoneInfo.ConvertTime(savedTarget, zone).DateTime == target.AddHours(15) &&
+                goal.Steps[0].Minutes == 480 && goal.Steps[1].Minutes == 960,
                 "Target and estimates did not persist.");
             var forecast = snapshot.Situations!.Single(s => s.Id == id).Outlook;
             Require(forecast is { Milestones.Count: 2, StartBy: not null }, "Goal lacks an estimated work window.");

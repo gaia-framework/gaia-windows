@@ -23,6 +23,8 @@ namespace GaiaDesktop.Shared.Services.Common
         /// </summary>
         /// <param name="title">Notification title text.</param>
         /// <param name="message">Notification body text.</param>
-        void ShowNotification(string title, string message, AppNotificationTarget? target = null);
+        /// <param name="target">Where to navigate when the notification is activated.</param>
+        /// <param name="allowWhenUnfocused">The caller has verified the window is inactive even if it is still visible.</param>
+        void ShowNotification(string title, string message, AppNotificationTarget? target = null, bool allowWhenUnfocused = false);
     }
 }

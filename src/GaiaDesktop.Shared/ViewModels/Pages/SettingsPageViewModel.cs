@@ -4405,7 +4405,7 @@ namespace GaiaDesktop.Shared.ViewModels.Pages
         {
             return category switch
             {
-                NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and other deferred work finishing or failing.",
+                NotificationPreferenceCategories.ScheduledTasks => "Background runs, scheduled jobs, and video or music generation finishing or failing.",
                 NotificationPreferenceCategories.Security => "Password changes, passkeys, TOTP, and other security-sensitive account activity.",
                 NotificationPreferenceCategories.AccountRecovery => "Account recovery requests, approvals, and access restoration outcomes.",
                 NotificationPreferenceCategories.Integrations => "Integration connect, disconnect, expiry, and reconnect-required events.",

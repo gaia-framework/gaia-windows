@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The optional target date in Insights stays blank until you choose a date, including after you clear and reopen a goal.
+- Video completion and failure alerts now follow the Scheduled tasks notification settings and open the Media Library.
+- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan, including the first refresh after editing a goal.
+- Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
+- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
+- Gaia.Sdk 4.12.0 adds `CreateVideoNotificationWithResultAsync` for matching saved notifications to live events and parses image URL expiration times independently of the device's regional settings. Existing callers and wire contracts remain compatible.
+
 - Start and follow a Code task from a saved personal chat. Review suggested
   instructions, choose the repository and model, and open the task for changes,
   checks, follow-ups or Stop. Code uses Assistant’s existing GitHub connection.
@@ -9,11 +16,6 @@
   shortcut jumps to the form, and the task list highlights pending input.
 - Gaia.Sdk adds conversation-scoped Code listing and task creation, optional
   chat capabilities and task bindings without changing existing callers.
-
-- Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan, including the first refresh after editing a goal.
-- Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
-- The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
-- Gaia.Sdk 4.12.0 keeps existing callers and wire contracts compatible and parses image URL expiration times independently of the device's regional settings.
 
 - The Windows SDK can list repositories from the existing GAIA GitHub connection, import by repository ID and refresh or remove a managed import by target and revision when the server enables the feature.
 
