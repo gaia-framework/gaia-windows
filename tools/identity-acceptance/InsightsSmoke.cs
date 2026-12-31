@@ -187,10 +187,10 @@ internal sealed partial class IdentityPageSmoke
 
         var pause = (ToggleSwitch)editor.FindName("Pause");
         await ToggleSettingAsync(pause, vm);
-        await Until(() => vm.Settings?.Paused == true);
+        await Until(() => vm.Settings is { Paused: true });
         await Shot(page, "pause-controls.png");
         await ToggleSettingAsync(pause, vm);
-        await Until(() => vm.Settings?.Paused == false);
+        await Until(() => vm.Settings is { Paused: false });
         settingsTabs.SelectedItem = "Connected sources";
         await Shot(page, "sources-and-scope.png");
         surface.RequestedTheme = ElementTheme.Light;
@@ -286,12 +286,12 @@ internal sealed partial class IdentityPageSmoke
         var master = (ToggleSwitch)editor.FindName("Master");
         Require(!master.IsOn, "Opening setup silently enabled Insights.");
         await ToggleSettingAsync(master, vm);
-        await Until(() => vm.Settings?.Enabled == true);
+        await Until(() => vm.Settings is { Enabled: true });
         Invoke((Button)editor.FindName("ChooseSources"));
         await Until(() => tabs.SelectedItem as string == "Connected sources");
         var memory = Desc<CheckBox>(editor).First(box => box.DataContext is InsightOption { Id: "memory" } && box.IsEnabled);
         memory.IsChecked = true;
-        await Until(() => vm.Settings?.ToRequest().Sources.SequenceEqual(["memory"]) == true);
+        await Until(() => vm.Settings is { } settings && settings.ToRequest().Sources.SequenceEqual(["memory"]));
         await Shot(page, "setup-source.png");
         tabs.SelectedItem = "General behavior";
         window.AppWindow.Resize(new(460, 860));

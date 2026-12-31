@@ -41,7 +41,7 @@ internal sealed partial class IdentityPageSmoke
         }
 
         await ToggleSettingAsync(shadow, vm);
-        await Until(() => vm.Settings?.Shadow == true);
+        await Until(() => vm.Settings is { Shadow: true });
         await Shot(page, "preview-only.png");
         tabs.SelectedItem = "Connected sources";
         await Shot(page, "connected-sources.png");
