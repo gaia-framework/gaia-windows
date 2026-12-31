@@ -113,7 +113,8 @@ public sealed class RealtimeCaptureLifecycleTests
     [InlineData("dispose")]
     public async Task ARecoveredDeviceCanStillStopAfterTheLastAutomaticRetry(string action)
     {
-        var old = new Input { CompleteOnStop = false };
+        // Six automatic attempts leave the worker pending. Only the next explicit request can release it.
+        var old = new Input { FinishOnAttempt = 7 };
         var current = new Input();
         var inputs = new Queue<Input>([old, current]);
         using var service = new AudioSessionService { CreateInput = inputs.Dequeue };
@@ -122,7 +123,6 @@ public sealed class RealtimeCaptureLifecycleTests
 
         await old.RetriesExhausted.Task.WaitAsync(TimeSpan.FromSeconds(12));
         Assert.Equal(0, old.Releases);
-        old.CompleteOnStop = true;
         if (action == "dispose")
             service.Dispose();
         else if (action == "stop")
@@ -144,7 +144,7 @@ public sealed class RealtimeCaptureLifecycleTests
 
         public WaveFormat WaveFormat { get; set; } = new();
         public bool FailStop { get; init; }
-        public bool CompleteOnStop { get; set; }
+        public int FinishOnAttempt { get; init; }
         public TaskCompletionSource RetriesExhausted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public MmResult CloseResult { get; init; }
         public int Releases { get; private set; }
@@ -160,10 +160,10 @@ public sealed class RealtimeCaptureLifecycleTests
             else if (FailStop)
                 throw new MmException(MmResult.InvalidHandle, "waveInStop");
 
-            if (stops == 6)
-                RetriesExhausted.TrySetResult();
-            if (CompleteOnStop)
+            if (stops == FinishOnAttempt)
                 Finish(false);
+            else if (stops + 1 == FinishOnAttempt)
+                RetriesExhausted.TrySetResult();
         }
 
         public Action CaptureStop(bool failed)
