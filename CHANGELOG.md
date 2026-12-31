@@ -2,12 +2,114 @@
 
 ## Unreleased
 
+- Personal chat now shows the Code permission mode, task count and host.
+  The settings panel closes when you send a message so you can follow progress.
+- A completed Assistant reply stays visible if Windows notifications are unavailable.
 - The optional target date in Insights stays blank until you choose a date, including after you clear and reopen a goal.
 - Video completion and failure alerts now follow the Scheduled tasks notification settings and open the Media Library.
 - Insights keeps your suggested step or forecast preview open when you refresh an unchanged plan, including the first refresh after editing a goal.
 - Chat now ignores late voice setup errors during call transfers so provider details stay out of notifications.
 - The layer editor now uses native status elements for selection and feedback. Voice playback errors retain their permission, interruption and format categories.
 - Gaia.Sdk 4.12.0 adds `CreateVideoNotificationWithResultAsync` for matching saved notifications to live events and parses image URL expiration times independently of the device's regional settings. Existing callers and wire contracts remain compatible.
+
+- Start and follow a Code task from a saved personal chat. Review suggested
+  instructions, choose the repository and model, and open the task for changes,
+  checks, follow-ups or Stop. Code uses Assistant’s existing GitHub connection.
+- Code shows changed files and check results before the follow-up form. A
+  shortcut jumps to the form, and the task list highlights pending input.
+- Gaia.Sdk adds conversation-scoped Code listing and task creation, optional
+  chat capabilities and task bindings without changing existing callers.
+
+- The Windows SDK can list repositories from the existing GAIA GitHub connection, import by repository ID and refresh or remove a managed import by target and revision when the server enables the feature.
+
+- When the server supports chat without a checkout, start in chat and choose
+  a repository on a later turn. Open an existing session in GAIA Code for
+  Windows or the configured web client using only its session ID.
+
+- **GAIA Code SDK.** Clients can choose a starting branch, limit additional
+  repositories and select an advertised access mode when creating a task.
+  Clients can also discover current branches and preview the selected Local
+  Agent commit. Existing status calls keep using the default branch.
+  Session summaries can identify the parent conversation and access level.
+
+- **Code page.** Choose an optional task branch for either host and review the
+  exact commit, destination and pull request before each GitHub action. Merging
+  requires typing the task branch and a separate server grant.
+
+- **GAIA Code SDK.** New tasks can request a branch when the server advertises
+  custom branches. Paired clients can confirm GitHub actions granted for the
+  reviewed commit. Older servers keep the existing publication restrictions.
+
+- **Windows SDK pilot migration.** If you built against an earlier GAIA Code preview,
+  move per-turn settings into `CodeTurnOptions`. Use `CreateTurnAsync` for a new task
+  and `CreateLocalTurnAsync` with `expectedBase` for a local checkout. Both accept
+  optional `CodeAgentOptions`. For a follow-up, pass the turn options to
+  `SubmitTurnAsync` and supply the attempt when targeting a running turn.
+  Pass a `CodeHunkSelection` to `ChangeHunkAsync`. Replace property reads with
+  `GetModelChoices()` and `GetSavedRevisions()` to request a fresh collection.
+  These changes affect the unreleased pilot API.
+
+- The Code page now has searchable tasks with visible status, a compact view for narrow windows and clearer pairing instructions. Press Escape in search to clear the filter or return to the task.
+- The Code page frees inactive task history when you switch sessions and cancels tray status checks when you leave the page. The SDK reports empty intermediate turn pages and repeated voice history cursors instead of requesting the same page again.
+- Paired Code clients can discover interactive browser targets, view the current frame and hand control between the user and the task lead. Existing clients can ignore the optional capability and activity fields.
+
+- Code clients can choose shared task files, separate Git worktrees or advice only for delegated work. Open a specialist to page through public messages and inspect file changes.
+
+- Code clients can select a server-supported delegation mode when starting a task and inspect each specialist's assignment, status, report and separate context snapshot.
+
+- Code clients can upload images, audio and video, include attachment IDs in new, local and queued turns, and read saved attachments from session history. Text-only requests keep their existing wire format.
+
+- Code clients can steer a running task at its next model request and read the delivery status for each instruction. Queued follow-ups and permissions are unchanged.
+
+- The SDK supports Code question groups, including per-question voice drafts and a single submission for all answers and skips. Existing single-question calls retain their request format.
+
+- Stop requests can carry the active Code attempt ID alongside the version. Windows Assistant Code includes that ID when available.
+
+- Code sessions now expose absolute history positions. New methods read older or newer turns and paged call transcripts without changing existing speech methods.
+
+- Paired Code applications can fetch supported voices, request read-aloud audio for a saved turn, exchange call audio and retrieve transcripts and saved clips. Earlier Code interfaces are unchanged.
+
+- The Code page shows expandable public reasoning summaries on the current and previous turns. The disclosure arrow and screen reader state follow the open section.
+
+- Paired Code clients can review session debugger and tool grants, send them with manual turns and revoke both without submitting a prompt. Queued turns preserve the current session grants.
+
+- Code clients can inspect pending tool requests and approve or reject one request at a time. The SDK never replays a decision after an authentication challenge.
+
+- Windows Assistant’s Code now offers supported reasoning levels next to the model for new sessions, follow-ups and queued messages.
+
+- Code clients can query per-model reasoning levels and set, clear or inherit an override on new tasks and follow-ups, including queued turns. Previous SDK method signatures remain available.
+
+- Code clients can renew an active pairing on servers that offer renewal. Older pairings keep their fixed expiry.
+
+- Code turns can include public updates, tool status, usage totals and the last request's context usage. Callers can fetch captured tool details on demand. Older servers can omit these fields.
+
+- The Code SDK exposes optional pending questions and compaction status. Clients can answer or skip a question and rename a session on supported servers. Existing session constructors remain compatible.
+
+- The Code SDK supports debugger-only copies, renewable session idle intervals, browser viewport resizing, navigation, typing and scrolling. Existing capture and click operations remain available on older servers.
+
+- The Windows Code SDK exposes the server's optional draft scope so editors can isolate recovery data by account. Existing servers can omit it.
+
+- The Code SDK rejects duplicate commits and stale pushes before sending a request. Paired clients need an explicit server grant for each GitHub action.
+
+- Windows SDK debugger launches can specify a source file for initial breakpoints separately from the entry point.
+
+- The Code SDK discovers adapter profiles on paired shells. New actions include frame and thread selection, variable expansion, conditional breakpoints, watches and isolated browser captures. Older shells retain the Python and Node.js launch options.
+
+- Windows clients can request isolated debugging on a specific task turn and display revision-tagged browser evidence. Queued turns cannot request debugger access. Local debugger sessions do not grant shell input.
+- Gaia.Sdk exposes structured debugger snapshots and explicit debugger actions on the existing paired shell lease. Existing shell callers keep their current constructor and line input methods.
+- Paired clients can preview managed rebases, submit cumulative conflict choices and apply a ready preview against the reviewed commit and source tip.
+
+- Gaia.Sdk adds paired comparisons between saved revisions, versioned merge previews and approved workspace extensions. Code routines show prerequisite checks and wait for a passing result before starting a run.
+
+- Gaia.Sdk preserves the optional routine identity on Code sessions so clients can distinguish automated reviews from destinations for a manual handoff. Existing session constructors are unchanged.
+- Paired Code clients can save or forget two check requests. The SDK exposes the saved task versions, review revisions and request IDs for explicit recovery.
+
+- Choose a model for the next Code turn on compatible servers. Preserve drafts across refresh and queue a follow-up during an active run.
+- Review each checked revision separately for commit, push and GitHub draft approval. Local worktrees report when the last review is stale or unavailable.
+
+- Open **Code** on compatible servers to manage sessions, review changes, leave comments, rerun checks and approve individual Git actions. Pair the independent Windows workbench when permitted.
+- Gaia.Sdk adds typed session, pairing, per-target permissions and numbered Git review operations. Existing Assistant credentials remain separate from Code-only connections.
+- Select an approved Local Agent repository by name, host and branch. Added or deleted files now have one line-number column, while mixed edits keep both.
 
 ## v1.18.0 - 2026-12-23
 

@@ -4,6 +4,35 @@ The desktop app uses WinUI controls, theme resources and the existing view model
 Keep layout decisions in XAML or presentation code; backend and provider contracts
 belong in the shared services and SDK.
 
+## Code
+
+If the server allows chat without a checkout, choose **Start chat** to discuss a question first. Use **Choose repository** when you are ready to work on files. In an existing chat, review the repository, host and optional task branch, then choose **Attach and send**. That selection stays with the session. Suggestions do not grant access or choose a repository.
+
+Choose **Open in GAIA Code** on a task to continue in the Windows app. Windows passes only the session ID. The app checks membership with its own pairing. If the app is unavailable and the server has configured a trusted HTTPS Code web origin, confirm the host to open that session in the browser. Otherwise, install the client and use **Pair GAIA Code**.
+
+When the server grants access, open **Code** to find a task started on the web or in GAIA Code. Search by task, project, repository, host or branch. Pinned tasks appear first. In narrow windows, select **Tasks** to switch between the list and the task. Choose a task to review its latest patch and checks. A new edit clears previous check evidence. Run the checks again before approving a commit. Publishing requires its own confirmation.
+
+When starting a task on Managed Docker or Local Agent, choose an approved repository
+and host. If **Task branch** is available, leave it blank for `gaia/<task-id>` or
+enter a new branch such as `feature/calendar`. The last part of the repository
+selector shows the base branch. Follow-ups stay on the same task branch.
+
+On a complete review with passing checks, confirm **Commit** to save the changes
+in that workspace. On a GitHub target, the server can separately allow **Push**,
+**Draft PR**, **Mark ready** and **Merge PR**. Check the destination and commit
+before each step. Marking a draft ready allows reviews. Merging updates the
+base branch and requires typing the task branch exactly. The app rechecks the
+local worktree when the server offers that check. If the checkout changed,
+rerun checks and review the new revision first.
+
+**Routines** shows the approved prompt, repository and model. Open a recent run to inspect it without starting a new one. Assistant can schedule up to 30 runs spaced 60 to 10,080 minutes apart. Canceling a schedule stops future runs only.
+
+### Transfer an existing device
+
+Finish local work and stop the bundled helper. Open **Settings → Local Agent → Move device to standalone Local Agent**. Connect the standalone tray to the displayed server and device using a key for that exact device. Grant temporary status access to the displayed Assistant process, then enter the tray process ID and choose **Verify and switch**. Never give the tray your Assistant access token.
+
+Assistant verifies the server registration and live tray connection. When Assistant startup is enabled, the switch checks the Windows registration, turns it off and verifies the new connection again before saving the preference. A failed switch attempts to restore previously active startup. If Windows denies the change, check Startup apps before retrying. Sign-in startup for the tray remains a separate choice. Original device identifiers and permissions stay in Assistant.
+
 ## Activity and goal review
 
 Use **Activity → Briefing** to plan in the selected destination. **Planning options** controls

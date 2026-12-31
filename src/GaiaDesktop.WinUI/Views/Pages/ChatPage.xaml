@@ -1321,6 +1321,7 @@
         </Grid>
 
         <StackPanel Grid.Row="3" Margin="8,0,8,0">
+            <pages:ChatCodeBar x:Name="CodingBar" />
             <InfoBar IsClosable="False" IsOpen="{x:Bind ChatViewModel.HasDiscussionDraft, Mode=OneWay}"
                      Title="Draft from Insights" Severity="Informational"
                      Message="Edit before sending. Sending starts a regular saved chat.">

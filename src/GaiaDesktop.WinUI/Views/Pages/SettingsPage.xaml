@@ -581,6 +581,7 @@
                                         </toolkit:WrapPanel>
                                         <ToggleSwitch Header="Startup" IsOn="{Binding LocalAgentStartAtWindowsLogin, Mode=TwoWay}"
                                             OffContent="Start at Windows login off" OnContent="Start at Windows login" />
+                                        <Button Content="Move device to standalone Local Agent…" Click="MoveDeviceClick" />
                                         <Border Padding="10,6" Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
                                             CornerRadius="6" Visibility="{Binding HasLocalAgentLastIssue, Converter={StaticResource BoolToVis}}">
                                             <TextBlock Text="{Binding LocalAgentLastIssueText}" TextWrapping="Wrap" />
