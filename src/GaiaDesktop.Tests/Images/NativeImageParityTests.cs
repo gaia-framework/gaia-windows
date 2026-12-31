@@ -135,6 +135,38 @@ public sealed class NativeImageParityTests
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     [Fact]
+    public void ReorderedMediaRetainsProvisionalItemsUntilTheirSavedIdsConflict()
+    {
+        var message = new GaiaDesktop.Shared.ViewModels.ChatMessageViewModel();
+        var image = new MessageContentItem { Type = "image", ContentItemId = "preview", EditSelection = new ImageEditPreview("mask") };
+        var video = new MessageContentItem { Type = "video", MediaId = "clip", Url = "old", FileName = "clip.mp4" };
+        message.Content.Add(image);
+        message.Content.Add(video);
+        var media = message.MediaItems;
+
+        message.UpdateFromDto(new ChatMessageDto
+        {
+            Content =
+            [
+                new() { Type = "video", MediaId = "clip", Url = "renewed" },
+                new() { Type = "image", ContentItemId = "preview", MediaId = "original" },
+                new() { Type = "video", MediaId = "clip", Url = "duplicate" },
+            ],
+        });
+        Assert.Same(media, message.MediaItems);
+        Assert.Collection(media, first => Assert.Same(video, first), second => Assert.Same(image, second));
+        Assert.Equal("renewed", video.Url);
+        Assert.Equal("clip.mp4", video.FileName);
+        Assert.Equal("original", image.MediaId);
+        Assert.Null(image.EditSelection);
+
+        var replacement = new MessageContentItem { Type = "image", ContentItemId = "preview", MediaId = "edited" };
+        message.UpdateFromDto(new ChatMessageDto { Content = [replacement] });
+        Assert.Same(replacement, Assert.Single(media));
+        Assert.Equal("original", image.MediaId);
+    }
+
+    [Fact]
     public void ReusingASourceInAnotherMessageReplacesOrClearsItsPaintedSelection()
     {
         var message = new GaiaDesktop.Shared.ViewModels.ChatMessageViewModel();

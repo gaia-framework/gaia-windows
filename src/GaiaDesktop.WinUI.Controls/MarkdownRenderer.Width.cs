@@ -24,19 +24,7 @@ public sealed partial class MarkdownRenderer
                            Blocks?.ItemsSource is IReadOnlyList<MarkdownDisplayBlock> { Count: 1 } rows && rows[0].Kind == MarkdownBlockKind.TableRow;
         if (_loaded && fitDocument && _availableWidth > 0)
         {
-            var font = MarkdownWidthFont.Capture(this);
-            if (_widthFont != font)
-            {
-                ResetContentWidth();
-                _widthFont = font;
-                QueueContentWidth();
-            }
-            else if (_measuredLimit == 0 || (_availableWidth > _measuredLimit &&
-                     (_intrinsicWidth?.Width >= _measuredLimit || _streamFit.Width >= _measuredLimit)))
-            {
-                // A narrower measurement can prove a document fits, or only that it hit the limit.
-                QueueContentWidth();
-            }
+            CheckContentWidth();
         }
 
         double? preferred = _intrinsicWidth?.Width ?? _initialWidth;
@@ -55,6 +43,23 @@ public sealed partial class MarkdownRenderer
         double fitted = Math.Min(availableSize.Width, width);
         var measured = base.MeasureOverride(new Size(fitted, availableSize.Height));
         return new Size(fitted, measured.Height);
+    }
+
+    private void CheckContentWidth()
+    {
+        var font = MarkdownWidthFont.Capture(this);
+        if (_widthFont != font)
+        {
+            ResetContentWidth();
+            _widthFont = font;
+            QueueContentWidth();
+        }
+        else if (_measuredLimit == 0 || (_availableWidth > _measuredLimit &&
+                 (_intrinsicWidth?.Width >= _measuredLimit || _streamFit.Width >= _measuredLimit)))
+        {
+            // A narrower measurement can prove a document fits, or only that it hit the limit.
+            QueueContentWidth();
+        }
     }
 
     private void ResetContentWidth()

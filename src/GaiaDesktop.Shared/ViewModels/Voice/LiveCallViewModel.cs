@@ -1079,30 +1079,22 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
 
     private void ApplyTypedMessage(JsonElement value, JsonElement payload)
     {
-        static string? Text(JsonElement item, string name) => item.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String ? field.GetString() : null;
-
-        if (SessionId == null || conversationId == null || Text(value, SessionIdKey) != SessionId || Text(value, ConversationIdKey) != conversationId || Text(payload, "role") != "user" || Text(payload, "provenance") != "typed" || string.IsNullOrWhiteSpace(Text(payload, "messageId")) || !payload.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+        if (SessionId == null || conversationId == null ||
+            RequestText(value, SessionIdKey) != SessionId || RequestText(value, ConversationIdKey) != conversationId ||
+            RequestText(payload, "role") != "user" || RequestText(payload, "provenance") != "typed")
             return;
 
-        var messageId = Text(payload, "messageId")!;
+        var messageId = RequestText(payload, "messageId");
+
+        if (string.IsNullOrWhiteSpace(messageId) || !payload.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+            return;
+
         var captionId = "typed:" + messageId;
 
         if (captions.ContainsKey(captionId))
             return;
 
-        var items = new List<MessageContentItem>();
-
-        foreach (var item in content.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.Object)
-                continue;
-
-            if (Text(item, "type") == "text" && Text(item, "text") is { Length: > 0 } text)
-                items.Add(new() { Type = "text", Text = text });
-            else if (Text(item, "type") == "image" && Text(item, "mediaId") is { Length: > 0 } mediaId)
-                items.Add(new() { Type = "image", MediaId = mediaId });
-        }
-
+        var items = ReadTypedContent(content);
         var textContent = string.Join("\n", items.Where(item => item.Type == "text").Select(item => item.Text));
         var imageCount = items.Where(item => item.Type == "image").Select(item => item.MediaId).Distinct().Count();
 
@@ -1121,6 +1113,26 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CaptionText));
         // Saved typed input is a normal message, not fabricated provider transcript evidence.
         MessageUpdated?.Invoke(new ChatMessageDto { Id = messageId, ConversationId = conversationId, Role = "user", Content = items }, null, null);
+    }
+
+    private static List<MessageContentItem> ReadTypedContent(JsonElement content)
+    {
+        var items = new List<MessageContentItem>();
+
+        foreach (var item in content.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+
+            var type = RequestText(item, "type");
+
+            if (type == "text" && RequestText(item, "text") is { Length: > 0 } text)
+                items.Add(new() { Type = "text", Text = text });
+            else if (type == "image" && RequestText(item, "mediaId") is { Length: > 0 } mediaId)
+                items.Add(new() { Type = "image", MediaId = mediaId });
+        }
+
+        return items;
     }
 
     private void ApplyCaption(JsonElement entry)
@@ -1201,30 +1213,7 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
     private void MergeRequests(IEnumerable<VoicePendingRequestDto> incoming)
     {
         foreach (var request in incoming)
-        {
-            if (string.IsNullOrWhiteSpace(request.Id) || request.Revision < 0)
-                continue;
-
-            if (!requests.TryGetValue(request.Id, out var previous) || request.Revision > previous.Revision)
-                requests[request.Id] = request;
-            else if (request.Revision == previous.Revision)
-            {
-                // Optional projection fields may arrive after the proposal revision. Fill only;
-                // a stale unbound snapshot cannot erase an admitted binding or replace a name.
-                if (!string.IsNullOrWhiteSpace(previous.RunId) && !string.IsNullOrWhiteSpace(request.RunId) && previous.RunId != request.RunId)
-                    continue;
-
-                requests[request.Id] = new()
-                {
-                    Id = previous.Id,
-                    Revision = previous.Revision,
-                    State = previous.State,
-                    Summary = previous.Summary,
-                    RunId = string.IsNullOrWhiteSpace(previous.RunId) ? request.RunId : previous.RunId,
-                    DisplayName = string.IsNullOrWhiteSpace(previous.DisplayName) ? request.DisplayName : previous.DisplayName,
-                };
-            }
-        }
+            MergeRequest(request);
 
         foreach (var task in Tasks)
         {
@@ -1233,6 +1222,35 @@ public sealed partial class LiveCallViewModel : ObservableObject, IDisposable
             if (request != null)
                 task.SetDisplayName(request.DisplayName);
         }
+    }
+
+    private void MergeRequest(VoicePendingRequestDto request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Id) || request.Revision < 0)
+            return;
+
+        if (!requests.TryGetValue(request.Id, out var previous) || request.Revision > previous.Revision)
+        {
+            requests[request.Id] = request;
+            return;
+        }
+
+        if (request.Revision < previous.Revision)
+            return;
+
+        // At the same revision, only fill missing fields for a compatible run.
+        if (!string.IsNullOrWhiteSpace(previous.RunId) && !string.IsNullOrWhiteSpace(request.RunId) && previous.RunId != request.RunId)
+            return;
+
+        requests[request.Id] = new()
+        {
+            Id = previous.Id,
+            Revision = previous.Revision,
+            State = previous.State,
+            Summary = previous.Summary,
+            RunId = string.IsNullOrWhiteSpace(previous.RunId) ? request.RunId : previous.RunId,
+            DisplayName = string.IsNullOrWhiteSpace(previous.DisplayName) ? request.DisplayName : previous.DisplayName,
+        };
     }
 
     private void TaskMessageUpdated(ChatMessageDto message)

@@ -57,11 +57,7 @@ public sealed class ConversationRunMetadata : IDisposable
                     return;
                 }
 
-                if (update.Status == previous.Status && update.StatusDetail == previous.StatusDetail
-                    && (update.CreatedAt == null || update.CreatedAt == previous.CreatedAt)
-                    && (update.CompletedAt == null || update.CompletedAt == previous.CompletedAt)
-                    && (update.TriggerMessageId == null || update.TriggerMessageId == previous.TriggerMessageId)
-                    && (update.ResultMessageId == null || update.ResultMessageId == previous.ResultMessageId))
+                if (IsDuplicate(update, previous))
                 {
                     return;
                 }
@@ -91,6 +87,13 @@ public sealed class ConversationRunMetadata : IDisposable
             }
         }
     }
+
+    private static bool IsDuplicate(RunDto update, RunDto previous) =>
+        update.Status == previous.Status && update.StatusDetail == previous.StatusDetail
+        && (update.CreatedAt == null || update.CreatedAt == previous.CreatedAt)
+        && (update.CompletedAt == null || update.CompletedAt == previous.CompletedAt)
+        && (update.TriggerMessageId == null || update.TriggerMessageId == previous.TriggerMessageId)
+        && (update.ResultMessageId == null || update.ResultMessageId == previous.ResultMessageId);
 
     public void SetActive(bool active)
     {

@@ -66,12 +66,7 @@ internal sealed class MarkdownTextWidth(MarkdownWidthFont font) : IDisposable
         if (runs.Count == 1 && (runs[0].Style & (MarkdownTextStyle.Superscript | MarkdownTextStyle.Subscript)) == 0)
         {
             var run = runs[0];
-            return Measure(run.Text, face with
-            {
-                Weight = (run.Style & MarkdownTextStyle.Bold) != 0 ? (ushort)700 : face.Weight,
-                Italic = (run.Style & MarkdownTextStyle.Italic) != 0 || face.Italic,
-                Code = (run.Style & MarkdownTextStyle.Code) != 0 || face.Code
-            });
+            return Measure(run.Text, RunTypeface(face, run.Style));
         }
 
         var hash = new HashCode();
@@ -102,33 +97,7 @@ internal sealed class MarkdownTextWidth(MarkdownWidthFont font) : IDisposable
 
         string text = runs.Count == 1 ? runs[0].Text : string.Concat(runs.Select(run => run.Text));
         using var layout = MakeLayout(text, face);
-        uint start = 0;
-        for (int i = 0; i < runs.Count; i++)
-        {
-            var run = runs[i];
-            var range = new TextRange(start, (uint)run.Text.Length);
-            start += range.Length;
-            if ((run.Style & MarkdownTextStyle.Bold) != 0)
-            {
-                layout.SetFontWeight(FontWeight.Bold, range);
-            }
-            if ((run.Style & MarkdownTextStyle.Italic) != 0)
-            {
-                layout.SetFontStyle(FontStyle.Italic, range);
-            }
-            if ((run.Style & MarkdownTextStyle.Code) != 0)
-            {
-                layout.SetFontFamilyName("Consolas", range);
-            }
-            if ((run.Style & MarkdownTextStyle.Superscript) != 0)
-            {
-                layout.SetTypography(Feature(FontFeatureTag.Superscript), range);
-            }
-            else if ((run.Style & MarkdownTextStyle.Subscript) != 0)
-            {
-                layout.SetTypography(Feature(FontFeatureTag.Subscript), range);
-            }
-        }
+        ApplyRunStyles(layout, runs);
 
         double width = font.RoundUp(layout.Metrics.WidthIncludingTrailingWhitespace);
         _rich[target] = (face, runs, width);
@@ -176,6 +145,44 @@ internal sealed class MarkdownTextWidth(MarkdownWidthFont font) : IDisposable
             _replacement++;
         }
         return width;
+    }
+
+    private static Typeface RunTypeface(Typeface face, MarkdownTextStyle style) => face with
+    {
+        Weight = (style & MarkdownTextStyle.Bold) != 0 ? (ushort)700 : face.Weight,
+        Italic = (style & MarkdownTextStyle.Italic) != 0 || face.Italic,
+        Code = (style & MarkdownTextStyle.Code) != 0 || face.Code
+    };
+
+    private void ApplyRunStyles(IDWriteTextLayout layout, IReadOnlyList<MarkdownTextRun> runs)
+    {
+        uint start = 0;
+        for (int i = 0; i < runs.Count; i++)
+        {
+            var run = runs[i];
+            var range = new TextRange(start, (uint)run.Text.Length);
+            start += range.Length;
+            if ((run.Style & MarkdownTextStyle.Bold) != 0)
+            {
+                layout.SetFontWeight(FontWeight.Bold, range);
+            }
+            if ((run.Style & MarkdownTextStyle.Italic) != 0)
+            {
+                layout.SetFontStyle(FontStyle.Italic, range);
+            }
+            if ((run.Style & MarkdownTextStyle.Code) != 0)
+            {
+                layout.SetFontFamilyName("Consolas", range);
+            }
+            if ((run.Style & MarkdownTextStyle.Superscript) != 0)
+            {
+                layout.SetTypography(Feature(FontFeatureTag.Superscript), range);
+            }
+            else if ((run.Style & MarkdownTextStyle.Subscript) != 0)
+            {
+                layout.SetTypography(Feature(FontFeatureTag.Subscript), range);
+            }
+        }
     }
 
     private static bool SameRuns(IReadOnlyList<MarkdownTextRun> left, IReadOnlyList<MarkdownTextRun> right)
