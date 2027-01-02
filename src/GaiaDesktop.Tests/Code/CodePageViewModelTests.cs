@@ -784,6 +784,26 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public async Task DevicesListDoesNotRequireIssuingANewPairingAndRejectsAccountSwitch()
+    {
+        var device = new CodeDevice(new string('c', 64), DateTimeOffset.UtcNow.AddMinutes(1), "pending", "Office", "windows", "123456");
+        using var peer = new Peer(new { devices = new[] { device } }, HttpStatusCode.Forbidden);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.Equal(device, Assert.Single((await vm.DevicesAsync(default))!));
+        Assert.Empty(peer.Writes);
+        Assert.Null(await vm.DevicesAsync(default, device));
+        Assert.Equal("/code/devices/approve", Assert.Single(peer.WritePaths));
+        Assert.Contains("Reopen Paired devices", vm.Notice, StringComparison.Ordinal);
+        Assert.False(vm.NeedsDeviceSignIn);
+        Assert.True(vm.CanPair);
+        peer.ApiBaseUrl = "https://another.invalid";
+        Assert.Null(await vm.DevicesAsync(default, device, remove: true));
+        Assert.Single(peer.Writes);
+    }
+
+    [Fact]
     public async Task NoRequestsForDisabledCapabilities()
     {
         using var peer = new Peer(Done with { Github = true, Pushed = "a1" });

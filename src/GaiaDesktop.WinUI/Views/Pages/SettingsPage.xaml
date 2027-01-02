@@ -1378,6 +1378,7 @@
                                         <HyperlinkButton Content="Rate us" NavigateUri="ms-windows-store://review/?ProductId=9PJRF3ZZ3KHK" />
                                         <HyperlinkButton Content="Send feedback" NavigateUri="mailto:contact@gaiaframework.com" />
                                         <HyperlinkButton Content="Report bug" NavigateUri="mailto:contact@gaiaframework.com" />
+                                        <TextBlock Text="Signing out also disconnects Code devices approved through this sign-in." TextWrapping="Wrap" />
                                         <Button Command="{Binding LogoutCommand}" Content="Sign out" />
                                     </controls:WrapPanel>
                                 </StackPanel>

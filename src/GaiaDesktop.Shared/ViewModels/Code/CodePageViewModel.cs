@@ -442,6 +442,38 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         && api.UserInfo.Length == 0 && api.Query.Length == 0 && api.Fragment.Length == 0
         ? api.AbsoluteUri.TrimEnd('/') : null;
 
+    public bool NeedsDeviceSignIn { get; private set; }
+
+    public async Task<CodeDevice[]?> DevicesAsync(CancellationToken token, CodeDevice? selected = null,
+        bool remove = false, bool untilRemoved = false)
+    {
+        if (!CanPair || selected == null && remove) return null;
+
+        NeedsDeviceSignIn = false;
+        CodeDevice[]? devices = null;
+        var ok = await ExecuteAsync(async () =>
+        {
+            try
+            {
+                var next = selected == null ? await client.ListDevicesAsync(token)
+                    : remove ? await client.RemoveDeviceAsync(selected.Id, token)
+                    : await client.ApproveDeviceAsync(selected, untilRemoved, token);
+                return () => devices = next;
+            }
+            catch (GaiaApiException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+            {
+                return () =>
+                {
+                    NeedsDeviceSignIn = ex.Reason is "recent_login" or "stronger_authentication" or "phishing_resistant";
+                    Notice = NeedsDeviceSignIn
+                        ? "Sign in again with the required verification, then reopen Paired devices."
+                        : "Device information changed or is unavailable. Reopen Paired devices to refresh.";
+                };
+            }
+        }, token);
+        return ok ? devices : null;
+    }
+
     public async Task<CodePairing?> PairAsync(CancellationToken token)
     {
         if (!CanPair) return null;

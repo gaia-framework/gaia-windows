@@ -403,8 +403,8 @@ public sealed partial class CodePage : Page, IDisposable
 
     private void RenderActions(CodeSession? detail)
     {
-        Pair.Visibility = model.Access?.CanPair == true ? Visibility.Visible : Visibility.Collapsed;
-        Pair.IsEnabled = model.CanPair;
+        Devices.Visibility = Pair.Visibility = model.Access?.CanPair == true ? Visibility.Visible : Visibility.Collapsed;
+        Devices.IsEnabled = Pair.IsEnabled = model.CanPair;
         InspectRetained.Visibility = model.Access?.Allows(detail, "snapshot") == true ? Visibility.Visible : Visibility.Collapsed;
         Recover.Visibility = model.Access?.Allows(detail, "recover") == true ? Visibility.Visible : Visibility.Collapsed;
         InspectRetained.IsEnabled = model.Allows("snapshot");

@@ -115,6 +115,15 @@ granting browser access. To share a local Chrome tab, follow the
 Check the signed-in account and site before giving the agent control. Use
 **Stop** in the Browser panel to end the share and leave the tab open.
 
+Use **Code → Paired devices** to review pending requests, active temporary
+connections and trusted devices, including offline clients. Check the account,
+server, PC name and matching code before approving. Servers may offer
+**Keep signed in until removed** on native devices. Leave it unchecked to use
+the server's inactivity limit. Use **Verify again** when a sensitive action
+requires a recent sign-in, then review the action in Code. **Remove** ends one
+device's interactive access. Signing out also ends Code access approved through
+that sign-in. To stop an accepted task, use its separate Stop action.
+
 If a repository is missing, choose **Manage GitHub** to check the connection
 in Assistant’s Integrations. Return to Code and use **Add from GitHub** if
 your server offers managed repositories. Otherwise ask the administrator to

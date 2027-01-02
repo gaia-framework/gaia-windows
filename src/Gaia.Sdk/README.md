@@ -6,6 +6,37 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Code sessions (preview)
 
+### Trusted Code devices
+
+Use `CodeConnection.DevicePolicyAsync` for the selected HTTPS API endpoint.
+Offer persistence only after the operator enables it and the user opts in.
+Keep the default `PairAsync` connection temporary. Call `EnrollDeviceAsync`
+with a protected Windows P-256 public point and PC name. Show the returned
+code. Assistant uses its own authenticated `CodeSessionsClient.ListDevicesAsync`,
+`ApproveDeviceAsync` and `RemoveDeviceAsync`. A pending request needs an
+explicit code match. Reverification uses the trusted entry without a new duration.
+
+After approval, open a separate `CodeConnection.ResumeAsync` with the original
+endpoint, registration ID and per-user key signer. Sign only the exact supplied
+bytes with ECDSA P-256, SHA-256 and IEEE P1363 fixed-width signatures.
+During active use, call `RefreshDeviceAsync` at or after `DeviceRefreshAt`.
+Each new access token sets its own threshold at half its received lifetime
+or five minutes before expiry, whichever comes later. Idle polling should
+never trigger a proof. Reserve `force: true` for explicit recovery.
+`RefreshDeviceAsync` coalesces parallel proofs. A challenge conflict can mean
+pending approval. On resource 401 obtain a new proof, then refresh authorized
+reads before asking the user to retry. Never replay a write. A 403 with
+`GaiaApiException.Reason` of `recent_login`, `stronger_authentication` or
+`phishing_resistant` requires a fresh human verification.
+
+Dispose the connection on exit. Explicit sign-out can use `LogoutAsync` while
+connected. For offline sign-out, protect the result of `PrepareRemoval` and
+bind it to that exact server. Destroy the local key and deliver only that
+receipt via `ForgetDeviceAsync` when online. Keep ordinary access tokens in
+memory. Removing a pairing leaves already accepted independent runs alone.
+
+### Using a Code session
+
 Use `CodeConnection.Speech` on a paired connection. `GetCatalogAsync` discovers the account name and separate read-aloud and call voices. Older servers may lack this route. `ReadAsync` uses a zero-based saved turn index and audio part number. `GetHistoryAsync` returns saved messages, and `ReplayAsync` fetches an existing assistant clip.
 
 Live transcripts and saved messages can carry a shared `CallId` for grouping and a `Kind` of `status` or `speech`. Older entries can lack both fields. Use the original message ID for clip replay and the ID from the start response for the live exchange. A transcript group ID has no control authority.

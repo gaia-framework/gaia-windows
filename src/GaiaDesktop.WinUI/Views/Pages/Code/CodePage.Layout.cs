@@ -19,8 +19,8 @@ public sealed partial class CodePage
 
         bool narrow = args.NewSize.Width < 540;
         LayoutRoot.Padding = narrow ? new Thickness(12) : new Thickness(24, 16, 24, 16);
-        PairLabel.Visibility = RoutinesLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        bool stacked = args.NewSize.Width < 350;
+        DevicesLabel.Visibility = PairLabel.Visibility = RoutinesLabel.Visibility = narrow || args.NewSize.Width < 700 ? Visibility.Collapsed : Visibility.Visible;
+        bool stacked = args.NewSize.Width < 420;
         Grid.SetRow(PageActions, stacked ? 1 : 0);
         Grid.SetColumn(PageActions, stacked ? 0 : 1);
         Grid.SetColumnSpan(PageActions, stacked ? 2 : 1);

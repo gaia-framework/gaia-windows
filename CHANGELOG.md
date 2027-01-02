@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Assistant can review, approve, verify again and remove individual Code devices. Gaia.Sdk 4.13.0 adds trusted device proof and removal alongside the existing temporary pairing API.
+
 ## v1.19.1 - 2026-12-31
 
 - Simplified form overload generation in the SDK tooling. The generated client, Gaia.Sdk 4.12.0 and Windows app package are unchanged.

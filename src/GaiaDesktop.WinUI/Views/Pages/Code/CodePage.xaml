@@ -46,6 +46,13 @@
                         <TextBlock x:Name="PairLabel" Text="Pair GAIA Code"/>
                     </StackPanel>
                 </Button>
+                <Button x:Name="Devices" Visibility="Collapsed" Click="DevicesClick" Padding="10,7"
+                        AutomationProperties.Name="Paired devices" ToolTipService.ToolTip="Paired devices">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE772;" FontSize="16"/>
+                        <TextBlock x:Name="DevicesLabel" Text="Paired devices"/>
+                    </StackPanel>
+                </Button>
                 <Button x:Name="RoutinesButton" Visibility="Collapsed" Click="RoutinesClick" Padding="10,7"
                         AutomationProperties.Name="Routines" ToolTipService.ToolTip="Run or schedule approved routines">
                     <StackPanel Orientation="Horizontal" Spacing="8">
