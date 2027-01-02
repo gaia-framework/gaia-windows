@@ -46,6 +46,13 @@
                         <TextBlock x:Name="PairLabel" Text="Pair GAIA Code"/>
                     </StackPanel>
                 </Button>
+                <Button x:Name="Devices" Visibility="Collapsed" Click="DevicesClick" Padding="10,7"
+                        AutomationProperties.Name="Paired devices" ToolTipService.ToolTip="Paired devices">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE772;" FontSize="16"/>
+                        <TextBlock x:Name="DevicesLabel" Text="Paired devices"/>
+                    </StackPanel>
+                </Button>
                 <Button x:Name="RoutinesButton" Visibility="Collapsed" Click="RoutinesClick" Padding="10,7"
                         AutomationProperties.Name="Routines" ToolTipService.ToolTip="Run or schedule approved routines">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -64,7 +71,7 @@
             </StackPanel>
         </Grid>
         <StackPanel Grid.Row="1" Spacing="8">
-            <InfoBar x:Name="Notice" Severity="Warning" IsClosable="False"/>
+            <InfoBar x:Name="Notice" Severity="Warning" IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
             <InfoBar x:Name="LocalWarning" Severity="Warning" IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" ColumnDefinitions="Auto,*">
@@ -84,11 +91,19 @@
                     </StackPanel>
                 </Button>
             </Grid>
-            <Grid x:Name="TaskPane" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="8"
+            <Grid x:Name="TaskPane" Grid.Row="1" RowDefinitions="Auto,Auto,*" RowSpacing="8"
                   BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
                 <TextBox x:Name="Search" PlaceholderText="Search tasks" TextChanged="SearchChanged" KeyDown="SearchKeyDown"
                          AutomationProperties.Name="Search tasks" ToolTipService.ToolTip="Search by task, project, repository, host or branch"/>
-                <ListView Grid.Row="1" x:Name="SessionList" AutomationProperties.Name="Tasks"
+                <ComboBox x:Name="TaskFilter" Grid.Row="1" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Filter tasks" SelectionChanged="TaskFilterChanged" SelectedIndex="0">
+                    <ComboBoxItem x:Name="AllCount" Content="All tasks"/>
+                    <ComboBoxItem x:Name="AttentionCount" Content="Needs attention"/>
+                    <ComboBoxItem x:Name="ActiveCount" Content="In progress"/>
+                    <ComboBoxItem x:Name="ReviewCount" Content="Ready for review"/>
+                    <ComboBoxItem x:Name="ArchivedCount" Content="Archived"/>
+                </ComboBox>
+                <ListView Grid.Row="2" x:Name="SessionList" AutomationProperties.Name="Tasks"
                           SelectionMode="Single" SingleSelectionFollowsFocus="False" IsItemClickEnabled="True" ItemClick="SessionSelected">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
@@ -114,7 +129,7 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
-                <TextBlock Grid.Row="1" x:Name="ListMessage" TextWrapping="Wrap" Margin="8"
+                <TextBlock Grid.Row="2" x:Name="ListMessage" TextWrapping="Wrap" Margin="8"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite"/>
             </Grid>
             <ScrollViewer x:Name="TaskBody" Grid.Column="1" Grid.RowSpan="2" HorizontalContentAlignment="Stretch">
@@ -151,6 +166,26 @@
                             </Button>
                             <Button x:Name="FollowUp" Content="Follow up" Click="FocusFollowUp"
                                     AutomationProperties.Name="Jump to the follow-up box" ToolTipService.ToolTip="Jump to the follow-up box"/>
+                        </StackPanel>
+                        <Button x:Name="TaskMenu" Content="Task options" Visibility="Collapsed"
+                                AutomationProperties.Name="Task options">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem x:Name="AcknowledgeMenu" Click="AcknowledgeClick"/>
+                                    <MenuFlyoutItem x:Name="ArchiveMenu" Click="ArchiveClick"/>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <StackPanel x:Name="FailurePanel" Visibility="Collapsed" Spacing="8" Padding="12"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="6">
+                            <TextBlock x:Name="FailureText" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="FailureHint" TextWrapping="Wrap"/>
+                            <Button x:Name="ViewChanges" Content="View changes" Click="ViewChangesClick"/>
+                            <Button x:Name="RetryCheck" Content="Retry check" Click="RetryCheckClick"/>
+                            <Button x:Name="ContinueTask" Content="Continue" Click="FocusFollowUp"
+                                    AutomationProperties.Name="Continue with new instructions in this task"/>
+                            <Button x:Name="Acknowledge" Click="AcknowledgeClick"/>
+                            <Button x:Name="ArchiveFailure" Click="ArchiveClick"/>
                         </StackPanel>
                         <ProgressBar x:Name="Running" IsIndeterminate="True" Visibility="Collapsed" AutomationProperties.Name="Task in progress"/>
                         <Expander x:Name="HistoryPanel" Visibility="Collapsed" Header="Previous turns" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">

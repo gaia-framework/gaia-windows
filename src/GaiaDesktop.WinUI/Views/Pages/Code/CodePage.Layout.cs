@@ -19,8 +19,8 @@ public sealed partial class CodePage
 
         bool narrow = args.NewSize.Width < 540;
         LayoutRoot.Padding = narrow ? new Thickness(12) : new Thickness(24, 16, 24, 16);
-        PairLabel.Visibility = RoutinesLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        bool stacked = args.NewSize.Width < 350;
+        DevicesLabel.Visibility = PairLabel.Visibility = RoutinesLabel.Visibility = narrow || args.NewSize.Width < 700 ? Visibility.Collapsed : Visibility.Visible;
+        bool stacked = args.NewSize.Width < 420;
         Grid.SetRow(PageActions, stacked ? 1 : 0);
         Grid.SetColumn(PageActions, stacked ? 0 : 1);
         Grid.SetColumnSpan(PageActions, stacked ? 2 : 1);
@@ -52,7 +52,7 @@ public sealed partial class CodePage
         TaskPickerIcon.Glyph = listOnly ? "\uE72B" : "\uE8FD";
         TaskPickerLabel.Text = listOnly ? "Back" : "Tasks";
         AutomationProperties.SetName(TaskPicker, listOnly ? "Return to task" : "Show tasks");
-        New.IsEnabled = !model.Busy;
+        New.IsEnabled = model.CanChangeTask;
         New.Visibility = model.Detail != null && model.CanWrite && model.Access?.CanStartSession == true
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -88,19 +88,47 @@ public sealed partial class CodePage
         args.Handled = true;
     }
 
+    private void TaskFilterChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (SessionList != null) UpdateTasks();
+    }
+
     private void UpdateTasks()
     {
-        var choices = model.Choices(Search.Text);
-        TasksHeading.Text = $"Tasks · {choices.Length}";
-        AutomationProperties.SetItemStatus(SessionList, choices.Length == 1 ? "1 task" : $"{choices.Length} tasks");
+        var results = CodeTaskResults.Create(model.Choices(Search.Text));
+        AllCount.Content = $"All tasks · {results.Current.Length}";
+        AttentionCount.Content = $"Needs attention · {results.Attention.Length}";
+        ActiveCount.Content = $"In progress · {results.Active.Length}";
+        ReviewCount.Content = $"Ready for review · {results.Review.Length}";
+        ArchivedCount.Content = $"Archived · {results.Archived.Length}";
+        ArchivedCount.Visibility = model.Access?.Archive == true ? Visibility.Visible : Visibility.Collapsed;
+        if (TaskFilter.SelectedIndex == 4 && model.Access?.Archive != true) TaskFilter.SelectedIndex = 0;
+        var choices = TaskFilter.SelectedIndex switch
+        {
+            1 => results.Attention,
+            2 => results.Active,
+            3 => results.Review,
+            4 => results.Archived,
+            _ => results.Current
+        };
+        TaskFilter.Visibility = model.Access == null ? Visibility.Collapsed : Visibility.Visible;
+        TasksHeading.Text = model.Access == null ? "Tasks" : $"Tasks · {choices.Length}";
+        var status = choices.Length == 1 ? "1 task" : $"{choices.Length} tasks";
+        AutomationProperties.SetItemStatus(SessionList, model.Access == null ? "" : status);
         if (SessionList.ItemsSource is not CodeSessionChoice[] previous || !previous.SequenceEqual(choices))
             SessionList.ItemsSource = choices;
 
         SessionList.SelectedItem = SessionList.Items.OfType<CodeSessionChoice>()
             .FirstOrDefault(item => item.Session.Id == model.Detail?.Id);
-        SessionList.IsEnabled = !model.Busy;
+        SessionList.IsEnabled = model.CanChangeTask;
         ListMessage.Visibility = choices.Length == 0 && !model.Busy ? Visibility.Visible : Visibility.Collapsed;
-        ListMessage.Text = model.Sessions.Length == 0 ? "No tasks yet." : "No matching tasks.";
+        ListMessage.Text = model.Access switch
+        {
+            null => "Refresh to load tasks and their organization.",
+            _ when model.Sessions.Length == 0 => "No tasks yet.",
+            _ when results.Archived.Length > 0 => "See Archived for matching archived tasks.",
+            _ => "No matching tasks."
+        };
     }
 
     private void UpdateStartPanel()

@@ -8,25 +8,28 @@ namespace GaiaDesktop.Shared.ViewModels.Code;
 
 public sealed record CodeSessionChoice(CodeSession Session, string TaskLocation, string TaskStatus)
 {
+    public bool Archived { get; init; }
+    public bool NeedsAttention { get; init; }
     public string Updated => $"{Session.UpdatedAt.ToLocalTime():g}";
 
     public string Description => $"{Session.Title}\n{TaskLocation} · {Session.Branch}\n{TaskStatus} · {Updated}";
 
     public static string Status(CodeSession? task) => task switch
     {
-        { Approval: not null } => "Approval needed",
-        { Question: not null } => "Question to answer",
+        { } session when session.Attention() == "approval" => "Approval needed",
+        { } session when session.Attention() == "question" => "Question to answer",
+        { State: "review" } session when session.Attention() == "failure" => "Checks failed",
         _ => task?.StateLabel ?? ""
     };
 }
 
-public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
+public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
     IGaiaTokenProvider tokens) : ObservableObject
 {
     private sealed record Mutation(string? SessionId, long? Version, string? TargetId, string? Prompt, bool Stop,
         string? Action = null, string? Revision = null, string? Path = null, int? Line = null,
         string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default, string? BranchName = null,
-        string? GithubHead = null);
+        string? GithubHead = null, string? FailureId = null);
 
     private readonly Dictionary<string, string> pendingInput = new(StringComparer.Ordinal);
     private (Mutation Action, Guid Key)? retry;
@@ -35,7 +38,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public CodeRoutine[] Routines { get; private set; } = [];
 
-    public bool CanLoadRoutines => !Busy && owner == Scope && Access?.CanRunRoutines == true;
+    public bool CanLoadRoutines => CanChangeTask && owner == Scope && Access?.CanRunRoutines == true;
 
     public async Task<CodeRepositoryCatalog?> ListGithubAsync(int page, CancellationToken token)
     {
@@ -51,7 +54,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public async Task<bool> ImportGithubAsync(CodeGitHubRepository repository, CancellationToken token)
     {
-        if (Access is not { CanManageRepositories: true } access || owner != Scope) return false;
+        if (!CanChangeTask || Access is not { CanManageRepositories: true } access || owner != Scope) return false;
         var imported = await ExecuteAsync(async () =>
         {
             await client.ImportRepositoryAsync(access, repository, token);
@@ -147,10 +150,15 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             {
                 var entry = assignments.GetValueOrDefault(item.Id);
                 var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
-                var state = entry?.ArchivedVersion == item.Version ? "Archived" :
-                    pendingInput.GetValueOrDefault(item.Id) ?? item.StateLabel;
+                var archived = Access?.Archive == true && item.Archived(entry);
+                var state = archived ? "Archived" :
+                    pendingInput.GetValueOrDefault(item.Id) ?? CodeSessionChoice.Status(item);
                 var location = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host}";
-                return new CodeSessionChoice(item, location, state);
+                return new CodeSessionChoice(item, location, state)
+                {
+                    Archived = archived,
+                    NeedsAttention = !archived && item.NeedsAttention(entry)
+                };
             })
             .Where(choice => string.IsNullOrEmpty(query)
                 || choice.Session.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -189,7 +197,8 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     private const string Interrupted = "Connection interrupted. Retrying automatically…";
     public bool ShouldPoll => Detail?.InProgress == true || (LocalReview && WorkspaceNotice == AgentOffline);
 
-    public bool LocalReview => Access?.WorktreeStatus == true && Detail is { State: "review", Review: not null }
+    public bool LocalReview => Access?.WorktreeStatus == true && Detail != null &&
+        (Detail is { State: "review", Review: not null } || Access.CanRetryCheck(Detail))
         && Access.Targets?.Any(item => item.Id == Detail.TargetId && item.Local) == true;
 
     public Task<bool> VerifyWorkspaceAsync(CancellationToken token)
@@ -210,20 +219,24 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         }, token);
     }
 
-    public string? Notice { get; private set; }
+    public string? Notice
+    {
+        get => checkUnconfirmed ? "The check was not confirmed. Refresh tasks and review activity before trying again." : field;
+        private set;
+    }
 
     public bool CanWrite => Access?.CanCreate == true && owner == Scope;
 
     public bool CanCompose => CanWrite && (Detail == null ? Access?.CanStartSession == true :
         Detail.CanContinue || Detail.CanQueue);
 
-    public bool CanSend => CanCompose && !Busy;
+    public bool CanSend => CanCompose && CanChangeTask;
 
     public CodeReasoningPicker Reasoning { get; } = new();
 
     public void RefreshReasoning(string? model) => Reasoning.Refresh(CanCompose ? Access : null, Detail, model);
 
-    public bool CanStop => CanWrite && !Busy && Detail?.CanStop == true;
+    public bool CanStop => CanWrite && CanChangeTask && Detail?.CanStop == true;
 
     private (string, long?) Scope => (endpoint.ApiBaseUrl, (tokens as IGaiaAuthorizationNotifications)?.AuthorizationGeneration);
 
@@ -241,6 +254,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         Sessions = [];
         pendingInput.Clear();
         retry = null;
+        checkUnconfirmed = false;
         Notice = null;
         Busy = false;
         OnPropertyChanged(string.Empty);
@@ -248,7 +262,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
     public void NewSession()
     {
-        if (Busy || !CanWrite) return;
+        if (!CanChangeTask || !CanWrite) return;
         Detail = null;
         WorkspaceNotice = null;
         Notice = null;
@@ -272,7 +286,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             Guard(token);
             var sessions = await client.ListAsync(token);
             Guard(token);
-            var projects = access.Projects ? await client.ProjectsAsync(token) : null;
+            var projects = access.Projects || access.Archive ? await client.ProjectsAsync(token) : null;
             Guard(token);
             var existing = sessions.FirstOrDefault(item => item.Id == Detail?.Id);
             var detail = existing is null ? null : await client.GetAsync(existing.Id, token);
@@ -291,6 +305,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             return;
         }
 
+        checkUnconfirmed = false;
         Projects = projects;
         pendingInput.Clear();
         Sessions = sessions.Select(ListEntry).ToArray();
@@ -360,7 +375,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     {
         bool known = Sessions.Any(item => item.Id == id) ||
             Access?.CanRunRoutines == true && Routines.Any(item => item.RecentRuns?.Any(run => run.Id == id) == true);
-        if (Access?.CanReview != true || !known)
+        if (!CanChangeTask || Access?.CanReview != true || !known)
             return Task.FromResult(false);
 
         return ExecuteAsync(async () =>
@@ -433,14 +448,52 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             ? SubmitAsync(new(Detail.Id, Detail.Version, null, null, true, Attempt: Detail.Attempt), token)
             : Task.FromResult(false);
 
-    public bool Allows(string action) => !Busy && owner == Scope && Access?.Allows(Detail, action) == true
+    public bool Allows(string action) => CanChangeTask && owner == Scope && Access?.Allows(Detail, action) == true
         && (WorkspaceNotice == null || action is not ("commit" or "push" or "draft" or "ready" or "merge"));
 
-    public bool CanPair => !Busy && owner == Scope && Access?.CanPair == true;
+    public bool CanPair => CanChangeTask && owner == Scope && Access?.CanPair == true;
 
     public string? PairingEndpoint => Uri.TryCreate(endpoint.ApiBaseUrl, UriKind.Absolute, out var api)
         && api.UserInfo.Length == 0 && api.Query.Length == 0 && api.Fragment.Length == 0
         ? api.AbsoluteUri.TrimEnd('/') : null;
+
+    public bool NeedsDeviceSignIn { get; private set; }
+
+    public async Task<CodeDevice[]?> DevicesAsync(CancellationToken token, CodeDevice? selected = null,
+        bool remove = false, bool untilRemoved = false)
+    {
+        if (!CanPair || selected == null && remove) return null;
+
+        NeedsDeviceSignIn = false;
+        CodeDevice[]? devices = null;
+        var ok = await ExecuteAsync(async () =>
+        {
+            try
+            {
+                var next = await UpdateDevicesAsync(selected, remove, untilRemoved, token);
+                return () => devices = next;
+            }
+            catch (GaiaApiException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+            {
+                return () =>
+                {
+                    NeedsDeviceSignIn = ex.Reason is "recent_login" or "stronger_authentication" or "phishing_resistant";
+                    Notice = NeedsDeviceSignIn
+                        ? "Sign in again with the required verification, then reopen Paired devices."
+                        : "Device information changed or is unavailable. Reopen Paired devices to refresh.";
+                };
+            }
+        }, token);
+        return ok ? devices : null;
+    }
+
+    private Task<CodeDevice[]> UpdateDevicesAsync(CodeDevice? selected, bool remove, bool untilRemoved,
+        CancellationToken token)
+    {
+        if (selected == null) return client.ListDevicesAsync(token);
+        return remove ? client.RemoveDeviceAsync(selected.Id, token)
+            : client.ApproveDeviceAsync(selected, untilRemoved, token);
+    }
 
     public async Task<CodePairing?> PairAsync(CancellationToken token)
     {
@@ -473,6 +526,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         {
             var detail = action switch
             {
+                { Action: "retryCheck" } => await SubmitCheckAsync(key, Detail!, token),
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
                 { SessionId: null, TargetId: null } => await client.StartChatAsync(Access!, key, action.Prompt!,
                     new(action.Model, action.Reasoning), token),
@@ -488,6 +542,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
 
             return () =>
             {
+                checkUnconfirmed = false;
                 retry = null;
                 Accept(detail);
             };
@@ -502,9 +557,11 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         else
             pendingInput.Remove(session.Id);
 
+        var reason = session.Attention();
         return session with
         {
             Message = null,
+            AttentionReason = reason == "none" ? session.AttentionReason : reason,
             Review = null,
             Comments = null,
             History = null,
@@ -559,7 +616,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             return Notice == null;
         }
         catch (Exception error) when (error is HttpRequestException or GaiaApiException or JsonException
-            or OperationCanceledException or ArgumentException)
+            or OperationCanceledException or ArgumentException or IOException)
         {
             if (ticket != visit || token.IsCancellationRequested) return false;
             await HandleOperationErrorAsync(error, refreshOnConflict, ticket, token);

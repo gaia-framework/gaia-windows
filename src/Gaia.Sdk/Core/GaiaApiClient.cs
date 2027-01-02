@@ -227,7 +227,7 @@ public abstract class GaiaApiClient
             response.StatusCode,
             error.Code,
             error.Retryable,
-            error.Details) { Uncertain = error.Uncertain };
+            error.Details) { Uncertain = error.Uncertain, Reason = error.Reason };
     }
 
     private static ParsedApiError ParseApiError(string? body)
@@ -256,7 +256,8 @@ public abstract class GaiaApiClient
                 TryGetString(root, "code"),
                 retryable,
                 details,
-                TryGetBoolean(root, "uncertain"));
+                TryGetBoolean(root, "uncertain"),
+                TryGetString(root, "reason"));
         }
         catch (JsonException)
         {
@@ -279,5 +280,6 @@ public abstract class GaiaApiClient
         string? Code = null,
         bool? Retryable = null,
         object? Details = null,
-        bool? Uncertain = null);
+        bool? Uncertain = null,
+        string? Reason = null);
 }

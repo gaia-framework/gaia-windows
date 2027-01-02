@@ -294,7 +294,7 @@ public sealed partial class CodeSessionsClient(HttpClient http, IGaiaEndpointPro
 
     public async Task<bool> IsWorktreeCurrentAsync(CodeSession session, CancellationToken token = default)
     {
-        if (session is not { State: "review", Review: not null, Version: > 0 })
+        if (session is not { State: "review", Review: not null, Version: > 0 } && !session.HasRetryEvidence())
             throw new ArgumentException("Expected a reviewable session.", nameof(session));
         var result = await SendScopedAsync<WorktreeFreshness>(HttpMethod.Get, Path(session.Id) + "/freshness", null, token);
         return result.Current && result.Version == session.Version;
