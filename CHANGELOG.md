@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.20.0 - 2027-01-02
+
 - If Assistant loses confirmation of a check retry, refresh tasks to see the latest result before making further changes. Your draft stays in place.
 
 - The Code task list now counts current, unarchived work. Inspect failed checks, retry incomplete verification and clear one failure alert without archiving the task. Gaia.Sdk 4.13.0 adds optional recovery evidence and project actions.
