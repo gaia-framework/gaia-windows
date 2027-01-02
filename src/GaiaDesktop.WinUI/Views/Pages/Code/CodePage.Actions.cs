@@ -68,7 +68,7 @@ public sealed partial class CodePage
         if (lifetime != visit || ticket == null || !model.CanPair) return;
 
         var content = new StackPanel { Spacing = 10 };
-        content.Children.Add(Description("Open GAIA Code on your device. Connect to this server and enter the one-time code."));
+        content.Children.Add(Description("Open GAIA Code on your device. Connect to this server and enter the one-time code. If you choose to stay signed in, open Paired devices here to confirm the matching number."));
         if (model.PairingEndpoint is { } endpoint)
         {
             content.Children.Add(new TextBlock { Text = "Server", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });

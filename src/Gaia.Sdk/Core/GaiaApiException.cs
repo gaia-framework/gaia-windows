@@ -22,6 +22,8 @@ public sealed class GaiaApiException : Exception
 
     public string? Code { get; }
 
+    public string? Reason { get; init; }
+
     public bool? Retryable { get; }
 
     public object? Details { get; }

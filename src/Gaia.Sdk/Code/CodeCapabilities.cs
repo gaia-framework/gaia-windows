@@ -9,6 +9,9 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
     bool TurnModels = false, bool WorktreeStatus = false, bool Routines = false, bool Ci = false)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FailureRecovery { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ChatDelegation { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -194,7 +197,8 @@ public sealed record CodeCapabilities(bool Enabled, int Version, bool CanCreate,
            Targets?.Any(target => target.Id == id && !target.Local) == true;
 
     public bool Allows(CodeSession? session, string action)
-        => session?.AccessMode != "read" && (action is "snapshot" or "recover"
+        => !(action == "rerun" && (session?.CheckConfigured == false || session?.Failure?.Outcome is "unknown" or "unconfigured")) &&
+           session?.AccessMode != "read" && (action is "snapshot" or "recover"
             ? Available && CanReview && Interactive && session is { Version: > 0 } &&
               session.RecoveryRevision(action) != null && Actions?.Contains(action, StringComparer.Ordinal) == true &&
               Targets?.Any(target => target.Id == session.TargetId && target.Interactive) == true

@@ -115,10 +115,39 @@ granting browser access. To share a local Chrome tab, follow the
 Check the signed-in account and site before giving the agent control. Use
 **Stop** in the Browser panel to end the share and leave the tab open.
 
+Use **Code → Paired devices** to review pending requests, active temporary
+connections and trusted devices, including offline clients. Check the account,
+server, PC name and matching code before approving. Servers may offer
+**Keep signed in until removed** on native devices. Leave it unchecked to use
+the server's inactivity limit. Use **Verify again** when a sensitive action
+requires a recent sign-in, then review the action in Code. **Remove** ends one
+device's interactive access. Signing out also ends Code access approved through
+that sign-in. To stop an accepted task, use its separate Stop action.
+
 If a repository is missing, choose **Manage GitHub** to check the connection
 in Assistant’s Integrations. Return to Code and use **Add from GitHub** if
 your server offers managed repositories. Otherwise ask the administrator to
 approve a repository. The Code client never asks for a separate GitHub token.
+
+### Recover a Code task
+
+Open Code and use **Needs attention** to find unanswered questions,
+approvals, blockers and failures. The filter counts use the current search
+across loaded tasks. **Archived** keeps inactive tasks available to restore.
+A newer version or an active task returns to the main list.
+
+A failure card distinguishes an incomplete check from a failed verdict.
+**View changes** opens the saved diff. **Retry check** runs only the
+configured check for an eligible revision. A check may have side effects.
+For an ordinary failed verdict, inspect the output and use **Rerun checks**.
+Reconnect the Local Agent before retrying. If the outcome is unknown, check
+the host and refresh before taking another action.
+
+**Continue** focuses your draft in the same session. Sending it starts a new
+turn. **Acknowledge failure** removes this specific alert and leaves the
+history and diff intact. Use **Undo acknowledgment** in the card or task
+options to restore the alert. A later failure can raise a new alert even
+when the files are unchanged.
 
 ## Authentication
 

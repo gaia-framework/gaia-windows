@@ -784,6 +784,26 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public async Task DevicesListDoesNotRequireIssuingANewPairingAndRejectsAccountSwitch()
+    {
+        var device = new CodeDevice(new string('c', 64), DateTimeOffset.UtcNow.AddMinutes(1), "pending", "Office", "windows", "123456");
+        using var peer = new Peer(new { devices = new[] { device } }, HttpStatusCode.Forbidden);
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.Equal(device, Assert.Single((await vm.DevicesAsync(default))!));
+        Assert.Empty(peer.Writes);
+        Assert.Null(await vm.DevicesAsync(default, device));
+        Assert.Equal("/code/devices/approve", Assert.Single(peer.WritePaths));
+        Assert.Contains("Reopen Paired devices", vm.Notice, StringComparison.Ordinal);
+        Assert.False(vm.NeedsDeviceSignIn);
+        Assert.True(vm.CanPair);
+        peer.ApiBaseUrl = "https://another.invalid";
+        Assert.Null(await vm.DevicesAsync(default, device, remove: true));
+        Assert.Single(peer.Writes);
+    }
+
+    [Fact]
     public async Task NoRequestsForDisabledCapabilities()
     {
         using var peer = new Peer(Done with { Github = true, Pushed = "a1" });
@@ -796,12 +816,173 @@ public sealed class CodePageViewModelTests
         Assert.Empty(peer.Writes);
     }
 
+    [Fact]
+    public async Task AcknowledgedFailedReviewKeepsItsVerdictAndDefersToAnOpenQuestion()
+    {
+        var task = Done with { Failure = new("f1", "verification", "failed", false), AttentionReason = "failure" };
+        var assignment = new CodeAssignment(task.Id, false, null) { AcknowledgedFailureId = "f1" };
+        using var peer = new Peer(new CodeProjects([], [assignment], 1)) { Projects = true, Rows = [task] };
+        using var http = new HttpClient(peer);
+        var model = peer.ViewModel(http);
+        Assert.True(await model.RefreshAsync(default));
+        var row = Assert.Single(model.Choices(""));
+        Assert.Equal("Checks failed", row.TaskStatus);
+        Assert.False(row.NeedsAttention);
+        Assert.Equal("Question to answer", CodeSessionChoice.Status(task with { Question = new("q", "Confirm?", []) }));
+    }
+
+    [Fact]
+    public async Task CountsUseOnlyVisibleNewestRowsAndAcknowledgeOneFailure()
+    {
+        var task = Done with { Id = "blocked", State = "blocked", Title = "Blocked", TargetId = "calendar" };
+        var review = Done with { Id = "ready" };
+        var pin = new CodeAssignment(task.Id, true, "project");
+        var projects = new CodeProjects([new("project", "Work", false)], [pin], 7);
+        var archived = projects with { Items = [pin with { ArchivedVersion = task.Version }], Version = 8 };
+        var failed = task with { Version = 4, State = "failed", Failure = new("f1", "verification", "incomplete", true, "r"),
+            Review = new("r", "+file", false, [], [new("example.md", "A")]) };
+        var dismissed = projects with { Items = [pin with { AcknowledgedFailureId = "f1" }], Version = 9 };
+        using var peer = new Peer(HttpStatusCode.ServiceUnavailable, projects, task, archived, archived, task,
+            projects, projects, failed, dismissed, projects, failed, failed with { State = "running", Version = 5 })
+        {
+            Rows = [task with { Version = 2 }, Running, review, task],
+            Projects = true
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        CodeTaskResults Rows(string search = "") => CodeTaskResults.Create(vm.Choices(search));
+        void Counts(int all, int attention, int hidden)
+        {
+            var rows = Rows();
+            Assert.Equal(all, rows.Current.Length);
+            Assert.Equal(attention, rows.Attention.Length);
+            Assert.Single(rows.Active);
+            Assert.Single(rows.Review);
+            Assert.Equal(hidden, rows.Archived.Length);
+        }
+
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.Empty(vm.Sessions);
+        Assert.True(await vm.RefreshAsync(default));
+        Counts(3, 1, 0);
+        Assert.True(await vm.OpenAsync(task.Id, default));
+        Assert.True(await vm.OrganizeAsync(task, true, default));
+        Counts(2, 0, 1);
+        Assert.Empty(Rows("Work").Current);
+        Assert.Equal(task.Id, Assert.Single(Rows("Work").Archived).Session.Id);
+        Assert.True(await vm.RefreshAsync(default));
+        Counts(2, 0, 1);
+        Assert.True(await vm.OrganizeAsync(vm.Detail!, true, default));
+        Counts(3, 1, 0);
+        peer.Rows = [failed, Running, review];
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OrganizeAsync(vm.Detail!, false, default));
+        Counts(3, 0, 0);
+        Assert.Equal("failed", vm.Detail!.State);
+        Assert.True(await vm.RefreshAsync(default));
+        Counts(3, 1, 0);
+        Assert.True(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.Contains("failureId", peer.Writes.Last());
+        Assert.DoesNotContain("prompt", peer.Writes.Last());
+    }
+
+    private static CodeSession IncompleteCheck => Done with
+    {
+        TargetId = "calendar",
+        State = "failed",
+        Failure = new("f1", "verification", "incomplete", true, "r"),
+        Review = new("r", "+file", false, [], [new("example.md", "A")])
+    };
+
+    [Theory]
+    [InlineData("transport")]
+    [InlineData("timeout")]
+    [InlineData("server")]
+    [InlineData("invalid")]
+    [InlineData("stale")]
+    public async Task UnconfirmedCheckPausesChangesUntilRefreshAndReusesOnlyTheSameRequest(string failure)
+    {
+        var task = IncompleteCheck;
+        var projects = new CodeProjects([], [], 1);
+        object response = failure switch
+        {
+            "transport" => new HttpRequestException(),
+            "timeout" => new TaskCanceledException(),
+            "server" => HttpStatusCode.BadGateway,
+            "invalid" => "bad response",
+            _ => task
+        };
+        using var peer = new Peer(projects, task, response, HttpStatusCode.ServiceUnavailable,
+            projects, task with { Version = 2 }, projects, task, Done with { Version = 4 })
+        {
+            Projects = true,
+            Rows = [task],
+            Routines = true
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(task.Id, default));
+        Assert.False(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.Contains("Refresh tasks", vm.Notice);
+        Assert.True(vm.CanCompose);
+        Assert.False(vm.CanSend);
+        Assert.False(vm.CanRetryCheck);
+        Assert.False(vm.CanLoadRoutines);
+        Assert.False(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.False(await vm.SendAsync(null, "Keep my draft", default));
+        Assert.False(await vm.OrganizeAsync(vm.Detail!, true, default));
+        Assert.False(await vm.OrganizeAsync(vm.Detail!, false, default));
+        vm.NewSession();
+        Assert.Equal(task.Id, vm.Detail?.Id);
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.Contains("Refresh tasks", vm.Notice);
+        Assert.False(vm.CanChangeTask);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.Null(vm.Notice);
+        Assert.True(vm.CanSend);
+        Assert.True(vm.CanRetryCheck);
+        Assert.Single(peer.Writes);
+        Assert.True(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.Equal(2, peer.Writes.Count);
+        Assert.Equal(peer.Writes[0], peer.Writes[1]);
+        Assert.False(vm.CanRetryCheck);
+        Assert.Empty(vm.Detail!.FailureSummary());
+    }
+
+    [Fact]
+    public async Task RefreshAfterLostCheckFindsTheCompletedTaskWithoutReplayingIt()
+    {
+        var task = IncompleteCheck;
+        var projects = new CodeProjects([], [], 1);
+        var completed = Done with { Version = task.Version + 1 };
+        using var peer = new Peer(projects, task, new HttpRequestException(), projects, completed)
+        {
+            Projects = true,
+            Rows = [task]
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(task.Id, default));
+        Assert.False(await vm.RetryCheckAsync(vm.Detail!, default));
+        peer.Rows = [completed];
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(vm.CanChangeTask);
+        Assert.False(vm.CanRetryCheck);
+        Assert.Empty(vm.Detail!.FailureSummary());
+        Assert.Single(peer.Writes);
+    }
+
     private sealed class Peer(params object[] responses) : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
         private readonly Queue<object> replies = new(responses);
 
         public HttpStatusCode? Failure { get; set; }
         public bool Local { get; init; }
+        public bool Projects { get; init; }
+        public CodeSession[] Rows { get; set; } = [Running];
 
         public bool CanCreate { get; init; } = true;
 
@@ -846,8 +1027,9 @@ public sealed class CodePageViewModelTests
                     [new CodeTarget("calendar", "Calendar", "develop", "Local", Local: Local)],
                     Actions ?? (Local ? ["rerun", "commit"] : ["rerun"]), CanPair: true, WorktreeStatus: Local,
                     Model: "default", Models: Models, TurnModels: TurnModels, Routines: Routines, Ci: Routines)
-                    { ReasoningEfforts = Efforts, CustomBranches = CustomBranches, RepositoryOptional = Optional },
-                "/code/sessions" when request.Method == HttpMethod.Get => new CodeSessionList([Running]),
+                    { ReasoningEfforts = Efforts, CustomBranches = CustomBranches, RepositoryOptional = Optional,
+                        Projects = Projects, Archive = Projects, FailureRecovery = Projects },
+                "/code/sessions" when request.Method == HttpMethod.Get => new CodeSessionList(Rows),
                 _ => replies.Dequeue()
             };
             if (reply is Exception error) throw error;

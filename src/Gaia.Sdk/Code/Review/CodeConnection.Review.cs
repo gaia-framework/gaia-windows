@@ -5,7 +5,11 @@ namespace Gaia.Sdk.Code;
 
 public sealed record CodeProject(string Id, string Name, bool Pinned);
 
-public sealed record CodeAssignment(string SessionId, bool Pinned, string? ProjectId, long? ArchivedVersion = null);
+public sealed record CodeAssignment(string SessionId, bool Pinned, string? ProjectId, long? ArchivedVersion = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcknowledgedFailureId { get; init; }
+}
 
 public sealed record CodeLinkedCheck(string SessionId, long Version, string Revision, Guid RequestId);
 
@@ -85,14 +89,7 @@ public sealed partial class CodeConnection
         => ProjectsAsync(new Assignment(version, sessionId, projectId), token);
 
     public Task<CodeProjects> ArchiveSessionAsync(long version, CodeSession session, bool archived, CancellationToken token = default)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        ArgumentOutOfRangeException.ThrowIfNegative(version);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(session.Version);
-        if (session.InProgress)
-            throw new InvalidOperationException("Wait for the active task to finish before archiving.");
-        return ProjectsAsync(new { version, action = "archive", sessionId = session.Id, sessionVersion = session.Version, archived }, token);
-    }
+        => Sessions.ArchiveSessionAsync(version, session, archived, token);
 
     private async Task<CodeProjects> ProjectsAsync(object? action, CancellationToken token)
     {

@@ -16,20 +16,27 @@ public sealed record CodeCommandResult(string Output, int ExitCode, CodeSession 
 /// <summary>One memory-only GAIA Code pairing. Never supply an Assistant access token here.</summary>
 public sealed partial class CodeConnection : IDisposable
 {
-    private sealed record Exchange(string Token, DateTimeOffset ExpiresAt, bool Renewable = false);
+    private sealed record Exchange(string Token, DateTimeOffset ExpiresAt, bool Renewable = false)
+    {
+        internal DateTimeOffset? DeviceRefreshAt { get; init; }
+    }
     private sealed record Renewal(DateTimeOffset ExpiresAt, bool Renewable);
 
     private sealed class Identity(string endpoint, Exchange ticket) : IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
-        private volatile Renewal access = new(ticket.ExpiresAt, ticket.Renewable);
+        private volatile Exchange access = ticket;
 
         public string ApiBaseUrl => endpoint;
 
-        public Renewal Access => access;
+        public Exchange Access => access;
 
-        public void Update(Renewal next) => access = next;
+        public void Update(Exchange next) => access = next;
 
-        public string? GetAccessToken() => access.ExpiresAt > DateTimeOffset.UtcNow ? ticket.Token : null;
+        public string? GetAccessToken()
+        {
+            var current = access;
+            return current.ExpiresAt > DateTimeOffset.UtcNow ? current.Token : null;
+        }
 
         public Task<string?> RefreshTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
     }
@@ -64,34 +71,18 @@ public sealed partial class CodeConnection : IDisposable
         if (next.ExpiresAt <= DateTimeOffset.UtcNow)
             throw new JsonException("Invalid pairing renewal.");
 
-        identity.Update(next);
+        identity.Update(identity.Access with { ExpiresAt = next.ExpiresAt, Renewable = next.Renewable });
     }
 
     public static async Task<CodeConnection> PairAsync(Uri endpoint, string code, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        if (!endpoint.IsAbsoluteUri || (endpoint.Scheme != Uri.UriSchemeHttps &&
-                !(endpoint.Scheme == Uri.UriSchemeHttp && endpoint.IsLoopback)) ||
-            endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0 ||
-            !endpoint.AbsolutePath.TrimEnd('/').EndsWith("/api/v1", StringComparison.Ordinal))
-            throw new ArgumentException("Use the HTTPS API endpoint or a loopback server ending in /api/v1.", nameof(endpoint));
-
-        var http = new HttpClient(new HttpClientHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseProxy = !endpoint.IsLoopback
-        });
+        var http = CreateTransport(endpoint);
         try
         {
             var address = endpoint.AbsoluteUri.TrimEnd('/');
             using var response = await http.PostAsJsonAsync(address + "/code/exchange", new { code = code.Trim() }, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var ticket = await response.Content.ReadFromJsonAsync<Exchange>(GaiaJson.Options, cancellationToken);
-            if (ticket == null || string.IsNullOrWhiteSpace(ticket.Token) || ticket.ExpiresAt <= DateTimeOffset.UtcNow)
-                throw new JsonException("Invalid or expired pairing.");
-
+            var ticket = await ReadTicketAsync(response, cancellationToken);
             return new CodeConnection(http, address, ticket);
         }
         catch
@@ -99,6 +90,33 @@ public sealed partial class CodeConnection : IDisposable
             http.Dispose();
             throw;
         }
+    }
+
+    private static HttpClient CreateTransport(Uri endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        if (!endpoint.IsAbsoluteUri || (endpoint.Scheme != Uri.UriSchemeHttps &&
+                !(endpoint.Scheme == Uri.UriSchemeHttp && endpoint.IsLoopback)) ||
+            endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0 ||
+            !endpoint.AbsolutePath.TrimEnd('/').EndsWith("/api/v1", StringComparison.Ordinal))
+            throw new ArgumentException("Use the HTTPS API endpoint or a loopback server ending in /api/v1.", nameof(endpoint));
+
+        return new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            UseProxy = !endpoint.IsLoopback
+        });
+    }
+
+    private static async Task<Exchange> ReadTicketAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        response.EnsureSuccessStatusCode();
+        var ticket = await response.Content.ReadFromJsonAsync<Exchange>(GaiaJson.Options, cancellationToken);
+        if (ticket == null || string.IsNullOrWhiteSpace(ticket.Token) || ticket.ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new JsonException("Invalid or expired pairing.");
+
+        return ticket;
     }
 
     public Task<CodeTree> TreeAsync(string id, CancellationToken cancellationToken = default)
@@ -179,7 +197,14 @@ public sealed partial class CodeConnection : IDisposable
         }
     }
 
-    public void Dispose() => http.Dispose();
+    public void Dispose()
+    {
+        lock (lifetime)
+        {
+            disposed = true;
+            http.Dispose();
+        }
+    }
 
     internal static bool Relative(string path) => !string.IsNullOrWhiteSpace(path) && !path.Contains('\\') &&
         !path.Contains(':') && path.Split('/').All(part => part is not ("" or "." or ".."));
