@@ -210,7 +210,9 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
         if (Access == null || Origin is not { } id || !AcceptsResponse(ticket, token)) return;
 
         var rows = await client.ListConversationAsync(id, token);
-        if (AcceptsResponse(ticket, token)) RestoreTasks(id, messages, rows);
+        if (!AcceptsResponse(ticket, token)) return;
+        var projects = Access?.Archive == true ? await client.ProjectsAsync(token) : null;
+        if (AcceptsResponse(ticket, token)) RestoreTasks(id, messages, rows, projects);
     }
 
     private void ApplyAccess(CodeCapabilities? access)
@@ -228,9 +230,11 @@ public sealed class ChatCodeViewModel(CodeSessionsClient client, IGaiaEndpointPr
         if (changedPolicy) OnPropertyChanged(nameof(PolicyHint));
     }
 
-    private void RestoreTasks(string id, IReadOnlyList<ChatMessageViewModel> messages, CodeSession[] rows)
+    private void RestoreTasks(string id, IReadOnlyList<ChatMessageViewModel> messages, CodeSession[] rows, CodeProjects? projects)
     {
-        Sessions = rows.OrderByDescending(row => row.UpdatedAt).ToArray();
+        var assignments = projects?.Items.ToDictionary(item => item.SessionId);
+        Sessions = rows.Where(row => !row.Archived(assignments?.GetValueOrDefault(row.Id)))
+            .OrderByDescending(row => row.UpdatedAt).ToArray();
         Checked = true;
         Notice = null;
         var draft = Access is { ChatDelegation: true, CanCreate: true } ? ChatCodeDraft.Latest(id, messages) : null;

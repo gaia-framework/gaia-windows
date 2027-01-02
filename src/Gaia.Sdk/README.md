@@ -6,6 +6,28 @@ See the [HTTP method reference](../../docs/sdk-http-methods.md) for request buil
 
 ## Code sessions (preview)
 
+### Failure recovery and task lists
+
+Roll out the server's additive Code fields first, then this SDK and the
+clients pinned to the matching source. Existing callers can keep using
+review actions. On older servers `FailureRecovery` defaults to false and
+the check-only retry and acknowledgment controls remain unavailable.
+
+Load all pages with `ListAsync` and fetch `ProjectsAsync` when supported
+before publishing counts. Count each task once per filter. Exclude
+`Archived(assignment)` rows before testing `NeedsAttention(assignment)`.
+Use `Attention()` to inspect raw status independently of personal settings.
+Older clients calculating status locally can still show different counts.
+
+After `CanAcknowledge`, pass the current task and organization to
+`AcknowledgeFailureAsync`. Refresh on conflict. A new failure ID is a new
+occurrence. For an incomplete verification, require `CanRetryCheck` and
+recheck the local worktree when supported. Send `RetryCheckAsync` with a
+distinct request ID for each confirmed operation. Reconcile an uncertain
+outcome before explicitly retrying the same input with its original ID.
+No model instructions accompany a check request. Keep completed verdicts
+on the existing review path. Acknowledgment changes no task status.
+
 ### Trusted Code devices
 
 Use `CodeConnection.DevicePolicyAsync` for the selected HTTPS API endpoint.

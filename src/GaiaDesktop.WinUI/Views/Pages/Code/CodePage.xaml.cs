@@ -378,6 +378,7 @@ public sealed partial class CodePage : Page, IDisposable
         Revision.Text = review?.Revision is { Length: > 0 } revision ? revision[..Math.Min(12, revision.Length)] : "";
         ToolTipService.SetToolTip(Revision, review?.Revision ?? "");
         RenderActions(detail);
+        RenderRecovery(detail);
         PublicationStatus.Text = detail switch
         {
             { MergedSha: { } merge } => $"Merged on GitHub · {merge}\n{detail.PullRequest}",

@@ -129,6 +129,26 @@ in Assistant’s Integrations. Return to Code and use **Add from GitHub** if
 your server offers managed repositories. Otherwise ask the administrator to
 approve a repository. The Code client never asks for a separate GitHub token.
 
+### Recover a Code task
+
+Open Code and use **Needs attention** to find unanswered questions,
+approvals, blockers and failures. The filter counts use the current search
+across loaded tasks. **Archived** keeps inactive tasks available to restore.
+A newer version or an active task returns to the main list.
+
+A failure card distinguishes an incomplete check from a failed verdict.
+**View changes** opens the saved diff. **Retry check** runs only the
+configured check for an eligible revision. A check may have side effects.
+For an ordinary failed verdict, inspect the output and use **Rerun checks**.
+Reconnect the Local Agent before retrying. If the outcome is unknown, check
+the host and refresh before taking another action.
+
+**Continue** focuses your draft in the same session. Sending it starts a new
+turn. **Acknowledge failure** removes this specific alert and leaves the
+history and diff intact. Use **Undo acknowledgment** in the card or task
+options to restore the alert. A later failure can raise a new alert even
+when the files are unchanged.
+
 ## Authentication
 
 The app uses GAIA's system-browser Authorization Code flow with PKCE and a dynamic `127.0.0.1` callback. GAIA's hosted portal owns email, passkey, Microsoft, Apple, MFA, recovery, and account-selection policy; WinUI never handles provider tokens or passwords.

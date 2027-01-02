@@ -88,9 +88,29 @@ public sealed partial class CodePage
         args.Handled = true;
     }
 
+    private void TaskFilterChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (SessionList != null) UpdateTasks();
+    }
+
     private void UpdateTasks()
     {
-        var choices = model.Choices(Search.Text);
+        var results = CodeTaskResults.Create(model.Choices(Search.Text));
+        AllCount.Content = $"All tasks · {results.Current.Length}";
+        AttentionCount.Content = $"Needs attention · {results.Attention.Length}";
+        ActiveCount.Content = $"In progress · {results.Active.Length}";
+        ReviewCount.Content = $"Ready for review · {results.Review.Length}";
+        ArchivedCount.Content = $"Archived · {results.Archived.Length}";
+        ArchivedCount.Visibility = model.Access?.Archive == true ? Visibility.Visible : Visibility.Collapsed;
+        if (TaskFilter.SelectedIndex == 4 && model.Access?.Archive != true) TaskFilter.SelectedIndex = 0;
+        var choices = TaskFilter.SelectedIndex switch
+        {
+            1 => results.Attention,
+            2 => results.Active,
+            3 => results.Review,
+            4 => results.Archived,
+            _ => results.Current
+        };
         TasksHeading.Text = $"Tasks · {choices.Length}";
         AutomationProperties.SetItemStatus(SessionList, choices.Length == 1 ? "1 task" : $"{choices.Length} tasks");
         if (SessionList.ItemsSource is not CodeSessionChoice[] previous || !previous.SequenceEqual(choices))
@@ -100,7 +120,9 @@ public sealed partial class CodePage
             .FirstOrDefault(item => item.Session.Id == model.Detail?.Id);
         SessionList.IsEnabled = !model.Busy;
         ListMessage.Visibility = choices.Length == 0 && !model.Busy ? Visibility.Visible : Visibility.Collapsed;
-        ListMessage.Text = model.Sessions.Length == 0 ? "No tasks yet." : "No matching tasks.";
+        ListMessage.Text = model.Access == null ? "Refresh to load tasks and their organization." :
+            model.Sessions.Length == 0 ? "No tasks yet." :
+            results.Archived.Length > 0 ? "See Archived for matching archived tasks." : "No matching tasks.";
     }
 
     private void UpdateStartPanel()

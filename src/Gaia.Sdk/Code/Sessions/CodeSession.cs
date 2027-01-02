@@ -107,6 +107,19 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     private const string RunningState = "running";
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AttentionReason { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CodeFailure? Failure { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CheckConfigured { get; init; }
+
+    [JsonPropertyName("canContinue")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ContinuationAllowed { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Origin { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -236,7 +249,7 @@ public sealed record CodeSession(string Id, string Title, string Repository, str
     public bool CanStop => State is "queued" or RunningState;
 
     [JsonIgnore]
-    public bool CanContinue => State is "review" or "failed" or "stopped";
+    public bool CanContinue => ContinuationAllowed != false && State is "review" or "failed" or "stopped";
 
     [JsonIgnore]
     public bool CanQueue => State == RunningState && !string.IsNullOrWhiteSpace(Attempt) && QueuedPrompt == null;

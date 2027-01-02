@@ -8,25 +8,27 @@ namespace GaiaDesktop.Shared.ViewModels.Code;
 
 public sealed record CodeSessionChoice(CodeSession Session, string TaskLocation, string TaskStatus)
 {
+    public bool Archived { get; init; }
+    public bool NeedsAttention { get; init; }
     public string Updated => $"{Session.UpdatedAt.ToLocalTime():g}";
 
     public string Description => $"{Session.Title}\n{TaskLocation} · {Session.Branch}\n{TaskStatus} · {Updated}";
 
     public static string Status(CodeSession? task) => task switch
     {
-        { Approval: not null } => "Approval needed",
-        { Question: not null } => "Question to answer",
+        { } session when session.Attention() == "approval" => "Approval needed",
+        { } session when session.Attention() == "question" => "Question to answer",
         _ => task?.StateLabel ?? ""
     };
 }
 
-public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
+public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointProvider endpoint,
     IGaiaTokenProvider tokens) : ObservableObject
 {
     private sealed record Mutation(string? SessionId, long? Version, string? TargetId, string? Prompt, bool Stop,
         string? Action = null, string? Revision = null, string? Path = null, int? Line = null,
         string? Model = null, string? Attempt = null, CodeReasoning Reasoning = default, string? BranchName = null,
-        string? GithubHead = null);
+        string? GithubHead = null, string? FailureId = null);
 
     private readonly Dictionary<string, string> pendingInput = new(StringComparer.Ordinal);
     private (Mutation Action, Guid Key)? retry;
@@ -147,10 +149,15 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             {
                 var entry = assignments.GetValueOrDefault(item.Id);
                 var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
-                var state = entry?.ArchivedVersion == item.Version ? "Archived" :
+                var archived = Access?.Archive == true && item.Archived(entry);
+                var state = archived ? "Archived" :
                     pendingInput.GetValueOrDefault(item.Id) ?? item.StateLabel;
                 var location = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host}";
-                return new CodeSessionChoice(item, location, state);
+                return new CodeSessionChoice(item, location, state)
+                {
+                    Archived = archived,
+                    NeedsAttention = !archived && item.NeedsAttention(entry)
+                };
             })
             .Where(choice => string.IsNullOrEmpty(query)
                 || choice.Session.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -189,7 +196,8 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
     private const string Interrupted = "Connection interrupted. Retrying automatically…";
     public bool ShouldPoll => Detail?.InProgress == true || (LocalReview && WorkspaceNotice == AgentOffline);
 
-    public bool LocalReview => Access?.WorktreeStatus == true && Detail is { State: "review", Review: not null }
+    public bool LocalReview => Access?.WorktreeStatus == true && Detail != null &&
+        (Detail is { State: "review", Review: not null } || Access.CanRetryCheck(Detail))
         && Access.Targets?.Any(item => item.Id == Detail.TargetId && item.Local) == true;
 
     public Task<bool> VerifyWorkspaceAsync(CancellationToken token)
@@ -272,7 +280,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
             Guard(token);
             var sessions = await client.ListAsync(token);
             Guard(token);
-            var projects = access.Projects ? await client.ProjectsAsync(token) : null;
+            var projects = access.Projects || access.Archive ? await client.ProjectsAsync(token) : null;
             Guard(token);
             var existing = sessions.FirstOrDefault(item => item.Id == Detail?.Id);
             var detail = existing is null ? null : await client.GetAsync(existing.Id, token);
@@ -505,6 +513,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         {
             var detail = action switch
             {
+                { Action: "retryCheck" } => await client.RetryCheckAsync(key, Access!, Detail!, token),
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
                 { SessionId: null, TargetId: null } => await client.StartChatAsync(Access!, key, action.Prompt!,
                     new(action.Model, action.Reasoning), token),
@@ -537,6 +546,7 @@ public sealed class CodePageViewModel(CodeSessionsClient client, IGaiaEndpointPr
         return session with
         {
             Message = null,
+            AttentionReason = session.AttentionReason ?? (session.Attention() == "none" ? null : session.Attention()),
             Review = null,
             Comments = null,
             History = null,
