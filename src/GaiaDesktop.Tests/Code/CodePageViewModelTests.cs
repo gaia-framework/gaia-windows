@@ -817,6 +817,21 @@ public sealed class CodePageViewModelTests
     }
 
     [Fact]
+    public async Task AcknowledgedFailedReviewKeepsItsVerdictAndDefersToAnOpenQuestion()
+    {
+        var task = Done with { Failure = new("f1", "verification", "failed", false), AttentionReason = "failure" };
+        var assignment = new CodeAssignment(task.Id, false, null) { AcknowledgedFailureId = "f1" };
+        using var peer = new Peer(new CodeProjects([], [assignment], 1)) { Projects = true, Rows = [task] };
+        using var http = new HttpClient(peer);
+        var model = peer.ViewModel(http);
+        Assert.True(await model.RefreshAsync(default));
+        var row = Assert.Single(model.Choices(""));
+        Assert.Equal("Checks failed", row.TaskStatus);
+        Assert.False(row.NeedsAttention);
+        Assert.Equal("Question to answer", CodeSessionChoice.Status(task with { Question = new("q", "Confirm?", []) }));
+    }
+
+    [Fact]
     public async Task CountsUseOnlyVisibleNewestRowsAndAcknowledgeOneFailure()
     {
         var task = Done with { Id = "blocked", State = "blocked", Title = "Blocked", TargetId = "calendar" };

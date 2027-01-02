@@ -18,6 +18,7 @@ public sealed record CodeSessionChoice(CodeSession Session, string TaskLocation,
     {
         { } session when session.Attention() == "approval" => "Approval needed",
         { } session when session.Attention() == "question" => "Question to answer",
+        { State: "review" } session when session.Attention() == "failure" => "Checks failed",
         _ => task?.StateLabel ?? ""
     };
 }
@@ -151,7 +152,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
                 var group = entry?.ProjectId == null ? null : labels.GetValueOrDefault(entry.ProjectId);
                 var archived = Access?.Archive == true && item.Archived(entry);
                 var state = archived ? "Archived" :
-                    pendingInput.GetValueOrDefault(item.Id) ?? item.StateLabel;
+                    pendingInput.GetValueOrDefault(item.Id) ?? CodeSessionChoice.Status(item);
                 var location = $"{(entry?.Pinned == true ? "★ " : "")}{(group == null ? "" : group + " / ")}{item.Repository} · {item.Host}";
                 return new CodeSessionChoice(item, location, state)
                 {
@@ -549,10 +550,11 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
         else
             pendingInput.Remove(session.Id);
 
+        var reason = session.Attention();
         return session with
         {
             Message = null,
-            AttentionReason = session.AttentionReason ?? (session.Attention() == "none" ? null : session.Attention()),
+            AttentionReason = reason == "none" ? session.AttentionReason : reason,
             Review = null,
             Comments = null,
             History = null,
