@@ -19,7 +19,8 @@ public sealed partial class CodePage
         ArchiveMenu.Text = archive;
         ArchiveFailure.Content = archive;
         ArchiveFailure.Visibility = ArchiveMenu.Visibility = Show(model.CanArchive);
-        TaskMenu.IsEnabled = ArchiveFailure.IsEnabled = Acknowledge.IsEnabled = ContinueTask.IsEnabled = !model.Busy;
+        TaskMenu.IsEnabled = ArchiveFailure.IsEnabled = Acknowledge.IsEnabled = model.CanChangeTask;
+        ContinueTask.IsEnabled = !model.Busy;
         FailureText.Text = task?.FailureSummary() ?? "";
         FailurePanel.Visibility = Show(FailureText.Text.Length != 0);
         var hint = "";

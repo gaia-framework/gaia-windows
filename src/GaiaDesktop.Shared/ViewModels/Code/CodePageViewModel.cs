@@ -38,7 +38,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
 
     public CodeRoutine[] Routines { get; private set; } = [];
 
-    public bool CanLoadRoutines => !Busy && owner == Scope && Access?.CanRunRoutines == true;
+    public bool CanLoadRoutines => CanChangeTask && owner == Scope && Access?.CanRunRoutines == true;
 
     public async Task<CodeRepositoryCatalog?> ListGithubAsync(int page, CancellationToken token)
     {
@@ -54,7 +54,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
 
     public async Task<bool> ImportGithubAsync(CodeGitHubRepository repository, CancellationToken token)
     {
-        if (Access is not { CanManageRepositories: true } access || owner != Scope) return false;
+        if (!CanChangeTask || Access is not { CanManageRepositories: true } access || owner != Scope) return false;
         var imported = await ExecuteAsync(async () =>
         {
             await client.ImportRepositoryAsync(access, repository, token);
@@ -219,20 +219,24 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
         }, token);
     }
 
-    public string? Notice { get; private set; }
+    public string? Notice
+    {
+        get => checkUnconfirmed ? "The check was not confirmed. Refresh tasks and review activity before trying again." : field;
+        private set;
+    }
 
     public bool CanWrite => Access?.CanCreate == true && owner == Scope;
 
     public bool CanCompose => CanWrite && (Detail == null ? Access?.CanStartSession == true :
         Detail.CanContinue || Detail.CanQueue);
 
-    public bool CanSend => CanCompose && !Busy;
+    public bool CanSend => CanCompose && CanChangeTask;
 
     public CodeReasoningPicker Reasoning { get; } = new();
 
     public void RefreshReasoning(string? model) => Reasoning.Refresh(CanCompose ? Access : null, Detail, model);
 
-    public bool CanStop => CanWrite && !Busy && Detail?.CanStop == true;
+    public bool CanStop => CanWrite && CanChangeTask && Detail?.CanStop == true;
 
     private (string, long?) Scope => (endpoint.ApiBaseUrl, (tokens as IGaiaAuthorizationNotifications)?.AuthorizationGeneration);
 
@@ -250,6 +254,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
         Sessions = [];
         pendingInput.Clear();
         retry = null;
+        checkUnconfirmed = false;
         Notice = null;
         Busy = false;
         OnPropertyChanged(string.Empty);
@@ -257,7 +262,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
 
     public void NewSession()
     {
-        if (Busy || !CanWrite) return;
+        if (!CanChangeTask || !CanWrite) return;
         Detail = null;
         WorkspaceNotice = null;
         Notice = null;
@@ -300,6 +305,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
             return;
         }
 
+        checkUnconfirmed = false;
         Projects = projects;
         pendingInput.Clear();
         Sessions = sessions.Select(ListEntry).ToArray();
@@ -369,7 +375,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
     {
         bool known = Sessions.Any(item => item.Id == id) ||
             Access?.CanRunRoutines == true && Routines.Any(item => item.RecentRuns?.Any(run => run.Id == id) == true);
-        if (Access?.CanReview != true || !known)
+        if (!CanChangeTask || Access?.CanReview != true || !known)
             return Task.FromResult(false);
 
         return ExecuteAsync(async () =>
@@ -442,10 +448,10 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
             ? SubmitAsync(new(Detail.Id, Detail.Version, null, null, true, Attempt: Detail.Attempt), token)
             : Task.FromResult(false);
 
-    public bool Allows(string action) => !Busy && owner == Scope && Access?.Allows(Detail, action) == true
+    public bool Allows(string action) => CanChangeTask && owner == Scope && Access?.Allows(Detail, action) == true
         && (WorkspaceNotice == null || action is not ("commit" or "push" or "draft" or "ready" or "merge"));
 
-    public bool CanPair => !Busy && owner == Scope && Access?.CanPair == true;
+    public bool CanPair => CanChangeTask && owner == Scope && Access?.CanPair == true;
 
     public string? PairingEndpoint => Uri.TryCreate(endpoint.ApiBaseUrl, UriKind.Absolute, out var api)
         && api.UserInfo.Length == 0 && api.Query.Length == 0 && api.Fragment.Length == 0
@@ -520,7 +526,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
         {
             var detail = action switch
             {
-                { Action: "retryCheck" } => await client.RetryCheckAsync(key, Access!, Detail!, token),
+                { Action: "retryCheck" } => await SubmitCheckAsync(key, Detail!, token),
                 { Action: { } name } => await client.ActAsync(key, Detail!, name, action.Prompt, action.Path, action.Line, token),
                 { SessionId: null, TargetId: null } => await client.StartChatAsync(Access!, key, action.Prompt!,
                     new(action.Model, action.Reasoning), token),
@@ -536,6 +542,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
 
             return () =>
             {
+                checkUnconfirmed = false;
                 retry = null;
                 Accept(detail);
             };
@@ -609,7 +616,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
             return Notice == null;
         }
         catch (Exception error) when (error is HttpRequestException or GaiaApiException or JsonException
-            or OperationCanceledException or ArgumentException)
+            or OperationCanceledException or ArgumentException or IOException)
         {
             if (ticket != visit || token.IsCancellationRequested) return false;
             await HandleOperationErrorAsync(error, refreshOnConflict, ticket, token);

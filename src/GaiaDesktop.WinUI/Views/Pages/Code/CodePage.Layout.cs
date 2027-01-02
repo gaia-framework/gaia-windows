@@ -52,7 +52,7 @@ public sealed partial class CodePage
         TaskPickerIcon.Glyph = listOnly ? "\uE72B" : "\uE8FD";
         TaskPickerLabel.Text = listOnly ? "Back" : "Tasks";
         AutomationProperties.SetName(TaskPicker, listOnly ? "Return to task" : "Show tasks");
-        New.IsEnabled = !model.Busy;
+        New.IsEnabled = model.CanChangeTask;
         New.Visibility = model.Detail != null && model.CanWrite && model.Access?.CanStartSession == true
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -120,7 +120,7 @@ public sealed partial class CodePage
 
         SessionList.SelectedItem = SessionList.Items.OfType<CodeSessionChoice>()
             .FirstOrDefault(item => item.Session.Id == model.Detail?.Id);
-        SessionList.IsEnabled = !model.Busy;
+        SessionList.IsEnabled = model.CanChangeTask;
         ListMessage.Visibility = choices.Length == 0 && !model.Busy ? Visibility.Visible : Visibility.Collapsed;
         ListMessage.Text = model.Access switch
         {

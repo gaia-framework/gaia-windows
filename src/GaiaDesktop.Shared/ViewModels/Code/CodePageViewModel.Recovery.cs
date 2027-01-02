@@ -16,6 +16,10 @@ public sealed record CodeTaskResults(CodeSessionChoice[] Current, CodeSessionCho
 
 public sealed partial class CodePageViewModel
 {
+    private bool checkUnconfirmed;
+
+    public bool CanChangeTask => !Busy && !checkUnconfirmed;
+
     private CodeAssignment? Assignment => Projects?.Items.FirstOrDefault(item => item.SessionId == Detail?.Id);
 
     public bool Acknowledged => Detail?.Acknowledged(Assignment) == true;
@@ -26,11 +30,11 @@ public sealed partial class CodePageViewModel
 
     public bool CanAcknowledge => Projects != null && Access.CanAcknowledge(Detail);
 
-    public bool CanRetryCheck => Access.CanRetryCheck(Detail) && WorkspaceNotice == null && !Busy && owner == Scope;
+    public bool CanRetryCheck => CanChangeTask && Access.CanRetryCheck(Detail) && WorkspaceNotice == null && owner == Scope;
 
     public Task<bool> OrganizeAsync(CodeSession selected, bool archive, CancellationToken token)
     {
-        if (Busy || owner != Scope || selected != Detail || Projects is not { } projects ||
+        if (!CanChangeTask || owner != Scope || selected != Detail || Projects is not { } projects ||
             (archive ? !CanArchive : !CanAcknowledge)) return Task.FromResult(false);
 
         var enabled = archive ? !Archived : !Acknowledged;
@@ -51,5 +55,16 @@ public sealed partial class CodePageViewModel
 
         return await SubmitAsync(new(selected.Id, selected.Version, null, null, false, "retryCheck",
             selected.Review?.Revision, FailureId: selected.Failure?.Id), token);
+    }
+
+    private async Task<CodeSession> SubmitCheckAsync(Guid key, CodeSession selected, CancellationToken token)
+    {
+        // Keep writes paused until the response or a fresh read is applied to this visit.
+        checkUnconfirmed = true;
+        var result = await client.RetryCheckAsync(key, Access!, selected, token);
+        if (result.Version <= selected.Version)
+            throw new System.Text.Json.JsonException("The server did not confirm a new check attempt.");
+
+        return result;
     }
 }

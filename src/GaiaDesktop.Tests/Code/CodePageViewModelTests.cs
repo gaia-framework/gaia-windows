@@ -886,6 +886,95 @@ public sealed class CodePageViewModelTests
         Assert.DoesNotContain("prompt", peer.Writes.Last());
     }
 
+    private static CodeSession IncompleteCheck => Done with
+    {
+        TargetId = "calendar",
+        State = "failed",
+        Failure = new("f1", "verification", "incomplete", true, "r"),
+        Review = new("r", "+file", false, [], [new("example.md", "A")])
+    };
+
+    [Theory]
+    [InlineData("transport")]
+    [InlineData("timeout")]
+    [InlineData("server")]
+    [InlineData("invalid")]
+    [InlineData("stale")]
+    public async Task UnconfirmedCheckPausesChangesUntilRefreshAndReusesOnlyTheSameRequest(string failure)
+    {
+        var task = IncompleteCheck;
+        var projects = new CodeProjects([], [], 1);
+        object response = failure switch
+        {
+            "transport" => new HttpRequestException(),
+            "timeout" => new TaskCanceledException(),
+            "server" => HttpStatusCode.BadGateway,
+            "invalid" => "bad response",
+            _ => task
+        };
+        using var peer = new Peer(projects, task, response, HttpStatusCode.ServiceUnavailable,
+            projects, task with { Version = 2 }, projects, task, Done with { Version = 4 })
+        {
+            Projects = true,
+            Rows = [task],
+            Routines = true
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(task.Id, default));
+        Assert.False(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.Contains("Refresh tasks", vm.Notice);
+        Assert.True(vm.CanCompose);
+        Assert.False(vm.CanSend);
+        Assert.False(vm.CanRetryCheck);
+        Assert.False(vm.CanLoadRoutines);
+        Assert.False(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.False(await vm.SendAsync(null, "Keep my draft", default));
+        Assert.False(await vm.OrganizeAsync(vm.Detail!, true, default));
+        Assert.False(await vm.OrganizeAsync(vm.Detail!, false, default));
+        vm.NewSession();
+        Assert.Equal(task.Id, vm.Detail?.Id);
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.False(await vm.RefreshAsync(default));
+        Assert.Contains("Refresh tasks", vm.Notice);
+        Assert.False(vm.CanChangeTask);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.Null(vm.Notice);
+        Assert.True(vm.CanSend);
+        Assert.True(vm.CanRetryCheck);
+        Assert.Single(peer.Writes);
+        Assert.True(await vm.RetryCheckAsync(vm.Detail!, default));
+        Assert.Equal(2, peer.Writes.Count);
+        Assert.Equal(peer.Writes[0], peer.Writes[1]);
+        Assert.False(vm.CanRetryCheck);
+        Assert.Empty(vm.Detail!.FailureSummary());
+    }
+
+    [Fact]
+    public async Task RefreshAfterLostCheckFindsTheCompletedTaskWithoutReplayingIt()
+    {
+        var task = IncompleteCheck;
+        var projects = new CodeProjects([], [], 1);
+        var completed = Done with { Version = task.Version + 1 };
+        using var peer = new Peer(projects, task, new HttpRequestException(), projects, completed)
+        {
+            Projects = true,
+            Rows = [task]
+        };
+        using var http = new HttpClient(peer);
+        var vm = peer.ViewModel(http);
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(await vm.OpenAsync(task.Id, default));
+        Assert.False(await vm.RetryCheckAsync(vm.Detail!, default));
+        peer.Rows = [completed];
+        Assert.True(await vm.RefreshAsync(default));
+        Assert.True(vm.CanChangeTask);
+        Assert.False(vm.CanRetryCheck);
+        Assert.Empty(vm.Detail!.FailureSummary());
+        Assert.Single(peer.Writes);
+    }
+
     private sealed class Peer(params object[] responses) : HttpMessageHandler, IGaiaEndpointProvider, IGaiaTokenProvider, IGaiaAuthRefreshHandler
     {
         private readonly Queue<object> replies = new(responses);

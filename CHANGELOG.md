@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- If Assistant loses confirmation of a check retry, refresh tasks to see the latest result before making further changes. Your draft stays in place.
+
 - The Code task list now counts current, unarchived work. Inspect failed checks, retry incomplete verification and clear one failure alert without archiving the task. Gaia.Sdk 4.13.0 adds optional recovery evidence and project actions.
 
 - Assistant can review, approve, verify again and remove individual Code devices. Gaia.Sdk 4.13.0 adds trusted device proof and removal alongside the existing temporary pairing API.

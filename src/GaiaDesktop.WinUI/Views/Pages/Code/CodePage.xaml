@@ -71,7 +71,7 @@
             </StackPanel>
         </Grid>
         <StackPanel Grid.Row="1" Spacing="8">
-            <InfoBar x:Name="Notice" Severity="Warning" IsClosable="False"/>
+            <InfoBar x:Name="Notice" Severity="Warning" IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
             <InfoBar x:Name="LocalWarning" Severity="Warning" IsClosable="False" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
         <Grid Grid.Row="2" RowDefinitions="Auto,*" ColumnDefinitions="Auto,*">
