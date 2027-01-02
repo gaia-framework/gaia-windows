@@ -463,9 +463,7 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
         {
             try
             {
-                var next = selected == null ? await client.ListDevicesAsync(token)
-                    : remove ? await client.RemoveDeviceAsync(selected.Id, token)
-                    : await client.ApproveDeviceAsync(selected, untilRemoved, token);
+                var next = await UpdateDevicesAsync(selected, remove, untilRemoved, token);
                 return () => devices = next;
             }
             catch (GaiaApiException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Conflict or HttpStatusCode.NotFound)
@@ -480,6 +478,14 @@ public sealed partial class CodePageViewModel(CodeSessionsClient client, IGaiaEn
             }
         }, token);
         return ok ? devices : null;
+    }
+
+    private Task<CodeDevice[]> UpdateDevicesAsync(CodeDevice? selected, bool remove, bool untilRemoved,
+        CancellationToken token)
+    {
+        if (selected == null) return client.ListDevicesAsync(token);
+        return remove ? client.RemoveDeviceAsync(selected.Id, token)
+            : client.ApproveDeviceAsync(selected, untilRemoved, token);
     }
 
     public async Task<CodePairing?> PairAsync(CancellationToken token)

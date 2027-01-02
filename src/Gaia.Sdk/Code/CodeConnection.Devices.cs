@@ -140,7 +140,8 @@ public sealed partial class CodeConnection
     {
         if (!CodeDevice.ValidId(id)) throw new ArgumentException("Invalid device ID.", nameof(id));
         var url = address + "/code/devices/";
-        for (int attempt = 0; ; attempt++)
+        var canRetryChallenge = true;
+        while (true)
         {
             using var request = await transport.PostAsJsonAsync(url + "challenge", new { id }, token).ConfigureAwait(false);
             request.EnsureSuccessStatusCode();
@@ -155,7 +156,11 @@ public sealed partial class CodeConnection
             token.ThrowIfCancellationRequested();
             var signature = Signature(signer, challenge);
             using var response = await transport.PostAsJsonAsync(url + "resume", new { id, challenge, signature }, token).ConfigureAwait(false);
-            if (attempt == 0 && response.StatusCode == HttpStatusCode.Conflict) continue;
+            if (canRetryChallenge && response.StatusCode == HttpStatusCode.Conflict)
+            {
+                canRetryChallenge = false;
+                continue;
+            }
 
             var ticket = await ReadTicketAsync(response, token).ConfigureAwait(false);
             return ticket with

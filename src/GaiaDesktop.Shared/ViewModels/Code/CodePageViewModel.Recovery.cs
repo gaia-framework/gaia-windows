@@ -4,11 +4,11 @@ namespace GaiaDesktop.Shared.ViewModels.Code;
 
 public sealed record CodeTaskResults(CodeSessionChoice[] Current, CodeSessionChoice[] Archived)
 {
-    public CodeSessionChoice[] Attention => Current.Where(row => row.NeedsAttention).ToArray();
+    public CodeSessionChoice[] Attention { get; } = Current.Where(row => row.NeedsAttention).ToArray();
 
-    public CodeSessionChoice[] Active => Current.Where(row => row.Session.InProgress).ToArray();
+    public CodeSessionChoice[] Active { get; } = Current.Where(row => row.Session.InProgress).ToArray();
 
-    public CodeSessionChoice[] Review => Current.Where(row => row.Session.State == "review").ToArray();
+    public CodeSessionChoice[] Review { get; } = Current.Where(row => row.Session.State == "review").ToArray();
 
     public static CodeTaskResults Create(CodeSessionChoice[] choices) =>
         new(choices.Where(row => !row.Archived).ToArray(), choices.Where(row => row.Archived).ToArray());

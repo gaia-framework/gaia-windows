@@ -24,6 +24,7 @@ public sealed record CodeDevice(string Id, DateTimeOffset ExpiresAt, string? Sta
 
 public sealed partial class CodeSessionsClient
 {
+    private const string PendingDevice = "pending";
     private sealed record DeviceList(CodeDevice[] Devices);
 
     public Task<CodeDevice[]> ListDevicesAsync(CancellationToken cancellationToken = default)
@@ -40,12 +41,12 @@ public sealed partial class CodeSessionsClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(device);
-        if (!CodeDevice.ValidId(device.Id) || device.State is not ("pending" or "trusted") ||
-            device.State == "pending" && !CodeDevice.ValidCode(device.VerificationCode) ||
-            untilRemoved && (device.State != "pending" || !device.CanStayUntilRemoved))
+        if (!CodeDevice.ValidId(device.Id) || device.State is not (PendingDevice or "trusted") ||
+            device.State == PendingDevice && !CodeDevice.ValidCode(device.VerificationCode) ||
+            untilRemoved && (device.State != PendingDevice || !device.CanStayUntilRemoved))
             throw new ArgumentException("Invalid approval request.", nameof(device));
 
-        object request = device.State == "pending"
+        object request = device.State == PendingDevice
             ? new { device.Id, device.VerificationCode, untilRemoved }
             : new { device.Id };
         return DevicesAsync(HttpMethod.Post, "/approve", request, cancellationToken);
@@ -58,7 +59,7 @@ public sealed partial class CodeSessionsClient
         var list = await SendScopedAsync<DeviceList>(method, "/code/devices" + path, body, token,
             allowRefresh: method == HttpMethod.Get);
         if (list.Devices == null || list.Devices.Any(d => d == null || !CodeDevice.ValidId(d.Id) ||
-            d.State == "pending" && !CodeDevice.ValidCode(d.VerificationCode)))
+            d.State == PendingDevice && !CodeDevice.ValidCode(d.VerificationCode)))
             throw new JsonException("Invalid Code device list.");
 
         return list.Devices;

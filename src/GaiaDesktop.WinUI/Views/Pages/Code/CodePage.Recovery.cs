@@ -22,9 +22,10 @@ public sealed partial class CodePage
         TaskMenu.IsEnabled = ArchiveFailure.IsEnabled = Acknowledge.IsEnabled = ContinueTask.IsEnabled = !model.Busy;
         FailureText.Text = task?.FailureSummary() ?? "";
         FailurePanel.Visibility = Show(FailureText.Text.Length != 0);
-        var hint = model.CanAcknowledge ? model.Acknowledged
-            ? "Alert cleared. The failure stays in history."
-            : "Clear this alert and keep the task in Recent. The failure stays in history." : "";
+        var hint = "";
+        if (model.CanAcknowledge)
+            hint = model.Acknowledged ? "Alert cleared. The failure stays in history."
+                : "Clear this alert and keep the task in Recent. The failure stays in history.";
         if (task?.ContinuationAllowed == false) hint += " Reconnect the host or start a new task with a new checkout.";
         if (task?.Failure?.Outcome == "incomplete" && !model.Access.CanRetryCheck(task))
             hint += " Retry requires a configured check, write access and a verified revision.";
@@ -40,6 +41,7 @@ public sealed partial class CodePage
 
     private void ViewChangesClick(object sender, RoutedEventArgs args)
     {
+        if (model.Detail?.Review?.Files?.Length is not > 0) return;
         Diff.Focus(FocusState.Programmatic);
         Review.StartBringIntoView();
     }

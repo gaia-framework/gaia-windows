@@ -111,8 +111,10 @@ public sealed partial class CodePage
             4 => results.Archived,
             _ => results.Current
         };
-        TasksHeading.Text = $"Tasks · {choices.Length}";
-        AutomationProperties.SetItemStatus(SessionList, choices.Length == 1 ? "1 task" : $"{choices.Length} tasks");
+        TaskFilter.Visibility = model.Access == null ? Visibility.Collapsed : Visibility.Visible;
+        TasksHeading.Text = model.Access == null ? "Tasks" : $"Tasks · {choices.Length}";
+        var status = choices.Length == 1 ? "1 task" : $"{choices.Length} tasks";
+        AutomationProperties.SetItemStatus(SessionList, model.Access == null ? "" : status);
         if (SessionList.ItemsSource is not CodeSessionChoice[] previous || !previous.SequenceEqual(choices))
             SessionList.ItemsSource = choices;
 
@@ -120,9 +122,13 @@ public sealed partial class CodePage
             .FirstOrDefault(item => item.Session.Id == model.Detail?.Id);
         SessionList.IsEnabled = !model.Busy;
         ListMessage.Visibility = choices.Length == 0 && !model.Busy ? Visibility.Visible : Visibility.Collapsed;
-        ListMessage.Text = model.Access == null ? "Refresh to load tasks and their organization." :
-            model.Sessions.Length == 0 ? "No tasks yet." :
-            results.Archived.Length > 0 ? "See Archived for matching archived tasks." : "No matching tasks.";
+        ListMessage.Text = model.Access switch
+        {
+            null => "Refresh to load tasks and their organization.",
+            _ when model.Sessions.Length == 0 => "No tasks yet.",
+            _ when results.Archived.Length > 0 => "See Archived for matching archived tasks.",
+            _ => "No matching tasks."
+        };
     }
 
     private void UpdateStartPanel()

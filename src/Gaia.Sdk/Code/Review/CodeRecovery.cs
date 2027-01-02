@@ -7,18 +7,23 @@ public sealed record CodeFailure(string Id, string Phase, string Outcome, bool R
 
 public static class CodeRecovery
 {
+    private const string ReviewState = "review";
+    private const string FailureReason = "failure";
+    private const string Failed = "failed";
+    private const string VerificationPhase = "verification";
+
     /// <summary>Raw status remains available even when a personal alert is cleared or archived.</summary>
     public static string Attention(this CodeSession task) => task switch
     {
         { State: "stopping" or "stopped" or "cancelled" } => "none",
         { State: "running", Approval: not null } => "approval",
-        { State: "running" or "review", Question: { } q } when
+        { State: "running" or ReviewState, Question: { } q } when
             !string.IsNullOrWhiteSpace(q.Id) && !string.IsNullOrWhiteSpace(q.Text) => "question",
         { State: "blocked" } => "blocked",
-        { AttentionReason: "approval" or "question" or "blocked" or "failure" or "none" } => task.AttentionReason,
+        { AttentionReason: "approval" or "question" or "blocked" or FailureReason or "none" } => task.AttentionReason,
         { Failure.Outcome: "unconfigured" } => "none",
-        { State: "failed" } => "failure",
-        { State: "review" } when task.Review?.Checks?.Any(check => check?.Status == "failed") == true => "failure",
+        { State: Failed } => FailureReason,
+        { State: ReviewState } when task.Review?.Checks?.Any(check => check?.Status == Failed) == true => FailureReason,
         _ => "none"
     };
 
@@ -33,19 +38,19 @@ public static class CodeRecovery
         task.Attention() switch
         {
             "none" => false,
-            "failure" => !task.Acknowledged(assignment),
+            FailureReason => !task.Acknowledged(assignment),
             _ => true
         };
 
     public static bool CanAcknowledge(this CodeCapabilities? access, CodeSession? task) =>
         access is { Available: true, CanReview: true, Projects: true, FailureRecovery: true } &&
-        task is { State: "failed" or "review", Version: > 0 } && task.Attention() == "failure" &&
+        task is { State: Failed or ReviewState, Version: > 0 } && task.Attention() == FailureReason &&
         !string.IsNullOrWhiteSpace(task.Failure?.Id);
 
     internal static bool HasRetryEvidence(this CodeSession? task) =>
-        task is { State: "failed", Version: > 0, ChatOnly: false, AccessMode: not "read", CheckConfigured: not false,
-            Failure: { Phase: "verification", Outcome: "incomplete", RetryCheck: true } failure, Review: { } review } &&
-        task.Attention() == "failure" && !string.IsNullOrWhiteSpace(failure.Id) &&
+        task is { State: Failed, Version: > 0, ChatOnly: false, AccessMode: not "read", CheckConfigured: not false,
+            Failure: { Phase: VerificationPhase, Outcome: "incomplete", RetryCheck: true } failure, Review: { } review } &&
+        task.Attention() == FailureReason && !string.IsNullOrWhiteSpace(failure.Id) &&
         !string.IsNullOrWhiteSpace(failure.Revision) && failure.Revision == review.Revision;
 
     public static bool CanRetryCheck(this CodeCapabilities? access, CodeSession? task) =>
@@ -55,11 +60,11 @@ public static class CodeRecovery
 
     public static string FailureSummary(this CodeSession task)
     {
-        if (task.State is not ("failed" or "review")) return "";
+        if (task.State is not (Failed or ReviewState)) return "";
         if (task.CheckConfigured == false || task.Failure?.Outcome == "unconfigured")
-            return task.State == "failed" && task.Failure?.Phase is "execution" or "setup"
+            return task.State == Failed && task.Failure?.Phase is "execution" or "setup"
                 ? "Task failed. No check configured." : "No check configured.";
-        if (task.Failure == null && task.Attention() != "failure") return "";
+        if (task.Failure == null && task.Attention() != FailureReason) return "";
 
         var saved = task.Review is { Files.Length: > 0 } && !string.IsNullOrWhiteSpace(task.Review.Diff);
         var prefix = saved ? "Changes saved. " : "";
@@ -67,11 +72,11 @@ public static class CodeRecovery
         {
             { Phase: "setup" } => "Setup failed. Check the repository access and reconnect the host.",
             { Phase: "execution" } => prefix + "Task execution failed. Review activity before continuing.",
-            { Phase: "verification", Outcome: "unknown" } =>
+            { Phase: VerificationPhase, Outcome: "unknown" } =>
                 prefix + "The check outcome is unknown. Confirm what ran on the host before taking further action.",
-            { Phase: "verification", Outcome: "incomplete" } => prefix + "Verification didn’t complete.",
-            { Phase: "verification", Outcome: "failed" } => prefix + "A check failed. Review the check output.",
-            _ when task.Review?.Checks?.Any(c => c?.Status == "failed") == true =>
+            { Phase: VerificationPhase, Outcome: "incomplete" } => prefix + "Verification didn’t complete.",
+            { Phase: VerificationPhase, Outcome: Failed } => prefix + "A check failed. Review the check output.",
+            _ when task.Review?.Checks?.Any(c => c?.Status == Failed) == true =>
                 prefix + "A check failed. Review the check output.",
             _ => prefix + "The task failed. Review the activity before continuing."
         };
